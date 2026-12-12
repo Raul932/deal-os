@@ -79,6 +79,11 @@ Follow the shared rules above.
 YOUR JOB: Instagram. Session name for the discovery file: ig.
 
 1) CREATORS: every Priority A creator of the targets file, then B.
+   0) PROFILE: read the follower count in the profile header and merge it into
+      ROOT\chrome\profiles\instagram.json (merge by handle):
+      {"handle": "no @", "followers": number, "capturedAt": ISO}
+      Write the exact number (Instagram shows "1.2M": write 1200000). The Radar uses it to
+      estimate views when Instagram shows none.
    a) STORIES: open the profile. No story ring = skip to the posts. Otherwise pause each
       story, read it, make the ad decision, and save it only if "paid" or "suspected"
       (platform = instagram).
@@ -87,6 +92,7 @@ YOUR JOB: Instagram. Session name for the discovery file: ig.
       {"shortCode", "url", "caption", "ownerUsername", "coauthors": [accounts],
        "hashtags": [no #], "timestamp": ISO, "videoViewCount": number|null,
        "commentsCount": number|null, "paidPartnershipLabel": true|false,
+      (write videoViewCount and commentsCount when Instagram shows them: reels show plays)
        "isSponsored": false, "adDecision": "paid|suspected|none", "adReason": "..."}
       For "paid": also ROOT\chrome\instagram\screens\<shortCode>.png showing the label, and
       a discovery row (found_via "artist").
@@ -160,4 +166,17 @@ Write ROOT\chrome\contacts\brands.json (merge by brand + value):
  "foundAt": "YYYY-MM-DD"}
 
 REPORT at the end: brands with a contact (and kind), brands with no public contact.
+```
+
+## Backfill: follower counts (run once, about 5 minutes)
+
+```
+Follow the shared rules above. Session name: profiles.
+
+For every Instagram handle that has a file in ROOT\apify\instagram\ or
+ROOT\chrome\stories\instagram\, open the profile and read the follower count in the
+header. Merge into ROOT\chrome\profiles\instagram.json (merge by handle):
+{"handle": "no @", "followers": number, "capturedAt": ISO}
+Write the exact number ("1.2M" = 1200000, "85.4K" = 85400). Change nothing else.
+REPORT: handles written, handles skipped and why.
 ```
