@@ -108,6 +108,14 @@ describe("SponsorList", () => {
   });
 });
 
+describe("SponsorList import", () => {
+  it("offers a sponsor CSV import", async () => {
+    get.mockResolvedValue(ok([]));
+    render(await SponsorList());
+    expect(screen.getByRole("button", { name: "Import sponsors from CSV" })).toBeInTheDocument();
+  });
+});
+
 describe("SetupCreatorList", () => {
   it("reads the creators and the own brands and lists the creators", async () => {
     get.mockImplementation((path: string) =>

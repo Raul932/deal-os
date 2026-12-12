@@ -7,6 +7,7 @@ import { api, unwrap } from "@/lib/api";
 import { actionErrorMessage, type CreatorSummary, type Entity } from "@/lib/setup";
 import { useCreatorPolling } from "@/lib/use-creator-polling";
 import { AddCreatorForm } from "./AddCreatorForm";
+import { CsvImport } from "./CsvImport";
 import { CreatorStatus } from "./CreatorStatus";
 import { ROW, SetupSection } from "./SetupSection";
 
@@ -62,6 +63,11 @@ export function SetupCreators({ initial, entities }: { initial: CreatorSummary[]
           <AddCreatorForm
             entities={entities}
             onAdded={(c) => setRows((current) => [...current.filter((r) => r.id !== c.id), c])}
+          />
+          <CsvImport
+            path="/api/creators/import"
+            label="Import creators from CSV"
+            columns="name, agency, is_roster, youtube_channel_id, youtube_handle, tiktok_handle, instagram_handle, notes"
           />
           {unreachable ? (
             <p role="status" className="text-sm text-muted-foreground">

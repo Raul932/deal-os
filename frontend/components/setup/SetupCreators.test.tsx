@@ -160,3 +160,10 @@ describe("SetupCreators live status", () => {
     expect(item("Dan")).toHaveTextContent("Dan is already indexing");
   });
 });
+
+describe("SetupCreators import", () => {
+  it("offers a creator CSV import", () => {
+    render(<SetupCreators initial={[]} entities={[]} />);
+    expect(screen.getByRole("button", { name: "Import creators from CSV" })).toBeInTheDocument();
+  });
+});
