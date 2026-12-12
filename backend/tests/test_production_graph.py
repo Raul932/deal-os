@@ -1,14 +1,31 @@
 import json
 import re
+import sqlite3
 from pathlib import Path
 from typing import cast
 
 import pytest
 from pydantic import ValidationError
 
-from app.graphs.production import SceneSafety, batches, detect_opportunities, split_scenes
+from app.graphs.production import (
+    CastReach,
+    SceneSafety,
+    batches,
+    detect_opportunities,
+    load_cast_reach,
+    price_opportunities,
+    split_scenes,
+)
+from app.models.schemas import (
+    CastMemberInput,
+    CreatorCreate,
+    Organization,
+    ProductionType,
+    SceneOpportunity,
+)
 from app.services.cache import JsonValue
 from app.services.llm import LlmValidationError
+from app.services.orgs import add_creator, create_org
 from app.services.scenes import split_by_headings
 
 SCRIPTS = Path(__file__).parent / "fixtures" / "scripts"
@@ -231,3 +248,83 @@ def test_scene_safety_requires_reason() -> None:
         SceneSafety(scene_number=5, safety_flag=True)
     with pytest.raises(ValidationError):
         SceneSafety(scene_number=5, safety_flag=True, safety_reason="  ")
+
+
+# --- price_opportunities ------------------------------------------------------------------
+
+ANDA_REACH = CastReach("ANDA", 1_320_141)
+TUDOR_REACH = CastReach("TUDOR", 129_937)
+CAST = [ANDA_REACH, TUDOR_REACH]
+
+
+def opportunity(character: str | None, level: str = "prop") -> SceneOpportunity:
+    return SceneOpportunity.model_validate(
+        spot(1, ["Am comandat mic dejun din aplicație."], character=character)
+        | {"integration_level": level}
+    )
+
+
+def prices(character: str | None, cast_reach: list[CastReach], **kw: str) -> list[float]:
+    level = kw.get("level", "prop")
+    production_type = cast(ProductionType, kw.get("type", "film"))
+    priced = price_opportunities([opportunity(character, level)], production_type, cast_reach)
+    return [p.value_eur for p in priced]
+
+
+def test_price_uses_character_reach() -> None:
+    [anda] = price_opportunities([opportunity("ANDA")], "film", CAST)
+    assert anda.value_eur == 15960.42  # 6000 × 2.0 × (1 + 0.25 × 1.320141)
+    assert anda.cast_median_views == 1_320_141
+    assert anda.opportunity.character == "ANDA"
+    assert prices("TUDOR", CAST) == [12389.81]  # 6000 × 2.0 × (1 + 0.25 × 0.129937)
+
+
+def test_price_matches_character_loosely() -> None:
+    assert prices("Anda", [TUDOR_REACH, ANDA_REACH]) == [15960.42]
+    assert prices("ANDA (CONT'D)", [TUDOR_REACH, ANDA_REACH]) == [15960.42]
+    assert prices("tudor", [CastReach("Tudor (V.O.)", 129_937), ANDA_REACH]) == [12389.81]
+    assert prices("Ândă", [TUDOR_REACH, ANDA_REACH]) == [15960.42]
+
+
+def test_price_unknown_character_uses_biggest_cast() -> None:
+    assert prices("CURIER", [TUDOR_REACH, ANDA_REACH]) == [15960.42]
+    assert prices(None, [TUDOR_REACH, ANDA_REACH]) == [15960.42]
+
+
+def test_price_without_cast_is_base_times_level() -> None:
+    assert prices("ANDA", [], level="hero") == [24000.0]
+    assert prices("ANDA", [], level="subtle", type="youtube_show") == [2500.0]
+    assert prices("ANDA", [CastReach("ANDA", None)], level="hero") == [24000.0]
+
+
+def test_price_skips_member_without_views() -> None:
+    assert prices("ANDA", [CastReach("ANDA", None), TUDOR_REACH]) == [12389.81]
+
+
+def test_price_keeps_flagged_spots() -> None:
+    flagged = opportunity("ANDA").model_copy(
+        update={"safety_flag": True, "safety_reason": "Minors"}
+    )
+    [priced] = price_opportunities([flagged], "film", CAST)
+    assert priced.value_eur == 15960.42
+    assert priced.opportunity.safety_flag is True
+
+
+def test_load_cast_reach_reads_views(conn: sqlite3.Connection, org: Organization) -> None:
+    ana, _ = add_creator(conn, org.id, CreatorCreate(name="Ana"))
+    tom, _ = add_creator(conn, org.id, CreatorCreate(name="Tom"))
+    conn.execute("UPDATE creators SET median_views_10 = 1320141 WHERE id = ?", (ana.id,))
+    conn.commit()
+    reach = load_cast_reach(
+        conn,
+        org.id,
+        [CastMemberInput(creator_id=ana.id, character="ANDA"), CastMemberInput(creator_id=tom.id)],
+    )
+    assert reach == [CastReach("ANDA", 1_320_141), CastReach(None, None)]
+
+
+def test_load_cast_reach_is_org_scoped(conn: sqlite3.Connection, org: Organization) -> None:
+    other = create_org(conn, "Other Org")
+    stranger, _ = add_creator(conn, other.id, CreatorCreate(name="Stranger"))
+    with pytest.raises(ValueError, match="Unknown creator"):
+        load_cast_reach(conn, org.id, [CastMemberInput(creator_id=stranger.id, character="ANDA")])

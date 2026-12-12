@@ -1,7 +1,10 @@
 """Production graph steps: a script becomes scenes, each scene gets a safety verdict, and the
-safe scenes give validated placement opportunities. Plain functions; #25 wires them into
+safe scenes give validated placement opportunities, priced by integration level and the cast's
+reach. Plain functions; #25 wires them into
 LangGraph with the analyze endpoint."""
 
+import re
+import sqlite3
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -10,8 +13,17 @@ from typing import Self
 from pydantic import BaseModel, model_validator
 
 from app.config import load_categories
-from app.models.schemas import Scene, SceneAnalysis, SceneList, SceneOpportunity
+from app.models.schemas import (
+    CastMemberInput,
+    ProductionType,
+    Scene,
+    SceneAnalysis,
+    SceneList,
+    SceneOpportunity,
+)
 from app.services.llm import ModelClient, call_llm
+from app.services.orgs import fold
+from app.services.pricing import slot_price
 from app.services.scenes import normalize_ws, split_by_headings
 
 BATCH_SIZE = 4
@@ -136,3 +148,76 @@ def detect_opportunities(scenes: list[Scene], *, client: ModelClient | None = No
         opportunities=sorted(spots, key=lambda o: (o.scene_number, -o.fit_score)),
         dropped=sum(d for _, _, d in results),
     )
+
+
+# --- Slot prices -------------------------------------------------------------------------
+
+_TRAILING_NOTE = re.compile(r"\s*\([^()]*\)\s*$")
+
+
+@dataclass(frozen=True)
+class CastReach:
+    character: str | None
+    median_views_10: int | None
+
+
+@dataclass(frozen=True)
+class PricedOpportunity:
+    opportunity: SceneOpportunity
+    value_eur: float
+    cast_median_views: int | None
+
+
+def load_cast_reach(
+    conn: sqlite3.Connection, org_id: int, cast: list[CastMemberInput]
+) -> list[CastReach]:
+    """Each cast member's character and median views. A creator outside the organization
+    raises `ValueError` naming it."""
+    reach: list[CastReach] = []
+    for member in cast:
+        row = conn.execute(
+            "SELECT median_views_10 FROM creators WHERE id = ? AND org_id = ?",
+            (member.creator_id, org_id),
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"Unknown creator: {member.creator_id}")
+        reach.append(CastReach(member.character, row["median_views_10"]))
+    return reach
+
+
+def character_key(name: str) -> str:
+    """A character name for matching: no trailing "(CONT'D)" or "(V.O.)", case and accents
+    folded."""
+    while (stripped := _TRAILING_NOTE.sub("", name)) != name:
+        name = stripped
+    return fold(name)
+
+
+def cast_views(character: str | None, cast: Sequence[CastReach]) -> int | None:
+    """The median views of the creator cast as `character`; failing that, the most views in
+    the cast; with no views known, None (cast reach factor 1.0)."""
+    known = [c for c in cast if c.median_views_10 is not None]
+    if character is not None:
+        wanted = character_key(character)
+        for member in known:
+            if member.character is not None and character_key(member.character) == wanted:
+                return member.median_views_10
+    return max((c.median_views_10 for c in known if c.median_views_10 is not None), default=None)
+
+
+def price_opportunities(
+    opportunities: list[SceneOpportunity], production_type: ProductionType, cast: list[CastReach]
+) -> list[PricedOpportunity]:
+    """Every spot, flagged ones included, priced by `pricing.slot_price`: base for the
+    production type × integration multiplier × the cast reach factor of its character."""
+    priced: list[PricedOpportunity] = []
+    for opportunity in opportunities:
+        views = cast_views(opportunity.character, cast)
+        priced.append(
+            PricedOpportunity(
+                opportunity=opportunity,
+                value_eur=slot_price(production_type, opportunity.integration_level, views),
+                cast_median_views=views,
+            )
+        )
+    return priced
