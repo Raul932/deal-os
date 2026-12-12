@@ -411,6 +411,70 @@
         "title": "Body_parse_brief",
         "type": "object"
       },
+      "BrandContact": {
+        "description": "One public business contact for a brand, scraped and unverified until a rep says so.",
+        "properties": {
+          "brand": {
+            "title": "Brand",
+            "type": "string"
+          },
+          "found_at": {
+            "format": "date",
+            "title": "Found At",
+            "type": "string"
+          },
+          "handles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Handles",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "generic",
+              "person",
+              "agency"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "source_url": {
+            "title": "Source Url",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "unverified",
+              "verified",
+              "bounced",
+              "opted_out"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "brand",
+          "handles",
+          "value",
+          "kind",
+          "source_url",
+          "found_at",
+          "status"
+        ],
+        "title": "BrandContact",
+        "type": "object"
+      },
       "BriefRunRequest": {
         "properties": {
           "brief": {
@@ -1275,6 +1339,17 @@
             ],
             "title": "In Catalog"
           },
+          "is_story": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Story"
+          },
           "matched_text": {
             "anyOf": [
               {
@@ -2048,6 +2123,16 @@
             "title": "Category",
             "type": "string"
           },
+          "contact": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BrandContact"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "est_budget_eur": {
             "title": "Est Budget Eur",
             "type": "number"
@@ -2059,6 +2144,15 @@
           "is_active": {
             "title": "Is Active",
             "type": "boolean"
+          },
+          "kind": {
+            "default": "competitor",
+            "enum": [
+              "same_brand",
+              "competitor"
+            ],
+            "title": "Kind",
+            "type": "string"
           },
           "score": {
             "title": "Score",

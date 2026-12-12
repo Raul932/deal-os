@@ -1,5 +1,31 @@
 [
   {
+    "id": 5,
+    "campaign_id": 1,
+    "campaign_brand": "Wolt",
+    "campaign_brand_is_partner": false,
+    "brand": "Wolt",
+    "category": "food_delivery",
+    "is_active": true,
+    "budget_tier": "high",
+    "score": 0.95,
+    "why_now": "Wolt paid 4 creators for 6 posts from 2026-11-10 to 2026-12-05; offer them our roster next.",
+    "est_budget_eur": 21000,
+    "kind": "same_brand",
+    "contact": {
+      "id": 1,
+      "brand": "Wolt",
+      "handles": [
+        "adorpewolt"
+      ],
+      "value": "press.ro@wolt.com",
+      "kind": "generic",
+      "source_url": "https://example.com/mock/wolt/press",
+      "found_at": "2026-12-12",
+      "status": "unverified"
+    }
+  },
+  {
     "id": 1,
     "campaign_id": 1,
     "campaign_brand": "Wolt",
@@ -10,7 +36,9 @@
     "budget_tier": "high",
     "score": 0.91,
     "why_now": "Wolt has run #adorpeWolt on 4 creators since 2026-11-10 and Glovo has no campaign live",
-    "est_budget_eur": 30000
+    "est_budget_eur": 30000,
+    "kind": "competitor",
+    "contact": null
   },
   {
     "id": 2,
@@ -23,7 +51,9 @@
     "budget_tier": "high",
     "score": 0.74,
     "why_now": "Same audience as the Wolt campaign; Bolt Food last advertised in the summer",
-    "est_budget_eur": 20000
+    "est_budget_eur": 20000,
+    "kind": "competitor",
+    "contact": null
   },
   {
     "id": 3,
@@ -36,7 +66,9 @@
     "budget_tier": "high",
     "score": 0.66,
     "why_now": "Vodafone is courting gamers; Orange can answer with its own 5G offer",
-    "est_budget_eur": 25000
+    "est_budget_eur": 25000,
+    "kind": "competitor",
+    "contact": null
   },
   {
     "id": 4,
@@ -49,6 +81,34 @@
     "budget_tier": "high",
     "score": 0.55,
     "why_now": "Price-led answer to the Vodafone 5G push",
-    "est_budget_eur": 15000
+    "est_budget_eur": 15000,
+    "kind": "competitor",
+    "contact": null
+  },
+  {
+    "id": 6,
+    "campaign_id": 2,
+    "campaign_brand": "lidlromania",
+    "campaign_brand_is_partner": false,
+    "brand": "lidlromania",
+    "category": "uncategorized",
+    "is_active": true,
+    "budget_tier": "mid",
+    "score": 0.3,
+    "why_now": "lidlromania paid Ioana Stan (mock) for 1 post from 2026-12-11 to 2026-12-11; offer them our roster next.",
+    "est_budget_eur": 1500,
+    "kind": "same_brand",
+    "contact": {
+      "id": 2,
+      "brand": "Lidl",
+      "handles": [
+        "lidlromania"
+      ],
+      "value": "ana.pop@example.com",
+      "kind": "person",
+      "source_url": "https://example.com/mock/lidl/presa",
+      "found_at": "2026-12-12",
+      "status": "unverified"
+    }
   }
 ]

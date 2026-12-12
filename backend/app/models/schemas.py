@@ -202,6 +202,9 @@ class Exposure(BaseModel):
     # False: a brand named by a disclosed post that matches no catalog brand: never a severity.
     # Optional so older clients and mocks need no value (None counts as in the catalog).
     in_catalog: bool | None = None
+    # True: an Instagram or TikTok story; the evidence frame is the saved screenshot (#114).
+    # Optional like in_catalog, so older clients and fixtures need no value (None = not a story).
+    is_story: bool | None = None
 
 
 class AudienceEstimate(BaseModel):
@@ -587,6 +590,28 @@ class Campaign(BaseModel):
     evidence: list[Exposure]
 
 
+ContactKind = Literal["generic", "person", "agency"]
+ContactStatus = Literal["unverified", "verified", "bounced", "opted_out"]
+OpportunityKind = Literal["same_brand", "competitor"]
+
+
+class BrandContact(BaseModel):
+    """One public business contact for a brand, scraped and unverified until a rep says so."""
+
+    id: int
+    brand: str
+    handles: list[str]  # the brand's Instagram/TikTok accounts, lower case, no `@`
+    value: str  # email, phone or contact-form URL
+    kind: ContactKind
+    source_url: str
+    found_at: date
+    status: ContactStatus
+
+
+class ContactStatusUpdate(BaseModel):
+    status: ContactStatus
+
+
 class Opportunity(BaseModel):
     id: int
     campaign_id: int
@@ -599,6 +624,10 @@ class Opportunity(BaseModel):
     score: float
     why_now: str
     est_budget_eur: float
+    # same_brand: pitch the campaign brand itself; competitor: pitch a rival of it (#114).
+    kind: OpportunityKind = "competitor"
+    # The brand's best contact that is not opted out or bounced; None when there is none.
+    contact: BrandContact | None = None
 
 
 class PitchRequest(BaseModel):

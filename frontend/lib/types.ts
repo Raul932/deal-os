@@ -946,6 +946,37 @@ export interface components {
             /** Text */
             text?: string | null;
         };
+        /**
+         * BrandContact
+         * @description One public business contact for a brand, scraped and unverified until a rep says so.
+         */
+        BrandContact: {
+            /** Brand */
+            brand: string;
+            /**
+             * Found At
+             * Format: date
+             */
+            found_at: string;
+            /** Handles */
+            handles: string[];
+            /** Id */
+            id: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "generic" | "person" | "agency";
+            /** Source Url */
+            source_url: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "unverified" | "verified" | "bounced" | "opted_out";
+            /** Value */
+            value: string;
+        };
         /** BriefRunRequest */
         BriefRunRequest: {
             brief: components["schemas"]["ParsedBrief"];
@@ -1224,6 +1255,8 @@ export interface components {
             id: number;
             /** In Catalog */
             in_catalog?: boolean | null;
+            /** Is Story */
+            is_story?: boolean | null;
             /** Matched Text */
             matched_text?: string | null;
             /**
@@ -1505,12 +1538,19 @@ export interface components {
             campaign_id: number;
             /** Category */
             category: string;
+            contact?: components["schemas"]["BrandContact"] | null;
             /** Est Budget Eur */
             est_budget_eur: number;
             /** Id */
             id: number;
             /** Is Active */
             is_active: boolean;
+            /**
+             * Kind
+             * @default competitor
+             * @enum {string}
+             */
+            kind: "same_brand" | "competitor";
             /** Score */
             score: number;
             /** Why Now */
