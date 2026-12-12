@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends
 from app.api import (
     analyze_url,
     briefs,
+    categories,
     connect,
     creators,
     entities,
@@ -20,6 +21,7 @@ from app.api import (
     productions,
     proof,
     radar,
+    share,
     slots,
     sponsors,
     vault,
@@ -32,6 +34,7 @@ for module in (
     entities,
     sponsors,
     pricing_rules,
+    categories,
     creators,
     analyze_url,
     briefs,
@@ -50,4 +53,5 @@ for module in (
 api_router = APIRouter(prefix="/api")
 api_router.include_router(orgs.router)
 api_router.include_router(connect.router)
+api_router.include_router(share.router)  # the share token is the key: no organization header
 api_router.include_router(scoped)

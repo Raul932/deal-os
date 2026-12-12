@@ -211,8 +211,24 @@ export function upsertStep(steps: RunEvent[], event: RunEvent): RunEvent[] {
   return next;
 }
 
-/** A step name as words: `parse_brief` → "Parse brief". */
+/** Plain names for the offer pipeline's steps (a brief run, or a Radar build). */
+export const STEP_LABELS: Readonly<Record<string, string>> = {
+  parse_brief: "Brief",
+  expand_competitors: "Competitors",
+  match_creators: "Creators matched",
+  audit_exposures: "Brand safety",
+  query_vault: "Vault",
+  select_tiers: "Offer tiers",
+  generate_concepts: "Concepts",
+  compute_pricing: "Pricing",
+  assemble_offer: "Offer",
+  save_offer: "Saved",
+};
+
+/** A step's plain name; any other step as words: `analyze_script` → "Analyze script". */
 export function stepLabel(step: string): string {
+  const named = STEP_LABELS[step];
+  if (named) return named;
   const words = step.replaceAll("_", " ");
   return words.charAt(0).toUpperCase() + words.slice(1);
 }

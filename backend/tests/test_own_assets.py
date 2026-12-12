@@ -343,3 +343,91 @@ def test_scene_fits_read_internal_slots_with_their_key(
         "EXT. BEACH - DAY",
         "Fits the beach.",
     )
+
+
+# --- review fixes (#150) ---------------------------------------------------------------------
+
+
+def test_a_deleted_assets_key_is_never_handed_out_again(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    add_asset(conn, org.id, "First")
+    newest = add_asset(conn, org.id, "Newest")
+    assert delete_asset(conn, org.id, newest.id)
+    replacement = add_asset(conn, org.id, "Replacement")
+    assert replacement.key != newest.key and replacement.id != newest.id
+    deals = holds.asset_deals(holds.org_deals(conn, org.id))
+    assert (
+        deals.get(replacement.key, []) == []
+        and scene_fits(conn, org.id).get(replacement.key, []) == []
+    )
+
+
+def test_a_table_without_autoincrement_is_rebuilt_with_its_rows(tmp_path: Path) -> None:
+    old = sqlite3.connect(tmp_path / "before_autoincrement.db")
+    old.row_factory = sqlite3.Row
+    create_tables(old)
+    old.execute("INSERT INTO organizations (name, slug, created_at) VALUES ('Demo', 'd', 'x')")
+    sql = old.execute("SELECT sql FROM sqlite_master WHERE name = 'own_assets'").fetchone()[0]
+    old.execute("DROP TABLE own_assets")
+    old.execute(sql.replace(" AUTOINCREMENT", ""))
+    old.execute(
+        "INSERT INTO own_assets (org_id, key, kind, name, price_eur, created_at)"
+        " VALUES (1, 'asset-1', 'owned_event', 'Fest', 10, 'x')"
+    )
+    old.commit()
+    create_tables(old)
+    assert (
+        "AUTOINCREMENT"
+        in old.execute("SELECT sql FROM sqlite_master WHERE name = 'own_assets'").fetchone()[0]
+    )
+    old.execute("DELETE FROM own_assets")
+    old.execute(
+        "INSERT INTO own_assets (org_id, key, kind, name, price_eur, created_at)"
+        " VALUES (1, 'x', 'owned_event', 'New', 10, 'x')"
+    )
+    assert old.execute("SELECT id FROM own_assets").fetchone()[0] == 2
+    old.close()
+
+
+def test_the_database_refuses_a_second_track_for_one_video(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    video = add_video(conn, org.id, "DJ Project", "A song", 10)
+    data = OwnAssetCreate(kind="music_sync", name="Song", price_eur=8000, content_item_id=video)
+    create_asset(conn, org.id, data, NOW)
+    # What a second POST that passed the check at the same moment would run.
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "INSERT INTO own_assets (org_id, key, kind, name, price_eur, content_item_id,"
+            " created_at) VALUES (?, 'z', 'music_sync', 'Song', 1, ?, 'x')",
+            (org.id, video),
+        )
+    # Two events with no video are fine.
+    add_asset(conn, org.id, "A")
+    add_asset(conn, org.id, "B")
+
+
+def test_a_track_takes_a_label_roster_video_only(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    vlog = add_video(conn, org.id, "Vlogger", "A vlog", 500, entity_kind="agency")
+    data = OwnAssetCreate(kind="music_sync", name="Song", price_eur=8000, content_item_id=vlog)
+    with pytest.raises(AssetInvalid):
+        create_asset(conn, org.id, data, NOW)
+    competitor = add_video(conn, org.id, "Rival", "Rival song", 5)
+    conn.execute("UPDATE creators SET is_roster = 0 WHERE name = 'Rival'")
+    conn.commit()
+    data = data.model_copy(update={"content_item_id": competitor})
+    with pytest.raises(AssetInvalid):
+        create_asset(conn, org.id, data, NOW)
+
+
+def test_a_candidate_with_unknown_views_keeps_none(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    video = add_video(conn, org.id, "DJ Project", "Unknown views", 0)
+    conn.execute("UPDATE content_items SET views = NULL WHERE id = ?", (video,))
+    conn.commit()
+    (found,) = track_candidates(conn, org.id, "")
+    assert found.views is None

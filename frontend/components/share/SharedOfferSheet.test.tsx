@@ -1,0 +1,120 @@
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import fixture from "../../../contracts/mocks/shared_offer.json";
+import type { SharedOffer } from "@/lib/share";
+import { PrintButton } from "./PrintButton";
+import { SharedOfferSheet } from "./SharedOfferSheet";
+
+const offer = fixture as SharedOffer;
+
+const bodyRows = (table: HTMLElement) => within(table.querySelector("tbody") as HTMLElement).getAllByRole("row");
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("SharedOfferSheet", () => {
+  it("heads the sheet with the brand and the organization", () => {
+    render(<SharedOfferSheet offer={offer} />);
+    expect(screen.getByRole("heading", { level: 1, name: "Offer for Pepsi" })).toBeInTheDocument();
+    expect(screen.getByText(/Global Records Group \(mock\) · 12 Dec 2026/)).toBeInTheDocument();
+    expect(screen.getByText("Soft drinks · January–February 2027 · RO, ages 13–17, 18–24")).toBeInTheDocument();
+  });
+
+  it("lists one row per included creator with audience, concept and price", () => {
+    render(<SharedOfferSheet offer={offer} />);
+    const [tier1] = screen.getAllByRole("table");
+    const rows = bodyRows(tier1 as HTMLElement);
+    expect(rows).toHaveLength(offer.creators.length);
+    const tudor = rows[0] as HTMLElement;
+    expect(tudor).toHaveTextContent("Tudor Pavel (mock)");
+    expect(tudor).toHaveTextContent("Global Records");
+    expect(tudor).toHaveTextContent("820K median views");
+    expect(tudor).toHaveTextContent(/estimated/);
+    expect(tudor).toHaveTextContent("Tudor tries the zero-sugar challenge");
+    expect(tudor).toHaveTextContent("€8,200.00");
+    expect(rows[2]).toHaveTextContent(/verified/);
+    expect(screen.queryByText("Ioana Radu (mock)")).not.toBeInTheDocument();
+  });
+
+  it("shows the Tier 1 total to the cent", () => {
+    render(<SharedOfferSheet offer={offer} />);
+    const total = screen.getByRole("rowheader", { name: "Total, Tier 1" }).closest("tr") as HTMLElement;
+    expect(total).toHaveTextContent("€29,500.00");
+  });
+
+  it("counts the concepts after the first, and reads On request without any", () => {
+    const [first, second, ...rest] = offer.creators;
+    const concept = first!.concepts[0]!;
+    const more: SharedOffer = {
+      ...offer,
+      creators: [
+        { ...first!, concepts: [concept, { ...concept, title: "Second" }, { ...concept, title: "Third" }] },
+        { ...second!, concepts: [] },
+        ...rest,
+      ],
+    };
+    render(<SharedOfferSheet offer={more} />);
+    const rows = bodyRows(screen.getAllByRole("table")[0] as HTMLElement);
+    expect(rows[0]).toHaveTextContent(`${concept.format} · 2 more`);
+    expect(rows[0]).not.toHaveTextContent("Second");
+    expect(rows[1]).toHaveTextContent("On request");
+  });
+
+  it("shows Tier 2 only when there are slots or owned events", () => {
+    const { unmount } = render(<SharedOfferSheet offer={offer} />);
+    const tier2 = screen.getByRole("region", { name: "Tier 2 extras" });
+    expect(tier2).toHaveTextContent("Weekend la mare · scene 6");
+    expect(tier2).toHaveTextContent("Beach festival stage branding (mock)");
+    expect(within(tier2).getByRole("img", { name: "Pepsi concept preview" })).toBeInTheDocument();
+    expect(tier2).toHaveTextContent("€64,500.00");
+    unmount();
+
+    render(<SharedOfferSheet offer={{ ...offer, slots: [], internal_assets: [] }} />);
+    expect(screen.queryByRole("region", { name: "Tier 2 extras" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("table")).toHaveLength(1);
+  });
+
+  it("promises the cooldown, and says nothing without competitors", () => {
+    const { unmount } = render(<SharedOfferSheet offer={offer} />);
+    expect(
+      screen.getByText("Every creator in this offer is free of paid work for Coca-Cola in the last 60 days."),
+    ).toBeInTheDocument();
+    unmount();
+
+    render(<SharedOfferSheet offer={{ ...offer, competitors: [] }} />);
+    expect(screen.queryByText(/free of paid work/)).not.toBeInTheDocument();
+  });
+
+  it("never shows scores, findings or prices of creators left out", () => {
+    render(<SharedOfferSheet offer={offer} />);
+    expect(screen.queryByText(/match/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/block/i)).not.toBeInTheDocument();
+  });
+});
+
+describe("PrintButton", () => {
+  it("prints on click", () => {
+    const print = vi.spyOn(window, "print").mockImplementation(() => {});
+    render(<PrintButton />);
+    expect(print).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Print" }));
+    expect(print).toHaveBeenCalledTimes(1);
+  });
+
+  it("prints once on mount when auto", () => {
+    const print = vi.spyOn(window, "print").mockImplementation(() => {});
+    const { rerender } = render(<PrintButton auto />);
+    // Whether the page had loaded already or loads now, the dialog opens once.
+    window.dispatchEvent(new Event("load"));
+    rerender(<PrintButton auto />);
+    expect(print).toHaveBeenCalledTimes(1);
+  });
+
+  it("is hidden in print", () => {
+    vi.spyOn(window, "print").mockImplementation(() => {});
+    render(<PrintButton />);
+    expect(screen.getByRole("button", { name: "Print" })).toHaveClass("no-print");
+  });
+});

@@ -1,9 +1,12 @@
 "use client";
 
+import { RotateCcw } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useReducer, useRef, useState } from "react";
 
 import { ErrorNote } from "@/components/BriefIntake";
+import { buttonVariants } from "@/components/ui/button";
 import { ApiError, api, unwrap } from "@/lib/api";
 import { loadErrorMessage } from "@/lib/creators";
 import type { OfferStatus } from "@/lib/deals";
@@ -30,6 +33,7 @@ import { BlockedRow } from "./offer/BlockedRow";
 import { BriefSummary } from "./offer/BriefSummary";
 import { DealActivity } from "./offer/DealActivity";
 import { DealHeader } from "./offer/DealHeader";
+import { ShareActions } from "./offer/ShareActions";
 
 const GRID = "grid gap-4 sm:grid-cols-2 2xl:grid-cols-3";
 const LINES = "divide-y divide-border rounded-xl border border-border bg-card";
@@ -189,7 +193,24 @@ export function OfferEditor({ offer: loaded }: { offer: Offer }) {
   return (
     <div className="flex flex-col gap-8">
       <div className="flex flex-col gap-4">
-        <DealHeader offer={offer} status={status} onStatus={(s) => void changeStatus(s)} statusBusy={statusBusy} />
+        <DealHeader
+          offer={offer}
+          status={status}
+          onStatus={(s) => void changeStatus(s)}
+          statusBusy={statusBusy}
+          actions={
+            <>
+              <Link
+                href={`/deal-room?from=${offer.id}`}
+                className={buttonVariants({ variant: "outline", className: "min-h-11 gap-2 px-4" })}
+              >
+                <RotateCcw aria-hidden />
+                Edit brief and run again
+              </Link>
+              <ShareActions token={offer.share_token} unsaved={unsaved} />
+            </>
+          }
+        />
         {statusError ? <ErrorNote message={statusError} /> : null}
         <BriefSummary offer={offer} />
         <div>

@@ -16,6 +16,7 @@ from datetime import datetime
 from pydantic import TypeAdapter
 
 from app.models.schemas import (
+    Audience,
     CreatorEdit,
     Offer,
     OfferCreator,
@@ -26,6 +27,12 @@ from app.models.schemas import (
     OfferSummary,
     OfferTier,
     ParsedBrief,
+    SharedAudience,
+    SharedConcept,
+    SharedCreator,
+    SharedOffer,
+    SharedSlot,
+    Slot,
 )
 from app.services import holds, pricing
 from app.services.orgs import brand_key, fold
@@ -359,6 +366,95 @@ def list_offers(
     return [_summary(runs[0], runs[1:]) for runs in groups.values()]
 
 
+# --- Client view ----------------------------------------------------------------------------
+
+
+def _shared_slot(slot: Slot, brand: str) -> SharedSlot:
+    # The Vault keeps every brand's previews for a slot: the client sees only its own.
+    preview = next((p for p in slot.previews if brand_key(p.brand) == brand_key(brand)), None)
+    return SharedSlot(
+        production_title=slot.production_title,
+        production_type=slot.production_type,
+        scene_number=slot.scene_number,
+        scene_heading=slot.scene_heading,
+        integration_level=slot.integration_level,
+        value_eur=slot.value_eur,
+        preview_url=preview.image_url if preview else None,
+    )
+
+
+def _shared_audience(audience: Audience | None) -> SharedAudience | None:
+    if audience is None:
+        return None
+    return SharedAudience(
+        source=audience.source,
+        age_band_shares=audience.age_band_shares,
+        country_shares=audience.country_shares,
+        language_mix=audience.language_mix,
+        gender_shares=audience.gender_shares,
+    )
+
+
+def shared_offer(offer: Offer, organization: str) -> SharedOffer:
+    """The client view: the creators included after the saved edits, at their saved prices;
+    Tier 2 adds the run's slots and owned events to that Tier 1 total."""
+    creators = [c for c in current_creators(offer) if c.included]
+    tier1_total = pricing.offer_total(c.price_eur for c in creators)
+    brief = offer.parsed_brief
+    return SharedOffer(
+        organization=organization,
+        brand=offer.brand,
+        category=offer.category,
+        created_at=offer.created_at,
+        target_age_bands=brief.target_age_bands,
+        target_countries=brief.target_countries,
+        timeline=brief.timeline,
+        objectives=brief.objectives,
+        competitors=offer.competitors,
+        cooldown_days=offer.cooldown_days,
+        creators=[
+            SharedCreator(
+                name=c.name,
+                entity_name=c.entity_name,
+                avatar_url=c.avatar_url,
+                median_views_10=c.median_views_10,
+                audience=_shared_audience(c.audience),
+                concepts=[
+                    SharedConcept(title=k.title, hook=k.hook, format=k.format, beats=k.beats)
+                    for k in c.concepts
+                ],
+                price_eur=c.price_eur,
+            )
+            for c in creators
+        ],
+        tier1_total_eur=tier1_total,
+        slots=[_shared_slot(s, offer.brand) for s in offer.tier2.slots],
+        internal_assets=offer.tier2.internal_assets,
+        tier2_total_eur=pricing.offer_total(
+            [
+                tier1_total,
+                *(s.value_eur for s in offer.tier2.slots),
+                *(a.price_eur for a in offer.tier2.internal_assets),
+            ]
+        ),
+    )
+
+
+def get_shared_offer(conn: sqlite3.Connection, token: str) -> SharedOffer | None:
+    """The client view of the offer with this share token, in any organization; None for an
+    unknown or empty token. Archived offers stay shared: the client may still hold the link."""
+    if not token:
+        return None
+    row = conn.execute(
+        "SELECT o.*, g.name AS org_name FROM offers o JOIN organizations g ON g.id = o.org_id"
+        " WHERE o.share_token = ?",
+        (token,),
+    ).fetchone()
+    if row is None:
+        return None
+    return shared_offer(_offer(row), row["org_name"])
+
+
 def _add_event(
     conn: sqlite3.Connection, offer_id: int, now: datetime, kind: OfferEventKind, detail: str
 ) -> None:
@@ -370,9 +466,9 @@ def _add_event(
 
 def _set_archived(
     conn: sqlite3.Connection, org_id: int, offer: Offer, archived: bool, now: datetime
-) -> bool:
-    """Archives or restores every offer of the organization with the offer's brief. True when
-    a row changed."""
+) -> list[int]:
+    """Archives or restores every offer of the organization with the offer's brief. Returns
+    the ids that changed."""
     key = brief_key(offer)
     state = "IS NULL" if archived else "IS NOT NULL"
     rows = conn.execute(
@@ -383,7 +479,7 @@ def _set_archived(
     conn.executemany(
         "UPDATE offers SET archived_at = ? WHERE id = ?", [(value, offer_id) for offer_id in ids]
     )
-    return bool(ids)
+    return ids
 
 
 def update_offer(
@@ -415,14 +511,16 @@ def update_offer(
                 conn, offer_id, now, "status", f"Status set to {_STATUS_NAMES[patch.status]}"
             )
             changed = True
-        if (
-            patch.archived is not None
-            and (offer.archived_at is not None) != patch.archived
-            and _set_archived(conn, org_id, offer, patch.archived, now)
-        ):
+        if patch.archived is not None and (offer.archived_at is not None) != patch.archived:
+            moved = _set_archived(conn, org_id, offer, patch.archived, now)
             kind: OfferEventKind = "archived" if patch.archived else "restored"
-            _add_event(conn, offer_id, now, kind, "Archived" if patch.archived else "Restored")
-            changed = True
+            if patch.archived:
+                moved = [offer_id] if moved else []
+            # Every restored sibling gets the event too: the Vault's guard for a restored Won
+            # deal reads it from the deal's own timeline.
+            for moved_id in moved:
+                _add_event(conn, moved_id, now, kind, "Archived" if patch.archived else "Restored")
+            changed = changed or bool(moved)
         if changed:
             conn.execute(
                 "UPDATE offers SET updated_at = ? WHERE id = ?", (now.isoformat(), offer_id)

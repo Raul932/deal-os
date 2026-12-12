@@ -244,7 +244,7 @@
       "id": 1,
       "key": "owned-event-beach-please",
       "kind": "owned_event",
-      "name": "Beach, Please!",
+      "name": "Beach, Please! (mock)",
       "description": "Stage branding and sampling at the group's own summer festival",
       "price_eur": 25000,
       "partners": [
@@ -284,7 +284,7 @@
       "id": 3,
       "key": "asset-3",
       "kind": "music_sync",
-      "name": "Slabiciuni",
+      "name": "Slabiciuni (mock)",
       "description": "Sync of the track, played on screen at a party or in a car",
       "price_eur": 8000,
       "partners": [],
@@ -292,7 +292,7 @@
       "creator_id": 41,
       "artist": "DJ Project",
       "views": 99985842,
-      "url": "https://www.youtube.com/watch?v=example",
+      "url": "https://example.com/mock/watch/1",
       "theme": "A love that leaves you weak, told over a summer dance beat.",
       "categories": [
         "soft_drinks",
