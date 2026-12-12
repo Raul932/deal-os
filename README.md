@@ -15,6 +15,15 @@ powershell -ExecutionPolicy Bypass -File setup.ps1 -Lane backend -Name <you>   #
 pnpm dev
 ```
 
+Then, in a second terminal, create the database and the demo organization:
+
+```powershell
+cd backend; uv run python -m scripts.seed_org
+```
+
+This creates `data/deal_os.db` and the demo organization, and prints the ID to send as
+`X-Org-Id`. It is safe to run again.
+
 - Backend: http://localhost:8000/health
 - Frontend: http://localhost:3000
 

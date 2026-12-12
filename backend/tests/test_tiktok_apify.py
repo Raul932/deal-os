@@ -1,0 +1,154 @@
+import json
+import shutil
+from pathlib import Path
+from typing import Any, cast
+
+import httpx2
+import pytest
+
+from app.services import cache
+from app.services.cache import JsonValue
+from app.services.tiktok_apify import ApifyError, import_path, latest_posts, parse_items
+
+FIXTURE = Path(__file__).parent / "fixtures" / "tiktok" / "profile.json"
+
+
+def _items() -> list[JsonValue]:
+    return cast(list[JsonValue], json.loads(FIXTURE.read_text(encoding="utf-8")))
+
+
+def _raw() -> list[dict[str, Any]]:
+    return cast(list[dict[str, Any]], json.loads(FIXTURE.read_text(encoding="utf-8")))
+
+
+@pytest.fixture(autouse=True)
+def data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("DEMO_MODE", raising=False)
+    cache.reset_stats()
+
+
+def test_parse_keeps_newest_ten() -> None:
+    posts = parse_items(_items())
+    assert len(posts) == 10
+    dates = [p.posted_at or "" for p in posts]
+    assert dates == sorted(dates, reverse=True)
+    pinned = {item["id"] for item in _raw() if item["isPinned"]}
+    assert pinned.isdisjoint({p.external_id for p in posts})
+
+
+def test_parse_maps_fields() -> None:
+    raw = _raw()[2]
+    post = parse_items(_items())[0]
+    assert post.platform == "tiktok"
+    assert post.external_id == raw["id"]
+    assert post.url == raw["webVideoUrl"]
+    assert post.caption == raw["text"]
+    assert post.hashtags == ["tag1", "tag2"]
+    assert post.views == raw["playCount"]
+    assert post.comments_count == raw["commentCount"]
+    assert post.posted_at == raw["createTimeISO"]
+    assert post.cover_image_url == raw["videoMeta"]["coverUrl"]
+    assert post.title is None
+
+
+def test_is_sponsored() -> None:
+    by_id = {p.external_id: p for p in parse_items(_items())}
+    raw = _raw()
+    assert by_id[raw[5]["id"]].is_sponsored is True
+    assert "isSponsored" not in raw[9]
+    assert by_id[raw[9]["id"]].is_sponsored is False
+
+
+def test_missing_play_count() -> None:
+    raw = _raw()[8]
+    assert "playCount" not in raw
+    post = next(p for p in parse_items(_items()) if p.external_id == raw["id"])
+    assert post.views is None
+
+
+def test_unicode_caption() -> None:
+    assert parse_items(_items())[0].caption == "Mulțumesc pentru tot ș 🔥 #tag1 #tag2"
+
+
+def test_skips_malformed() -> None:
+    items: list[JsonValue] = ["junk", 3, {"text": "no id"}, *_items()[2:4]]
+    assert len(parse_items(items)) == 2
+
+
+def _failing_client() -> httpx2.Client:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        raise AssertionError("no network call expected")
+
+    return httpx2.Client(transport=httpx2.MockTransport(handler))
+
+
+def test_import_file_wins() -> None:
+    path = import_path("@Selly")
+    assert path.name == "selly.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(FIXTURE, path)
+    assert len(latest_posts("@Selly", token=None, http=_failing_client())) == 10
+
+
+def test_actor_call_cached(tmp_path: Path) -> None:
+    requests: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        return httpx2.Response(201, json=_items())
+
+    http = httpx2.Client(transport=httpx2.MockTransport(handler))
+    assert len(latest_posts("@Selly", token="TOKEN", http=http)) == 10
+    assert len(requests) == 1
+    assert requests[0].method == "POST"
+    body = json.loads(requests[0].content)
+    assert body["profiles"] == ["selly"]
+    assert body["resultsPerPage"] == 13
+    assert len(latest_posts("@Selly", token="TOKEN", http=http)) == 10
+    assert len(requests) == 1
+    for path in (tmp_path / "cache").rglob("*.json"):
+        assert "TOKEN" not in path.read_text(encoding="utf-8")
+
+
+def test_no_token_raises() -> None:
+    with pytest.raises(ApifyError, match="APIFY_TOKEN is not set"):
+        latest_posts("selly", token=None, http=_failing_client())
+
+
+def test_actor_error_hides_token() -> None:
+    http = httpx2.Client(transport=httpx2.MockTransport(lambda _: httpx2.Response(402)))
+    with pytest.raises(ApifyError) as info:
+        latest_posts("selly", token="TOKEN", http=http)
+    assert "TOKEN" not in str(info.value)
+    assert "402" in str(info.value)
+
+
+@pytest.mark.parametrize("body", [[], {"error": "private"}, [{"error": "x"}]])
+def test_empty_or_error_response_not_cached(tmp_path: Path, body: JsonValue) -> None:
+    http = httpx2.Client(transport=httpx2.MockTransport(lambda _: httpx2.Response(201, json=body)))
+    with pytest.raises(ApifyError, match="no posts"):
+        latest_posts("selly", token="TOKEN", http=http)
+    assert not list((tmp_path / "cache").rglob("*.json"))
+
+
+def test_non_json_body_raises_apify_error() -> None:
+    http = httpx2.Client(
+        transport=httpx2.MockTransport(lambda _: httpx2.Response(200, text="<html>"))
+    )
+    with pytest.raises(ApifyError, match="not JSON"):
+        latest_posts("selly", token="TOKEN", http=http)
+
+
+def test_token_is_sent_in_header_not_url() -> None:
+    requests: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        return httpx2.Response(201, json=_items())
+
+    latest_posts(
+        "selly", token="TOKEN", http=httpx2.Client(transport=httpx2.MockTransport(handler))
+    )
+    assert "TOKEN" not in str(requests[0].url)
+    assert requests[0].headers["Authorization"] == "Bearer TOKEN"

@@ -1,0 +1,8 @@
+{
+  "created": 3,
+  "updated": 1,
+  "skipped": 1,
+  "errors": [
+    "row 5: missing name"
+  ]
+}

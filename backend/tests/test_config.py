@@ -1,0 +1,60 @@
+from pathlib import Path
+from typing import Any, cast
+
+import pytest
+import yaml
+
+from app.config import PRICING_PATH, data_dir, db_path, load_pricing
+
+
+def test_pricing_yaml_has_the_seven_keys() -> None:
+    raw = cast(dict[str, Any], yaml.safe_load(PRICING_PATH.read_text(encoding="utf-8")))
+    assert set(raw) == {
+        "creator_cpm_eur",
+        "slot_base_eur",
+        "integration_multiplier",
+        "cast_reach_factor",
+        "tier2_budget_multiplier",
+        "campaign_gap_days",
+        "campaign_min_creators",
+    }
+
+
+def test_load_pricing_values() -> None:
+    p = load_pricing()
+    assert p.creator_cpm_eur.default == 10
+    assert p.creator_cpm_eur.by_tier == {"micro": 8, "mid": 10, "top": 14}
+    assert p.slot_base_eur == {"film": 6000, "youtube_show": 2500, "music_video": 3000}
+    assert p.integration_multiplier == {"subtle": 1.0, "prop": 2.0, "hero": 4.0}
+    assert (p.cast_reach_factor.per_million_median_views, p.cast_reach_factor.max) == (0.25, 2.0)
+    assert (p.tier2_budget_multiplier, p.campaign_gap_days, p.campaign_min_creators) == (
+        2.2,
+        21,
+        2,
+    )
+
+
+def test_data_dir_follows_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "d"))
+    assert data_dir() == tmp_path / "d"
+    assert data_dir().is_dir()
+    assert db_path() == tmp_path / "d" / "deal_os.db"
+
+
+def test_shared_root_ignores_git_dir_without_checkout(monkeypatch: pytest.MonkeyPatch) -> None:
+    import subprocess
+
+    from app import config
+
+    class Done:
+        stdout = "/nowhere/bare.git\n"
+
+    def fake_run(*_args: object, **_kwargs: object) -> Done:
+        return Done()
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    config.shared_root.cache_clear()
+    try:
+        assert config.shared_root() == config.REPO_ROOT
+    finally:
+        config.shared_root.cache_clear()

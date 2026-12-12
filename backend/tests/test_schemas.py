@@ -1,0 +1,113 @@
+import pytest
+from pydantic import BaseModel, ValidationError
+
+from app.models.schemas import (
+    AnalyzeUrlEvent,
+    AudienceEstimate,
+    AudioMention,
+    CampaignSummary,
+    CompetitorExpansion,
+    InVoiceConcept,
+    ParsedBrief,
+    PitchEmail,
+    RunEvent,
+    Scene,
+    SceneOpportunity,
+    SceneRewrite,
+    SponsorCreate,
+    SponsorUpdate,
+    VisualDetection,
+)
+
+LLM_KEY_FIELDS: dict[type[BaseModel], set[str]] = {  # the implementation plan's Schemas table
+    ParsedBrief: {
+        "brand",
+        "category",
+        "budget_eur",
+        "target_age_bands",
+        "target_countries",
+        "objectives",
+        "mandatory_messages",
+        "exclusions",
+        "timeline",
+    },
+    CompetitorExpansion: {
+        "category",
+        "competitors",
+        "adjacent_categories",
+        "cooldown_days",
+        "name_variants",
+    },
+    AudioMention: {"brand", "is_sponsored", "quote", "timestamp_sec", "confidence"},
+    VisualDetection: {"brand", "tile_index", "kind", "description", "confidence"},
+    AudienceEstimate: {
+        "age_band_shares",
+        "confidence",
+        "country_shares",
+        "language_mix",
+        "sentiment",
+    },
+    Scene: {"scene_number", "heading", "text"},
+    SceneOpportunity: {
+        "scene_number",
+        "source_lines",
+        "category",
+        "integration_level",
+        "character",
+        "fit_score",
+        "fit_reason",
+        "safety_flag",
+        "safety_reason",
+    },
+    SceneRewrite: {"original_lines", "subtle_lines", "hero_lines"},
+    InVoiceConcept: {"title", "hook", "format", "beats", "quoted_snippet_id"},
+    CampaignSummary: {"angle", "key_messages"},
+    PitchEmail: {"subject", "body", "evidence_bullets"},
+}
+
+
+@pytest.mark.parametrize(("model", "fields"), LLM_KEY_FIELDS.items())
+def test_llm_schema_fields_match_the_plan(model: type[BaseModel], fields: set[str]) -> None:
+    assert set(model.model_fields) == fields
+
+
+def test_run_event_fields() -> None:
+    assert set(RunEvent.model_fields) == {"step", "status", "detail", "result_id"}
+    assert set(AnalyzeUrlEvent.model_fields) == {
+        "step",
+        "status",
+        "detail",
+        "result_id",
+        "result",
+    }
+    assert issubclass(AnalyzeUrlEvent, RunEvent)
+
+
+@pytest.mark.parametrize("score", [0, 11])
+def test_fit_score_is_one_to_ten(score: int) -> None:
+    with pytest.raises(ValidationError):
+        SceneOpportunity(
+            scene_number=1,
+            source_lines=[],
+            category="coffee",
+            integration_level="prop",
+            character=None,
+            fit_score=score,
+            fit_reason="",
+            safety_flag=False,
+            safety_reason=None,
+        )
+
+
+def test_sponsor_update_can_be_empty() -> None:
+    assert SponsorUpdate().model_dump(exclude_none=True) == {}
+
+
+def test_sponsor_create_defaults() -> None:
+    s = SponsorCreate(brand="X", category="coffee")
+    assert (s.cooldown_days, s.budget_tier, s.is_ecosystem_partner, s.competitors) == (
+        60,
+        "mid",
+        False,
+        [],
+    )

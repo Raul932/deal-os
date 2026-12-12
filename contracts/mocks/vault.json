@@ -1,0 +1,139 @@
+[
+  {
+    "id": 7,
+    "production_id": 1,
+    "production_title": "Weekend la mare",
+    "production_type": "film",
+    "scene_number": 6,
+    "scene_heading": "EXT. PLAJĂ — NOAPTE",
+    "category": "soft_drinks",
+    "integration_level": "prop",
+    "character": "ANDA",
+    "fit_score": 9,
+    "fit_reason": "The scene already shows soft drinks on screen",
+    "safety_flag": false,
+    "safety_reason": null,
+    "value_eur": 15000,
+    "status": "published",
+    "is_internal": false,
+    "internal_kind": null,
+    "source_lines": [
+      "Petrecere pe plajă: băuturi răcoritoare."
+    ],
+    "suggested_brands": [
+      {
+        "brand": "Coca-Cola",
+        "reason": "Anda Ionescu (mock) already promotes Coca-Cola",
+        "is_affinity": true
+      }
+    ],
+    "blocked_brands": [
+      {
+        "brand": "Pepsi",
+        "reason": "Anda Ionescu (mock) plays ANDA and posted a paid Coca-Cola ad on 2026-11-02; cooldown until 2027-01-01",
+        "exposure": {
+          "id": 1,
+          "creator_id": 1,
+          "creator_name": "Anda Ionescu (mock)",
+          "content_item_id": 101,
+          "brand": "Coca-Cola",
+          "category": "soft_drinks",
+          "exposure_type": "paid_ad",
+          "platform": "instagram",
+          "post_url": "https://example.com/mock/instagram/post/1",
+          "external_id": "mock-1",
+          "posted_at": "2026-11-02T18:00:00Z",
+          "timestamp_sec": null,
+          "evidence_url": "https://example.com/mock/instagram/post/1",
+          "evidence_frame_url": "https://placehold.co/640x360?text=Coca-Cola+frame",
+          "matched_text": "#ad @cocacola",
+          "confidence": 0.97
+        }
+      }
+    ],
+    "rewrite": {
+      "original_lines": [
+        "ANDA ia o doză din frigider."
+      ],
+      "subtle_lines": [
+        "ANDA ia o doză rece din frigiderul portabil."
+      ],
+      "hero_lines": [
+        "ANDA ridică doza spre cameră: «Zero zahăr, gust maxim.»"
+      ]
+    },
+    "previews": [
+      {
+        "slot_id": 7,
+        "brand": "Pepsi",
+        "variant": "hero",
+        "image_url": "https://placehold.co/1024x576?text=Pepsi+hero+preview"
+      }
+    ],
+    "available_from": "2027-01-02",
+    "available_to": null,
+    "offer_ids": [
+      1
+    ]
+  },
+  {
+    "id": 11,
+    "production_id": 2,
+    "production_title": "Selly Show S2",
+    "production_type": "youtube_show",
+    "scene_number": 2,
+    "scene_heading": "INT. STUDIO — ZI",
+    "category": "coffee",
+    "integration_level": "prop",
+    "character": "HOST",
+    "fit_score": 8,
+    "fit_reason": "The scene already shows coffee on screen",
+    "safety_flag": false,
+    "safety_reason": null,
+    "value_eur": 15000,
+    "status": "published",
+    "is_internal": false,
+    "internal_kind": null,
+    "source_lines": [
+      "Gazda servește cafea invitaților."
+    ],
+    "suggested_brands": [],
+    "blocked_brands": [],
+    "rewrite": null,
+    "previews": [],
+    "available_from": null,
+    "available_to": null,
+    "offer_ids": []
+  },
+  {
+    "id": 12,
+    "production_id": 2,
+    "production_title": "Selly Show S2",
+    "production_type": "youtube_show",
+    "scene_number": 4,
+    "scene_heading": "INT. STUDIO — ZI",
+    "category": "telecom",
+    "integration_level": "hero",
+    "character": "HOST",
+    "fit_score": 7,
+    "fit_reason": "The scene already shows telecom on screen",
+    "safety_flag": false,
+    "safety_reason": null,
+    "value_eur": 30000,
+    "status": "reserved",
+    "is_internal": false,
+    "internal_kind": null,
+    "source_lines": [
+      "Provocare live cu telefonul."
+    ],
+    "suggested_brands": [],
+    "blocked_brands": [],
+    "rewrite": null,
+    "previews": [],
+    "available_from": null,
+    "available_to": null,
+    "offer_ids": [
+      2
+    ]
+  }
+]

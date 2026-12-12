@@ -1,0 +1,227 @@
+"""SQLite schema and connection. Every row belongs to one organization, directly or
+through its creator or production (plan: Organizations and setup)."""
+
+import sqlite3
+from pathlib import Path
+
+from app.config import db_path
+
+TABLES: tuple[str, ...] = (
+    "organizations",
+    "entities",
+    "creators",
+    "platform_connections",
+    "content_items",
+    "brand_exposures",
+    "sponsor_catalog",
+    "productions",
+    "placement_slots",
+    "campaigns",
+    "offers",
+)
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS organizations (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    slug TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS entities (
+    id INTEGER PRIMARY KEY,
+    org_id INTEGER NOT NULL REFERENCES organizations(id),
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    UNIQUE (org_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS creators (
+    id INTEGER PRIMARY KEY,
+    org_id INTEGER NOT NULL REFERENCES organizations(id),
+    entity_id INTEGER REFERENCES entities(id),
+    name TEXT NOT NULL,
+    is_roster INTEGER NOT NULL DEFAULT 1,
+    youtube_channel_id TEXT,
+    youtube_handle TEXT,
+    tiktok_handle TEXT,
+    instagram_handle TEXT,
+    avatar_url TEXT,
+    notes TEXT,
+    median_views_10 INTEGER,
+    comments_to_views REAL,
+    default_cpm_eur REAL,
+    audience_age_json TEXT,
+    diaspora_json TEXT,
+    audience_source TEXT,
+    verified_audience_json TEXT,
+    tone_summary TEXT,
+    index_status TEXT NOT NULL DEFAULT 'pending',
+    index_error TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE (org_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS platform_connections (
+    id INTEGER PRIMARY KEY,
+    creator_id INTEGER NOT NULL REFERENCES creators(id),
+    platform TEXT NOT NULL,
+    connected_by TEXT,
+    token_ref TEXT,
+    scopes TEXT,
+    connected_at TEXT,
+    last_sync TEXT,
+    revoked INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS content_items (
+    id INTEGER PRIMARY KEY,
+    creator_id INTEGER NOT NULL REFERENCES creators(id),
+    platform TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    url TEXT NOT NULL,
+    title TEXT,
+    caption TEXT,
+    posted_at TEXT,
+    views INTEGER,
+    comments_count INTEGER,
+    transcript_summary TEXT,
+    contact_sheet_path TEXT,
+    cover_image_url TEXT,
+    is_sponsored INTEGER NOT NULL DEFAULT 0,
+    hashtags_json TEXT NOT NULL DEFAULT '[]',
+    UNIQUE (creator_id, platform, external_id)
+);
+
+CREATE TABLE IF NOT EXISTS brand_exposures (
+    id INTEGER PRIMARY KEY,
+    creator_id INTEGER NOT NULL REFERENCES creators(id),
+    content_item_id INTEGER REFERENCES content_items(id),
+    brand TEXT NOT NULL,
+    category TEXT NOT NULL,
+    exposure_type TEXT NOT NULL,
+    severity TEXT,
+    timestamp_sec INTEGER,
+    evidence_url TEXT,
+    evidence_frame_path TEXT,
+    matched_text TEXT,
+    confidence REAL,
+    posted_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sponsor_catalog (
+    id INTEGER PRIMARY KEY,
+    org_id INTEGER NOT NULL REFERENCES organizations(id),
+    brand TEXT NOT NULL,
+    category TEXT NOT NULL,
+    competitors_json TEXT NOT NULL DEFAULT '[]',
+    adjacent_categories_json TEXT NOT NULL DEFAULT '[]',
+    cooldown_days INTEGER NOT NULL DEFAULT 60,
+    budget_tier TEXT NOT NULL DEFAULT 'mid',
+    age_restriction TEXT,
+    is_ecosystem_partner INTEGER NOT NULL DEFAULT 0,
+    name_variants_json TEXT NOT NULL DEFAULT '[]',
+    target_audience TEXT,
+    notes TEXT,
+    UNIQUE (org_id, brand)
+);
+
+CREATE TABLE IF NOT EXISTS productions (
+    id INTEGER PRIMARY KEY,
+    org_id INTEGER NOT NULL REFERENCES organizations(id),
+    entity_id INTEGER REFERENCES entities(id),
+    title TEXT NOT NULL,
+    type TEXT NOT NULL,
+    budget_eur REAL NOT NULL,
+    cast_json TEXT NOT NULL DEFAULT '[]',
+    raw_text TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS placement_slots (
+    id INTEGER PRIMARY KEY,
+    production_id INTEGER NOT NULL REFERENCES productions(id),
+    scene_number INTEGER NOT NULL,
+    scene_heading TEXT NOT NULL,
+    category TEXT NOT NULL,
+    integration_level TEXT,
+    character TEXT,
+    fit_score INTEGER,
+    fit_reason TEXT,
+    safety_flag INTEGER NOT NULL DEFAULT 0,
+    safety_reason TEXT,
+    value_eur REAL NOT NULL,
+    source_lines_json TEXT NOT NULL DEFAULT '[]',
+    suggested_brands_json TEXT NOT NULL DEFAULT '[]',
+    blocked_brands_json TEXT NOT NULL DEFAULT '[]',
+    rewrites_json TEXT,
+    preview_paths_json TEXT NOT NULL DEFAULT '[]',
+    is_internal INTEGER NOT NULL DEFAULT 0,
+    internal_kind TEXT,
+    status TEXT NOT NULL DEFAULT 'draft',
+    available_from TEXT,
+    available_to TEXT,
+    offer_ids_json TEXT NOT NULL DEFAULT '[]'
+);
+
+CREATE TABLE IF NOT EXISTS campaigns (
+    id INTEGER PRIMARY KEY,
+    org_id INTEGER NOT NULL REFERENCES organizations(id),
+    brand TEXT NOT NULL,
+    category TEXT,
+    creator_ids_json TEXT NOT NULL DEFAULT '[]',
+    first_seen TEXT,
+    last_seen TEXT,
+    total_views INTEGER,
+    est_spend_eur REAL,
+    angle_summary TEXT,
+    key_messages_json TEXT NOT NULL DEFAULT '[]'
+);
+
+CREATE TABLE IF NOT EXISTS offers (
+    id INTEGER PRIMARY KEY,
+    org_id INTEGER NOT NULL REFERENCES organizations(id),
+    source TEXT NOT NULL,
+    brand TEXT NOT NULL,
+    category TEXT NOT NULL,
+    competitors_json TEXT NOT NULL DEFAULT '[]',
+    cooldown_days INTEGER NOT NULL DEFAULT 60,
+    excluded_json TEXT NOT NULL DEFAULT '[]',
+    source_campaign_id INTEGER REFERENCES campaigns(id),
+    parsed_brief_json TEXT,
+    tier1_json TEXT,
+    tier2_json TEXT,
+    total_eur REAL,
+    share_token TEXT UNIQUE,
+    created_at TEXT NOT NULL
+);
+"""
+
+
+def connect(path: Path | None = None) -> sqlite3.Connection:
+    """Open the database. `check_same_thread=False`: FastAPI may open a connection in one
+    worker thread and use it in another within the same request."""
+    conn = sqlite3.connect(path or db_path(), check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    return conn
+
+
+# Columns added after the first release. `CREATE TABLE IF NOT EXISTS` skips an existing
+# table, so a database made earlier gets them through `ALTER TABLE` instead.
+ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
+    ("content_items", "hashtags_json", "TEXT NOT NULL DEFAULT '[]'"),
+)
+
+
+def _ensure_columns(conn: sqlite3.Connection) -> None:
+    for table, column, ddl in ADDED_COLUMNS:
+        existing = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+        if existing and column not in existing:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+
+
+def create_tables(conn: sqlite3.Connection) -> None:
+    conn.executescript(SCHEMA)
+    _ensure_columns(conn)
+    conn.commit()

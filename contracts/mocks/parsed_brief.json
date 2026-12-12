@@ -1,0 +1,22 @@
+{
+  "brand": "Pepsi",
+  "category": "soft_drinks",
+  "budget_eur": 40000,
+  "target_age_bands": [
+    "16-24"
+  ],
+  "target_countries": [
+    "Romania"
+  ],
+  "objectives": [
+    "Launch Pepsi Max Zero for summer 2027",
+    "Reach Gen Z on YouTube and TikTok"
+  ],
+  "mandatory_messages": [
+    "Pepsi Max: gust maxim, zero zahăr"
+  ],
+  "exclusions": [
+    "Creators with a paid soft-drink deal in the last 60 days"
+  ],
+  "timeline": "January–February 2027"
+}

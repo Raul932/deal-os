@@ -1,0 +1,90 @@
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from app.config import REPO_ROOT, shared_root
+from app.services import cache
+from app.services.cache import CacheMissError, JsonValue, cached, request_key
+
+
+@pytest.fixture(autouse=True)
+def cache_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("DEMO_MODE", raising=False)
+    cache.reset_stats()
+    return tmp_path
+
+
+class Counter:
+    def __init__(self, value: JsonValue) -> None:
+        self.calls = 0
+        self.value = value
+
+    def __call__(self) -> JsonValue:
+        self.calls += 1
+        return self.value
+
+
+def test_same_request_same_key() -> None:
+    assert request_key("yt", {"a": 1, "b": [2]}) == request_key("yt", {"b": [2], "a": 1})
+    assert request_key("yt", {"a": 1}) != request_key("tt", {"a": 1})
+    assert request_key("yt", {"a": 1}) != request_key("yt", {"a": 2})
+    assert len(request_key("yt", {})) == 64
+
+
+def test_second_call_is_a_hit() -> None:
+    fetch = Counter({"x": 1})
+    first = cached("yt", {"q": 1}, fetch)
+    second = cached("yt", {"q": 1}, fetch)
+    assert fetch.calls == 1
+    assert first == second == {"x": 1}
+    assert (cache.stats.hits, cache.stats.misses) == (1, 1)
+
+
+def test_file_location(cache_dir: Path) -> None:
+    cached("yt", {"q": 1}, Counter([1]))
+    assert (cache_dir / "cache" / "yt" / f"{request_key('yt', {'q': 1})}.json").is_file()
+
+
+def test_unicode_round_trip(cache_dir: Path) -> None:
+    value: JsonValue = {"t": "Mulțumesc ș 🔥"}
+    cached("yt", {"q": 1}, Counter(value))
+    assert cached("yt", {"q": 1}, Counter(None)) == value
+    text = (cache_dir / "cache" / "yt" / f"{request_key('yt', {'q': 1})}.json").read_text(
+        encoding="utf-8"
+    )
+    assert "ț" in text and "\\u021b" not in text
+
+
+def test_refresh_refetches() -> None:
+    cached("yt", {"q": 1}, Counter("old"))
+    fetch = Counter("new")
+    assert cached("yt", {"q": 1}, fetch, refresh=True) == "new"
+    assert fetch.calls == 1
+    assert cached("yt", {"q": 1}, Counter("unused")) == "new"
+
+
+def test_demo_mode_miss_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    cached("yt", {"q": 1}, Counter("hit"))
+    monkeypatch.setenv("DEMO_MODE", "1")
+    fetch = Counter("x")
+    with pytest.raises(CacheMissError):
+        cached("yt", {"q": 2}, fetch)
+    assert fetch.calls == 0
+    assert cached("yt", {"q": 1}, fetch) == "hit"
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_shared_root_is_main_checkout() -> None:
+    common = subprocess.run(
+        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    assert shared_root() == Path(common).parent
+    if Path(common).parent.resolve() == REPO_ROOT.resolve():
+        assert shared_root().resolve() == REPO_ROOT.resolve()

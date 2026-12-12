@@ -1,0 +1,129 @@
+"""Ingest one creator end to end: last 10 YouTube videos and last 10 TikTok posts into
+`content_items`, then the creator metrics. Sets `index_status` along the way, so the
+on-demand indexing of a new creator (#52) reuses it. `scripts/ingest.py` is a CLI over it."""
+
+import sqlite3
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+import httpx2
+
+from app.services.content import IngestedPost, refresh_creator_metrics, upsert_content_items
+from app.services.tiktok_apify import latest_posts
+from app.services.youtube import YouTubeClient
+
+
+class IngestError(RuntimeError):
+    """A creator cannot be ingested as configured (a missing key, an unknown handle)."""
+
+
+@dataclass
+class IngestReport:
+    creator: str
+    youtube: int
+    tiktok: int
+    median_views_10: int | None
+    comments_to_views: float | None
+    error: str | None
+
+
+def select_creators(
+    conn: sqlite3.Connection,
+    org_id: int,
+    names: Sequence[str],
+    *,
+    roster: bool = False,
+    watchlist: bool = False,
+) -> list[sqlite3.Row]:
+    """The named creators (case-insensitive), then the roster and/or the watchlist, each once."""
+    rows: list[sqlite3.Row] = []
+    for name in names:
+        row = conn.execute(
+            "SELECT * FROM creators WHERE org_id = ? AND lower(name) = lower(?)", (org_id, name)
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"unknown creator: {name}")
+        rows.append(row)
+    for flag, is_roster in ((roster, 1), (watchlist, 0)):
+        if flag:
+            rows += conn.execute(
+                "SELECT * FROM creators WHERE org_id = ? AND is_roster = ? ORDER BY id",
+                (org_id, is_roster),
+            ).fetchall()
+    seen: set[int] = set()
+    unique: list[sqlite3.Row] = []
+    for row in rows:
+        if row["id"] not in seen:
+            seen.add(row["id"])
+            unique.append(row)
+    return unique
+
+
+def _set_status(
+    conn: sqlite3.Connection, creator_id: int, status: str, error: str | None = None
+) -> None:
+    conn.execute(
+        "UPDATE creators SET index_status = ?, index_error = ? WHERE id = ?",
+        (status, error, creator_id),
+    )
+    conn.commit()
+
+
+def _youtube_posts(
+    conn: sqlite3.Connection, creator: sqlite3.Row, youtube: YouTubeClient | None
+) -> list[IngestedPost]:
+    channel_id: str | None = creator["youtube_channel_id"]
+    handle: str | None = creator["youtube_handle"]
+    if not channel_id and not handle:
+        return []
+    if youtube is None:
+        raise IngestError("YOUTUBE_API_KEY is not set")
+    if not channel_id:
+        assert handle is not None
+        channel_id = youtube.resolve_channel_id(handle)
+        if channel_id is None:
+            raise IngestError(f"no YouTube channel has the handle {handle}")
+        conn.execute(
+            "UPDATE creators SET youtube_channel_id = ? WHERE id = ?", (channel_id, creator["id"])
+        )
+        conn.commit()
+    return youtube.latest_videos(channel_id)
+
+
+def ingest_creator(
+    conn: sqlite3.Connection,
+    creator: sqlite3.Row,
+    youtube: YouTubeClient | None,
+    tiktok_token: str | None,
+    *,
+    refresh: bool = False,
+    http: httpx2.Client | None = None,
+) -> IngestReport:
+    """Fetches and stores both platforms. A platform with no handle is skipped. Any failure
+    marks this creator `failed` with the reason and is returned, never raised."""
+    creator_id: int = creator["id"]
+    report = IngestReport(creator["name"], 0, 0, None, None, None)
+    _set_status(conn, creator_id, "indexing")
+    errors: list[str] = []
+    try:
+        videos = _youtube_posts(conn, creator, youtube)
+        report.youtube = upsert_content_items(conn, creator_id, videos)
+    except Exception as error:  # noqa: BLE001 - one creator's failure never stops the others
+        errors.append(str(error) or type(error).__name__)
+    try:
+        handle: str | None = creator["tiktok_handle"]
+        if handle:
+            posts = latest_posts(handle, tiktok_token, http, refresh=refresh)
+            report.tiktok = upsert_content_items(conn, creator_id, posts)
+    except Exception as error:  # noqa: BLE001
+        errors.append(str(error) or type(error).__name__)
+    try:
+        report.median_views_10, report.comments_to_views = refresh_creator_metrics(conn, creator_id)
+    except Exception as error:  # noqa: BLE001
+        errors.append(str(error) or type(error).__name__)
+    if errors:
+        report.error = errors[0]
+        _set_status(conn, creator_id, "failed", report.error)
+        return report
+    _set_status(conn, creator_id, "ready")
+    return report

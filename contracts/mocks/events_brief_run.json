@@ -1,0 +1,122 @@
+[
+  {
+    "step": "parse_brief",
+    "status": "running",
+    "detail": "Running parse brief",
+    "result_id": null
+  },
+  {
+    "step": "parse_brief",
+    "status": "done",
+    "detail": "Finished parse brief",
+    "result_id": null
+  },
+  {
+    "step": "expand_competitors",
+    "status": "running",
+    "detail": "Running expand competitors",
+    "result_id": null
+  },
+  {
+    "step": "expand_competitors",
+    "status": "done",
+    "detail": "Finished expand competitors",
+    "result_id": null
+  },
+  {
+    "step": "match_creators",
+    "status": "running",
+    "detail": "Running match creators",
+    "result_id": null
+  },
+  {
+    "step": "match_creators",
+    "status": "done",
+    "detail": "Finished match creators",
+    "result_id": null
+  },
+  {
+    "step": "audit_exposures",
+    "status": "running",
+    "detail": "Running audit exposures",
+    "result_id": null
+  },
+  {
+    "step": "audit_exposures",
+    "status": "done",
+    "detail": "Finished audit exposures",
+    "result_id": null
+  },
+  {
+    "step": "query_vault",
+    "status": "running",
+    "detail": "Running query vault",
+    "result_id": null
+  },
+  {
+    "step": "query_vault",
+    "status": "done",
+    "detail": "Finished query vault",
+    "result_id": null
+  },
+  {
+    "step": "select_tiers",
+    "status": "running",
+    "detail": "Running select tiers",
+    "result_id": null
+  },
+  {
+    "step": "select_tiers",
+    "status": "done",
+    "detail": "Finished select tiers",
+    "result_id": null
+  },
+  {
+    "step": "generate_concepts",
+    "status": "running",
+    "detail": "Running generate concepts",
+    "result_id": null
+  },
+  {
+    "step": "generate_concepts",
+    "status": "done",
+    "detail": "Finished generate concepts",
+    "result_id": null
+  },
+  {
+    "step": "compute_pricing",
+    "status": "running",
+    "detail": "Running compute pricing",
+    "result_id": null
+  },
+  {
+    "step": "compute_pricing",
+    "status": "done",
+    "detail": "Finished compute pricing",
+    "result_id": null
+  },
+  {
+    "step": "assemble_offer",
+    "status": "running",
+    "detail": "Running assemble offer",
+    "result_id": null
+  },
+  {
+    "step": "assemble_offer",
+    "status": "done",
+    "detail": "Finished assemble offer",
+    "result_id": null
+  },
+  {
+    "step": "save_offer",
+    "status": "running",
+    "detail": "Running save offer",
+    "result_id": null
+  },
+  {
+    "step": "save_offer",
+    "status": "done",
+    "detail": "Finished save offer",
+    "result_id": 1
+  }
+]
