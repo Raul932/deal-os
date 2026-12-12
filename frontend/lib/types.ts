@@ -330,6 +330,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/own-assets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Asset
+         * @description Adds an event or a catalog track. Errors: 422 for a blank name, a price that is not
+         *     above 0 or a video that is not a YouTube video of the organization's creators; 409 for a
+         *     video that is already a track.
+         */
+        post: operations["create_asset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/own-assets/track-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Track Candidates
+         * @description YouTube videos of the organization's label artists, most viewed first, whose title
+         *     holds `q` (case and diacritics ignored). Videos that are already tracks are left out.
+         */
+        get: operations["track_candidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/own-assets/{asset_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Asset
+         * @description Deletes the asset. Saved deals that include it keep it. 404 for another organization's
+         *     asset.
+         */
+        delete: operations["delete_asset"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Asset
+         * @description Changes the fields sent. Errors: 422 for a blank name, a price that is not above 0,
+         *     partners on a track, categories on an event or an unknown category; 404 for another
+         *     organization's asset.
+         */
+        patch: operations["update_asset"];
+        trace?: never;
+    };
     "/api/pitches": {
         parameters: {
             query?: never;
@@ -2043,6 +2113,92 @@ export interface components {
             name: string;
         };
         /**
+         * OwnAsset
+         * @description One of the organization's own assets in the Vault (#138): an event it runs or a
+         *     catalog track. `artist`, `views` and `url` come from the linked video, when there is one.
+         *     `deals` are the live deals that list it in Tier 2 (never a hold: an asset is not
+         *     exclusive); `fits` the scenes it was placed in.
+         */
+        OwnAsset: {
+            /** Artist */
+            artist: string | null;
+            /** Categories */
+            categories: string[];
+            /**
+             * Categories Source
+             * @enum {string}
+             */
+            categories_source: "none" | "lyrics" | "title" | "user";
+            /** Content Item Id */
+            content_item_id: number | null;
+            /** Creator Id */
+            creator_id: number | null;
+            /** Deals */
+            deals: components["schemas"]["DealRef"][];
+            /** Description */
+            description: string;
+            /** Fits */
+            fits: components["schemas"]["SceneFit"][];
+            /** Id */
+            id: number;
+            /** Key */
+            key: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "owned_event" | "music_sync";
+            /** Name */
+            name: string;
+            /** Partners */
+            partners: string[];
+            /** Price Eur */
+            price_eur: number;
+            /** Theme */
+            theme: string | null;
+            /** Url */
+            url: string | null;
+            /** Views */
+            views: number | null;
+        };
+        /** OwnAssetCreate */
+        OwnAssetCreate: {
+            /** Content Item Id */
+            content_item_id?: number | null;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "owned_event" | "music_sync";
+            /** Name */
+            name: string;
+            /**
+             * Partners
+             * @default []
+             */
+            partners: string[];
+            /** Price Eur */
+            price_eur: number;
+        };
+        /** OwnAssetUpdate */
+        OwnAssetUpdate: {
+            /** Categories */
+            categories?: string[] | null;
+            /** Description */
+            description?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Partners */
+            partners?: string[] | null;
+            /** Price Eur */
+            price_eur?: number | null;
+        };
+        /**
          * ParsedBrief
          * @description LLM schema: a brand brief parsed from text or a PDF.
          */
@@ -2458,6 +2614,22 @@ export interface components {
             text: string;
         };
         /**
+         * SceneFit
+         * @description A script scene the production analysis placed an own asset in (an internal slot).
+         */
+        SceneFit: {
+            /** Production Id */
+            production_id: number;
+            /** Production Title */
+            production_title: string;
+            /** Reason */
+            reason: string | null;
+            /** Scene Heading */
+            scene_heading: string;
+            /** Scene Number */
+            scene_number: number;
+        };
+        /**
          * SceneRewrite
          * @description LLM schema: the scene's lines rewritten for a subtle and a hero integration.
          */
@@ -2723,6 +2895,22 @@ export interface components {
             /** Matched Text */
             matched_text: string;
         };
+        /**
+         * TrackCandidate
+         * @description A YouTube video of one of the organization's label artists that is not a track yet.
+         */
+        TrackCandidate: {
+            /** Artist */
+            artist: string;
+            /** Content Item Id */
+            content_item_id: number;
+            /** Title */
+            title: string;
+            /** Url */
+            url: string;
+            /** Views */
+            views: number;
+        };
         /** TranscriptChunk */
         TranscriptChunk: {
             /** Start Sec */
@@ -2774,6 +2962,11 @@ export interface components {
         };
         /** VaultOverview */
         VaultOverview: {
+            /**
+             * Assets
+             * @default []
+             */
+            assets: components["schemas"]["OwnAsset"][];
             /** Slots */
             slots: components["schemas"]["VaultSlot"][];
             totals: components["schemas"]["VaultTotals"];
@@ -3639,6 +3832,142 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SetupStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_asset: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OwnAssetCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnAsset"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    track_candidates: {
+        parameters: {
+            query?: {
+                q?: string;
+            };
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackCandidate"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_asset: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path: {
+                asset_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_asset: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path: {
+                asset_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OwnAssetUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnAsset"];
                 };
             };
             /** @description Validation Error */
