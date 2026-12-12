@@ -1,19 +1,15 @@
-"""Google OAuth for YouTube Analytics: the consent URL, the signed `state` and the code
-exchange. Tokens and the client secret never reach a repr, a log or an error message."""
+"""Google OAuth for YouTube Analytics: the consent URL, the code exchange, token refresh and
+revocation (the `state` lives in `oauth_state.py`). Tokens and the client secret never reach a
+repr, a log or an error message."""
 
-import base64
-import hashlib
-import hmac
-import json
 import os
-import secrets
 from dataclasses import dataclass, field
 from urllib.parse import urlencode
 
 import httpx2
 
 from app.config import load_env
-from app.services.cache import JsonValue, as_dict, as_int, as_str
+from app.services.cache import as_dict, as_int, as_str
 
 SCOPES: tuple[str, str] = (
     "https://www.googleapis.com/auth/yt-analytics.readonly",
@@ -21,12 +17,16 @@ SCOPES: tuple[str, str] = (
 )
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
-STATE_TTL_S = 600
+REVOKE_URL = "https://oauth2.googleapis.com/revoke"
 DEFAULT_REDIRECT_URI = "http://localhost:8000/api/connect/youtube/callback"
 
 
 class GoogleOAuthError(RuntimeError):
     """An OAuth request failed. The message never carries a response body."""
+
+
+class InvalidGrantError(GoogleOAuthError):
+    """Google rejected the refresh token: the artist revoked access or it expired."""
 
 
 @dataclass(frozen=True)
@@ -53,40 +53,6 @@ def oauth_config() -> OAuthConfig | None:
         return None
     redirect = os.environ.get("GOOGLE_OAUTH_REDIRECT_URI", "").strip() or DEFAULT_REDIRECT_URI
     return OAuthConfig(client_id, client_secret, redirect)
-
-
-def _b64(raw: bytes) -> str:
-    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
-
-
-def _sign(payload: str, secret: str) -> str:
-    return hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()
-
-
-def sign_state(creator_id: int, secret: str, now: float) -> str:
-    body = {"c": creator_id, "n": secrets.token_hex(8), "e": now + STATE_TTL_S}
-    payload = _b64(json.dumps(body, separators=(",", ":")).encode())
-    return f"{payload}.{_sign(payload, secret)}"
-
-
-def verify_state(state: str, secret: str, now: float) -> int | None:
-    """The creator ID the state was signed for, or None if it is forged, malformed or expired."""
-    payload, dot, signature = state.partition(".")
-    if not dot or not payload or not hmac.compare_digest(signature, _sign(payload, secret)):
-        return None
-    try:
-        raw = base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4))
-        body: JsonValue = json.loads(raw)
-    except ValueError:
-        return None
-    fields = as_dict(body)
-    creator_id = fields.get("c")
-    expires = fields.get("e")
-    if isinstance(creator_id, bool) or not isinstance(creator_id, int):
-        return None
-    if isinstance(expires, bool) or not isinstance(expires, (int, float)) or now > expires:
-        return None
-    return creator_id
 
 
 def authorize_url(cfg: OAuthConfig, state: str) -> str:
@@ -138,3 +104,52 @@ def exchange_code(cfg: OAuthConfig, code: str, http: httpx2.Client, now: float) 
 
 def has_scopes(granted: str) -> bool:
     return set(SCOPES) <= set(granted.split())
+
+
+def refresh_access_token(
+    cfg: OAuthConfig, refresh_token: str, http: httpx2.Client, now: float
+) -> TokenSet:
+    """A new access token for a stored refresh token. `InvalidGrantError` when Google says
+    the grant is gone (`invalid_grant`); other failures are a plain `GoogleOAuthError`."""
+    try:
+        response = http.post(
+            TOKEN_URL,
+            data={
+                "client_id": cfg.client_id,
+                "client_secret": cfg.client_secret,
+                "refresh_token": refresh_token,
+                "grant_type": "refresh_token",
+            },
+        )
+    except httpx2.HTTPError as error:
+        raise GoogleOAuthError(f"refresh request failed: {type(error).__name__}") from None
+    if response.status_code >= 300:
+        try:
+            reason = as_str(as_dict(response.json()).get("error"))
+        except ValueError:
+            reason = None
+        if reason == "invalid_grant":
+            raise InvalidGrantError("the refresh token was revoked or expired")
+        raise GoogleOAuthError(f"token endpoint returned {response.status_code}")
+    try:
+        body = as_dict(response.json())
+    except ValueError:
+        raise GoogleOAuthError("token response is missing fields") from None
+    access = as_str(body.get("access_token"))
+    expires_in = as_int(body.get("expires_in"))
+    if access is None or expires_in is None:
+        raise GoogleOAuthError("token response is missing fields")
+    return TokenSet(
+        access_token=access,
+        refresh_token=as_str(body.get("refresh_token")) or refresh_token,
+        expires_at=now + expires_in,
+        scope=as_str(body.get("scope")) or "",
+    )
+
+
+def revoke_token(token: str, http: httpx2.Client) -> bool:
+    """Best effort: asks Google to revoke a grant. True if Google accepted it."""
+    try:
+        return http.post(REVOKE_URL, data={"token": token}).status_code < 300
+    except httpx2.HTTPError:
+        return False

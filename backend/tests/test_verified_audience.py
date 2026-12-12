@@ -3,6 +3,7 @@ import sqlite3
 import pytest
 
 from app.models.schemas import CreatorCreate, Organization
+from app.services.audience import under18_share
 from app.services.creators import parse_audience
 from app.services.orgs import add_creator
 from app.services.verified_audience import age_band, audience_from_reports, save_verified_audience
@@ -41,14 +42,25 @@ def test_audience_from_reports_sums_bands_and_genders() -> None:
         "oauth",
     )
     assert audience is not None
-    assert audience.age_band_shares == pytest.approx(
-        {"13-17": 0.15, "18-24": 0.55, "25-34": 0.0, "35+": 0.30}
-    )
+    assert audience.age_band_shares == pytest.approx({"13-17": 0.15, "18-24": 0.55, "35+": 0.30})
     assert audience.gender_shares == pytest.approx({"female": 0.5, "male": 0.5})
     assert audience.country_shares == pytest.approx({"RO": 0.6, "DE": 0.3, "ZZ": 0.1})
     assert audience.source == "verified"
     assert audience.verified_via == "oauth"
     assert audience.language_mix == {}
+
+
+def test_a_withheld_13_17_band_is_unknown_not_zero() -> None:
+    audience = audience_from_reports(
+        [("age18-24", "female", 60.0), ("age25-34", "male", 40.0)], [], "oauth"
+    )
+    assert audience is not None
+    assert "13-17" not in audience.age_band_shares
+    assert under18_share(audience) is None
+
+
+def test_all_zero_age_rows_are_no_data() -> None:
+    assert audience_from_reports([("age18-24", "female", 0.0)], [("RO", 5)], "oauth") is None
 
 
 def test_audience_from_reports_without_age_rows_is_none() -> None:

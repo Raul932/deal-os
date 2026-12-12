@@ -74,8 +74,9 @@ export interface paths {
         };
         /**
          * Finish Youtube Connect
-         * @description Google's redirect. A bad or expired `state` → 400; otherwise back to the profile with
-         *     `?connected=youtube` or `?connect_error=denied|wrong_channel|no_data|failed`.
+         * @description Google's redirect. A state that is unknown, used, expired, from another browser or
+         *     for another organization → 400; otherwise back to the profile with `?connected=youtube`
+         *     or `?connect_error=denied|wrong_channel|no_data|failed`.
          */
         get: operations["finish_youtube_connect"];
         put?: never;
@@ -95,7 +96,8 @@ export interface paths {
         };
         /**
          * Start Youtube Connect
-         * @description 307 to Google's consent screen. Unknown creator → 404, no OAuth client → 503.
+         * @description 307 to Google's consent screen. A creator that is not in the organization → 404, no
+         *     OAuth client → 503. Sets the HttpOnly cookie that ties the callback to this browser.
          */
         get: operations["start_youtube_connect"];
         put?: never;
@@ -1787,7 +1789,9 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: never;
+            cookie?: {
+                yt_oauth_nonce?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -1813,6 +1817,7 @@ export interface operations {
         parameters: {
             query: {
                 creator_id: number;
+                org_id: number;
             };
             header?: never;
             path?: never;

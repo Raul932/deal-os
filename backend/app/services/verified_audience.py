@@ -39,8 +39,8 @@ def audience_from_reports(
     via: VerifiedVia,
 ) -> Audience | None:
     """Age, gender and country shares, each normalised by its own total. None without a
-    usable age row."""
-    ages: dict[str, float] = dict.fromkeys(BANDS, 0.0)
+    usable age row, or when the age rows sum to zero."""
+    ages: dict[str, float] = {}
     genders: dict[str, float] = {}
     mapped = False
     for label, gender, value in age_gender:
@@ -48,10 +48,10 @@ def audience_from_reports(
         if band is None:
             continue
         mapped = True
-        ages[band] += value
+        ages[band] = ages.get(band, 0.0) + value
         key = gender.strip().lower().replace(" ", "_")
         genders[key] = genders.get(key, 0.0) + value
-    if not mapped:
+    if not mapped or sum(ages.values()) <= 0:
         return None
     views: dict[str, float] = {}
     for code, count in countries:
@@ -61,7 +61,9 @@ def audience_from_reports(
     return Audience(
         source="verified",
         verified_via=via,
-        age_band_shares={band: age_shares.get(band, 0.0) for band in BANDS},
+        # A band with no row (YouTube withholds small ones, 13-17 above all) stays out: absent
+        # means unknown, never a verified 0%.
+        age_band_shares={band: age_shares[band] for band in BANDS if band in age_shares},
         country_shares=_shares(views),
         language_mix={},
         gender_shares=_shares(genders),

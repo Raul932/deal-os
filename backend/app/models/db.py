@@ -75,6 +75,14 @@ CREATE TABLE IF NOT EXISTS platform_connections (
     revoked INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS oauth_states (
+    state TEXT PRIMARY KEY,
+    org_id INTEGER NOT NULL,
+    creator_id INTEGER NOT NULL,
+    nonce_hash TEXT NOT NULL,
+    expires_at REAL NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS content_items (
     id INTEGER PRIMARY KEY,
     creator_id INTEGER NOT NULL REFERENCES creators(id),
@@ -219,6 +227,7 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("offers", "excluded_json", "TEXT NOT NULL DEFAULT '[]'"),
     ("offers", "source_campaign_id", "INTEGER REFERENCES campaigns(id)"),
     ("creators", "estimated_audience_json", "TEXT"),
+    ("platform_connections", "last_error", "TEXT"),
 )
 
 # Created after `_ensure_columns`, because they may index an added column.

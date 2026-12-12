@@ -8,8 +8,10 @@ empty exports (header and a `Total` row), so the parser is tolerant about labels
 
 import csv
 import io
+import re
 
 from app.models.schemas import Audience
+from app.services.countries import country_code
 from app.services.verified_audience import age_band, audience_from_reports
 
 
@@ -19,23 +21,16 @@ class StudioImportError(ValueError):
 
 _KINDS = ("Viewer age", "Viewer gender", "Geography")
 
-COUNTRY_CODES = {
-    "romania": "RO",
-    "moldova": "MD",
-    "italy": "IT",
-    "spain": "ES",
-    "germany": "DE",
-    "united kingdom": "GB",
-    "france": "FR",
-    "united states": "US",
-    "austria": "AT",
-    "belgium": "BE",
-}
-
 
 def _number(text: str) -> float:
-    """`45.2`, `45.2%` or a quoted `45,2`."""
-    cleaned = text.strip().rstrip("%").strip().replace(",", ".")
+    """`45.2`, `45.2%`, a quoted `45,2` or a count like `12,345`."""
+    cleaned = text.strip().rstrip("%").strip()
+    # A lone comma with one or two digits after it is a decimal comma ("45,2"); any other
+    # comma is a thousands separator ("12,345" views).
+    if re.fullmatch(r"\d+,\d{1,2}", cleaned):
+        cleaned = cleaned.replace(",", ".")
+    else:
+        cleaned = cleaned.replace(",", "")
     try:
         return float(cleaned)
     except ValueError:
@@ -54,15 +49,6 @@ def _rows(text: str) -> tuple[str, list[tuple[str, float]]]:
         if len(row) > 1 and row[0].strip().lower() != "total"
     ]
     return kind, rows
-
-
-def _country(label: str) -> str:
-    if len(label) == 2 and label.isalpha():
-        return label.upper()
-    code = COUNTRY_CODES.get(label.lower())
-    if code is None:
-        raise StudioImportError(f"Unknown country in the Geography export: {label}")
-    return code
 
 
 def parse_studio_exports(texts: list[str]) -> Audience:
@@ -86,7 +72,7 @@ def parse_studio_exports(texts: list[str]) -> Audience:
     # Studio gives age and gender as separate files, so the gender is filled in afterwards.
     audience = audience_from_reports(
         [(label, "", value) for label, value in age],
-        [(_country(label), round(value)) for label, value in by_kind.get("Geography", [])],
+        [(country_code(label), round(value)) for label, value in by_kind.get("Geography", [])],
         "import",
     )
     if audience is None:

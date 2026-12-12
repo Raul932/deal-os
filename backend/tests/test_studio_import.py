@@ -72,10 +72,21 @@ def test_unknown_header_fails() -> None:
         parse_studio_exports([AGE, "Traffic source,Views\nSearch,5\n"])
 
 
-def test_unknown_country_name_fails() -> None:
-    bad = with_rows("geography_empty.csv", "Atlantis,5,1,0:01:00")
-    with pytest.raises(StudioImportError, match="Atlantis"):
-        parse_studio_exports([AGE, bad])
+def test_unknown_country_goes_into_other() -> None:
+    geo = with_rows(
+        "geography_empty.csv",
+        "Ireland,300,5,0:01:00",
+        "Netherlands,100,2,0:01:00",
+        "Atlantis,100,1,0:01:00",
+    )
+    audience = parse_studio_exports([AGE, geo])
+    assert audience.country_shares == pytest.approx({"IE": 0.6, "NL": 0.2, "OTHER": 0.2})
+
+
+def test_view_counts_with_thousands_separators() -> None:
+    geo = with_rows("geography_empty.csv", 'Romania,"12,345",1,0:01:00', "Italy,900,1,0:01:00")
+    audience = parse_studio_exports([AGE, geo])
+    assert audience.country_shares == pytest.approx({"RO": 12345 / 13245, "IT": 900 / 13245})
 
 
 def test_bom_and_total_row_are_ignored() -> None:

@@ -12,9 +12,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import data_dir
+from app.models.db import connect
 from app.models.schemas import CreatorCreate, Organization
-from app.services.google_oauth import SCOPES, sign_state, verify_state
-from app.services.orgs import add_creator
+from app.services.google_oauth import SCOPES
+from app.services.oauth_state import create_state
+from app.services.orgs import add_creator, create_org
 from app.services.token_store import tokens_path
 
 FIXTURES = Path(__file__).parent / "fixtures" / "youtube_analytics"
@@ -61,6 +63,8 @@ class FakeGoogle:
                     "token_type": "Bearer",
                 },
             )
+        if url.startswith("https://oauth2.googleapis.com/revoke"):
+            return httpx2.Response(200)
         if url.startswith("https://www.googleapis.com/youtube/v3/channels"):
             return httpx2.Response(200, json=_channels(self.channel))
         if url.startswith("https://youtubeanalytics.googleapis.com/v2/reports"):
@@ -91,12 +95,27 @@ def creator_id(conn: sqlite3.Connection, org: Organization) -> int:
     return creator.id
 
 
-def _state(creator_id: int) -> str:
-    return sign_state(creator_id, SECRET, time.time())
+def _org_of(creator_id: int) -> int:
+    with connect() as db:
+        return int(
+            db.execute("SELECT org_id FROM creators WHERE id = ?", (creator_id,)).fetchone()[0]
+        )
+
+
+def _state(client: TestClient, creator_id: int) -> str:
+    """Runs `/start` like the browser does (the nonce cookie lands in the client's jar) and
+    returns the state Google would send back."""
+    r = client.get(
+        "/api/connect/youtube/start",
+        params={"creator_id": creator_id, "org_id": _org_of(creator_id)},
+        follow_redirects=False,
+    )
+    assert r.status_code == 307
+    return parse_qs(urlparse(r.headers["location"]).query)["state"][0]
 
 
 def _callback(client: TestClient, creator_id: int, **params: str) -> httpx2.Response:
-    query = {"state": _state(creator_id), "code": "4/code", **params}
+    query = {"state": _state(client, creator_id), "code": "4/code", **params}
     return client.get("/api/connect/youtube/callback", params=query, follow_redirects=False)
 
 
@@ -119,24 +138,46 @@ def test_start_redirects_to_google_with_two_scopes(
     client: TestClient, google: FakeGoogle, creator_id: int
 ) -> None:  # AC 1
     r = client.get(
-        "/api/connect/youtube/start", params={"creator_id": creator_id}, follow_redirects=False
+        "/api/connect/youtube/start",
+        params={"creator_id": creator_id, "org_id": _org_of(creator_id)},
+        follow_redirects=False,
     )
     assert r.status_code == 307
+    assert "httponly" in r.headers["set-cookie"].lower()
     location = urlparse(r.headers["location"])
     assert location.hostname == "accounts.google.com"
     query = parse_qs(location.query)
     assert query["scope"][0].split(" ") == list(SCOPES)
-    assert verify_state(query["state"][0], SECRET, time.time()) == creator_id
+    assert len(query["state"][0]) >= 32
 
 
-def test_start_unknown_creator_404(client: TestClient) -> None:
-    r = client.get("/api/connect/youtube/start", params={"creator_id": 999}, follow_redirects=False)
+def test_start_unknown_creator_404(client: TestClient, org: Organization) -> None:
+    r = client.get(
+        "/api/connect/youtube/start",
+        params={"creator_id": 999, "org_id": org.id},
+        follow_redirects=False,
+    )
     assert r.status_code == 404
+
+
+def test_start_for_another_orgs_creator_404(
+    client: TestClient, conn: sqlite3.Connection, google: FakeGoogle, creator_id: int
+) -> None:
+    other = create_org(conn, "Other Org")
+    r = client.get(
+        "/api/connect/youtube/start",
+        params={"creator_id": creator_id, "org_id": other.id},
+        follow_redirects=False,
+    )
+    assert r.status_code == 404
+    assert conn.execute("SELECT COUNT(*) FROM oauth_states").fetchone()[0] == 0
 
 
 def test_start_without_oauth_config_503(client: TestClient, creator_id: int) -> None:
     r = client.get(
-        "/api/connect/youtube/start", params={"creator_id": creator_id}, follow_redirects=False
+        "/api/connect/youtube/start",
+        params={"creator_id": creator_id, "org_id": _org_of(creator_id)},
+        follow_redirects=False,
     )
     assert r.status_code == 503
 
@@ -165,8 +206,8 @@ def test_callback_connects_and_stores_the_verified_audience(
     creator = _creator(conn, creator_id)
     assert creator["audience_source"] == "verified"
     verified = json.loads(creator["verified_audience_json"])
-    # The fixture has no 13-17 rows; 18-24 is (22.5 + 11.0) / 100.
-    assert verified["age_band_shares"]["13-17"] == 0.0
+    # The fixture has no 13-17 rows: that band is unknown, never 0. 18-24 is (22.5 + 11.0) / 100.
+    assert "13-17" not in verified["age_band_shares"]
     assert verified["age_band_shares"]["18-24"] == pytest.approx(0.335)
 
     profile = client.get(f"/api/creators/{creator_id}", headers={"X-Org-Id": str(org.id)})
@@ -215,7 +256,7 @@ def test_callback_user_cancelled(
 ) -> None:
     r = client.get(
         "/api/connect/youtube/callback",
-        params={"state": _state(creator_id), "error": "access_denied"},
+        params={"state": _state(client, creator_id), "error": "access_denied"},
         follow_redirects=False,
     )
     assert r.status_code == 307
@@ -266,20 +307,127 @@ def test_callback_no_demographics(
     assert _creator(conn, creator_id)["audience_source"] == before
 
 
-def test_callback_bad_state_400(
+def _bad_state(client: TestClient, state: str) -> httpx2.Response:
+    return client.get(
+        "/api/connect/youtube/callback",
+        params={"state": state, "code": "4/code"},
+        follow_redirects=False,
+    )
+
+
+def test_callback_forged_state_400(
     client: TestClient, conn: sqlite3.Connection, google: FakeGoogle, creator_id: int
 ) -> None:  # anti-goal: a forged state
-    payload, _, signature = _state(creator_id).partition(".")
-    tampered = f"{payload}.{'0' * len(signature)}"
-    for state in ("3", tampered):
-        r = client.get(
-            "/api/connect/youtube/callback",
-            params={"state": state, "code": "4/code"},
-            follow_redirects=False,
-        )
-        assert r.status_code == 400
+    _state(client, creator_id)
+    for state in ("3", "", "forged-" + "A" * 43):
+        assert _bad_state(client, state).status_code == 400
     assert _rows(conn, creator_id) == []
     assert google.token_requests() == 0
+
+
+def test_callback_state_is_single_use(
+    client: TestClient, conn: sqlite3.Connection, google: FakeGoogle, creator_id: int
+) -> None:
+    state = _state(client, creator_id)
+    assert _bad_state(client, state).headers["location"].endswith("?connected=youtube")
+    assert _bad_state(client, state).status_code == 400
+    assert len(_rows(conn, creator_id)) == 1
+    assert google.token_requests() == 1
+
+
+def test_callback_state_needs_the_starting_browser(
+    client: TestClient, conn: sqlite3.Connection, google: FakeGoogle, creator_id: int
+) -> None:  # a state used from another browser (no or wrong nonce cookie)
+    state = _state(client, creator_id)
+    client.cookies.clear()
+    assert _bad_state(client, state).status_code == 400
+    state = _state(client, creator_id)
+    client.cookies.clear()
+    client.cookies.set("yt_oauth_nonce", "guess")
+    assert _bad_state(client, state).status_code == 400
+    assert _rows(conn, creator_id) == []
+    assert google.token_requests() == 0
+
+
+def test_callback_state_expires(
+    client: TestClient, conn: sqlite3.Connection, google: FakeGoogle, creator_id: int
+) -> None:
+    state = _state(client, creator_id)
+    conn.execute("UPDATE oauth_states SET expires_at = ?", (time.time() - 1,))
+    conn.commit()
+    assert _bad_state(client, state).status_code == 400
+    assert _rows(conn, creator_id) == []
+
+
+def test_callback_state_from_another_org_cannot_attach_the_creator(
+    client: TestClient, conn: sqlite3.Connection, google: FakeGoogle, creator_id: int
+) -> None:
+    other = create_org(conn, "Other Org")
+    state, nonce = create_state(conn, other.id, creator_id, time.time())
+    client.cookies.set("yt_oauth_nonce", nonce)
+    assert _bad_state(client, state).status_code == 400
+    assert _rows(conn, creator_id) == []
+    assert google.token_requests() == 0
+
+
+def test_callback_attaches_only_the_creator_that_started_the_flow(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    google: FakeGoogle,
+    creator_id: int,
+) -> None:
+    other, _ = add_creator(conn, org.id, CreatorCreate(name="Other", tiktok_handle="other"))
+    assert _callback(client, creator_id).headers["location"].endswith("?connected=youtube")
+    assert _rows(conn, other.id) == []
+    assert _creator(conn, other.id)["youtube_channel_id"] is None
+
+
+def test_callback_survives_a_corrupt_token_file(
+    client: TestClient, conn: sqlite3.Connection, google: FakeGoogle, creator_id: int
+) -> None:
+    tokens_path().parent.mkdir(parents=True, exist_ok=True)
+    tokens_path().write_text("{not json", encoding="utf-8")
+    r = _callback(client, creator_id)
+    assert r.status_code == 307
+    assert r.headers["location"].endswith("?connect_error=failed")
+
+
+def test_reconnect_survives_a_cleanup_failure(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    google: FakeGoogle,
+    creator_id: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _callback(client, creator_id)
+
+    def boom(refs: object) -> None:
+        raise OSError("disk")
+
+    monkeypatch.setattr("app.api.connect.delete_tokens", boom)
+    r = _callback(client, creator_id)
+    assert r.headers["location"].endswith("?connected=youtube")
+
+
+def test_reconnect_asks_google_to_revoke_the_old_grant(
+    client: TestClient, conn: sqlite3.Connection, google: FakeGoogle, creator_id: int
+) -> None:
+    _callback(client, creator_id)
+    assert not any("oauth2.googleapis.com/revoke" in str(r.url) for r in google.requests)
+    _callback(client, creator_id)
+    revokes = [r for r in google.requests if "oauth2.googleapis.com/revoke" in str(r.url)]
+    assert len(revokes) == 1
+    assert parse_qs(revokes[0].content.decode())["token"] == [REFRESH]
+
+
+def test_an_empty_report_is_not_served_from_the_cache_on_reconnect(
+    client: TestClient, conn: sqlite3.Connection, google: FakeGoogle, creator_id: int
+) -> None:
+    google.age_rows = []
+    assert _callback(client, creator_id).headers["location"].endswith("?connect_error=no_data")
+    google.age_rows = None
+    assert _callback(client, creator_id).headers["location"].endswith("?connected=youtube")
 
 
 def test_reconnect_revokes_the_old_connection(

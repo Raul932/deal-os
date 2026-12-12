@@ -7,22 +7,22 @@ from app.services import google_oauth
 from app.services.google_oauth import (
     SCOPES,
     GoogleOAuthError,
+    InvalidGrantError,
     OAuthConfig,
     TokenSet,
     authorize_url,
     exchange_code,
     has_scopes,
     oauth_config,
-    sign_state,
-    verify_state,
+    refresh_access_token,
+    revoke_token,
 )
 
 CFG = OAuthConfig(client_id="cid", client_secret="csecret", redirect_uri="http://x/cb")
 
 
 def test_authorize_url_asks_for_exactly_two_scopes() -> None:
-    state = sign_state(5, "s", 1000.0)
-    query = parse_qs(urlparse(authorize_url(CFG, state)).query)
+    query = parse_qs(urlparse(authorize_url(CFG, "the-state")).query)
     assert query["scope"][0].split(" ") == list(SCOPES)
     assert query["access_type"] == ["offline"]
     assert query["prompt"] == ["consent"]
@@ -30,33 +30,7 @@ def test_authorize_url_asks_for_exactly_two_scopes() -> None:
     assert "include_granted_scopes" not in query
     assert query["client_id"] == ["cid"]
     assert query["redirect_uri"] == ["http://x/cb"]
-    assert verify_state(query["state"][0], "s", 1000.0) == 5
-
-
-def test_state_round_trip() -> None:
-    assert verify_state(sign_state(7, "s", 1000.0), "s", 1100.0) == 7
-
-
-def test_state_rejects_tampering() -> None:
-    payload, sig = sign_state(7, "s", 1000.0).split(".")
-    flipped_payload = payload[:-1] + ("A" if payload[-1] != "A" else "B")
-    flipped_sig = sig[:-1] + ("0" if sig[-1] != "0" else "1")
-    assert verify_state(f"{flipped_payload}.{sig}", "s", 1000.0) is None
-    assert verify_state(f"{payload}.{flipped_sig}", "s", 1000.0) is None
-
-
-def test_state_expires() -> None:
-    assert verify_state(sign_state(7, "s", 1000.0), "s", 1000.0 + 601) is None
-
-
-def test_state_rejects_a_bare_creator_id() -> None:
-    assert verify_state("3", "s", 1000.0) is None
-    assert verify_state("", "s", 1000.0) is None
-    assert verify_state("a.b", "s", 1000.0) is None
-
-
-def test_state_rejects_another_secret() -> None:
-    assert verify_state(sign_state(7, "s", 1000.0), "other", 1000.0) is None
+    assert query["state"] == ["the-state"]
 
 
 def _client(handler: httpx2.MockTransport) -> httpx2.Client:
@@ -148,3 +122,48 @@ def test_oauth_config_default_redirect(monkeypatch: pytest.MonkeyPatch) -> None:
     cfg = oauth_config()
     assert cfg is not None
     assert cfg.redirect_uri == "http://localhost:8000/api/connect/youtube/callback"
+
+
+def test_refresh_access_token_keeps_the_refresh_token() -> None:
+    seen: list[httpx2.Request] = []
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request)
+        return httpx2.Response(200, json={"access_token": "ya29.NEW", "expires_in": 3599})
+
+    tokens = refresh_access_token(CFG, "1//OLD", _client(httpx2.MockTransport(handle)), 1000.0)
+    form = parse_qs(seen[0].content.decode())
+    assert form["grant_type"] == ["refresh_token"]
+    assert form["refresh_token"] == ["1//OLD"]
+    assert tokens.access_token == "ya29.NEW"
+    assert tokens.refresh_token == "1//OLD"
+    assert tokens.expires_at == 1000.0 + 3599
+
+
+def test_refresh_invalid_grant_is_its_own_error() -> None:
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(400, json={"error": "invalid_grant"})
+
+    with pytest.raises(InvalidGrantError):
+        refresh_access_token(CFG, "1//OLD", _client(httpx2.MockTransport(handle)), 0.0)
+
+
+def test_refresh_other_failure_is_a_plain_error() -> None:
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(500, json={"error": "backend_error"})
+
+    with pytest.raises(GoogleOAuthError) as info:
+        refresh_access_token(CFG, "1//OLD", _client(httpx2.MockTransport(handle)), 0.0)
+    assert not isinstance(info.value, InvalidGrantError)
+
+
+def test_revoke_token_is_best_effort() -> None:
+    def ok(request: httpx2.Request) -> httpx2.Response:
+        assert str(request.url) == google_oauth.REVOKE_URL
+        return httpx2.Response(200)
+
+    def down(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ConnectError("boom")
+
+    assert revoke_token("1//A", _client(httpx2.MockTransport(ok)))
+    assert not revoke_token("1//A", _client(httpx2.MockTransport(down)))
