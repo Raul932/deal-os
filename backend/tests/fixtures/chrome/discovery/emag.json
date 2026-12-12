@@ -1,0 +1,8 @@
+[
+  {"platform": "instagram", "handle": "outsideone", "display_name": "Outside One", "brand": "eMAG", "post_url": "https://www.instagram.com/p/outsideone1/", "posted_at": "2026-12-10T09:00:00+00:00", "disclosure": "Paid partnership with eMAG"},
+  {"platform": "tiktok", "handle": "newface", "brand": "eMAG", "post_url": "https://www.tiktok.com/@newface/video/1", "posted_at": "2026-12-05", "disclosure": "#ad"},
+  {"platform": "tiktok", "handle": "@newface", "brand": "Glovo", "post_url": "https://www.tiktok.com/@newface/video/2", "posted_at": "2026-12-08", "disclosure": "#sponsored"},
+  {"platform": "tiktok", "handle": "SELLY", "display_name": "Selly", "brand": "Glovo", "post_url": "https://www.tiktok.com/@selly/video/3", "posted_at": "2026-12-07", "disclosure": "#ad"},
+  {"platform": "instagram", "handle": "ghost", "brand": "NotInCatalog", "post_url": "https://www.instagram.com/p/ghost1/", "posted_at": "2026-12-09", "disclosure": "#ad"},
+  {"platform": "tiktok", "handle": "nodisclosure", "brand": "eMAG", "post_url": "https://www.tiktok.com/@nodisclosure/video/4", "posted_at": "2026-12-09"}
+]
