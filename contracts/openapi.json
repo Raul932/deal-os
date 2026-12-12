@@ -3448,17 +3448,9 @@
     },
     "/api/connect/youtube/callback": {
       "get": {
+        "description": "Google's redirect. A bad or expired `state` \u2192 400; otherwise back to the profile with\n`?connected=youtube` or `?connect_error=denied|wrong_channel|no_data|failed`.",
         "operationId": "finish_youtube_connect",
         "parameters": [
-          {
-            "in": "query",
-            "name": "code",
-            "required": true,
-            "schema": {
-              "title": "Code",
-              "type": "string"
-            }
-          },
           {
             "in": "query",
             "name": "state",
@@ -3466,6 +3458,38 @@
             "schema": {
               "title": "State",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Code"
+            }
+          },
+          {
+            "in": "query",
+            "name": "error",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error"
             }
           }
         ],
@@ -3492,6 +3516,7 @@
     },
     "/api/connect/youtube/start": {
       "get": {
+        "description": "307 to Google's consent screen. Unknown creator \u2192 404, no OAuth client \u2192 503.",
         "operationId": "start_youtube_connect",
         "parameters": [
           {

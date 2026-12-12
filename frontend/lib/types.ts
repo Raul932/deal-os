@@ -72,7 +72,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Finish Youtube Connect */
+        /**
+         * Finish Youtube Connect
+         * @description Google's redirect. A bad or expired `state` → 400; otherwise back to the profile with
+         *     `?connected=youtube` or `?connect_error=denied|wrong_channel|no_data|failed`.
+         */
         get: operations["finish_youtube_connect"];
         put?: never;
         post?: never;
@@ -89,7 +93,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Start Youtube Connect */
+        /**
+         * Start Youtube Connect
+         * @description 307 to Google's consent screen. Unknown creator → 404, no OAuth client → 503.
+         */
         get: operations["start_youtube_connect"];
         put?: never;
         post?: never;
@@ -1774,8 +1781,9 @@ export interface operations {
     finish_youtube_connect: {
         parameters: {
             query: {
-                code: string;
                 state: string;
+                code?: string | null;
+                error?: string | null;
             };
             header?: never;
             path?: never;
