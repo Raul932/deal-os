@@ -9,6 +9,7 @@ import argparse
 import io
 import json
 import sys
+import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, TextIO
@@ -20,7 +21,7 @@ from app.main import app
 from app.models.db import connect, create_tables
 from app.models.schemas import Offer, RunEvent
 from app.services.orgs import get_org_by_slug, slugify
-from app.services.pricing import creator_price, offer_total
+from app.services.pricing import creator_price, offer_total, tier2_cap
 from scripts.seed_org import DEMO_ORG_NAME
 
 
@@ -43,6 +44,19 @@ def recompute(offer: Offer) -> str:
     total = offer_total(c.price_eur for c in offer.tier1.creators if c.included)
     if total != offer.tier1.total_eur:
         return f"MISMATCH total: €{total} recomputed, €{offer.tier1.total_eur} sent"
+    tier2 = offer.tier2
+    total2 = offer_total(
+        [
+            offer.tier1.total_eur,
+            *(s.value_eur for s in tier2.slots),
+            *(a.price_eur for a in tier2.internal_assets),
+        ]
+    )
+    if total2 != tier2.total_eur:
+        return f"MISMATCH tier2 total: €{total2} recomputed, €{tier2.total_eur} sent"
+    cap = tier2_cap(offer.parsed_brief.budget_eur or 0)
+    if tier2.total_eur > cap:
+        return f"OVER CAP tier2: €{tier2.total_eur} over the €{cap} cap"
     return "OK"
 
 
@@ -78,7 +92,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("PARSED")
         print(f"  {json.dumps(brief, ensure_ascii=False)}")
 
+        started = time.perf_counter()
         r = client.post("/api/briefs/run", headers=headers, json={"brief": brief})
+        seconds = time.perf_counter() - started
         events = sse_events(r.text)
         print("\nEVENTS")
         for e in events:
@@ -104,13 +120,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     budget = offer.parsed_brief.budget_eur or 0
     print(f"  total: €{offer.tier1.total_eur:,.2f} of €{budget:,.2f}")
+    print("\nTIER 2")
+    for s in offer.tier2.slots:
+        print(
+            f"  {s.production_title} · scene {s.scene_number} · {s.category} · €{s.value_eur:,.2f}"
+        )
+    for a in offer.tier2.internal_assets:
+        print(f"  {a.name} · €{a.price_eur:,.2f}")
+    print(f"  total: €{offer.tier2.total_eur:,.2f} of €{tier2_cap(budget):,.2f}")
     print("\nEXCLUDED")
     for c in offer.excluded:
         first = c.findings[0] if c.findings else None
         url = first.exposure.evidence_url if first and first.exposure else ""
         reason = first.reason if first else ""
         print(f"  {c.name} | {c.severity} | {reason} | {url}")
-    print(f"\nrecompute: {recompute(offer)}")
+    print(f"\nrun: {seconds:.1f} s")
+    print(f"recompute: {recompute(offer)}")
     return 0
 
 
