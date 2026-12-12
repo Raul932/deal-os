@@ -1,9 +1,12 @@
+import base64
+import hashlib
 import json
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 import httpx2
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.services import cache, llm
 from app.services.cache import CacheMissError, JsonValue
@@ -13,6 +16,7 @@ from app.services.llm import (
     LlmError,
     LlmValidationError,
     call_llm,
+    call_vision_llm,
 )
 
 VALID = '{"name":"Rex","legs":4}'
@@ -145,3 +149,91 @@ def test_gemini_429_and_empty_answer_raise_llm_error() -> None:
 def test_missing_key_raises_config_error() -> None:
     with pytest.raises(LlmConfigError, match="GEMINI_API_KEY is not set"):
         GeminiClient("m", None).generate("system", "user", {"type": "object"})
+
+
+PNG = b"\x89PNG\r\n\x1a\nfake-sheet-bytes"
+
+
+class Spot(BaseModel):
+    """Stands in for VisualFindings: a tile must be 0-8."""
+
+    tile_index: int = Field(ge=0, le=8)
+
+
+class FakeVision:
+    def __init__(self, answers: list[str]) -> None:
+        self.answers = list(answers)
+        self.calls: list[tuple[str, str, list[bytes]]] = []
+
+    @property
+    def model_id(self) -> str:
+        return "fake-vision"
+
+    def generate_vision(
+        self, system: str, user: str, schema: dict[str, JsonValue], images: Sequence[bytes]
+    ) -> str:
+        self.calls.append((system, user, list(images)))
+        return self.answers.pop(0)
+
+
+def test_gemini_vision_body_has_inline_png() -> None:
+    seen: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request)
+        return httpx2.Response(200, json=_gemini_body('{"tile_index":4}'))
+
+    http = httpx2.Client(transport=httpx2.MockTransport(handler))
+    gemini = GeminiClient("gemini-x", "k-secret", http)
+    spot = call_vision_llm("pet", "the sheet", [PNG], Spot, client=gemini)
+    assert spot.tile_index == 4
+    body = json.loads(seen[0].content)
+    parts = body["contents"][0]["parts"]
+    assert parts[0]["inline_data"]["mime_type"] == "image/png"
+    assert base64.b64decode(parts[0]["inline_data"]["data"]) == PNG
+    assert parts[1]["text"] == "the sheet"
+    assert body["generationConfig"]["responseMimeType"] == "application/json"
+
+
+def test_vision_cache_key_has_hash_not_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    requests: list[Mapping[str, JsonValue]] = []
+    real_cached = llm.cached
+
+    def spy(
+        namespace: str,
+        request: Mapping[str, JsonValue],
+        fetch: Callable[[], JsonValue],
+        *,
+        refresh: bool = False,
+    ) -> JsonValue:
+        requests.append(request)
+        return real_cached(namespace, request, fetch, refresh=refresh)
+
+    monkeypatch.setattr(llm, "cached", spy)
+    fake = FakeVision(['{"tile_index":1}', '{"tile_index":2}'])
+    call_vision_llm("pet", "s", [PNG], Spot, client=fake)
+    assert requests[0]["images"] == [hashlib.sha256(PNG).hexdigest()]
+    encoded = base64.b64encode(PNG).decode()
+    assert encoded not in json.dumps(requests[0])
+    for f in (tmp_path / "cache").rglob("*.json"):
+        assert encoded not in f.read_text(encoding="utf-8")
+    assert call_vision_llm("pet", "s", [PNG], Spot, client=fake).tile_index == 1
+    assert len(fake.calls) == 1
+    assert call_vision_llm("pet", "s", [PNG + b"x"], Spot, client=fake).tile_index == 2
+    assert len(fake.calls) == 2
+
+
+def test_vision_retries_on_out_of_range_tile() -> None:  # Review Focus 3
+    fake = FakeVision(['{"tile_index":9}', '{"tile_index":8}'])
+    assert call_vision_llm("pet", "s", [PNG], Spot, client=fake).tile_index == 8
+    assert len(fake.calls) == 2
+    assert "failed validation" in fake.calls[1][1]
+    assert fake.calls[1][2] == [PNG]
+
+
+def test_vision_twice_invalid_raises_validation_error() -> None:
+    fake = FakeVision(['{"tile_index":9}', '{"tile_index":-1}'])
+    with pytest.raises(LlmValidationError):
+        call_vision_llm("pet", "s", [PNG], Spot, client=fake)
