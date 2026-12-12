@@ -46,7 +46,7 @@
 **Interfaces:**
 - Produces: `CreatorSummary.audience: Audience | None = None` (TS: `components["schemas"]["CreatorSummary"]["audience"]`). Verified wins over the estimate.
 
-- [ ] **Step 1: Write the failing tests** next to `test_profile_shows_estimated_audience`:
+- [x] **Step 1: Write the failing tests** next to `test_profile_shows_estimated_audience`:
 
 ```python
 def test_summary_audience_is_the_estimate(client, world, conn) -> None:
@@ -72,12 +72,12 @@ def test_summary_audience_is_none_without_data(client, world) -> None:
 
 Move the `Audience(...)` from `test_profile_shows_estimated_audience` to a module constant `ESTIMATE` and reuse it there.
 
-- [ ] **Step 2: Run** `uv run pytest tests/test_creators_api.py -k summary_audience` in `backend/`. Expected: FAIL with `KeyError: 'audience'`.
-- [ ] **Step 3: Implement.** Add `audience: Audience | None = None` to `CreatorSummary` after `audience_source` (move the `Audience` class above `CreatorSummary` if needed for ordering). In `creator_summary` set `audience=parse_audience(row["verified_audience_json"], "verified") or parse_audience(row["estimated_audience_json"], "estimated")` (the query already selects `c.*`).
-- [ ] **Step 4: Run** `uv run pytest tests/test_creators_api.py` → PASS.
-- [ ] **Step 5: Mocks.** In `contracts/mocks/creators.json` give each creator an `audience` that matches its `audience_source` (null source → `null`; `"verified"` → a verified audience with `verified_via: "oauth"` and `confidence: null`; `"estimated"` → an estimate with a `confidence`, one of them ≥ 0.7, one 0.4–0.7). Add the same field to the `creator` object in `creator_profile.json` (equal to its `verified_audience`).
-- [ ] **Step 6: Run** `pnpm types`, then `pnpm check:be`. Expected: contract test passes against the new mocks; types regenerated.
-- [ ] **Step 7: Commit** `Creator summaries carry their audience (#20)`, by path: the six files above plus the two generated ones.
+- [x] **Step 2: Run** `uv run pytest tests/test_creators_api.py -k summary_audience` in `backend/`. Expected: FAIL with `KeyError: 'audience'`.
+- [x] **Step 3: Implement.** Add `audience: Audience | None = None` to `CreatorSummary` after `audience_source` (move the `Audience` class above `CreatorSummary` if needed for ordering). In `creator_summary` set `audience=parse_audience(row["verified_audience_json"], "verified") or parse_audience(row["estimated_audience_json"], "estimated")` (the query already selects `c.*`).
+- [x] **Step 4: Run** `uv run pytest tests/test_creators_api.py` → PASS.
+- [x] **Step 5: Mocks.** In `contracts/mocks/creators.json` give each creator an `audience` that matches its `audience_source` (null source → `null`; `"verified"` → a verified audience with `verified_via: "oauth"` and `confidence: null`; `"estimated"` → an estimate with a `confidence`, one of them ≥ 0.7, one 0.4–0.7). Add the same field to the `creator` object in `creator_profile.json` (equal to its `verified_audience`).
+- [x] **Step 6: Run** `pnpm types`, then `pnpm check:be`. Expected: contract test passes against the new mocks; types regenerated.
+- [x] **Step 7: Commit** `Creator summaries carry their audience (#20)`, by path: the six files above plus the two generated ones.
 
 ### Task 2: Audience rules and `AudienceChips` on both creator cards
 
@@ -99,22 +99,22 @@ Move the `Audience(...)` from `test_profile_shows_estimated_audience` to a modul
   - `sourceLabel(a: Audience): string` → `"Verified audience"` | `"Verified (imported)"` | `"Estimated · Medium confidence"` | `"Estimated"` (estimate with null confidence)
 - Produces: `<AudienceChips audience={Audience | null | undefined} />` renders nothing for null; else a list: source pill (verified pills use the success tone, `BadgeCheck` icon; estimate pills neutral) then the chips.
 
-- [ ] **Step 1: Write failing tests** in `audience.test.ts`:
+- [x] **Step 1: Write failing tests** in `audience.test.ts`:
   - `audienceChips` on the profile mock's estimate → `["18–24 · 48%", "RO 82%"]`
   - `audienceChips` with `age_band_shares: {}` and `country_shares: {RO: 1}` → `["RO 100%"]`; both empty → `[]`
   - `confidenceLevel(0.7) === "High"`, `(0.69) === "Medium"`, `(0.4) === "Medium"`, `(0.39) === "Low"`, `(null) === null`
   - `sourceLabel`: oauth → `"Verified audience"`; import → `"Verified (imported)"`; estimate 0.7 → `"Estimated · High confidence"`; estimate null confidence → `"Estimated"`
   - `sortedShares({a: 0.2, b: 0.5, c: 0.2})` → `[["b",0.5],["a",0.2],["c",0.2]]`
-- [ ] **Step 2: Run** `pnpm --dir frontend vitest run lib/audience.test.ts` → FAIL (module not found).
-- [ ] **Step 3: Implement** `lib/audience.ts` per the Interfaces block.
-- [ ] **Step 4: Write failing component tests:**
+- [x] **Step 2: Run** `pnpm --dir frontend vitest run lib/audience.test.ts` → FAIL (module not found).
+- [x] **Step 3: Implement** `lib/audience.ts` per the Interfaces block.
+- [x] **Step 4: Write failing component tests:**
   - `AudienceChips.test.tsx`: verified audience shows "Verified audience" and no "confidence"; estimate 0.7 shows "Estimated · High confidence" and "18–24 · 48%"; `audience={null}` renders an empty container (`container.firstChild === null`).
   - `CreatorCard.test.tsx`: a mock creator with `audience_source: "verified"` shows "Verified audience"; one with `audience: null` shows no "Estimated" or "Verified" text.
   - `OfferCreatorCard.test.tsx`: an offer creator with `audience` shows its chips; with `audience: null` shows none.
-- [ ] **Step 5: Run** them → FAIL.
-- [ ] **Step 6: Implement** `AudienceChips` and render it in `CreatorCard` (between the metrics `dl` and the ledger badges) and in `OfferCreatorCard` (right after the median-views line, both variants).
-- [ ] **Step 7: Run** `pnpm check:fe` → PASS.
-- [ ] **Step 8: Commit** `Audience chips on creator and offer cards (#20)`.
+- [x] **Step 5: Run** them → FAIL.
+- [x] **Step 6: Implement** `AudienceChips` and render it in `CreatorCard` (between the metrics `dl` and the ledger badges) and in `OfferCreatorCard` (right after the median-views line, both variants).
+- [x] **Step 7: Run** `pnpm check:fe` → PASS.
+- [x] **Step 8: Commit** `Audience chips on creator and offer cards (#20)`.
 
 ### Task 3: Audience section on the creator profile
 
@@ -127,16 +127,16 @@ Move the `Audience(...)` from `test_profile_shows_estimated_audience` to a modul
 - Produces: `<AudienceSection audience={Audience | null} />`; the profile passes `profile.verified_audience ?? profile.estimated_audience`.
 - Adds to `lib/audience.ts`: `sentimentLabel(s: number | null | undefined): string | null` → `"Negative"` (< −0.2), `"Mixed"` (−0.2…0.2 inclusive), `"Positive"` (> 0.2); null → null.
 
-- [ ] **Step 1: Write failing tests:**
+- [x] **Step 1: Write failing tests:**
   - `sentimentLabel(0.64) === "Positive"`, `(0.2) === "Mixed"`, `(-0.21) === "Negative"`, `(null) === null` (in `audience.test.ts`)
   - `AudienceSection` with the profile mock's estimate: heading "Audience"; "Estimated · High confidence"; four age rows in order 13–17, 18–24, 25–34, 35+ with "12%", "48%", "28%", "12%"; countries "RO" before "MD"; language "ro 93%"; "Positive" and "0.64".
   - With the mock's verified audience (`language_mix: {}`, `sentiment: null`): "Verified audience"; the languages list shows "—"; no sentiment row.
   - With `null`: "No audience data yet".
   - A band missing from `age_band_shares` shows "0%".
-- [ ] **Step 2: Run** → FAIL.
-- [ ] **Step 3: Implement.** Section in the profile's existing `<section aria-labelledby>` pattern. Age bands as rows with a share bar: a track `div` and a fill `div` with `style={{ width: formatShare(x) }}`, the bar `aria-hidden`, the percent as text. Countries (top 5) and languages as two `dl` share lists. Sentiment as "Positive · 0.64". Place it after the metrics in `CreatorProfileView`.
-- [ ] **Step 4: Run** `pnpm check:fe` → PASS.
-- [ ] **Step 5: Commit** `Audience section on the creator profile (#20)`.
+- [x] **Step 2: Run** → FAIL.
+- [x] **Step 3: Implement.** Section in the profile's existing `<section aria-labelledby>` pattern. Age bands as rows with a share bar: a track `div` and a fill `div` with `style={{ width: formatShare(x) }}`, the bar `aria-hidden`, the percent as text. Countries (top 5) and languages as two `dl` share lists. Sentiment as "Positive · 0.64". Place it after the metrics in `CreatorProfileView`.
+- [x] **Step 4: Run** `pnpm check:fe` → PASS.
+- [x] **Step 5: Commit** `Audience section on the creator profile (#20)`.
 
 ### Task 4: PDF drop on the brief intake
 
@@ -150,18 +150,18 @@ Move the `Audience(...)` from `test_profile_shows_estimated_audience` to a modul
   - `parseBody(text: string, file: File | null): FormData` → sets `text` only when non-blank, `file` when given.
 - `briefErrorMessage` already shows the backend's `detail` for 413/415/422; add a test that proves it for each.
 
-- [ ] **Step 1: Write failing unit tests:** `pdfProblem` for `brief.docx` (type `application/vnd…`) → "Upload a PDF"; `BRIEF.PDF` with empty type → null; 10 MB + 1 byte → "The PDF is over 10 MB"; exactly 10 MB → null. `parseBody("", file)` has no `text` entry and a `file` entry; `parseBody("hi", null)` has `text` and no `file`. `briefErrorMessage(new ApiError(422, {detail: "The PDF has no text layer (is it scanned?)"}))` returns that detail (same for 413, 415).
-- [ ] **Step 2: Run** → FAIL.
-- [ ] **Step 3: Implement** the helpers.
-- [ ] **Step 4: Write failing component tests** (mock `api.POST` as the existing test does):
+- [x] **Step 1: Write failing unit tests:** `pdfProblem` for `brief.docx` (type `application/vnd…`) → "Upload a PDF"; `BRIEF.PDF` with empty type → null; 10 MB + 1 byte → "The PDF is over 10 MB"; exactly 10 MB → null. `parseBody("", file)` has no `text` entry and a `file` entry; `parseBody("hi", null)` has `text` and no `file`. `briefErrorMessage(new ApiError(422, {detail: "The PDF has no text layer (is it scanned?)"}))` returns that detail (same for 413, 415).
+- [x] **Step 2: Run** → FAIL.
+- [x] **Step 3: Implement** the helpers.
+- [x] **Step 4: Write failing component tests** (mock `api.POST` as the existing test does):
   - Choosing `brief.pdf` via the "Choose PDF" input (`userEvent.upload`) calls `/api/briefs/parse` once with a `FormData` whose `file` is that file, and then shows the parsed form, as pasted text does.
   - Dropping a `brief.pdf` on the textarea (`fireEvent.drop` with `dataTransfer.files`) does the same.
   - Choosing `brief.docx` shows "Upload a PDF" and makes no request.
   - While parsing, the file name shows ("Reading brief.pdf…").
-- [ ] **Step 5: Run** → FAIL.
-- [ ] **Step 6: Implement.** `parse(file: File | null = null)`: check `pdfProblem` first (set `parseError`, return), then send `parseBody(text, file)` through the existing `bodySerializer`. Textarea gets `onDragOver` (preventDefault, highlight ring) / `onDragLeave` / `onDrop` (first file → `parse(file)`); disabled states as Parse. A visually hidden `<input type="file" accept="application/pdf,.pdf">` behind a "Choose PDF" outline `Button` (`FileUp` icon) beside Parse; reset the input value after each pick so the same file can be chosen again. Placeholder becomes "Paste the brand's brief, or drop a PDF here…".
-- [ ] **Step 7: Run** `pnpm check:fe` → PASS.
-- [ ] **Step 8: Commit** `PDF briefs: drop or choose a PDF on the intake (#20)`.
+- [x] **Step 5: Run** → FAIL.
+- [x] **Step 6: Implement.** `parse(file: File | null = null)`: check `pdfProblem` first (set `parseError`, return), then send `parseBody(text, file)` through the existing `bodySerializer`. Textarea gets `onDragOver` (preventDefault, highlight ring) / `onDragLeave` / `onDrop` (first file → `parse(file)`); disabled states as Parse. A visually hidden `<input type="file" accept="application/pdf,.pdf">` behind a "Choose PDF" outline `Button` (`FileUp` icon) beside Parse; reset the input value after each pick so the same file can be chosen again. Placeholder becomes "Paste the brand's brief, or drop a PDF here…".
+- [x] **Step 7: Run** `pnpm check:fe` → PASS.
+- [x] **Step 8: Commit** `PDF briefs: drop or choose a PDF on the intake (#20)`.
 
 ### Task 5: Tier 1 / Tier 2 toggle and the Tier 2 cards
 
@@ -177,25 +177,27 @@ Move the `Audience(...)` from `test_profile_shows_estimated_audience` to a modul
   - `totals(offer, state, tier: Tier = 1): Totals`; on Tier 2 `totalCents` adds `tier2ExtrasCents(offer)`. `Totals` gains `tier: Tier`.
 - Produces: `<TierSwitch value={Tier} onChange={(t: Tier) => void} />`: a `role="radiogroup"` labelled "Offer tier" with two `role="radio"` buttons "Tier 1" / "Tier 2", arrow keys move the selection; `<Tier2SlotCard slot={Slot} />`; `<InternalAssetCard asset={InternalAsset} />`.
 
-- [ ] **Step 1: Write failing tests** in `offer-state.test.ts` (mock offer):
+- [x] **Step 1: Write failing tests** in `offer-state.test.ts` (mock offer):
   - `totals(offer, initialState(offer), 1).totalCents === toCents(offer.tier1.total_eur)`
   - `totals(offer, initialState(offer), 2).totalCents === toCents(offer.tier2.total_eur)` (66900.00)
   - after `toggle` TUDOR off, Tier 1 and Tier 2 both drop by `priceCents(offer, initialState(offer), TUDOR)`
   - an offer with `tier2.slots = []` and `internal_assets = []`: Tier 2 total equals Tier 1 total
   - `tier2ExtrasCents` sums `[15000, 20000]` → 3500000
-- [ ] **Step 2: Run** → FAIL.
-- [ ] **Step 3: Implement** the `offer-state.ts` changes.
-- [ ] **Step 4: Write failing component tests** (`Tier2Items.test.tsx`, `OfferEditor.test.tsx`):
+- [x] **Step 2: Run** → FAIL.
+- [x] **Step 3: Implement** the `offer-state.ts` changes.
+- [x] **Step 4: Write failing component tests** (`Tier2Items.test.tsx`, `OfferEditor.test.tsx`):
   - `Tier2SlotCard` on the mock slot: "Weekend la mare", "film", "Scene 6 · EXT. PLAJĂ — NOAPTE", "prop", "€15,000.00", an `img` with the preview URL and the text "Concept preview".
   - A slot with `previews: []` shows "No preview yet" and no `img`.
   - `InternalAssetCard`: name, description, "€20,000.00".
   - `OfferEditor`: Tier 1 is selected at first and no "Vault slots" heading; clicking "Tier 2" shows the creators, "Vault slots · 1", "Owned events · 1", and the totals panel shows "€66,900.00" and "Tier 2"; toggling a creator off on Tier 2 lowers the total; an offer with no extras shows "No Vault slots or owned events fit this brief's Tier 2 budget".
-- [ ] **Step 5: Run** → FAIL.
-- [ ] **Step 6: Implement.** `OfferEditor` keeps `const [tier, setTier] = useState<Tier>(1)`; `TierSwitch` under the header; the Tier 1 creator section is shared; on Tier 2 append the two sections (same `GRID`) or the empty note; blocked section shows on both tiers; `OfferTotals` gets `totals(offer, state, tier)` and labels itself "Tier 1 total" / "Tier 2 total". Slot thumbnail: `<img>` 16:9, `object-cover`, `loading="lazy"`, alt "`{brand}` {variant} preview", with a "Concept preview" label over its corner. Integration level shown with `_` → space.
-- [ ] **Step 7: Run** `pnpm check:fe` → PASS.
-- [ ] **Step 8: Commit** `Tier 1 / Tier 2 toggle with Vault slots and owned events (#20)`.
+- [x] **Step 5: Run** → FAIL.
+- [x] **Step 6: Implement.** `OfferEditor` keeps `const [tier, setTier] = useState<Tier>(1)`; `TierSwitch` under the header; the Tier 1 creator section is shared; on Tier 2 append the two sections (same `GRID`) or the empty note; blocked section shows on both tiers; `OfferTotals` gets `totals(offer, state, tier)` and labels itself "Tier 1 total" / "Tier 2 total". Slot thumbnail: `<img>` 16:9, `object-cover`, `loading="lazy"`, alt "`{brand}` {variant} preview", with a "Concept preview" label over its corner. Integration level shown with `_` → space.
+- [x] **Step 7: Run** `pnpm check:fe` → PASS.
+- [x] **Step 8: Commit** `Tier 1 / Tier 2 toggle with Vault slots and owned events (#20)`.
 
 ### Task 6: Real-data check, audit and PR
+
+> Execution note: blocked on 2026-12-12. `scripts.audience` stops with "YOUTUBE_API_KEY is not set" on this laptop, and the backend already running on :8000 was started before this branch (no `audience` field), so the live checks and the rendered audit have not run.
 
 **Files:** none new; the issue checklist.
 
