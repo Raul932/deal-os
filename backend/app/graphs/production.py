@@ -30,8 +30,10 @@ from app.models.schemas import (
     SceneAnalysis,
     SceneOpportunity,
 )
+from app.services.cache import CacheMissError
+from app.services.internal_assets import InternalSlotDraft, place_internal_assets
 from app.services.llm import LlmError, LlmValidationError, ModelClient, call_llm
-from app.services.orgs import fold
+from app.services.orgs import fold, get_org
 from app.services.pricing import slot_price
 from app.services.productions import production_raw
 from app.services.scenes import normalize_match, split_by_headings
@@ -351,7 +353,7 @@ def price_opportunities(
 
 # --- The analyze graph (#25) -------------------------------------------------------------
 
-STEPS = ("split_scenes", "detect_opportunities", "price_slots", "save_slots")
+STEPS = ("split_scenes", "detect_opportunities", "price_slots", "place_internal", "save_slots")
 
 
 class ProductionState(TypedDict):
@@ -367,7 +369,10 @@ class ProductionState(TypedDict):
     scenes: list[Scene]
     detection: Detection
     priced: list[PricedOpportunity]
+    internal: list[InternalSlotDraft]
+    internal_skipped: str | None
     saved: int
+    saved_internal: int
 
 
 def _split_node(state: ProductionState) -> Update:
@@ -411,25 +416,54 @@ def _price_detail(state: ProductionState, update: Update) -> str:
     return f"{len(update['priced'])} slots priced"
 
 
+def _place_node(state: ProductionState) -> Update:
+    """The org's own assets placed in the safe scenes. A failed placement call leaves the
+    internal slots out and says so in the step detail: the sponsor slots are still saved."""
+    with closing(connect()) as conn:
+        org = get_org(conn, state["org_id"])
+    safe = [s for s in state["detection"].scenes if not s.safety_flag]
+    if org is None:
+        return {"internal": [], "internal_skipped": None}
+    try:
+        drafts = place_internal_assets(org.slug, safe, client=state["client"])
+    except (LlmError, CacheMissError) as error:
+        return {"internal": [], "internal_skipped": str(error) or type(error).__name__}
+    return {"internal": drafts, "internal_skipped": None}
+
+
+def _place_detail(state: ProductionState, update: Update) -> str:
+    skipped: str | None = update["internal_skipped"]
+    if skipped:
+        return f"internal slots skipped: {skipped}"
+    return f"{len(update['internal'])} internal slots placed"
+
+
 def _save_node(state: ProductionState) -> Update:
     if state["cancelled"].is_set():
         raise RuntimeError("The run ended before the slots were saved")
+    internal = state.get("internal", [])
     with closing(connect()) as conn:
-        save_analysis(conn, state["production_id"], state["detection"].scenes, state["priced"])
-    return {"saved": len(state["priced"])}
+        save_analysis(
+            conn, state["production_id"], state["detection"].scenes, state["priced"], internal
+        )
+    return {"saved": len(state["priced"]), "saved_internal": len(internal)}
 
 
 def _save_detail(state: ProductionState, update: Update) -> str:
-    return f"{update['saved']} slots saved for review"
+    internal = update.get("saved_internal", 0)
+    extra = f" · {internal} internal" if internal else ""
+    return f"{update['saved']} slots saved for review{extra}"
 
 
 def build_production_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
-    """split_scenes → detect_opportunities → price_slots → save_slots. No checkpointer."""
+    """split_scenes → detect_opportunities → price_slots → place_internal → save_slots.
+    No checkpointer."""
     graph = StateGraph(ProductionState)
     nodes = [
         step("split_scenes", _split_node, _split_detail),
         step("detect_opportunities", _detect_node, _detect_detail),
         step("price_slots", _price_node, _price_detail),
+        step("place_internal", _place_node, _place_detail),
         step("save_slots", _save_node, _save_detail),
     ]
     for name, node in zip(STEPS, nodes, strict=True):

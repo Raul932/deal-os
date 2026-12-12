@@ -5,6 +5,7 @@ publishing the approved ones to the Vault. Slots have no `org_id`: every org che
 import json
 import math
 import sqlite3
+from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from pydantic import TypeAdapter
@@ -16,6 +17,7 @@ from app.models.schemas import (
     Slot,
     SlotUpdate,
 )
+from app.services.internal_assets import InternalSlotDraft
 from app.services.productions import get_production
 from app.services.vault import SLOT_SELECT, slot_from_row
 
@@ -37,10 +39,12 @@ def save_analysis(
     production_id: int,
     scenes: list[SceneAnalysis],
     priced: "list[PricedOpportunity]",
+    internal: Sequence[InternalSlotDraft] = (),
 ) -> None:
-    """Saves the scenes and the priced spots as `draft` slots, in one transaction. Draft and
-    rejected slots of the production are replaced; reviewed slots are kept, and a spot in the
-    same scene and category as a kept slot is skipped."""
+    """Saves the scenes, the priced spots and the org's own assets placed in scenes as `draft`
+    slots, in one transaction. Draft and rejected slots of the production are replaced;
+    reviewed slots are kept, and a spot in the same scene and category as a kept slot is
+    skipped. An internal slot's category is its kind."""
     headings = {s.scene_number: s.heading for s in scenes}
     with conn:
         conn.execute(
@@ -83,6 +87,23 @@ def save_analysis(
                     json.dumps(spot.source_lines, ensure_ascii=False),
                 ),
             )
+        for draft in internal:
+            if (draft.scene_number, draft.asset.kind) in kept:
+                continue
+            conn.execute(
+                "INSERT INTO placement_slots (production_id, scene_number, scene_heading,"
+                " category, fit_reason, value_eur, is_internal, internal_kind, status)"
+                " VALUES (?, ?, ?, ?, ?, ?, 1, ?, 'draft')",
+                (
+                    production_id,
+                    draft.scene_number,
+                    draft.scene_heading,
+                    draft.asset.kind,
+                    draft.reason,
+                    draft.value_eur,
+                    draft.asset.kind,
+                ),
+            )
 
 
 def load_scenes(conn: sqlite3.Connection, production_id: int) -> list[SceneAnalysis]:
@@ -118,16 +139,18 @@ def get_analysis(
     conn: sqlite3.Connection, org_id: int, production_id: int, media_base: str
 ) -> ProductionAnalysis | None:
     """The production with its saved scenes, slots and budget recovery; None when it is
-    unknown or belongs to another organization. Internal slots come with #27."""
+    unknown or belongs to another organization. The org's own assets placed in scenes are in
+    `internal_slots`, never in `slots`."""
     production = get_production(conn, org_id, production_id)
     if production is None:
         return None
-    slots = production_slots(conn, production_id, media_base)
+    every = production_slots(conn, production_id, media_base)
+    slots = [s for s in every if not s.is_internal]
     return ProductionAnalysis(
         production=production,
         scenes=load_scenes(conn, production_id),
         slots=slots,
-        internal_slots=[],
+        internal_slots=[s for s in every if s.is_internal],
         budget_recovery=budget_recovery(production.budget_eur, slots),
     )
 
@@ -187,7 +210,8 @@ def publish_production(
     conn: sqlite3.Connection, org_id: int, production_id: int
 ) -> list[int] | None:
     """Publishes the production's approved, safe slots to the Vault and returns their IDs,
-    sorted; a second call returns `[]`. None when the production is not the organization's."""
+    sorted; a second call returns `[]`. Internal slots are never published. None when the
+    production is not the organization's."""
     if not conn.execute(
         "SELECT 1 FROM productions WHERE id = ? AND org_id = ?", (production_id, org_id)
     ).fetchone():
@@ -197,7 +221,7 @@ def publish_production(
             row["id"]
             for row in conn.execute(
                 "SELECT id FROM placement_slots WHERE production_id = ?"
-                " AND status = 'approved' AND safety_flag = 0 ORDER BY id",
+                " AND status = 'approved' AND safety_flag = 0 AND is_internal = 0 ORDER BY id",
                 (production_id,),
             )
         ]

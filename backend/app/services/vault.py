@@ -131,6 +131,7 @@ def query_vault(
     marks = ", ".join("?" for _ in wanted)
     rows = conn.execute(
         f"{SLOT_SELECT} WHERE p.org_id = ? AND s.status = 'published' AND s.safety_flag = 0"
+        " AND s.is_internal = 0"
         f" AND LOWER(s.category) IN ({marks})"
         " ORDER BY s.fit_score IS NULL, s.fit_score DESC, s.value_eur DESC, s.id",
         (org_id, *sorted(wanted)),
@@ -170,7 +171,7 @@ def list_vault(
     """The organization's slots: published, reserved and sold ones, or only those in `status`
     when given. `category` matches case- and accent-insensitively. Flagged slots are listed
     (Tier 2 leaves them out). By production, then scene, then ID."""
-    where = ["p.org_id = ?"]
+    where = ["p.org_id = ?", "s.is_internal = 0"]
     params: list[object] = [org_id]
     if status is None:
         where.append(f"s.status IN ({', '.join('?' for _ in INVENTORY)})")

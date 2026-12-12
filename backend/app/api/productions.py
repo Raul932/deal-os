@@ -103,10 +103,10 @@ async def analyze_production(
     llm: Annotated[ModelClient, Depends(fast_llm)],
     request: Request,
 ) -> AsyncIterator[ProductionAnalyzeEvent]:
-    """SSE: one event per step (split_scenes, detect_opportunities, price_slots, save_slots);
-    an `error` event ends the stream. The last `done` event carries the production ID in
-    `result_id` and the full analysis in `result`. 404 before the stream for an unknown or
-    another organization's production."""
+    """SSE: one event per step (split_scenes, detect_opportunities, price_slots,
+    place_internal, save_slots); an `error` event ends the stream. The last `done` event
+    carries the production ID in `result_id` and the full analysis in `result`. 404 before
+    the stream for an unknown or another organization's production."""
     async for event in production_graph.run_analyze(
         org.id, production_id, client=llm, media_base=str(request.base_url)
     ):
