@@ -32,6 +32,7 @@ describe("VaultView", () => {
     render(await VaultView());
     expect(order).toEqual(["io", "get"]);
     expect(get).toHaveBeenCalledWith("/api/vault/overview");
+    expect(get).toHaveBeenCalledWith("/api/categories");
     expect(screen.getByRole("button", { name: /^Reserved/ })).toBeInTheDocument();
   });
 

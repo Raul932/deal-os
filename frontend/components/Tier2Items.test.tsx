@@ -50,5 +50,15 @@ describe("InternalAssetCard", () => {
     expect(screen.getByText("Beach festival stage branding (mock)")).toBeInTheDocument();
     expect(screen.getByText(asset.description)).toBeInTheDocument();
     expect(screen.getByText("€20,000.00")).toBeInTheDocument();
+    expect(document.querySelector('[data-icon="event"]')).not.toBeNull();
+  });
+
+  it("shows a catalog track with a music icon and its price", () => {
+    const track = { ...asset, id: "asset-3", kind: "music_sync" as const, name: "Slabiciuni", price_eur: 8000 };
+    render(<InternalAssetCard asset={track} />);
+    expect(screen.getByRole("article", { name: "Slabiciuni" })).toBeInTheDocument();
+    expect(document.querySelector('[data-icon="music"]')).not.toBeNull();
+    expect(document.querySelector('[data-icon="event"]')).toBeNull();
+    expect(screen.getByText("€8,000.00")).toBeInTheDocument();
   });
 });

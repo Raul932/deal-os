@@ -79,9 +79,17 @@ function firstSelection(overview: VaultOverview): Selection {
 /**
  * The Vault board: tiles, tabs, filters, the slots as cards or a list, the events and catalog
  * tracks, and the chosen slot's or asset's panel. "Add an asset" and an asset's Edit open the
- * asset form; what it saves or deletes reaches the list through `router.refresh()`.
+ * asset form; what it saves or deletes reaches the list through `router.refresh()`. A catalog
+ * track just added is read at once (its theme and categories); `categories` are the sponsor
+ * categories a track can be given.
  */
-export function VaultBoard({ overview }: { overview: VaultOverview }) {
+export function VaultBoard({
+  overview,
+  categories = [],
+}: {
+  overview: VaultOverview;
+  categories?: readonly string[];
+}) {
   const router = useRouter();
   const idBase = useId();
   const listId = `${idBase}-list`;
@@ -92,6 +100,8 @@ export function VaultBoard({ overview }: { overview: VaultOverview }) {
   // What the last take-out, save or delete said, shown while the panel is empty.
   const [notice, setNotice] = useState<string | null>(null);
   const [form, setForm] = useState<{ open: boolean; asset: OwnAsset | null }>({ open: false, asset: null });
+  // The catalog track just added: its panel reads the song once.
+  const [toRead, setToRead] = useState<number | null>(null);
 
   const placements = tab === "all" || tab === "placements";
   const assetsShown = tab !== "placements" && !(tab === "all" && narrowsPlacements(filters));
@@ -132,6 +142,7 @@ export function VaultBoard({ overview }: { overview: VaultOverview }) {
       }
       setSelection({ type: "asset", id: asset.id });
       setNotice(`Saved ${asset.name}.`);
+      if (form.asset === null && asset.kind === "music_sync") setToRead(asset.id);
     } else {
       setSelection(null);
       setNotice(`Deleted ${result.name}. Saved deals keep it.`);
@@ -210,6 +221,8 @@ export function VaultBoard({ overview }: { overview: VaultOverview }) {
               key={`asset-${selectedAsset.id}`}
               asset={selectedAsset}
               onEdit={() => setForm({ open: true, asset: selectedAsset })}
+              categories={categories}
+              autoRead={selectedAsset.id === toRead}
             />
           ) : (
             <div className="flex flex-col gap-2 rounded-xl border border-dashed border-border p-4 text-sm">
