@@ -157,3 +157,11 @@ def test_mock_events_yields_in_order(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_unknown_fixture_raises_file_not_found() -> None:
     with pytest.raises(FileNotFoundError):
         mock("no_such_fixture", Offer)
+
+
+def test_analyze_url_mock_has_text_detections_and_the_real_steps() -> None:
+    events = mock_list("events_analyze_url", AnalyzeUrlEvent)
+    result = events[-1].result
+    assert result is not None and result.text_detections
+    assert events[-1].step == "save_analysis"
+    assert "detect_text" in [e.step for e in events]

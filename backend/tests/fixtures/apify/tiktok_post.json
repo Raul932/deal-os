@@ -1,0 +1,14 @@
+[
+  {
+    "id": "7312345678901234567",
+    "webVideoUrl": "https://www.tiktok.com/@mara.stan/video/7312345678901234567",
+    "text": "Dimineata incepe cu Red Bull #ad #energie",
+    "hashtags": [{ "name": "ad" }, { "name": "energie" }],
+    "createTimeISO": "2026-12-01T10:00:00.000Z",
+    "playCount": 48000,
+    "commentCount": 120,
+    "videoMeta": { "coverUrl": "https://p16-sign.tiktokcdn.com/cover-7312345678901234567.jpeg" },
+    "isSponsored": true,
+    "authorMeta": { "id": "16191444", "name": "Mara.Stan", "nickName": "Mara Stan (mock)" }
+  }
+]

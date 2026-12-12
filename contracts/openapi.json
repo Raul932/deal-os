@@ -3096,6 +3096,35 @@
         "title": "SuggestedBrand",
         "type": "object"
       },
+      "TextDetection": {
+        "description": "A Layer 1 hit in the post's title, description or tags.",
+        "properties": {
+          "brand": {
+            "title": "Brand",
+            "type": "string"
+          },
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "confidence": {
+            "title": "Confidence",
+            "type": "number"
+          },
+          "matched_text": {
+            "title": "Matched Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "brand",
+          "category",
+          "matched_text",
+          "confidence"
+        ],
+        "title": "TextDetection",
+        "type": "object"
+      },
       "TranscriptChunk": {
         "properties": {
           "start_sec": {
@@ -3153,6 +3182,14 @@
             ],
             "title": "Platform",
             "type": "string"
+          },
+          "text_detections": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/TextDetection"
+            },
+            "title": "Text Detections",
+            "type": "array"
           },
           "title": {
             "anyOf": [
@@ -3286,7 +3323,7 @@
   "paths": {
     "/api/analyze-url": {
       "post": {
-        "description": "SSE: there is no GET for the result, so the last event carries it in `result`.",
+        "description": "SSE: one event per step. There is no GET for the result, so the `save_analysis` `done`\nevent carries it in `result` (and its id in `result_id`). An `error` event ends the run.",
         "operationId": "analyze_url",
         "parameters": [
           {
