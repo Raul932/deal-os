@@ -25,10 +25,12 @@ export function ConceptList({ name, concepts }: { name: string; concepts: OfferC
         {concepts.map((concept, i) => (
           // Concepts carry no id of their own and are never reordered.
           <li key={`${concept.title}-${i}`} className="flex flex-col gap-1.5 px-3 py-3 text-sm">
-            <p className="flex items-baseline justify-between gap-2">
-              <span className="font-medium">{concept.title}</span>
-              <span className="shrink-0 text-xs text-muted-foreground">{concept.format}</span>
-            </p>
+            {/* Real formats run long ("TikTok vertical, live clip remixat, aproximativ 40 s"):
+                on their own line, so the title keeps the card's width. */}
+            <div className="flex flex-col gap-0.5">
+              <p className="font-medium">{concept.title}</p>
+              <p className="text-xs text-muted-foreground">{concept.format}</p>
+            </div>
             <p className="flex gap-1.5 text-muted-foreground">
               <span className="text-foreground">Hook:</span>
               <span>{concept.hook}</span>
