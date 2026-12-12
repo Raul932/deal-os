@@ -33,6 +33,7 @@ from app.services.influencers_club import (
     fetch_page,
     is_cached,
 )
+from app.services.prospect_checks import load_check
 from app.services.tiktok_apify import ApifyError, TikTokSeedPost, search_posts
 from app.services.watchlist import (
     ID_FIELDS,
@@ -391,7 +392,7 @@ def _record_locked(
     return "new", cur.lastrowid
 
 
-def _prospect(conn: sqlite3.Connection, row: sqlite3.Row) -> Prospect:
+def _prospect(conn: sqlite3.Connection, row: sqlite3.Row, cfg: FutureStarsConfig) -> Prospect:
     reasons = conn.execute(
         "SELECT source, subject, evidence_url, seen_on FROM star_prospect_reasons"
         " WHERE prospect_id = ? ORDER BY seen_on DESC, id DESC",
@@ -412,6 +413,7 @@ def _prospect(conn: sqlite3.Connection, row: sqlite3.Row) -> Prospect:
         last_seen=date.fromisoformat(row["last_seen"]),
         growth_pct=row["growth_pct"],
         growth_months=row["growth_months"],
+        check=load_check(conn, row["id"], row["followers"], cfg.profile_check),
         reasons=[
             ProspectReason(
                 source=r["source"],
@@ -433,17 +435,22 @@ _ORDER = " ORDER BY n DESC, p.last_seen DESC, p.growth_pct DESC NULLS LAST, p.id
 
 
 def list_prospects(
-    conn: sqlite3.Connection, org_id: int, status: ProspectStatus | None = None
+    conn: sqlite3.Connection,
+    org_id: int,
+    status: ProspectStatus | None = None,
+    cfg: FutureStarsConfig | None = None,
 ) -> list[Prospect]:
     """Most reasons first, then the newest sighting, then the fastest growth. A prospect who has
-    since joined the roster or the watchlist is left out."""
+    since joined the roster or the watchlist is left out. Each carries the verdict on its
+    profile check, with the thresholds of `cfg` (pricing.yaml by default)."""
+    cfg = cfg or load_pricing().future_stars
     if status is None:
         rows = conn.execute(_LIST_SQL + _ORDER, (org_id,)).fetchall()
     else:
         rows = conn.execute(_LIST_SQL + " AND p.status = ?" + _ORDER, (org_id, status)).fetchall()
     tracked = [row_identity(r) for r in _tracked_rows(conn, org_id)]
     return [
-        _prospect(conn, row)
+        _prospect(conn, row, cfg)
         for row in rows
         if not any(same_person(row_identity(row), who) for who in tracked)
     ]
@@ -466,7 +473,7 @@ def set_status(
     if cur.rowcount == 0:
         return None
     row = conn.execute("SELECT * FROM star_prospects WHERE id = ?", (prospect_id,)).fetchone()
-    return _prospect(conn, row)
+    return _prospect(conn, row, load_pricing().future_stars)
 
 
 # --- The discovery run -------------------------------------------------------------------

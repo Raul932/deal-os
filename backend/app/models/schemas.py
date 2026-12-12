@@ -1223,6 +1223,32 @@ class Prospect(BaseModel):
     check: ProfileCheck | None = None  # None: not checked yet
 
 
+class QueueItem(BaseModel):
+    """One prospect for the Chrome profile check session."""
+
+    prospect_id: int
+    platform: Platform
+    handle: str  # on `platform`, without the '@'
+    profile_url: str
+    followers_stored: int | None = None  # None is unknown, never 0
+
+
+class CheckQueue(BaseModel):
+    """What "Prepare next" wrote to the queue file for the Chrome session (#168)."""
+
+    prepared_at: datetime
+    path: str  # the queue file, relative to the data folder
+    prospects: list[QueueItem]  # in list order; not dismissed and not checked yet
+
+
+class CheckImport(BaseModel):
+    """The result of "Load check results": check files stored, and files skipped with why."""
+
+    loaded: int
+    skipped: int
+    warnings: list[str]  # one per skipped file, with the file name and the reason
+
+
 class ProspectDiscovery(BaseModel):
     new_prospects: int
     seen_again: int

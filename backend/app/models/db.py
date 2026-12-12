@@ -131,6 +131,21 @@ CREATE TABLE IF NOT EXISTS star_prospect_reasons (
     UNIQUE (prospect_id, source, subject)
 );
 
+CREATE TABLE IF NOT EXISTS star_prospect_checks (
+    id INTEGER PRIMARY KEY,
+    prospect_id INTEGER NOT NULL UNIQUE REFERENCES star_prospects(id),
+    checked_at TEXT NOT NULL,
+    found INTEGER NOT NULL,
+    private INTEGER NOT NULL,
+    followers INTEGER,
+    account_kind TEXT,
+    account_kind_reason TEXT,
+    romanian INTEGER,
+    romanian_reason TEXT,
+    posts_json TEXT NOT NULL DEFAULT '[]',
+    screenshot_rel TEXT
+);
+
 CREATE TABLE IF NOT EXISTS content_items (
     id INTEGER PRIMARY KEY,
     creator_id INTEGER NOT NULL REFERENCES creators(id),

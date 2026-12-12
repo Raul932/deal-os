@@ -39,7 +39,19 @@
     ],
     "growth_pct": 38.0,
     "growth_months": 3,
-    "check": null
+    "check": {
+      "verdict": "confirmed",
+      "checked_at": "2026-12-13T09:30:00Z",
+      "followers_seen": 41200,
+      "posts_30d": 9,
+      "median_views": 5200,
+      "views_ratio": 0.1262,
+      "reasons": [],
+      "account_kind": "person",
+      "account_kind_reason": "Talks to the camera in her own vlogs.",
+      "romanian_reason": "Speaks Romanian in the videos and the captions are in Romanian.",
+      "screenshot_url": null
+    }
   },
   {
     "id": 2,
@@ -69,7 +81,21 @@
     ],
     "growth_pct": null,
     "growth_months": null,
-    "check": null
+    "check": {
+      "verdict": "rejected",
+      "checked_at": "2026-12-13T09:41:00Z",
+      "followers_seen": 18200,
+      "posts_30d": 4,
+      "median_views": 2100,
+      "views_ratio": 0.1154,
+      "reasons": [
+        "The account is a brand, not a person"
+      ],
+      "account_kind": "brand",
+      "account_kind_reason": "The channel posts product ads of a toy shop, with no host.",
+      "romanian_reason": "The titles and the voice-over are in Romanian.",
+      "screenshot_url": null
+    }
   },
   {
     "id": 3,

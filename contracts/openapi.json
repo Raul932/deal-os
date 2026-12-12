@@ -891,6 +891,61 @@
         "title": "CharacterSlots",
         "type": "object"
       },
+      "CheckImport": {
+        "description": "The result of \"Load check results\": check files stored, and files skipped with why.",
+        "properties": {
+          "loaded": {
+            "title": "Loaded",
+            "type": "integer"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "loaded",
+          "skipped",
+          "warnings"
+        ],
+        "title": "CheckImport",
+        "type": "object"
+      },
+      "CheckQueue": {
+        "description": "What \"Prepare next\" wrote to the queue file for the Chrome session (#168).",
+        "properties": {
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "prepared_at": {
+            "format": "date-time",
+            "title": "Prepared At",
+            "type": "string"
+          },
+          "prospects": {
+            "items": {
+              "$ref": "#/components/schemas/QueueItem"
+            },
+            "title": "Prospects",
+            "type": "array"
+          }
+        },
+        "required": [
+          "prepared_at",
+          "path",
+          "prospects"
+        ],
+        "title": "CheckQueue",
+        "type": "object"
+      },
       "CompetitorExpansion": {
         "description": "LLM schema: the competitor set for a brand.",
         "properties": {
@@ -4702,6 +4757,51 @@
           "published_slot_ids"
         ],
         "title": "PublishResult",
+        "type": "object"
+      },
+      "QueueItem": {
+        "description": "One prospect for the Chrome profile check session.",
+        "properties": {
+          "followers_stored": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Followers Stored"
+          },
+          "handle": {
+            "title": "Handle",
+            "type": "string"
+          },
+          "platform": {
+            "enum": [
+              "youtube",
+              "tiktok",
+              "instagram"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "profile_url": {
+            "title": "Profile Url",
+            "type": "string"
+          },
+          "prospect_id": {
+            "title": "Prospect Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "prospect_id",
+          "platform",
+          "handle",
+          "profile_url"
+        ],
+        "title": "QueueItem",
         "type": "object"
       },
       "RadarLead": {
@@ -9419,6 +9519,106 @@
           }
         },
         "summary": "Get Future Stars",
+        "tags": [
+          "radar"
+        ]
+      }
+    },
+    "/api/radar/future-stars/checks/import": {
+      "post": {
+        "description": "Loads the check files the Chrome session wrote. A newer check replaces an older one;\na file that does not fit is skipped, and `warnings` says why.",
+        "operationId": "import_profile_checks",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckImport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Profile Checks",
+        "tags": [
+          "radar"
+        ]
+      }
+    },
+    "/api/radar/future-stars/checks/queue": {
+      "post": {
+        "description": "Writes the next prospects for the Chrome profile check session to\n`imports/chrome/prospect_checks/queue.json` and returns them: the first ones in list order\nthat are not dismissed and not checked yet. Overwrites the file.",
+        "operationId": "prepare_profile_checks",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckQueue"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Prepare Profile Checks",
         "tags": [
           "radar"
         ]

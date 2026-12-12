@@ -734,6 +734,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/radar/future-stars/checks/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Profile Checks
+         * @description Loads the check files the Chrome session wrote. A newer check replaces an older one;
+         *     a file that does not fit is skipped, and `warnings` says why.
+         */
+        post: operations["import_profile_checks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/radar/future-stars/checks/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Prepare Profile Checks
+         * @description Writes the next prospects for the Chrome profile check session to
+         *     `imports/chrome/prospect_checks/queue.json` and returns them: the first ones in list order
+         *     that are not dismissed and not checked yet. Overwrites the file.
+         */
+        post: operations["prepare_profile_checks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/radar/future-stars/discover": {
         parameters: {
             query?: never;
@@ -1567,6 +1610,33 @@ export interface components {
             name: string;
             /** Slots */
             slots: number;
+        };
+        /**
+         * CheckImport
+         * @description The result of "Load check results": check files stored, and files skipped with why.
+         */
+        CheckImport: {
+            /** Loaded */
+            loaded: number;
+            /** Skipped */
+            skipped: number;
+            /** Warnings */
+            warnings: string[];
+        };
+        /**
+         * CheckQueue
+         * @description What "Prepare next" wrote to the queue file for the Chrome session (#168).
+         */
+        CheckQueue: {
+            /** Path */
+            path: string;
+            /**
+             * Prepared At
+             * Format: date-time
+             */
+            prepared_at: string;
+            /** Prospects */
+            prospects: components["schemas"]["QueueItem"][];
         };
         /**
          * CompetitorExpansion
@@ -2876,6 +2946,25 @@ export interface components {
         PublishResult: {
             /** Published Slot Ids */
             published_slot_ids: number[];
+        };
+        /**
+         * QueueItem
+         * @description One prospect for the Chrome profile check session.
+         */
+        QueueItem: {
+            /** Followers Stored */
+            followers_stored?: number | null;
+            /** Handle */
+            handle: string;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "youtube" | "tiktok" | "instagram";
+            /** Profile Url */
+            profile_url: string;
+            /** Prospect Id */
+            prospect_id: number;
         };
         /**
          * RadarLead
@@ -5048,6 +5137,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FutureStars"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_profile_checks: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckImport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    prepare_profile_checks: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckQueue"];
                 };
             };
             /** @description Validation Error */

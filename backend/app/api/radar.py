@@ -17,6 +17,8 @@ from app.config import load_pricing
 from app.graphs import radar
 from app.models.schemas import (
     Campaign,
+    CheckImport,
+    CheckQueue,
     Cooldown,
     FutureStars,
     Opportunity,
@@ -28,7 +30,7 @@ from app.models.schemas import (
     ScanCounts,
     ShortlistRequest,
 )
-from app.services import future_stars, prospects
+from app.services import future_stars, prospect_checks, prospects
 from app.services import radar as radar_store
 from app.services.creators import expiring_cooldowns
 from app.services.future_stars import load_future_stars
@@ -164,3 +166,18 @@ def dismiss_prospect(prospect_id: int, org: CurrentOrg, conn: Db) -> Prospect:
     if result is None:
         raise HTTPException(404, PROSPECT_NOT_FOUND)
     return result
+
+
+@router.post("/radar/future-stars/checks/queue", response_model=CheckQueue)
+def prepare_profile_checks(org: CurrentOrg, conn: Db) -> CheckQueue:
+    """Writes the next prospects for the Chrome profile check session to
+    `imports/chrome/prospect_checks/queue.json` and returns them: the first ones in list order
+    that are not dismissed and not checked yet. Overwrites the file."""
+    return prospect_checks.write_queue(conn, org.id, datetime.now(UTC))
+
+
+@router.post("/radar/future-stars/checks/import", response_model=CheckImport)
+def import_profile_checks(org: CurrentOrg, conn: Db) -> CheckImport:
+    """Loads the check files the Chrome session wrote. A newer check replaces an older one;
+    a file that does not fit is skipped, and `warnings` says why."""
+    return prospect_checks.import_checks(conn, org.id)
