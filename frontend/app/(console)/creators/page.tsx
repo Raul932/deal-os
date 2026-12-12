@@ -1,10 +1,20 @@
-import { WorkspacePlaceholder } from "@/components/WorkspacePlaceholder";
+import { Suspense } from "react";
+import { CreatorList } from "@/components/CreatorList";
+import { CreatorListSkeleton } from "@/components/CreatorSkeletons";
 
 export default function Page() {
   return (
-    <WorkspacePlaceholder
-      title="Creators"
-      description="The roster and watchlist, with metrics and exposure history."
-    />
+    <section className="flex flex-col gap-8">
+      <header>
+        <h1 className="text-2xl font-semibold tracking-tight">Creators</h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          The roster and watchlist, with metrics and what is in each creator&apos;s brand ledger.
+        </p>
+      </header>
+      {/* The list reads the org cookie and calls the backend per request, so it streams in. */}
+      <Suspense fallback={<CreatorListSkeleton />}>
+        <CreatorList />
+      </Suspense>
+    </section>
   );
 }

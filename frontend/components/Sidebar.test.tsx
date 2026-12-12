@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { WORKSPACES } from "@/lib/workspaces";
-import { Sidebar } from "./Sidebar";
+import { Sidebar, SidebarNav } from "./Sidebar";
 
 let mockPath = "/deal-room";
 vi.mock("next/navigation", () => ({ usePathname: () => mockPath }));
@@ -30,5 +30,12 @@ describe("Sidebar", () => {
       .filter((l) => l.getAttribute("aria-current") === "page");
     expect(current).toHaveLength(1);
     expect(current[0]).toHaveTextContent("Creators");
+  });
+
+  it("renders the links with none current while the path streams in", () => {
+    render(<SidebarNav current={null} />);
+    const links = screen.getAllByRole("link");
+    expect(links).toHaveLength(WORKSPACES.length);
+    expect(links.filter((l) => l.hasAttribute("aria-current"))).toHaveLength(0);
   });
 });

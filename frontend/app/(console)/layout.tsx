@@ -1,12 +1,15 @@
 import { Suspense } from "react";
 import { ConsoleTopBar } from "@/components/ConsoleTopBar";
-import { Sidebar } from "@/components/Sidebar";
+import { Sidebar, SidebarNav } from "@/components/Sidebar";
 import { TopBar } from "@/components/TopBar";
 
 export default function ConsoleLayout({ children }: LayoutProps<"/">) {
   return (
     <div className="flex h-dvh">
-      <Sidebar />
+      {/* usePathname() is runtime data on dynamic routes: the highlight streams in. */}
+      <Suspense fallback={<SidebarNav current={null} />}>
+        <Sidebar />
+      </Suspense>
       <div className="flex min-w-0 flex-1 flex-col">
         {/* The org name comes from GET /api/orgs and the request's cookie, so it streams in. */}
         <Suspense fallback={<TopBar orgName={null} />}>

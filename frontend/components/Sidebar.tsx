@@ -5,9 +5,17 @@ import { usePathname } from "next/navigation";
 import { cn } from "cn";
 import { WORKSPACES, activeWorkspace } from "@/lib/workspaces";
 
+/** The workspace nav with the current route highlighted. */
 export function Sidebar() {
-  const current = activeWorkspace(usePathname());
+  return <SidebarNav current={activeWorkspace(usePathname())} />;
+}
 
+/**
+ * The nav itself. `current` is null while the pathname streams in: the layout renders
+ * `<SidebarNav current={null} />` as the Suspense fallback, because on a dynamic route such
+ * as /creators/[id] the pathname is runtime data.
+ */
+export function SidebarNav({ current }: { current: string | null }) {
   return (
     <nav
       aria-label="Workspaces"

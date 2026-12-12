@@ -40,8 +40,15 @@ const image: Exposure = {
 const noop = () => {};
 
 describe("EvidenceViewer", () => {
+  it("shows the given label as the dialog description", () => {
+    render(
+      <EvidenceViewer exposure={video} label="Paid ad · cooldown over" open onOpenChange={noop} />,
+    );
+    expect(screen.getByRole("dialog")).toHaveAccessibleDescription("Paid ad · cooldown over");
+  });
+
   it("plays the YouTube embed from the given second", () => {
-    render(<EvidenceViewer exposure={video} severity="hard_block" open onOpenChange={noop} />);
+    render(<EvidenceViewer exposure={video} label="Hard Block" open onOpenChange={noop} />);
     const frame = screen.getByTitle("Evidence video");
     expect(frame.tagName).toBe("IFRAME");
     expect(frame).toHaveAttribute("src", youtubeEmbedUrl("abc123", 83));
@@ -49,7 +56,7 @@ describe("EvidenceViewer", () => {
   });
 
   it("shows the video thumbnail and a loading status until the player loads", () => {
-    render(<EvidenceViewer exposure={video} severity="hard_block" open onOpenChange={noop} />);
+    render(<EvidenceViewer exposure={video} label="Hard Block" open onOpenChange={noop} />);
     const poster = screen.getByTestId("video-poster");
     expect(poster).toHaveAttribute("src", youtubeThumbnailUrl("abc123"));
     expect(screen.getByRole("status")).toHaveTextContent("Loading video");
@@ -59,7 +66,7 @@ describe("EvidenceViewer", () => {
   });
 
   it("shows the image and toggles zoom on and off", async () => {
-    render(<EvidenceViewer exposure={image} severity="hard_block" open onOpenChange={noop} />);
+    render(<EvidenceViewer exposure={image} label="Hard Block" open onOpenChange={noop} />);
     expect(screen.getByAltText("Evidence from the Northwind Cola post")).toBeInTheDocument();
     const zoom = screen.getByRole("button", { name: /zoom/i });
     expect(zoom).toHaveAttribute("aria-pressed", "false");
@@ -70,7 +77,7 @@ describe("EvidenceViewer", () => {
   });
 
   it("zooms from the centre when toggled with the keyboard", async () => {
-    render(<EvidenceViewer exposure={image} severity="hard_block" open onOpenChange={noop} />);
+    render(<EvidenceViewer exposure={image} label="Hard Block" open onOpenChange={noop} />);
     screen.getByRole("button", { name: /zoom/i }).focus();
     await userEvent.keyboard("{Enter}");
     expect(screen.getByAltText("Evidence from the Northwind Cola post")).toHaveStyle({ transformOrigin: "50% 50%" });
@@ -78,11 +85,11 @@ describe("EvidenceViewer", () => {
 
   it("resets zoom when the viewer reopens", async () => {
     const { rerender } = render(
-      <EvidenceViewer exposure={image} severity="hard_block" open onOpenChange={noop} />,
+      <EvidenceViewer exposure={image} label="Hard Block" open onOpenChange={noop} />,
     );
     await userEvent.click(screen.getByRole("button", { name: /zoom/i }));
-    rerender(<EvidenceViewer exposure={image} severity="hard_block" open={false} onOpenChange={noop} />);
-    rerender(<EvidenceViewer exposure={image} severity="hard_block" open onOpenChange={noop} />);
+    rerender(<EvidenceViewer exposure={image} label="Hard Block" open={false} onOpenChange={noop} />);
+    rerender(<EvidenceViewer exposure={image} label="Hard Block" open onOpenChange={noop} />);
     expect(await screen.findByRole("button", { name: /zoom/i })).toHaveAttribute(
       "aria-pressed",
       "false",
@@ -90,7 +97,7 @@ describe("EvidenceViewer", () => {
   });
 
   it("captions brand, exposure type, post date and matched text", () => {
-    render(<EvidenceViewer exposure={video} severity="hard_block" open onOpenChange={noop} />);
+    render(<EvidenceViewer exposure={video} label="Hard Block" open onOpenChange={noop} />);
     const dialog = screen.getByRole("dialog");
     expect(dialog).toHaveTextContent("Northwind Cola");
     expect(dialog).toHaveTextContent("Paid ad");
@@ -99,7 +106,7 @@ describe("EvidenceViewer", () => {
   });
 
   it("links to the original post in a new tab", () => {
-    render(<EvidenceViewer exposure={video} severity="hard_block" open onOpenChange={noop} />);
+    render(<EvidenceViewer exposure={video} label="Hard Block" open onOpenChange={noop} />);
     const link = screen.getByRole("link", { name: /open original post/i });
     expect(link).toHaveAttribute("href", video.post_url);
     expect(link).toHaveAttribute("target", "_blank");
@@ -108,7 +115,7 @@ describe("EvidenceViewer", () => {
 
   it("omits the matched text row when the exposure has none", () => {
     render(
-      <EvidenceViewer exposure={{ ...video, matched_text: null }} severity="clean" open onOpenChange={noop} />,
+      <EvidenceViewer exposure={{ ...video, matched_text: null }} label="Clean" open onOpenChange={noop} />,
     );
     expect(screen.queryByText("Matched text")).toBeNull();
   });
@@ -117,7 +124,7 @@ describe("EvidenceViewer", () => {
     render(
       <EvidenceViewer
         exposure={{ ...video, posted_at: "unknown" }}
-        severity="hard_block"
+        label="Hard Block"
         open
         onOpenChange={noop}
       />,

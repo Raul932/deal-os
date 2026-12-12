@@ -10,7 +10,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
-  SEVERITY_META,
   formatPostedAt,
   youtubeEmbedUrl,
   zoomOrigin,
@@ -18,24 +17,24 @@ import {
   EXPOSURE_TYPE_LABEL,
   exposureMedia,
   type Exposure,
-  type Severity,
 } from "@/lib/exposure";
 
 export interface EvidenceViewerProps {
   exposure: Exposure;
-  severity: Severity;
+  /** The dialog description: a severity label, or a ledger label on the Creators screens. */
+  label: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
 
-export function EvidenceViewer({ exposure, severity, open, onOpenChange }: EvidenceViewerProps) {
+export function EvidenceViewer({ exposure, label, open, onOpenChange }: EvidenceViewerProps) {
   const media = exposureMedia(exposure);
   return (
     <Dialog open={open} onOpenChange={(next) => onOpenChange(next)}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>{exposure.brand}</DialogTitle>
-          <DialogDescription>{SEVERITY_META[severity].label}</DialogDescription>
+          <DialogDescription>{label}</DialogDescription>
         </DialogHeader>
 
         {media.kind === "youtube" ? (
