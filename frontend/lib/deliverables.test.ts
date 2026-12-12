@@ -14,9 +14,9 @@ import {
 
 const YOUTUBE: PackageCreator = {
   formats: [
-    { format: "youtube_integration", share: 1 },
-    { format: "youtube_dedicated", share: 2 },
-    { format: "youtube_short", share: 0.25 },
+    { format: "youtube_integration", share: 1, max_quantity: 10 },
+    { format: "youtube_dedicated", share: 2, max_quantity: 10 },
+    { format: "youtube_short", share: 0.25, max_quantity: 10 },
   ],
   deliverables: [{ format: "youtube_integration", quantity: 1 }],
 };
@@ -87,6 +87,17 @@ describe("withQuantity", () => {
     });
     expect(withQuantity(YOUTUBE, { youtube_integration: 1, youtube_short: 1 }, "youtube_short", 0)).toEqual({
       youtube_integration: 1,
+    });
+  });
+
+  it("clamps to the format's own max_quantity, not a fixed ten", () => {
+    const capped: PackageCreator = {
+      ...YOUTUBE,
+      formats: YOUTUBE.formats?.map((f) => ({ ...f, max_quantity: 3 })),
+    };
+    expect(withQuantity(capped, { youtube_integration: 1 }, "youtube_short", 10)).toEqual({
+      youtube_integration: 1,
+      youtube_short: 3,
     });
   });
 

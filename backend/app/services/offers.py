@@ -103,13 +103,14 @@ def save_offer(conn: sqlite3.Connection, org_id: int, offer: Offer) -> Offer:
             token,
             offer.created_at.isoformat(),
             offer.selection_note,
-            offer.terms.model_dump_json(),
+            _terms_json(offer.terms, _factor_map(offer.terms)),
         ),
     )
     conn.commit()
     assert cur.lastrowid is not None
     saved = offer.model_copy(
         update={
+            "term_factors": _factor_map(offer.terms),
             "id": cur.lastrowid,
             "share_token": token,
             "status": "draft",
@@ -122,8 +123,8 @@ def save_offer(conn: sqlite3.Connection, org_id: int, offer: Offer) -> Offer:
         update={
             "events": [built_event(saved)],
             "current_total": current_total(saved),
-            "term_lines": term_lines(saved.terms),
-            "term_options": term_options(),
+            "term_lines": term_lines(saved),
+            "term_options": term_options(saved),
             "reach": reach_of(saved),
         }
     )
@@ -143,6 +144,7 @@ def find_radar_offer(
 
 def _offer(row: sqlite3.Row) -> Offer:
     """The offer of a row, without its events."""
+    terms, factors = _read_terms(row["terms_json"])
     return Offer(
         id=row["id"],
         source=row["source"],
@@ -162,7 +164,8 @@ def _offer(row: sqlite3.Row) -> Offer:
         updated_at=row["updated_at"],
         archived_at=row["archived_at"],
         selection_note=row["selection_note"],
-        terms=DealTerms.model_validate_json(row["terms_json"]),
+        terms=terms,
+        term_factors=factors,
     )
 
 
@@ -190,8 +193,8 @@ def get_offer(conn: sqlite3.Connection, org_id: int, offer_id: int) -> Offer | N
             "events": [built_event(offer), *stored],
             "current_total": current_total(offer),
             "slot_states": slot_states,
-            "term_lines": term_lines(offer.terms),
-            "term_options": term_options(),
+            "term_lines": term_lines(offer),
+            "term_options": term_options(offer),
             "reach": reach_of(offer),
         }
     )
@@ -279,25 +282,68 @@ def current_price(
     return pricing.apply_terms(package, factors)
 
 
-def term_lines(terms: DealTerms) -> list[TermLine]:
-    """The set terms with their factors, in `pricing.term_lines` order (#131)."""
-    lines = pricing.term_lines(terms.exclusivity, terms.usage_rights, terms.peak_season)
+def _factor_map(terms: DealTerms, saved: Mapping[str, float] | None = None) -> dict[str, float]:
+    return pricing.term_factor_map(terms.exclusivity, terms.usage_rights, terms.peak_season, saved)
+
+
+def _terms_json(terms: DealTerms, factors: Mapping[str, float]) -> str:
+    """`terms_json`: the terms and, with them, the factor each set term had when it was set."""
+    return json.dumps({**terms.model_dump(), "factors": dict(factors)})
+
+
+def _read_terms(raw: str) -> tuple[DealTerms, dict[str, float]]:
+    """The terms and the factors saved with them. An offer saved with names only has no
+    factors: its terms price at the config's."""
+    data = json.loads(raw)
+    factors = data.pop("factors", {})
+    return DealTerms.model_validate(data), {k: float(v) for k, v in factors.items()}
+
+
+def _kept_factors(before: Offer, terms: DealTerms) -> dict[str, float]:
+    """The factors of `terms` once saved over `before`'s: a term that did not change keeps the
+    factor it was saved with, a term newly set (or changed) takes the config's."""
+    kept = {
+        key: factor
+        for key, factor in before.term_factors.items()
+        if (key == "exclusivity" and terms.exclusivity == before.terms.exclusivity)
+        or (key == "usage_rights" and terms.usage_rights == before.terms.usage_rights)
+        or (key == "peak_season" and terms.peak_season == before.terms.peak_season)
+    }
+    return _factor_map(terms, kept)
+
+
+def term_lines(offer: Offer) -> list[TermLine]:
+    """The set terms with the factors saved with the deal, in `pricing.term_lines` order."""
+    t = offer.terms
+    lines = pricing.term_lines(
+        t.exclusivity, t.usage_rights, t.peak_season, saved=offer.term_factors
+    )
     return [TermLine(label=label, factor=factor) for label, factor in lines]
 
 
-def term_factors(terms: DealTerms) -> list[float]:
+def term_factors(offer: Offer) -> list[float]:
     """The factors of the set terms, the multipliers on every creator's price."""
-    return [line.factor for line in term_lines(terms)]
+    return [line.factor for line in term_lines(offer)]
 
 
-def term_options() -> TermOptions:
-    """Every configured term factor, for the deal page's terms panel."""
+def term_options(offer: Offer | None = None) -> TermOptions:
+    """Every configured term factor, for the deal page's terms panel. The terms the deal has
+    set show the factor saved with them."""
     cfg = load_pricing().deal_terms
-    return TermOptions(
+    options = TermOptions(
         exclusivity=dict(cfg.exclusivity),
         usage_rights=cfg.usage_rights,
         peak_season=cfg.peak_season,
     )
+    if offer is not None:
+        saved = offer.term_factors
+        if offer.terms.exclusivity != "none" and "exclusivity" in saved:
+            options.exclusivity[offer.terms.exclusivity] = saved["exclusivity"]
+        if offer.terms.usage_rights and "usage_rights" in saved:
+            options.usage_rights = saved["usage_rights"]
+        if offer.terms.peak_season and "peak_season" in saved:
+            options.peak_season = saved["peak_season"]
+    return options
 
 
 def _deliverables(price_eur: float, package: list[PackageLine]) -> list[Deliverable]:
@@ -317,7 +363,7 @@ def current_creators(offer: Offer) -> list[OfferCreator]:
     price and the priced deliverables). Bench creators carry the terms too. The deliverables
     are priced before the terms, and the CPM is the creator price's, one post in the main
     format."""
-    factors = term_factors(offer.terms)
+    factors = term_factors(offer)
     result: list[OfferCreator] = []
     for creator in editable_creators(offer):
         edit = offer.edits.get(creator.creator_id)
@@ -377,6 +423,10 @@ def _normal_package(
     for fmt in quantities:
         if fmt not in offered:
             raise EditError(f"{creator.name} cannot deliver {fmt}")
+    limit = load_pricing().deliverables.max_quantity
+    for fmt, quantity in quantities.items():
+        if quantity > limit:
+            raise EditError(f"{creator.name}: at most {limit} of {fmt}")
     package: dict[DeliverableFormat, int] = {
         f.format: quantities[f.format] for f in creator.formats if quantities.get(f.format, 0) > 0
     }
@@ -461,8 +511,8 @@ def describe_edits(
 
 def brief_key(offer: Offer) -> str:
     """The same brief gives the same key: source, rival campaign, brand, category, budget,
-    ages, countries, the under-18 limit, exclusions, competitors and cooldown days, order and
-    case ignored."""
+    ages, countries, the under-18 limit, the number of creators wanted, exclusions, competitors
+    and cooldown days, order and case ignored."""
     brief = offer.parsed_brief
     parts = [
         offer.source,
@@ -473,6 +523,7 @@ def brief_key(offer: Offer) -> str:
         sorted(brief.target_age_bands),
         sorted(c.upper() for c in brief.target_countries),
         brief.max_under18_share,
+        brief.creators_wanted,
         sorted(fold(e) for e in brief.exclusions),
         sorted(fold(c) for c in offer.competitors),
         offer.cooldown_days,
@@ -612,7 +663,7 @@ def shared_offer(offer: Offer, organization: str) -> SharedOffer:
                 *(a.price_eur for a in offer.tier2.internal_assets),
             ]
         ),
-        term_lines=term_lines(offer.terms),
+        term_lines=term_lines(offer),
         projected_views=reach.projected_views,
         cpm_eur=reach.cpm_eur,
     )
@@ -688,7 +739,11 @@ def update_offer(
     edits = normalize_edits(offer, patch.edits) if patch.edits is not None else None
     terms = patch.terms if patch.terms is not None and patch.terms != offer.terms else None
     # The edited event's total is the one saved: with the new terms when they change too.
-    termed = offer.model_copy(update={"terms": terms}) if terms is not None else offer
+    termed = (
+        offer.model_copy(update={"terms": terms, "term_factors": _kept_factors(offer, terms)})
+        if terms is not None
+        else offer
+    )
     changed = False
     try:
         if edits is not None and edits != offer.edits:
@@ -708,7 +763,7 @@ def update_offer(
             priced = termed.model_copy(update={"edits": saved_edits})
             conn.execute(
                 "UPDATE offers SET terms_json = ?, total_eur = ? WHERE id = ?",
-                (terms.model_dump_json(), current_total(priced), offer_id),
+                (_terms_json(terms, termed.term_factors), current_total(priced), offer_id),
             )
             for detail in describe_terms(offer.terms, terms):
                 _add_event(conn, offer_id, now, "terms", detail)
