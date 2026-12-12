@@ -27,6 +27,7 @@ from app.graphs.events import Update, step, stream_events
 from app.models.db import connect
 from app.models.schemas import (
     BlockedBrand,
+    BudgetTier,
     CastMemberInput,
     Exposure,
     ProductionAnalyzeEvent,
@@ -35,6 +36,7 @@ from app.models.schemas import (
     SceneAnalysis,
     SceneOpportunity,
     Sponsor,
+    SuggestedBrand,
 )
 from app.services.creators import DEFAULT_COOLDOWN_DAYS, EXPOSURE_SELECT, exposure_from_row
 from app.services.llm import LlmError, LlmValidationError, ModelClient, call_llm
@@ -600,3 +602,38 @@ def cast_conflict_check(
                 )
             )
     return result
+
+
+# --- Sponsor match -----------------------------------------------------------------------
+
+SPONSORS_PER_SLOT = 3
+TIER_ORDER: dict[BudgetTier, int] = {"high": 0, "mid": 1, "low": 2}
+
+
+def sponsor_match(
+    category: str,
+    sponsors: Sequence[Sponsor],
+    conflicts: CastConflicts,
+    limit: int = SPONSORS_PER_SLOT,
+) -> list[SuggestedBrand]:
+    """Up to `limit` catalog brands of `category` that the cast does not block: brands the
+    cast was recently paid by first, then by budget tier (high first), then by name."""
+    blocked = {fold(b.brand) for b in conflicts.blocked.get(category, [])}
+    candidates = [s for s in sponsors if s.category == category and fold(s.brand) not in blocked]
+
+    def rank(sponsor: Sponsor) -> tuple[int, int, str]:
+        affinity = fold(sponsor.brand) in conflicts.affinity
+        return (0 if affinity else 1, TIER_ORDER[sponsor.budget_tier], fold(sponsor.brand))
+
+    suggested: list[SuggestedBrand] = []
+    for sponsor in sorted(candidates, key=rank)[:limit]:
+        affinity = conflicts.affinity.get(fold(sponsor.brand))
+        reason = (
+            f"{affinity.reason}; High-Conversion Sponsor Match"
+            if affinity
+            else f"{category} sponsor, {sponsor.budget_tier} budget"
+        )
+        suggested.append(
+            SuggestedBrand(brand=sponsor.brand, reason=reason, is_affinity=affinity is not None)
+        )
+    return suggested
