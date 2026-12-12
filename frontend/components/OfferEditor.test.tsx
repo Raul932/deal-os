@@ -11,6 +11,17 @@ const total = () => within(screen.getByRole("complementary", { name: "Offer tota
 afterEach(() => vi.restoreAllMocks());
 
 describe("OfferEditor", () => {
+  it("a radar offer shows the Radar tag", () => {
+    render(<OfferEditor offer={{ ...offer, source: "radar" }} />);
+    const header = screen.getByRole("heading", { level: 1 }).closest("header")!;
+    expect(within(header).getByText("Radar")).toBeInTheDocument();
+  });
+
+  it("a brief offer has no Radar tag", () => {
+    render(<OfferEditor offer={offer} />);
+    expect(screen.queryByText("Radar")).toBeNull();
+  });
+
   it("renders the header, Tier 1 cards and the blocked section", () => {
     render(<OfferEditor offer={offer} />);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Pepsi");

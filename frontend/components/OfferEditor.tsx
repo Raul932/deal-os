@@ -2,7 +2,7 @@
 
 import { useReducer } from "react";
 import Link from "next/link";
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft, Radar } from "lucide-react";
 import {
   initialState,
   isEdited,
@@ -33,12 +33,20 @@ export function OfferEditor({ offer }: { offer: Offer }) {
           <ChevronLeft aria-hidden className="size-4" />
           Deal Room
         </Link>
-        <h1 className="text-2xl font-semibold tracking-tight">
-          {offer.brand}{" "}
-          <span className="font-normal text-muted-foreground">
-            · {offer.category.replaceAll("_", " ")} · Offer #{offer.id}
-          </span>
-        </h1>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <h1 className="text-2xl font-semibold tracking-tight">
+            {offer.brand}{" "}
+            <span className="font-normal text-muted-foreground">
+              · {offer.category.replaceAll("_", " ")} · Offer #{offer.id}
+            </span>
+          </h1>
+          {offer.source === "radar" && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-0.5 text-xs font-medium">
+              <Radar aria-hidden className="size-3.5" />
+              Radar
+            </span>
+          )}
+        </div>
         <p className="text-sm text-muted-foreground">
           {[
             offer.competitors.length > 0 && `Competitors: ${offer.competitors.join(", ")}`,
