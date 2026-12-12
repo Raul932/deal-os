@@ -7,7 +7,12 @@ import { unwrap } from "@/lib/api";
 import { serverApi } from "@/lib/api.server";
 import { loadErrorMessage } from "@/lib/creators";
 import { getServerOrgId } from "@/lib/org.server";
-import { canRunBrief, checklistSteps, type ChecklistStep } from "@/lib/setup";
+import {
+  canRunBrief,
+  checklistSteps, type ChecklistStep,
+  type CreatorSummary,
+  type SetupStatus,
+} from "@/lib/setup";
 import { LoadError } from "../LoadError";
 
 /** The setup checklist for the cookie's org, from its counts and its ready creators. */
@@ -16,16 +21,18 @@ export async function SetupChecklist() {
   const orgId = await getServerOrgId();
   // The org gate shows the first-run screen before this can render without an org.
   if (!orgId) return null;
+  let status: SetupStatus;
+  let creators: CreatorSummary[];
   try {
-    const [status, creators] = await Promise.all([
+    [status, creators] = await Promise.all([
       unwrap(serverApi.GET("/api/orgs/{org_id}", { params: { path: { org_id: Number(orgId) } } })),
       unwrap(serverApi.GET("/api/creators")),
     ]);
-    const ready = creators.filter((c) => c.index_status === "ready").length;
-    return <ChecklistView steps={checklistSteps(status, ready)} canRun={canRunBrief(ready)} />;
   } catch (error) {
     return <LoadError message={loadErrorMessage(error)} />;
   }
+  const ready = creators.filter((c) => c.index_status === "ready").length;
+  return <ChecklistView steps={checklistSteps(status, ready)} canRun={canRunBrief(ready)} />;
 }
 
 export function ChecklistView({ steps, canRun }: { steps: ChecklistStep[]; canRun: boolean }) {
