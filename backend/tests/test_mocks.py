@@ -21,7 +21,7 @@ from app.models.schemas import (
     UrlAnalysis,
 )
 from app.services.contract import contract_draft
-from app.services.offers import current_total, reach_of, shared_offer
+from app.services.offers import current_total, line_roles, reach_of, shared_offer
 from tests.registry import FIXTURES
 
 EVENT_FIXTURES = [
@@ -109,6 +109,13 @@ def test_shared_offer_fixture_is_the_offer_fixture_client_view() -> None:
     assert (shared.projected_views, shared.cpm_eur) == (2_470_000, 11.94)
     # The client's answer (#131): the fixture deal is Sent and not answered.
     assert (shared.answer, shared.can_answer, shared.has_tier2) == (None, True, True)
+    # The funnel roles (#131): the fixture's roles are the table's, and the sheet's lines carry
+    # them next to the brief's stage.
+    assert offer.roles == line_roles(offer)
+    assert shared.objective_stage == offer.parsed_brief.objective_stage == "awareness"
+    assert [c.role for c in shared.creators] == ["consideration", "awareness", "consideration"]
+    assert [s.role for s in shared.slots] == ["consideration"]
+    assert [a.role for a in shared.internal_assets] == ["awareness"]
 
 
 def test_contract_draft_fixture_is_the_offer_fixture_draft() -> None:

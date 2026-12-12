@@ -27,6 +27,8 @@ from app.models.schemas import (
     DealTerms,
     Deliverable,
     DeliverableFormat,
+    FunnelStage,
+    LineRoles,
     Offer,
     OfferCreator,
     OfferEvent,
@@ -47,8 +49,9 @@ from app.models.schemas import (
     TermLine,
     TermOptions,
 )
-from app.services import holds, pricing
+from app.services import funnel, holds, pricing
 from app.services.orgs import brand_key, fold
+from app.services.platforms import main_platform
 
 _CREATORS = TypeAdapter(list[OfferCreator])
 _EDITS = TypeAdapter(dict[int, CreatorEdit])
@@ -146,6 +149,7 @@ def save_offer(conn: sqlite3.Connection, org_id: int, offer: Offer) -> Offer:
             "term_lines": term_lines(saved.terms),
             "term_options": term_options(),
             "reach": reach_of(saved),
+            "roles": line_roles(saved, conn),
         }
     )
 
@@ -217,8 +221,42 @@ def get_offer(conn: sqlite3.Connection, org_id: int, offer_id: int) -> Offer | N
             "term_lines": term_lines(offer.terms),
             "term_options": term_options(),
             "reach": reach_of(offer),
+            "roles": line_roles(offer, conn),
         }
     )
+
+
+# --- Funnel roles ---------------------------------------------------------------------------
+
+
+def line_roles(offer: Offer, conn: sqlite3.Connection | None = None) -> LineRoles:
+    """The funnel role of every line of the offer (#131), from `config/funnel.yaml`: each
+    creator of both tiers and `excluded` by its stored `main_platform`, else (an offer saved
+    before deliverables, or a creator stored without one) by `platforms.main_platform` read
+    from `conn`; each slot of both tiers by its integration level; each owned event or track by
+    its kind. A line with no role is left out. Shown only: no score, price or order reads it."""
+    creators: dict[int, FunnelStage] = {}
+    for c in [*offer.tier1.creators, *offer.tier2.creators, *offer.excluded]:
+        if c.creator_id in creators:
+            continue
+        platform = c.main_platform
+        if platform is None and conn is not None:
+            platform = main_platform(conn, c.creator_id)
+        role = funnel.creator_role(platform)
+        if role is not None:
+            creators[c.creator_id] = role
+    slots: dict[int, FunnelStage] = {}
+    assets: dict[str, FunnelStage] = {}
+    for tier in (offer.tier1, offer.tier2):
+        for slot in tier.slots:
+            slot_role = funnel.slot_role(slot.integration_level)
+            if slot_role is not None:
+                slots[slot.id] = slot_role
+        for asset in tier.internal_assets:
+            asset_role = funnel.asset_role(asset.kind)
+            if asset_role is not None:
+                assets[asset.id] = asset_role
+    return LineRoles(creators=creators, slots=slots, assets=assets)
 
 
 # --- Saved edits ----------------------------------------------------------------------------
@@ -558,7 +596,7 @@ def list_offers(
 # --- Client view ----------------------------------------------------------------------------
 
 
-def _shared_slot(slot: Slot, brand: str) -> SharedSlot:
+def _shared_slot(slot: Slot, brand: str, role: FunnelStage | None) -> SharedSlot:
     # The Vault keeps every brand's previews for a slot: the client sees only its own.
     preview = next((p for p in slot.previews if brand_key(p.brand) == brand_key(brand)), None)
     return SharedSlot(
@@ -569,6 +607,7 @@ def _shared_slot(slot: Slot, brand: str) -> SharedSlot:
         integration_level=slot.integration_level,
         value_eur=slot.value_eur,
         preview_url=preview.image_url if preview else None,
+        role=role,
     )
 
 
@@ -587,11 +626,13 @@ def _shared_audience(audience: Audience | None) -> SharedAudience | None:
 def shared_offer(offer: Offer, organization: str) -> SharedOffer:
     """The client view: the creators included after the saved edits, at their saved prices
     (deal terms included), each with its deliverables, and one line per set term; Tier 2 adds
-    the run's slots and owned events, never surcharged, to that Tier 1 total."""
+    the run's slots and owned events, never surcharged, to that Tier 1 total. Every line carries
+    its funnel role from `offer.roles` (#131), next to the brief's stage."""
     creators = [c for c in current_creators(offer) if c.included]
     tier1_total = pricing.offer_total(c.price_eur for c in creators)
     reach = _reach(creators)
     brief = offer.parsed_brief
+    roles = offer.roles
     return SharedOffer(
         organization=organization,
         brand=offer.brand,
@@ -618,12 +659,16 @@ def shared_offer(offer: Offer, organization: str) -> SharedOffer:
                 deliverables=[
                     SharedDeliverable(format=d.format, quantity=d.quantity) for d in c.deliverables
                 ],
+                role=roles.creators.get(c.creator_id),
             )
             for c in creators
         ],
         tier1_total_eur=tier1_total,
-        slots=[_shared_slot(s, offer.brand) for s in offer.tier2.slots],
-        internal_assets=offer.tier2.internal_assets,
+        slots=[_shared_slot(s, offer.brand, roles.slots.get(s.id)) for s in offer.tier2.slots],
+        internal_assets=[
+            a.model_copy(update={"role": roles.assets.get(a.id)})
+            for a in offer.tier2.internal_assets
+        ],
         tier2_total_eur=pricing.offer_total(
             [
                 tier1_total,
@@ -637,6 +682,7 @@ def shared_offer(offer: Offer, organization: str) -> SharedOffer:
         answer=offer.answer,
         can_answer=_can_answer(offer, creators),
         has_tier2=has_tier2(offer),
+        objective_stage=brief.objective_stage,
     )
 
 
@@ -668,7 +714,10 @@ def get_shared_offer(conn: sqlite3.Connection, token: str) -> SharedOffer | None
     ).fetchone()
     if row is None:
         return None
-    return shared_offer(_offer(row), row["org_name"])
+    offer = _offer(row)
+    return shared_offer(
+        offer.model_copy(update={"roles": line_roles(offer, conn)}), row["org_name"]
+    )
 
 
 def _quoted(note: str | None) -> str:

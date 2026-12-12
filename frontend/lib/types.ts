@@ -2236,6 +2236,8 @@ export interface components {
             name: string;
             /** Price Eur */
             price_eur: number;
+            /** Role */
+            role?: ("awareness" | "consideration" | "conversion") | null;
         };
         /**
          * LeadEvidence
@@ -2266,6 +2268,35 @@ export interface components {
             screenshot_url: string | null;
             /** Url */
             url: string;
+        };
+        /**
+         * LineRoles
+         * @description The funnel role of every offer line (#131), from `config/funnel.yaml`: creators by id
+         *     (their main platform), slots by id (their integration level), owned events and tracks by
+         *     their `InternalAsset.id` (their kind). A line with no role is left out. Shown only.
+         */
+        LineRoles: {
+            /**
+             * Assets
+             * @default {}
+             */
+            assets: {
+                [key: string]: "awareness" | "consideration" | "conversion";
+            };
+            /**
+             * Creators
+             * @default {}
+             */
+            creators: {
+                [key: string]: "awareness" | "consideration" | "conversion";
+            };
+            /**
+             * Slots
+             * @default {}
+             */
+            slots: {
+                [key: string]: "awareness" | "consideration" | "conversion";
+            };
         };
         /** MessageCheck */
         MessageCheck: {
@@ -2353,6 +2384,14 @@ export interface components {
             id: number;
             parsed_brief: components["schemas"]["ParsedBrief"];
             reach?: components["schemas"]["OfferReach"] | null;
+            /**
+             * @default {
+             *       "assets": {},
+             *       "creators": {},
+             *       "slots": {}
+             *     }
+             */
+            roles: components["schemas"]["LineRoles"];
             /** Selection Note */
             selection_note?: string | null;
             /** Share Token */
@@ -2742,6 +2781,8 @@ export interface components {
             mandatory_messages: string[];
             /** Max Under18 Share */
             max_under18_share?: number | null;
+            /** Objective Stage */
+            objective_stage?: ("awareness" | "consideration" | "conversion") | null;
             /** Objectives */
             objectives: string[];
             /** Target Age Bands */
@@ -3294,6 +3335,8 @@ export interface components {
             name: string;
             /** Price Eur */
             price_eur: number;
+            /** Role */
+            role?: ("awareness" | "consideration" | "conversion") | null;
         };
         /**
          * SharedDeliverable
@@ -3344,6 +3387,8 @@ export interface components {
             has_tier2: boolean;
             /** Internal Assets */
             internal_assets: components["schemas"]["InternalAsset"][];
+            /** Objective Stage */
+            objective_stage?: ("awareness" | "consideration" | "conversion") | null;
             /** Objectives */
             objectives: string[];
             /** Organization */
@@ -3387,6 +3432,8 @@ export interface components {
              * @enum {string}
              */
             production_type: "film" | "youtube_show" | "music_video";
+            /** Role */
+            role?: ("awareness" | "consideration" | "conversion") | null;
             /** Scene Heading */
             scene_heading: string;
             /** Scene Number */

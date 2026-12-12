@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from app.api.mocks import mock
 from app.models.db import create_tables
 from app.models.schemas import (
+    CreatorCreate,
     CreatorEdit,
     DealTerms,
     Deliverable,
@@ -19,6 +20,7 @@ from app.models.schemas import (
     Finding,
     FormatOption,
     InternalAsset,
+    LineRoles,
     Offer,
     OfferCreator,
     OfferPatch,
@@ -41,6 +43,7 @@ from app.services.offers import (
     current_total,
     find_radar_offer,
     get_offer,
+    line_roles,
     list_offers,
     normalize_edits,
     reach_of,
@@ -48,7 +51,7 @@ from app.services.offers import (
     shared_offer,
     update_offer,
 )
-from app.services.orgs import create_org
+from app.services.orgs import add_creator, create_org
 
 NOW = datetime(2026, 12, 12, 21, 0, tzinfo=UTC)
 
@@ -1026,3 +1029,74 @@ def test_a_patch_rejects_a_quantity_over_ten(
     body = {"edits": {"1": {"included": True, "deliverables": {"youtube_short": 11}}}}
     r = client.patch(f"/api/offers/{saved.id}", headers=org_headers, json=body)
     assert r.status_code == 422, r.text
+
+
+# --- Funnel roles (#131, Part G) -------------------------------------------------------------
+
+
+def tiered_offer() -> Offer:
+    """`packaged_offer` (Alpha and Bravo on YouTube) with Bravo on TikTok, a prop slot and an
+    owned event in Tier 2."""
+    base = packaged_offer()
+    alpha, bravo = base.tier1.creators
+    bravo = bravo.model_copy(update={"main_platform": "tiktok"})
+    slot = mock("slot", Slot).model_copy(
+        update={"value_eur": 15000.0, "previews": [], "integration_level": "prop"}
+    )
+    event = InternalAsset(
+        id="event-1", kind="owned_event", name="Summer gig", description="", price_eur=5000.0
+    )
+    tier1 = base.tier1.model_copy(update={"creators": [alpha, bravo]})
+    tier2 = OfferTier(creators=[], slots=[slot], internal_assets=[event], total_eur=27000.0)
+    return base.model_copy(update={"tier1": tier1, "tier2": tier2})
+
+
+def test_every_line_gets_its_role(conn: sqlite3.Connection, org: Organization) -> None:
+    """G2: creators by their stored main platform, the slot by its level, the event by kind."""
+    saved = save_offer(conn, org.id, tiered_offer())
+    slot_id = saved.tier2.slots[0].id
+    expected = LineRoles(
+        creators={1: "consideration", 2: "awareness"},  # Selly: no platform, no role
+        slots={slot_id: "consideration"},
+        assets={"event-1": "awareness"},
+    )
+    assert saved.roles == expected
+    offer = get_offer(conn, org.id, saved.id)
+    assert offer is not None and offer.roles == expected
+    assert line_roles(offer) == expected
+
+
+def test_an_old_offer_gets_creator_roles_from_the_database(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    """An offer saved before deliverables stores no main platform: the role comes from the
+    creator's posts, else their first handle."""
+    tuber = add_creator(conn, org.id, CreatorCreate(name="Tuber", youtube_handle="@t"))[0].id
+    tok = add_creator(conn, org.id, CreatorCreate(name="Tok", tiktok_handle="@tok"))[0].id
+    base = sample_offer()
+    alpha, bravo = base.tier1.creators
+    tier1 = base.tier1.model_copy(
+        update={
+            "creators": [
+                alpha.model_copy(update={"creator_id": tuber}),
+                bravo.model_copy(update={"creator_id": tok}),
+            ]
+        }
+    )
+    old = base.model_copy(update={"tier1": tier1})
+    assert all(c.main_platform is None for c in old.tier1.creators)
+    saved = save_offer(conn, org.id, old)
+    offer = get_offer(conn, org.id, saved.id)
+    assert offer is not None
+    assert offer.roles.creators == {tuber: "consideration", tok: "awareness"}
+    assert line_roles(offer) == LineRoles()  # without the database there is nothing to read
+
+
+def test_roles_change_no_price_or_total(conn: sqlite3.Connection, org: Organization) -> None:
+    """G4: the role is shown only."""
+    offer = tiered_offer()
+    no_roles = offer.model_copy(update={"roles": LineRoles()})
+    with_roles = offer.model_copy(update={"roles": line_roles(offer)})
+    assert current_creators(no_roles) == current_creators(with_roles)
+    assert current_total(no_roles) == current_total(with_roles)
+    assert reach_of(no_roles) == reach_of(with_roles)

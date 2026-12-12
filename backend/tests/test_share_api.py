@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from app.api.mocks import mock
 from app.models.schemas import (
+    CreatorCreate,
     DealTerms,
     InternalAsset,
     Offer,
@@ -17,7 +18,8 @@ from app.models.schemas import (
     SlotPreview,
 )
 from app.services.offers import save_offer, shared_offer
-from tests.test_offers import packaged_offer, reach_offer, sample_offer
+from app.services.orgs import add_creator
+from tests.test_offers import packaged_offer, reach_offer, sample_offer, tiered_offer
 
 
 def _two_included() -> Offer:
@@ -473,3 +475,42 @@ def test_leaving_won_clears_the_acceptance(
     again = _accept(client, saved.share_token)
     assert again.status_code == 200, again.text
     assert again.json()["answer"]["total_eur"] == 2500.0
+
+
+# --- Funnel roles (#131, Part G) -------------------------------------------------------------
+
+
+def test_client_view_carries_the_roles_and_the_stage(
+    client: TestClient, conn: sqlite3.Connection, org: Organization
+) -> None:
+    """G3: the client link shows each line's role next to the brief's stage."""
+    offer = tiered_offer()
+    brief = offer.parsed_brief.model_copy(update={"objective_stage": "awareness"})
+    saved = save_offer(conn, org.id, offer.model_copy(update={"parsed_brief": brief}))
+    r = client.get(f"/api/share/{saved.share_token}")
+    assert r.status_code == 200, r.text
+    shared = r.json()
+    assert shared["objective_stage"] == "awareness"
+    assert [(c["name"], c["role"]) for c in shared["creators"]] == [
+        ("Alpha", "consideration"),
+        ("Bravo", "awareness"),
+    ]
+    assert [s["role"] for s in shared["slots"]] == ["consideration"]
+    assert [a["role"] for a in shared["internal_assets"]] == ["awareness"]
+
+
+def test_old_client_link_gets_roles_from_the_database(
+    client: TestClient, conn: sqlite3.Connection, org: Organization
+) -> None:
+    """An offer saved before Part B: the creator's role comes from its handles, and the stage
+    is not set."""
+    tok = add_creator(conn, org.id, CreatorCreate(name="Tok", tiktok_handle="@tok"))[0].id
+    base = sample_offer()
+    alpha, bravo = base.tier1.creators
+    tier1 = base.tier1.model_copy(
+        update={"creators": [alpha.model_copy(update={"creator_id": tok}), bravo]}
+    )
+    saved = save_offer(conn, org.id, base.model_copy(update={"tier1": tier1}))
+    shared = client.get(f"/api/share/{saved.share_token}").json()
+    assert [(c["name"], c["role"]) for c in shared["creators"]] == [("Alpha", "awareness")]
+    assert shared["objective_stage"] is None

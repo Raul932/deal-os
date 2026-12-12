@@ -63,7 +63,8 @@
           "format": "youtube_integration",
           "quantity": 1
         }
-      ]
+      ],
+      "role": "consideration"
     },
     {
       "name": "Mara Stan (mock)",
@@ -108,7 +109,8 @@
           "format": "tiktok_video",
           "quantity": 1
         }
-      ]
+      ],
+      "role": "awareness"
     },
     {
       "name": "Vlad Dobre (mock)",
@@ -156,7 +158,8 @@
           "format": "youtube_integration",
           "quantity": 1
         }
-      ]
+      ],
+      "role": "consideration"
     }
   ],
   "tier1_total_eur": 29500.0,
@@ -168,7 +171,8 @@
       "scene_heading": "EXT. PLAJĂ — NOAPTE",
       "integration_level": "prop",
       "value_eur": 15000.0,
-      "preview_url": "https://placehold.co/1024x576?text=Pepsi+hero+preview"
+      "preview_url": "https://placehold.co/1024x576?text=Pepsi+hero+preview",
+      "role": "consideration"
     }
   ],
   "internal_assets": [
@@ -177,7 +181,8 @@
       "kind": "owned_event",
       "name": "Beach festival stage branding (mock)",
       "description": "Stage branding and sampling at the group's own summer festival",
-      "price_eur": 20000.0
+      "price_eur": 20000.0,
+      "role": "awareness"
     }
   ],
   "tier2_total_eur": 64500.0,
@@ -186,5 +191,6 @@
   "cpm_eur": 11.94,
   "answer": null,
   "can_answer": true,
-  "has_tier2": true
+  "has_tier2": true,
+  "objective_stage": "awareness"
 }
