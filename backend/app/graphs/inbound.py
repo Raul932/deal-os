@@ -5,7 +5,8 @@ functions stay plain; `build_inbound_graph` wires them into LangGraph as streame
 
 import re
 import sqlite3
-from collections.abc import AsyncIterator, Mapping, Sequence
+import threading
+from collections.abc import AsyncIterator, Collection, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -257,20 +258,31 @@ def recent_posts_per_week(conn: sqlite3.Connection, creator_id: int, today: date
 
 
 def match_creators(
-    conn: sqlite3.Connection, org_id: int, exclusions: Sequence[str], today: date
+    conn: sqlite3.Connection,
+    org_id: int,
+    exclusions: Sequence[str],
+    today: date,
+    indexed_ids: Collection[int] | None = None,
 ) -> MatchResult:
     """The org's indexed creators ranked on engagement momentum (first version of the match
     score). A creator with a ledger exposure in an excluded category within 180 days is not a
     candidate, except for a `safety_risk` below the Hard Block confidence: that one stays a
     candidate and the audit rates it a Soft Warning.
-    Ties are broken by name, then id, so the ranking is deterministic."""
+    Ties are broken by name, then id, so the ranking is deterministic.
+    With `indexed_ids`, only those creators count as indexed: the run passes the same snapshot
+    to the audit, so a creator indexed mid-run is never a candidate without an audit."""
     rows = conn.execute(
         "SELECT id, name, median_views_10, comments_to_views, default_cpm_eur FROM creators"
         " WHERE org_id = ? ORDER BY name COLLATE NOCASE, id",
         (org_id,),
     ).fetchall()
-    not_indexed = [r["name"] for r in rows if r["median_views_10"] is None]
-    indexed = [r for r in rows if r["median_views_10"] is not None]
+    snapshot = None if indexed_ids is None else set(indexed_ids)
+
+    def is_indexed(r: sqlite3.Row) -> bool:
+        return r["median_views_10"] is not None and (snapshot is None or r["id"] in snapshot)
+
+    not_indexed = [r["name"] for r in rows if not is_indexed(r)]
+    indexed = [r for r in rows if is_indexed(r)]
 
     indexed_ids = {r["id"] for r in indexed}
     hits: dict[int, ExcludedCreator] = {}
@@ -581,6 +593,8 @@ class InboundState(TypedDict):
     exclusions: list[PricedExclusion]
     offer: Offer
     offer_id: int
+    indexed_ids: list[int]
+    cancelled: threading.Event
 
 
 def _budget(brief: ParsedBrief) -> float:
@@ -611,9 +625,17 @@ def _parse_detail(state: InboundState, update: Update) -> str:
 def _expand_node(state: InboundState) -> Update:
     brief = state["brief"]
     with closing(connect()) as conn:
+        indexed_ids = [
+            r["id"]
+            for r in conn.execute(
+                "SELECT id FROM creators WHERE org_id = ? AND median_views_10 IS NOT NULL"
+                " ORDER BY id",
+                (state["org_id"],),
+            ).fetchall()
+        ]
         expansion = expand_competitors(conn, state["org_id"], brief.brand)
         asking = asking_brand(conn, state["org_id"], brief, expansion, state["request"].competitors)
-    return {"expansion": expansion, "asking": asking}
+    return {"expansion": expansion, "asking": asking, "indexed_ids": indexed_ids}
 
 
 def _expand_detail(state: InboundState, update: Update) -> str:
@@ -634,7 +656,11 @@ def _match_node(state: InboundState) -> Update:
     with closing(connect()) as conn:
         return {
             "match": match_creators(
-                conn, state["org_id"], state["brief"].exclusions, state["today"]
+                conn,
+                state["org_id"],
+                state["brief"].exclusions,
+                state["today"],
+                state["indexed_ids"],
             )
         }
 
@@ -648,19 +674,16 @@ def _match_detail(state: InboundState, update: Update) -> str:
 
 
 def _audit_node(state: InboundState) -> Update:
-    """Every indexed creator of the org: it runs beside match, so it cannot wait for the
-    candidate list."""
+    """Every indexed creator of the org, from the snapshot `expand_competitors` took: it runs
+    beside match, so it cannot wait for the candidate list."""
     with closing(connect()) as conn:
-        ids = [
-            r["id"]
-            for r in conn.execute(
-                "SELECT id FROM creators WHERE org_id = ? AND median_views_10 IS NOT NULL"
-                " ORDER BY id",
-                (state["org_id"],),
-            ).fetchall()
-        ]
         audits = audit_exposures(
-            conn, state["org_id"], ids, state["asking"], state["today"], state["media_base"]
+            conn,
+            state["org_id"],
+            state["indexed_ids"],
+            state["asking"],
+            state["today"],
+            state["media_base"],
         )
     return {"audits": audits}
 
@@ -725,6 +748,8 @@ def _assemble_detail(state: InboundState, update: Update) -> str:
 
 
 def _save_node(state: InboundState) -> Update:
+    if state["cancelled"].is_set():
+        raise RuntimeError("The run ended before the offer was saved")
     with closing(connect()) as conn:
         return {"offer_id": offers.save_offer(conn, state["org_id"], state["offer"]).id}
 
@@ -765,10 +790,12 @@ def run_inbound(
     org_id: int, request: BriefRunRequest, today: date, media_base: str
 ) -> AsyncIterator[RunEvent]:
     """The run's events, one running/done pair per step; the last carries the offer id."""
+    cancelled = threading.Event()
     state: dict[str, Any] = {
+        "cancelled": cancelled,
         "org_id": org_id,
         "request": request,
         "today": today,
         "media_base": media_base,
     }
-    return stream_events(build_inbound_graph(), state)
+    return stream_events(build_inbound_graph(), state, cancelled)

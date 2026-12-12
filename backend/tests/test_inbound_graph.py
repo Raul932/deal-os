@@ -394,3 +394,44 @@ def test_stuck_step_times_out(
     assert events[-1].status == "error"
     assert "longer than" in events[-1].detail
     assert not any(e.step == "save_offer" for e in events)
+
+
+def test_timed_out_run_never_saves_the_offer_afterwards(
+    conn: sqlite3.Connection, org: Organization, monkeypatch: pytest.MonkeyPatch
+) -> None:  # AC 6, S1
+    seed_run(conn, org)
+    real_assemble = inbound.assemble_offer
+
+    def slow(*args: Any, **kwargs: Any) -> Any:
+        time.sleep(0.8)
+        return real_assemble(*args, **kwargs)
+
+    monkeypatch.setattr(events_module, "RUN_TIMEOUT_S", 0.2)
+    monkeypatch.setattr(inbound, "assemble_offer", slow)
+    events = collect(org.id, run_request())
+    assert "longer than" in events[-1].detail
+    time.sleep(1.5)  # the node thread outlives the stream; it must not write
+    assert conn.execute("SELECT COUNT(*) FROM offers").fetchone()[0] == 0
+
+
+def test_save_node_skips_the_write_once_the_run_has_ended(
+    conn: sqlite3.Connection, org: Organization
+) -> None:  # S1
+    import threading
+
+    cancelled = threading.Event()
+    cancelled.set()
+    state: Any = {"cancelled": cancelled}
+    with pytest.raises(RuntimeError, match="before the offer was saved"):
+        inbound._save_node(state)  # pyright: ignore[reportPrivateUsage]
+    assert conn.execute("SELECT COUNT(*) FROM offers").fetchone()[0] == 0
+
+
+def test_creator_indexed_after_the_snapshot_is_not_a_candidate(
+    conn: sqlite3.Connection, org: Organization
+) -> None:  # S2
+    ids = seed_run(conn, org)
+    snapshot = [ids["Alpha"], ids["Bravo"]]  # Selly was indexed after the snapshot
+    match = inbound.match_creators(conn, org.id, [], TODAY, snapshot)
+    assert {c.creator_id for c in match.candidates} == set(snapshot)
+    assert "Selly" in match.not_indexed

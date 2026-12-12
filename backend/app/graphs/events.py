@@ -3,6 +3,7 @@ LangGraph's custom stream, and `stream_events` turns a graph run into `RunEvent`
 end, whether the run succeeds, fails or hangs."""
 
 import asyncio
+import threading
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import suppress
 from typing import Any, Protocol, TypeVar
@@ -63,11 +64,15 @@ def step(
 
 
 async def stream_events(
-    graph: CompiledStateGraph[Any, Any, Any, Any], state: Mapping[str, Any]
+    graph: CompiledStateGraph[Any, Any, Any, Any],
+    state: Mapping[str, Any],
+    cancelled: threading.Event | None = None,
 ) -> AsyncIterator[RunEvent]:
     """The run's events, ending at the first `error`. The graph runs in its own task under
     `RUN_TIMEOUT_S`, so a stuck step ends the stream with an error instead of hanging it. An
-    exception outside a step becomes an error event on step `run`."""
+    exception outside a step becomes an error event on step `run`. When the producer ends
+    (error, timeout or cancel) it sets `cancelled`, which a node still running in a thread
+    checks before it writes anything."""
     queue: asyncio.Queue[RunEvent | None] = asyncio.Queue()
 
     async def produce() -> None:
@@ -86,6 +91,8 @@ async def stream_events(
             detail = str(error) or type(error).__name__
             queue.put_nowait(RunEvent(step="run", status="error", detail=detail))
         finally:
+            if cancelled is not None:
+                cancelled.set()
             queue.put_nowait(None)
 
     task = asyncio.create_task(produce())
