@@ -755,3 +755,42 @@ def test_run_tier2_searches_the_category_the_offer_shows(
     offer = saved_offer(conn, org, events)
     assert offer.category == "soft_drinks"
     assert [s.id for s in offer.tier2.slots] == [slot]
+
+
+def _match_detail_of(events: list[RunEvent]) -> str:
+    done = [e for e in events if (e.step, e.status) == ("match_creators", "done")]
+    assert done and done[0].detail
+    return done[0].detail
+
+
+def test_run_scores_tone_fit_from_profiles(conn: sqlite3.Connection, org: Organization) -> None:
+    ids = seed_run(conn, org)
+    for name in ("Alpha", "Bravo"):
+        conn.execute(
+            "UPDATE creators SET tone_summary = ? WHERE id = ?", (f"{name} voice", ids[name])
+        )
+    conn.commit()
+    client = ScriptedClient(
+        {
+            "fits": [
+                {"creator_id": ids["Alpha"], "tone_fit": 0.2},
+                {"creator_id": ids["Bravo"], "tone_fit": 0.9},
+            ]
+        }
+    )
+    events = collect(org.id, run_request(), client)
+    assert "tone fit unavailable" not in _match_detail_of(events)
+    parts = {c.creator_id: c.score_parts for c in saved_offer(conn, org, events).tier1.creators}
+    assert parts[ids["Alpha"]].tone_fit == 0.2
+    assert parts[ids["Bravo"]].tone_fit == 0.9
+    assert len(client.users) == 1
+
+
+def test_run_without_tone_model_still_scores(conn: sqlite3.Connection, org: Organization) -> None:
+    ids = seed_run(conn, org)
+    conn.execute("UPDATE creators SET tone_summary = 'calm' WHERE id = ?", (ids["Alpha"],))
+    conn.commit()
+    events = collect(org.id, run_request(), ScriptedClient(LlmError("Gemini returned 500")))
+    assert _match_detail_of(events).endswith("· tone fit unavailable")
+    offer = saved_offer(conn, org, events)
+    assert all(c.score_parts.tone_fit is None for c in offer.tier1.creators)

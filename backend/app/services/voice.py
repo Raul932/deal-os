@@ -3,19 +3,27 @@ creator talks. The fast model picks the snippets by label from the creator's sto
 chunks; the snippet text is always the chunk's own text, never words the model wrote. Built
 offline by `scripts.voice_profiles`, after `scripts.transcripts`."""
 
+import json
+import logging
 import sqlite3
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, cast
 
 from chromadb import Collection
 from pydantic import BaseModel, Field, create_model, model_validator
 
-from app.services.llm import ModelClient, call_llm
+from app.models.schemas import ParsedBrief
+from app.services.cache import CacheMissError
+from app.services.llm import LlmError, ModelClient, call_llm
+
+logger = logging.getLogger(__name__)
 
 PROFILE_SNIPPETS = 10
 SAMPLE_CHUNKS = 60
+AFFINITY_RESULTS = 5
+AFFINITY_TOP = 3
 
 
 @dataclass(frozen=True)
@@ -157,3 +165,89 @@ def load_snippets(conn: sqlite3.Connection, creator_id: int) -> list[VoiceSnippe
         (creator_id,),
     ).fetchall()
     return [VoiceSnippet(r[0], r[1], r[2], r[3], r[4]) for r in rows]
+
+
+def tone_summaries(conn: sqlite3.Connection, creator_ids: Sequence[int]) -> dict[int, str]:
+    """The stored tone summaries of the given creators; creators without one are left out."""
+    if not creator_ids:
+        return {}
+    marks = ", ".join("?" for _ in creator_ids)
+    rows = conn.execute(
+        f"SELECT id, tone_summary FROM creators WHERE id IN ({marks})"
+        " AND tone_summary IS NOT NULL AND tone_summary != ''",
+        tuple(creator_ids),
+    ).fetchall()
+    return {r[0]: r[1] for r in rows}
+
+
+# --- In the run: category affinity and tone fit ------------------------------------------------
+
+
+def brief_query(brief: ParsedBrief) -> str:
+    """What the creator's chunks are compared with: the objectives, else brand and category."""
+    if brief.objectives:
+        return " ".join(brief.objectives)
+    return " ".join(p for p in (brief.brand, brief.category) if p)
+
+
+def category_affinity(collection: Collection | None, creator_id: int, query: str) -> float | None:
+    """How close the creator's own words come to the brief: the mean of `1 - d/2` (cosine
+    similarity for squared L2 on normalised embeddings, floored at 0) over the creator's 3
+    nearest chunks, to 4 places. None without a collection, a query or any chunk."""
+    if collection is None or not query.strip():
+        return None
+    has_chunks = collection.get(where={"creator_id": creator_id}, limit=1, include=[])["ids"]
+    if not has_chunks:
+        return None
+    result = collection.query(
+        query_texts=[query],
+        where={"creator_id": creator_id},
+        n_results=AFFINITY_RESULTS,
+        include=["distances"],
+    )
+    distances = sorted((result["distances"] or [[]])[0])[:AFFINITY_TOP]
+    if not distances:
+        return None
+    similarities = [max(0.0, 1.0 - d / 2) for d in distances]
+    return round(min(1.0, sum(similarities) / len(similarities)), 4)
+
+
+class ToneFit(BaseModel):
+    creator_id: int
+    tone_fit: float = Field(ge=0, le=1)
+
+
+class ToneFits(BaseModel):
+    fits: list[ToneFit]
+
+
+def tone_fits(
+    brief: ParsedBrief, summaries: Mapping[int, str], *, client: ModelClient
+) -> dict[int, float] | None:
+    """One fast-tier call that rates every creator's tone summary against the brief, 0-1.
+    Creators the answer leaves out (and IDs it invents) get no value. `{}` with no call when
+    there are no summaries; None when the model fails, so the run scores without tone."""
+    if not summaries:
+        return {}
+    user = json.dumps(
+        {
+            "brief": {
+                "brand": brief.brand,
+                "category": brief.category,
+                "objectives": brief.objectives,
+                "mandatory_messages": brief.mandatory_messages,
+                "exclusions": brief.exclusions,
+            },
+            "creators": [
+                {"creator_id": cid, "tone_summary": summaries[cid]} for cid in sorted(summaries)
+            ],
+        },
+        ensure_ascii=False,
+        indent=1,
+    )
+    try:
+        answer = call_llm("tone_fit", user, ToneFits, client=client)
+    except (LlmError, CacheMissError) as error:
+        logger.warning("tone fit unavailable: %s", error)
+        return None
+    return {f.creator_id: round(f.tone_fit, 4) for f in answer.fits if f.creator_id in summaries}

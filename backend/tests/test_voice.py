@@ -1,17 +1,29 @@
+import hashlib
 import json
 import sqlite3
 from collections.abc import Sequence
 from pathlib import Path
 
+import numpy as np
 import pytest
 from chromadb import Collection
+from chromadb.api.types import Documents, Embeddings
 
-from app.models.schemas import CreatorCreate, Organization
+from app.models.schemas import CreatorCreate, Organization, ParsedBrief
 from app.services.cache import JsonValue
+from app.services.llm import LlmError
 from app.services.orgs import add_creator
 from app.services.transcripts import Chunk, Transcript, TranscriptLine
 from app.services.vectors import replace_chunks, transcripts_collection
-from app.services.voice import PROFILE_SNIPPETS, build_voice_profile, load_snippets
+from app.services.voice import (
+    PROFILE_SNIPPETS,
+    brief_query,
+    build_voice_profile,
+    category_affinity,
+    load_snippets,
+    tone_fits,
+    tone_summaries,
+)
 from scripts import voice_profiles as voice_cli
 from tests.chroma_fakes import FakeEmbedding
 
@@ -237,3 +249,113 @@ def test_script_one_failing_creator_does_not_stop_the_rest(
     out = capsys.readouterr().out
     assert "Alpha: failed:" in out
     assert "Bravo: 2 snippets" in out
+
+
+# --- category affinity and tone fit (run time) ----------------------------------------------
+
+
+class WordsEmbedding(FakeEmbedding):
+    """Bag of words hashed into 32 dims and normalised: the same words give the same vector,
+    disjoint words give orthogonal-ish vectors."""
+
+    def __call__(self, input: Documents) -> Embeddings:
+        out: Embeddings = []
+        for doc in input:
+            vec = np.zeros(32, dtype=np.float32)
+            for word in doc.lower().split():
+                vec[int(hashlib.sha256(word.encode()).hexdigest(), 16) % 32] += 1.0
+            norm = float(np.linalg.norm(vec)) or 1.0
+            out.append(vec / norm)
+        return out
+
+
+@pytest.fixture
+def word_collection(tmp_path: Path) -> Collection:
+    return transcripts_collection(tmp_path / "words", WordsEmbedding())
+
+
+def test_affinity_higher_for_matching_chunks(
+    conn: sqlite3.Connection, org: Organization, word_collection: Collection
+) -> None:
+    gamer = creator(conn, org.id, "Gamer")
+    cook = creator(conn, org.id, "Cook")
+    store_chunks(conn, word_collection, org.id, gamer, ["gaming energy drink"] * 3, "g1")
+    store_chunks(conn, word_collection, org.id, cook, ["soup recipe kitchen"] * 3, "k1")
+    query = "gaming energy drink"
+    high = category_affinity(word_collection, gamer, query)
+    low = category_affinity(word_collection, cook, query)
+    assert high is not None and low is not None
+    assert high == pytest.approx(1.0, abs=1e-3)
+    assert 0 <= low < high
+
+
+def test_affinity_none_without_chunks(
+    conn: sqlite3.Connection, org: Organization, word_collection: Collection
+) -> None:
+    cid = creator(conn, org.id)
+    assert category_affinity(word_collection, cid, "anything") is None
+    assert category_affinity(None, cid, "anything") is None
+
+
+def test_brief_query_uses_objectives_else_brand_and_category() -> None:
+    brief = ParsedBrief(
+        brand="Pepsi",
+        category="soft_drinks",
+        target_age_bands=[],
+        target_countries=[],
+        objectives=["Summer launch", "Gen Z gaming"],
+        mandatory_messages=[],
+        exclusions=[],
+    )
+    assert brief_query(brief) == "Summer launch Gen Z gaming"
+    assert brief_query(brief.model_copy(update={"objectives": []})) == "Pepsi soft_drinks"
+
+
+def pepsi_brief() -> ParsedBrief:
+    return ParsedBrief(
+        brand="Pepsi",
+        category="soft_drinks",
+        target_age_bands=["18-24"],
+        target_countries=["RO"],
+        objectives=["Summer launch"],
+        mandatory_messages=["Pepsi Max"],
+        exclusions=["alcohol"],
+    )
+
+
+def test_tone_fits_ignores_unknown_ids_and_missing_is_none() -> None:
+    client = ScriptedClient(
+        {"fits": [{"creator_id": 1, "tone_fit": 0.8}, {"creator_id": 99, "tone_fit": 0.1}]}
+    )
+    fits = tone_fits(pepsi_brief(), {1: "ironic", 2: "calm"}, client=client)
+    assert fits == {1: 0.8}
+    assert '"creator_id": 2' in client.calls[0][1] or "creator_id: 2" in client.calls[0][1]
+
+
+def test_tone_fit_out_of_range_fails_to_none() -> None:
+    client = ScriptedClient({"fits": [{"creator_id": 1, "tone_fit": 1.5}]})
+    assert tone_fits(pepsi_brief(), {1: "ironic"}, client=client) is None
+    assert len(client.calls) == 2
+
+
+def test_tone_fit_llm_error_is_none() -> None:
+    class Down(ScriptedClient):
+        def generate(self, system: str, user: str, schema: dict[str, JsonValue]) -> str:
+            raise LlmError("Gemini rate limit: try again in a minute")
+
+    assert tone_fits(pepsi_brief(), {1: "ironic"}, client=Down()) is None
+
+
+def test_tone_fit_no_call_without_summaries() -> None:
+    client = ScriptedClient()
+    assert tone_fits(pepsi_brief(), {}, client=client) == {}
+    assert client.calls == []
+
+
+def test_tone_summaries_skip_creators_without_one(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    a = creator(conn, org.id, "A")
+    b = creator(conn, org.id, "B")
+    conn.execute("UPDATE creators SET tone_summary = 'dry wit' WHERE id = ?", (a,))
+    assert tone_summaries(conn, [a, b]) == {a: "dry wit"}

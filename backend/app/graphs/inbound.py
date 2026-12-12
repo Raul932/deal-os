@@ -15,6 +15,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any, TypedDict
 
 import yaml
+from chromadb import Collection as ChromaCollection
 from langgraph.graph import END, START, StateGraph  # pyright: ignore[reportMissingTypeStubs]
 from langgraph.graph.state import (  # pyright: ignore[reportMissingTypeStubs]
     CompiledStateGraph,
@@ -71,6 +72,8 @@ from app.services.severity import (
     severity,
 )
 from app.services.vault import query_vault
+from app.services.vectors import transcripts_collection
+from app.services.voice import brief_query, category_affinity, tone_fits, tone_summaries
 
 logger = logging.getLogger(__name__)
 
@@ -853,6 +856,7 @@ class InboundState(TypedDict):
     offer: Offer
     offer_id: int
     indexed_ids: list[int]
+    tone_fit_unavailable: bool
     cancelled: threading.Event
 
 
@@ -926,30 +930,60 @@ def _expand_detail(state: InboundState, update: Update) -> str:
     )
 
 
+def _open_transcripts() -> ChromaCollection | None:
+    """The transcript chunks, or None when they cannot be read: affinity is then left out."""
+    try:
+        return transcripts_collection()
+    except Exception as error:  # a broken vector store must not fail the run
+        logger.warning("transcripts unavailable: %s: %s", type(error).__name__, error)
+        return None
+
+
+def _affinities(ids: Sequence[int], query: str) -> dict[int, float]:
+    collection = _open_transcripts()
+    out: dict[int, float] = {}
+    for cid in ids:
+        try:
+            value = category_affinity(collection, cid, query)
+        except Exception as error:  # e.g. the embedding model cannot load
+            logger.warning("category affinity unavailable: %s: %s", type(error).__name__, error)
+            return {}
+        if value is not None:
+            out[cid] = value
+    return out
+
+
 def _match_node(state: InboundState) -> Update:
     brief = state["brief"]
+    ids = state["indexed_ids"]
     with closing(connect()) as conn:
+        summaries = tone_summaries(conn, ids)
+        tones = tone_fits(brief, summaries, client=state["llm"])
         return {
             "match": match_creators(
                 conn,
                 state["org_id"],
                 brief.exclusions,
                 state["today"],
-                state["indexed_ids"],
+                ids,
                 target_age_bands=brief.target_age_bands,
                 target_countries=brief.target_countries,
                 under18_limit=brief_under18_limit(conn, state["org_id"], brief),
-            )
+                affinities=_affinities(ids, brief_query(brief)),
+                tone_fits=tones or {},
+            ),
+            "tone_fit_unavailable": tones is None,
         }
 
 
 def _match_detail(state: InboundState, update: Update) -> str:
     match: MatchResult = update["match"]
-    return (
+    detail = (
         f"{len(match.candidates)} candidates · {len(match.excluded)} excluded by the brief"
         f" · {len(match.audience_excluded)} over the under-18 limit"
         f" · {len(match.not_indexed)} not indexed"
     )
+    return detail + (" · tone fit unavailable" if update["tone_fit_unavailable"] else "")
 
 
 def _audit_node(state: InboundState) -> Update:
