@@ -212,6 +212,24 @@ REAL_CASES: list[Case] = [
     ),
     # The Vault: tested in test_vault_api.py. Empty on the empty database.
     Case("GET", "/api/vault", "/api/vault", 200, None, params={"category": "soft_drinks"}),
+    # The Vault overview, price change and release: tested in test_vault_overview.py.
+    Case("GET", "/api/vault/overview", "/api/vault/overview", 200, None),
+    Case(
+        "PATCH",
+        "/api/vault/slots/1",
+        "/api/vault/slots/{slot_id}",
+        404,
+        None,
+        json={"value_eur": 100},
+    ),
+    Case(
+        "POST",
+        "/api/vault/slots/1/release",
+        "/api/vault/slots/{slot_id}/release",
+        404,
+        None,
+        json={"offer_id": 1},
+    ),
     # The suggestion calls the LLM: tested with a fake in test_sponsors_api.py.
     Case("POST", "/api/sponsors/suggest", "/api/sponsors/suggest", 422, None, json={"brand": " "}),
     # Market Radar: an empty database scans to zero counts and an empty feed.
@@ -318,9 +336,9 @@ def declared_operations() -> set[tuple[str, str]]:
     }
 
 
-def test_the_contract_has_56_operations_and_each_one_has_a_test() -> None:  # AC 1
+def test_the_contract_has_59_operations_and_each_one_has_a_test() -> None:  # AC 1
     covered = {(c.method, c.template) for c in JSON_CASES + REAL_CASES} | UNSCOPED
-    assert declared_operations() == covered and len(covered) == 56
+    assert declared_operations() == covered and len(covered) == 59
 
 
 def test_operation_ids_are_unique_function_names() -> None:  # Decision 9
