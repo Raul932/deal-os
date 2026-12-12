@@ -265,7 +265,7 @@ def redetect_org(conn, org_id: int, *, http: httpx2.Client | None = None) -> lis
 
 What the build did differently from the tasks above, with the reason.
 
-- **Rebased first.** #11 finished locally (`be/11-run-endpoint-offer` at `2c98396`, PR #71) before Task 2, so this branch was rebased onto it then rather than before Task 6.
+- **Rebased first, then onto `main`.** #11 finished locally (`be/11-run-endpoint-offer` at `2c98396`) before Task 2, so the branch was rebased onto it then, rather than before Task 6. #71 merged before the push, so the branch went onto `origin/main` (`git rebase --onto origin/main 2c98396`). #71's review fix conflicted in `_expand_node` and `run_inbound`; both sides were kept (the creator snapshot and `cancelled`, plus `llm` and `suggested`).
 - **Seed fix (Task 2).** `seed/brands.csv` had `Moxy Bucharest Old Town` with adjacent category `travel`, which is not one of the 18. The category check made the seed import skip it, so `travel` was dropped from that row. No catalog brand is in `travel`, so it matched nothing.
 - **Suggest is org-scoped (Task 2).** `POST /api/sponsors/suggest` takes `X-Org-Id` (unused by the call) like every other scoped route, so the contract test's 400/404 checks hold. Its contract case sends a blank brand (422), so it never calls the LLM.
 - **`use_llm` moved to `conftest.py`**, shared by the brief and sponsor tests. A new autouse guard there replaces `client_for` with a client that fails the test, so no test can reach Gemini.

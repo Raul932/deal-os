@@ -111,4 +111,4 @@ Offer 5 has `competitors == ['Philips', 'Remington', 'Rowenta', 'BaByliss', 'Dys
 
 **AC 2, AC 5: a new organization.** `POST /api/orgs {"name":"Setup Check Agency"}` → id 3. In org 3: an own brand "Check Label" created (201) and deleted (204), a sponsor "Check Brand" (coffee) saved (201), a sponsor in `furniture` → `422 {"detail":"Unknown category: furniture"}`. `GET /api/orgs/3` → entities 0, creators 0, sponsors 1. Org 1's `GET /api/sponsors` and `GET /api/entities` contain no "Check" row, and `DELETE /api/entities/4` (org 3's id) with `X-Org-Id: 1` → `404`. Org 3 stays in the shared database.
 
-**AC 8.** `pnpm check` from the repo root: ruff and pyright clean, 391 backend tests, 89 frontend tests, the build compiles. `pnpm types` gives no diff.
+**AC 8.** `pnpm check` from the repo root: ruff and pyright clean, 394 backend tests (after the rebase onto `main`), 89 frontend tests, the build compiles. `pnpm types` gives no diff.
