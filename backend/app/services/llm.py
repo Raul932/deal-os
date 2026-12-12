@@ -3,8 +3,10 @@ that matches a Pydantic schema, validate it, retry once with the validation erro
 only a validated answer. The API key is added at send time, so it never reaches the cache key,
 a cache file or an error message."""
 
+import base64
+import hashlib
 import os
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Protocol, TypeVar, cast
@@ -42,6 +44,17 @@ class ModelClient(Protocol):
     def generate(self, system: str, user: str, schema: dict[str, JsonValue]) -> str: ...
 
 
+class VisionClient(Protocol):
+    """A model that also reads images. Images are PNG bytes, sent before the text."""
+
+    @property
+    def model_id(self) -> str: ...
+
+    def generate_vision(
+        self, system: str, user: str, schema: dict[str, JsonValue], images: Sequence[bytes]
+    ) -> str: ...
+
+
 class GeminiClient:
     """Gemini `generateContent` over REST, with structured JSON output."""
 
@@ -57,11 +70,24 @@ class GeminiClient:
         return self._model
 
     def generate(self, system: str, user: str, schema: dict[str, JsonValue]) -> str:
+        return self._send(system, [{"text": user}], schema)
+
+    def generate_vision(
+        self, system: str, user: str, schema: dict[str, JsonValue], images: Sequence[bytes]
+    ) -> str:
+        parts: list[JsonValue] = [
+            {"inline_data": {"mime_type": "image/png", "data": base64.b64encode(img).decode()}}
+            for img in images
+        ]
+        parts.append({"text": user})
+        return self._send(system, parts, schema)
+
+    def _send(self, system: str, parts: list[JsonValue], schema: dict[str, JsonValue]) -> str:
         if not self._key:
             raise LlmConfigError("GEMINI_API_KEY is not set")
         body: dict[str, JsonValue] = {
             "systemInstruction": {"parts": [{"text": system}]},
-            "contents": [{"role": "user", "parts": [{"text": user}]}],
+            "contents": [{"role": "user", "parts": parts}],
             "generationConfig": {
                 "temperature": 0,
                 "responseMimeType": "application/json",
@@ -111,6 +137,15 @@ def client_for(tier: Tier) -> ModelClient:
     return GeminiClient(model, os.environ.get("GEMINI_API_KEY") or None, _shared_http())
 
 
+def vision_client_for(tier: Tier) -> VisionClient:
+    """The vision client for a tier: only the fast tier (Gemini Flash) reads images."""
+    if tier != "fast":
+        raise LlmError(f"{tier} tier: no vision client")
+    load_env()
+    model = os.environ.get("GEMINI_FAST_MODEL") or DEFAULT_FAST_MODEL
+    return GeminiClient(model, os.environ.get("GEMINI_API_KEY") or None, _shared_http())
+
+
 def load_prompt(name: str, **variables: str) -> str:
     """`app/prompts/<name>.md` with `{placeholders}` filled from `variables`."""
     template = (PROMPTS_DIR / f"{name}.md").read_text(encoding="utf-8")
@@ -122,6 +157,25 @@ def _retry_text(user: str, answer: str, error: ValidationError) -> str:
         f"{user}\n\nYour previous answer:\n{answer}\n\nIt failed validation:\n{error}"
         "\n\nReturn corrected JSON only."
     )
+
+
+def _validated(
+    prompt: str, user: str, schema: type[M], generate: Callable[[str], str]
+) -> JsonValue:
+    """Asks with `user`, validates, and retries once with the validation error."""
+    answer = generate(user)
+    try:
+        parsed = schema.model_validate_json(answer)
+    except ValidationError as error:
+        answer = generate(_retry_text(user, answer, error))
+        try:
+            parsed = schema.model_validate_json(answer)
+        except ValidationError as second:
+            raise LlmValidationError(
+                f"{prompt}: the model's answer failed validation twice "
+                f"({second.error_count()} errors)"
+            ) from None
+    return cast(JsonValue, parsed.model_dump(mode="json"))
 
 
 def call_llm(
@@ -141,19 +195,9 @@ def call_llm(
     json_schema = cast(dict[str, JsonValue], schema.model_json_schema())
 
     def fetch() -> JsonValue:
-        answer = model.generate(system, user, json_schema)
-        try:
-            parsed = schema.model_validate_json(answer)
-        except ValidationError as error:
-            answer = model.generate(system, _retry_text(user, answer, error), json_schema)
-            try:
-                parsed = schema.model_validate_json(answer)
-            except ValidationError as second:
-                raise LlmValidationError(
-                    f"{prompt}: the model's answer failed validation twice "
-                    f"({second.error_count()} errors)"
-                ) from None
-        return cast(JsonValue, parsed.model_dump(mode="json"))
+        return _validated(
+            prompt, user, schema, lambda text: model.generate(system, text, json_schema)
+        )
 
     request: dict[str, JsonValue] = {
         "model": model.model_id,
@@ -161,5 +205,41 @@ def call_llm(
         "system": system,
         "user": user,
         "schema": json_schema,
+    }
+    return schema.model_validate(cached("llm", request, fetch, refresh=refresh))
+
+
+def call_vision_llm(
+    prompt: str,
+    user: str,
+    images: Sequence[bytes],
+    schema: type[M],
+    tier: Tier = "fast",
+    *,
+    client: VisionClient | None = None,
+    refresh: bool = False,
+) -> M:
+    """`call_llm` for a prompt with images. The cache key holds each image's sha256, never its
+    bytes, so a changed sheet asks again and an unchanged one never does."""
+    model = client or vision_client_for(tier)
+    system = load_prompt(prompt)
+    json_schema = cast(dict[str, JsonValue], schema.model_json_schema())
+    pictures = list(images)
+
+    def fetch() -> JsonValue:
+        return _validated(
+            prompt,
+            user,
+            schema,
+            lambda text: model.generate_vision(system, text, json_schema, pictures),
+        )
+
+    request: dict[str, JsonValue] = {
+        "model": model.model_id,
+        "prompt": prompt,
+        "system": system,
+        "user": user,
+        "schema": json_schema,
+        "images": [hashlib.sha256(img).hexdigest() for img in pictures],
     }
     return schema.model_validate(cached("llm", request, fetch, refresh=refresh))
