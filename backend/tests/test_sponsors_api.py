@@ -2,6 +2,7 @@ import json
 import sqlite3
 from collections.abc import Mapping
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.models.schemas import Organization, SponsorCreate
@@ -305,3 +306,62 @@ def test_suggest_retries_when_only_the_brand_is_a_competitor(
     empty: dict[str, JsonValue] = {**BRAUN, "competitors": []}
     use_llm.append(ScriptedClient(empty))
     assert suggest(client, org_headers, "Gillette").status_code == 502
+
+
+# --- CSV import (#52) --------------------------------------------------------------------
+
+SPONSOR_CSV = (
+    "﻿brand,category,competitors,adjacent_categories,cooldown_days,budget_tier,"
+    "age_restriction,is_ecosystem_partner,notes\n"
+    "Braun,beauty,Philips;Remington,,60,mid,,no,\n"
+    "Masa,furniture,,,60,mid,,no,\n"
+    "Braun,beauty,Philips;Remington,,90,mid,,no,\n"
+)
+
+
+def _upload(client: TestClient, headers: dict[str, str], content: bytes):  # noqa: ANN202
+    files = {"file": ("brands.csv", content, "text/csv")}
+    return client.post("/api/sponsors/import", files=files, headers=headers)
+
+
+def test_import_sponsors_counts_and_reruns_layer1(  # AC 5
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    other, _ = _two_orgs_with_a_post(conn, org, "Vlog cu Braun #ad")
+    r = _upload(client, org_headers, SPONSOR_CSV.encode("utf-8"))
+    assert r.status_code == 200, r.text
+    assert r.json() == {
+        "created": 1,
+        "updated": 1,
+        "skipped": 1,
+        "errors": ["row 2: unknown category furniture"],
+    }
+    [braun] = list_sponsors(conn, org.id)
+    assert (braun.brand, braun.cooldown_days) == ("Braun", 90)
+    assert _ledger(conn, org.id) == [("Braun", "paid_ad", URL, "layer1_text")]
+    assert _ledger(conn, other.id) == []
+
+
+def test_import_sponsors_other_org_untouched(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    other = create_org(conn, "Other Org")
+    add_sponsor(conn, other.id, SponsorCreate(brand="Braun", category="beauty", cooldown_days=30))
+    assert _upload(client, org_headers, SPONSOR_CSV.encode("utf-8")).status_code == 200
+    [theirs] = list_sponsors(conn, other.id)
+    assert theirs.cooldown_days == 30
+
+
+@pytest.mark.parametrize(
+    ("content", "detail"),
+    [
+        (b"brand,category\n\xff\xfe\x00bad\n", "The file is not UTF-8 CSV"),
+        (b"brand\nBraun\n", "missing column: category"),
+    ],
+)
+def test_import_sponsors_bad_file_is_422(
+    client: TestClient, org_headers: dict[str, str], content: bytes, detail: str
+) -> None:
+    r = _upload(client, org_headers, content)
+    assert r.status_code == 422
+    assert r.json()["detail"] == detail

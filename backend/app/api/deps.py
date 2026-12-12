@@ -7,7 +7,7 @@ from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from typing import Annotated
 
-from fastapi import Depends, Header, HTTPException
+from fastapi import Depends, Header, HTTPException, UploadFile
 
 from app.config import load_env
 from app.models.db import connect
@@ -48,6 +48,14 @@ CurrentOrg = Annotated[Organization, Depends(current_org)]
 def fast_llm() -> ModelClient:
     """The fast-tier client. Never raises: a missing key surfaces when it is used."""
     return client_for("fast")
+
+
+def csv_text(file: UploadFile) -> str:
+    """An uploaded CSV as text, a leading BOM dropped. 422 if it is not UTF-8."""
+    try:
+        return file.file.read().decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise HTTPException(422, "The file is not UTF-8 CSV") from None
 
 
 DEMO_MISS = "This request is not cached in demo mode: re-warm the cache or turn DEMO_MODE off"

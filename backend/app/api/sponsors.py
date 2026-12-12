@@ -8,8 +8,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 
-from app.api.deps import CurrentOrg, Db, fast_llm, llm_http_errors
-from app.api.mocks import mock
+from app.api.deps import CurrentOrg, Db, csv_text, fast_llm, llm_http_errors
 from app.models.schemas import (
     CompetitorExpansion,
     ImportCounts,
@@ -59,8 +58,16 @@ def create_sponsor(body: SponsorCreate, org: CurrentOrg, conn: Db) -> Sponsor:
 
 
 @router.post("/sponsors/import", response_model=ImportCounts)
-def import_sponsors(file: Annotated[UploadFile, File()]) -> ImportCounts:
-    return mock("import_counts", ImportCounts)
+def import_sponsors(file: Annotated[UploadFile, File()], org: CurrentOrg, conn: Db) -> ImportCounts:
+    """Seed columns (`backend/seed/brands.csv`). A row with an unknown category is skipped and
+    reported. Layer 1 reruns once if anything was saved."""
+    try:
+        counts = orgs.import_sponsors_csv(conn, org.id, csv_text(file))
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+    if counts.created or counts.updated:
+        redetect_org(conn, org.id)
+    return counts
 
 
 @router.patch("/sponsors/{sponsor_id}", response_model=Sponsor)

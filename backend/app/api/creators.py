@@ -6,7 +6,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Request, UploadFile
 
-from app.api.deps import CurrentOrg, Db, index_deps, youtube_http_errors
+from app.api.deps import CurrentOrg, Db, csv_text, index_deps, youtube_http_errors
 from app.models.schemas import CreatorCreate, CreatorProfile, CreatorSummary, ImportCounts
 from app.services.creators import creator_summary, get_creator_profile, list_creator_summaries
 from app.services.indexing import (
@@ -77,11 +77,7 @@ def import_creators(
     created or updated that are not ready and have a handle are indexed in the background,
     one at a time, and an unknown handle shows as `failed` on its creator."""
     try:
-        text = file.file.read().decode("utf-8-sig")
-    except UnicodeDecodeError:
-        raise HTTPException(422, "The file is not UTF-8 CSV") from None
-    try:
-        counts, touched = import_creator_rows(conn, org.id, text)
+        counts, touched = import_creator_rows(conn, org.id, csv_text(file))
     except ValueError as error:
         raise HTTPException(422, str(error)) from None
     queue = needs_index(conn, org.id, touched)
