@@ -43,7 +43,7 @@ describe("BrandList", () => {
     get.mockResolvedValue(ok(entities));
     render(await BrandList());
     expect(get).toHaveBeenCalledWith("/api/entities");
-    expect(screen.getByRole("heading", { name: /Your brands/ })).toHaveTextContent("3");
+    expect(screen.getByRole("heading", { name: "Your brands 3" })).toBeInTheDocument();
     expect(screen.getByText("Global Records")).toBeInTheDocument();
     expect(screen.getByText("Label")).toBeInTheDocument();
     expect(screen.getByText("Production company")).toBeInTheDocument();

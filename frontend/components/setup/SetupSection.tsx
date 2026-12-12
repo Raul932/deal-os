@@ -19,7 +19,7 @@ export function SetupSection({
   return (
     <section className="flex flex-col gap-4">
       <h2 className="flex items-baseline gap-2 text-lg font-semibold">
-        {title}
+        {title}{" "}
         <span className="text-base font-normal text-muted-foreground tabular-nums">{count}</span>
       </h2>
       {before}
