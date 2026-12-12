@@ -1,6 +1,6 @@
 # Future Stars v2: discover new creators, measure "new", deep brand-safety check — design
 
-Issue: not created yet (to be filed with the acceptance criteria below). Builds on #96
+Issue: #134 (rollout issue 1). Builds on #96
 (`backend/app/services/future_stars.py`, spec `2026-12-12-96-future-stars-design.md`).
 
 ## Intent and why

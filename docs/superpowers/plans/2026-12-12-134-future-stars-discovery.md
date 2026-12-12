@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.11, FastAPI, Pydantic v2, SQLite, httpx2, Apify `clockworks~tiktok-scraper`, YouTube Data API v3.
 
-**Spec:** `docs/superpowers/specs/2026-12-12-future-stars-discovery-design.md` (sections 1 and 4, "Calls settled after the builder check").
+**Spec:** `docs/superpowers/specs/2026-12-12-134-future-stars-discovery-design.md` (sections 1 and 4, "Calls settled after the builder check").
 
 ## Global Constraints
 
@@ -89,7 +89,7 @@ Routes (stubs in this task, each returning the mock): `POST /radar/future-stars/
 
 - [ ] **Step 1: Failing tests.** In `test_radar_api.py`, `test_prospects_stub_matches_mock`: GET returns 200 and a body equal to `contracts/mocks/star_prospects.json`. In `test_config.py`, `test_future_stars_discovery_config`: `fs.discovery.youtube_max_searches * 100 <= 1000` (at most a tenth of the daily quota), every seed list is non-empty, and no hashtag starts with `#`.
 - [ ] **Step 2:** Run `uv run pytest tests/test_radar_api.py tests/test_config.py -q -k "prospects or discovery_config"`. Expected: FAIL (404, missing attribute).
-- [ ] **Step 3:** Add the models, config and stub routes. Write `star_prospects.json` with 3 prospects: TikTok `new` with 2 reasons, YouTube `shortlisted` with a note, YouTube `new` with `followers: null`. Use real-looking https URLs (`test_mocks.py` rejects placeholder hosts). Register `"star_prospects": (Prospect, True)`.
+- [ ] **Step 3:** Add the models, config and stub routes. Write `star_prospects.json` with 3 prospects: TikTok `new` with 2 reasons, YouTube `shortlisted` with a note, YouTube `new` with `followers: null`. Use `example.com` URLs (`test_mocks.py` allows only placeholder hosts). Register `"star_prospects": (Prospect, True)`.
 - [ ] **Step 4:** Run the same command, then `uv run pytest tests/test_mocks.py -q`. Expected: PASS.
 - [ ] **Step 5:** From the repo root, run `pnpm types`. Commit the files above plus `contracts/openapi.json` and `frontend/lib/types.ts` with the message "Future Stars prospects contract and config".
 
@@ -279,3 +279,11 @@ Routes: `discover` uses `Depends(index_deps)` for `youtube`, `tiktok_token` and 
 - Prospect pool, status and evidence: Task 4. Skipping roster, watchlist and non-creators: Task 4. Romanian only: Task 4.
 - Shortlist with a note and dismiss (Emanuel's decision): Tasks 1, 4 and 5.
 - Size band, scoring, `origin` column, deep safety and screen: issues 2–4, not this plan.
+
+## Changes made while building
+
+- Mock URLs use `example.com`: `test_mocks.py` allows only placeholder hosts.
+- `tests/test_contract.py` lists the four new routes (47 → 51 operations).
+- Real run (org 1, 12 Dec): 147 new prospects, all with followers; a rerun with the network
+  blocked made no call. The TikTok actor never returns `authorMeta.region`, so TikTok
+  prospects pass the Romanian check on their captions.
