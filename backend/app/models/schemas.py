@@ -465,6 +465,61 @@ class OfferTier(BaseModel):
     total_eur: float
 
 
+OfferStatus = Literal["draft", "sent", "won", "lost"]
+OfferEventKind = Literal["built", "edited", "status", "archived", "restored"]
+
+
+class CreatorEdit(BaseModel):
+    """A saved override on one editable Tier 1 creator. The run's tiers are never rewritten."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    included: bool
+    cpm_eur: Annotated[float, Field(gt=0, le=1000, allow_inf_nan=False)] | None = (
+        None  # CPM creators only
+    )
+    fee_eur: Annotated[float, Field(gt=0, le=1_000_000, allow_inf_nan=False)] | None = (
+        None  # base-fee creators only
+    )
+
+
+class OfferEvent(BaseModel):
+    at: datetime
+    kind: OfferEventKind
+    detail: str
+
+
+class OfferRun(BaseModel):
+    id: int
+    created_at: datetime
+    total_eur: float
+    status: OfferStatus
+
+
+class OfferSummary(BaseModel):
+    id: int
+    source: OfferSource
+    brand: str
+    category: str
+    status: OfferStatus
+    created_at: datetime
+    updated_at: datetime | None
+    archived_at: datetime | None
+    total_eur: float  # Tier 1 with saved edits
+    budget_eur: float | None
+    included_count: int
+    blocked_count: int
+    earlier_runs: list[OfferRun]
+
+
+class OfferPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: OfferStatus | None = None
+    edits: dict[int, CreatorEdit] | None = None  # replaces the saved edits
+    archived: bool | None = None
+
+
 class Offer(BaseModel):
     id: int
     source: OfferSource
@@ -479,6 +534,11 @@ class Offer(BaseModel):
     excluded: list[OfferCreator]
     share_token: str
     source_campaign_id: int | None = None
+    status: OfferStatus = "draft"
+    edits: dict[int, CreatorEdit] = {}
+    updated_at: datetime | None = None
+    archived_at: datetime | None = None
+    events: list[OfferEvent] = []
 
 
 # --- Production and the Vault ------------------------------------------------------------
