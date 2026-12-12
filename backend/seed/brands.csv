@@ -1,0 +1,69 @@
+brand,category,competitors,adjacent_categories,cooldown_days,budget_tier,age_restriction,is_ecosystem_partner,notes
+Orange,telecom,Vodafone;Digi,smartphones,60,high,,no,
+Vodafone,telecom,Orange;Digi,smartphones,60,high,,no,
+Digi,telecom,Orange;Vodafone,smartphones,60,high,,no,
+Banca Transilvania,banking,BCR;ING;Raiffeisen;BRD;Revolut;Salt Bank,,60,high,18+ for credit products,no,
+BCR,banking,Banca Transilvania;ING;Raiffeisen;BRD;Revolut;Salt Bank,,60,high,18+ for credit products,no,
+ING,banking,Banca Transilvania;BCR;Raiffeisen;BRD;Revolut;Salt Bank,,60,high,18+ for credit products,no,
+Raiffeisen,banking,Banca Transilvania;BCR;ING;BRD;Revolut;Salt Bank,,60,high,18+ for credit products,no,
+BRD,banking,Banca Transilvania;BCR;ING;Raiffeisen;Revolut;Salt Bank,,60,mid,18+ for credit products,no,
+Revolut,banking,Banca Transilvania;BCR;ING;Raiffeisen;BRD;Salt Bank,,60,mid,18+ for credit products,no,
+Salt Bank,banking,Banca Transilvania;BCR;ING;Raiffeisen;BRD;Revolut,,60,mid,18+ for credit products,no,
+eMAG,ecommerce,Altex;Flanco;Temu,food_delivery;grocery_retail,60,high,,yes,Strategic partner of NIBIRU and Beach Please (May 2026)
+Altex,ecommerce,eMAG;Flanco;Temu,,60,mid,,no,
+Flanco,ecommerce,eMAG;Altex;Temu,,60,mid,,no,
+Temu,ecommerce,eMAG;Altex;Flanco,,60,high,,no,
+Lidl,grocery_retail,Kaufland;Carrefour;Mega Image;Auchan;Penny;Profi,,60,high,,yes,Seasonal store at Beach Please and NIBIRU (3rd year in 2026)
+Kaufland,grocery_retail,Lidl;Carrefour;Mega Image;Auchan;Penny;Profi,,60,high,,no,
+Carrefour,grocery_retail,Lidl;Kaufland;Mega Image;Auchan;Penny;Profi,,60,high,,no,
+Mega Image,grocery_retail,Lidl;Kaufland;Carrefour;Auchan;Penny;Profi,,60,mid,,no,
+Auchan,grocery_retail,Lidl;Kaufland;Carrefour;Mega Image;Penny;Profi,,60,mid,,no,
+Penny,grocery_retail,Lidl;Kaufland;Carrefour;Mega Image;Auchan;Profi,,60,mid,,no,
+Profi,grocery_retail,Lidl;Kaufland;Carrefour;Mega Image;Auchan;Penny,,60,mid,,no,
+Glovo,food_delivery,Bolt Food;Wolt;Uber Eats,quick_service_restaurants;grocery_retail,60,high,,no,
+Bolt Food,food_delivery,Glovo;Wolt;Uber Eats,quick_service_restaurants;ride_hailing,60,high,,no,
+Wolt,food_delivery,Glovo;Bolt Food;Uber Eats,quick_service_restaurants;grocery_retail,60,high,,no,Absorbed Tazz in March 2025; ran #adorpeWolt with influencers
+Uber Eats,food_delivery,Glovo;Bolt Food;Wolt,ride_hailing,60,mid,,no,Announced relaunch in Romania during 2026
+KFC,quick_service_restaurants,McDonald's;Burger King;Taco Bell,food_delivery,60,high,,yes,Restaurants inside NIBIRU via Sphera Franchise Group
+Taco Bell,quick_service_restaurants,McDonald's;Burger King;KFC,food_delivery,60,mid,,yes,Restaurants inside NIBIRU via Sphera Franchise Group
+McDonald's,quick_service_restaurants,KFC;Burger King;Taco Bell,food_delivery,60,high,,no,
+Burger King,quick_service_restaurants,KFC;McDonald's;Taco Bell,food_delivery,60,mid,,no,
+Coca-Cola,soft_drinks,Pepsi,energy_drinks,60,high,,yes,2026 promotion with Beach Please and NIBIRU prizes; NIBIRU supporting entity
+Pepsi,soft_drinks,Coca-Cola,energy_drinks,60,high,,no,
+Red Bull,energy_drinks,Monster;Hell,soft_drinks,60,high,not for audiences mostly under 16,no,
+Monster,energy_drinks,Red Bull;Hell,soft_drinks,60,mid,not for audiences mostly under 16,no,
+Hell,energy_drinks,Red Bull;Monster,soft_drinks,60,mid,not for audiences mostly under 16,no,
+Ursus,beer,Timisoreana;Heineken;Ciuc;Bergenbier;Tuborg,,90,high,18+ only; never in unsafe scenes,no,
+Timisoreana,beer,Ursus;Heineken;Ciuc;Bergenbier;Tuborg,,90,mid,18+ only; never in unsafe scenes,no,
+Heineken,beer,Ursus;Timisoreana;Ciuc;Bergenbier;Tuborg,,90,high,18+ only; never in unsafe scenes,no,
+Ciuc,beer,Ursus;Timisoreana;Heineken;Bergenbier;Tuborg,,90,mid,18+ only; never in unsafe scenes,no,
+Bergenbier,beer,Ursus;Timisoreana;Heineken;Ciuc;Tuborg,,90,mid,18+ only; never in unsafe scenes,no,
+Tuborg,beer,Ursus;Timisoreana;Heineken;Ciuc;Bergenbier,,90,mid,18+ only; never in unsafe scenes,no,
+Superbet,betting,Betano;Fortuna,,90,high,18+ only,no,Typical brief exclusion
+Betano,betting,Superbet;Fortuna,,90,high,18+ only,no,Typical brief exclusion
+Fortuna,betting,Superbet;Betano,,90,mid,18+ only,no,Typical brief exclusion
+Bolt,ride_hailing,Uber,food_delivery,60,high,,no,
+Uber,ride_hailing,Bolt,food_delivery,60,high,,no,
+Dacia,cars,Renault;Hyundai;Toyota;BMW;Mercedes-Benz,,60,high,never with drinking or reckless driving,no,
+Renault,cars,Dacia;Hyundai;Toyota;BMW;Mercedes-Benz,,60,mid,never with drinking or reckless driving,no,
+Hyundai,cars,Dacia;Renault;Toyota;BMW;Mercedes-Benz,,60,mid,never with drinking or reckless driving,no,
+Toyota,cars,Dacia;Renault;Hyundai;BMW;Mercedes-Benz,,60,mid,never with drinking or reckless driving,no,
+BMW,cars,Dacia;Renault;Hyundai;Toyota;Mercedes-Benz,,60,high,never with drinking or reckless driving,yes,NIBIRU supporting entity
+Mercedes-Benz,cars,Dacia;Renault;Hyundai;Toyota;BMW,,60,high,never with drinking or reckless driving,no,
+5 to go,coffee,Starbucks;Tucano Coffee;Ted's Coffee,,30,mid,,yes,NIBIRU official coffee partner
+Starbucks,coffee,5 to go;Tucano Coffee;Ted's Coffee,,30,mid,,no,
+Tucano Coffee,coffee,5 to go;Starbucks;Ted's Coffee,,30,low,,no,
+Ted's Coffee,coffee,5 to go;Starbucks;Tucano Coffee,,30,low,,no,
+iaBilet,tickets,Eventim,,30,low,,yes,NIBIRU supporting entity
+Eventim,tickets,iaBilet,,30,low,,no,
+Samsung,smartphones,Apple;Xiaomi;Motorola,telecom,60,high,,no,
+Apple,smartphones,Samsung;Xiaomi;Motorola,telecom,60,high,,no,
+Xiaomi,smartphones,Samsung;Apple;Motorola,telecom,60,mid,,no,
+Motorola,smartphones,Samsung;Apple;Xiaomi,telecom,60,mid,,no,
+Nivea,beauty,L'Oreal;Gerovital;Notino;Sephora,,30,mid,,no,
+L'Oreal,beauty,Nivea;Gerovital;Notino;Sephora,,30,high,,no,
+Gerovital,beauty,Nivea;L'Oreal;Notino;Sephora,,30,low,,no,
+Notino,beauty,Nivea;L'Oreal;Gerovital;Sephora,,30,mid,,no,
+Sephora,beauty,Nivea;L'Oreal;Gerovital;Notino,,30,mid,,no,
+Meze Audio,audio,,smartphones,30,low,,yes,NIBIRU supporting entity
+Moxy Bucharest Old Town,hotels,,travel,30,low,,yes,NIBIRU supporting entity

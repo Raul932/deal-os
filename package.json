@@ -1,0 +1,26 @@
+{
+  "name": "deal-os",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@11.10.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n be,fe -c blue,green \"pnpm dev:be\" \"pnpm dev:fe\"",
+    "dev:be": "node scripts/dev-backend.mjs",
+    "dev:fe": "pnpm --dir frontend dev",
+    "types": "cd backend && uv run python -m scripts.dump_openapi ../contracts/openapi.json && cd .. && openapi-typescript contracts/openapi.json -o frontend/lib/types.ts",
+    "check": "pnpm check:be && pnpm check:fe && pnpm check:types",
+    "check:be": "cd backend && uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run pytest -q",
+    "check:fe": "pnpm --dir frontend lint && pnpm --dir frontend typecheck && pnpm --dir frontend build",
+    "check:types": "pnpm types && git diff --exit-code -- contracts/openapi.json frontend/lib/types.ts",
+    "data:push": "node scripts/data.mjs push",
+    "data:pull": "node scripts/data.mjs pull"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0",
+    "openapi-typescript": "^7.13.0",
+    "typescript": "^5.9.3"
+  }
+}

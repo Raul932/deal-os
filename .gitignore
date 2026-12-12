@@ -1,0 +1,31 @@
+# Secrets and personal files
+.env
+.env.*
+!.env.example
+CLAUDE.local.md
+.claude/settings.local.json
+.claude/worktrees/
+
+# Runtime data: db, chroma, cache, media (shared with `pnpm data:push` / `pnpm data:pull`)
+data/
+
+# Node
+node_modules/
+*.tsbuildinfo
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# OS and editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Next.js build output (also ignored by frontend/.gitignore once the scaffold is merged)
+.next/
+next-env.d.ts

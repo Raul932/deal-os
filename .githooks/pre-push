@@ -1,0 +1,10 @@
+#!/bin/sh
+# main changes only through pull requests. GitHub Free cannot protect a branch of a
+# private repository, so this hook does it on each laptop (setup.ps1 switches it on).
+while read -r local_ref local_sha remote_ref remote_sha; do
+  if [ "$remote_ref" = "refs/heads/main" ]; then
+    echo "Blocked: direct push to main. Open a pull request instead (CLAUDE.md, Task flow)." >&2
+    exit 1
+  fi
+done
+exit 0
