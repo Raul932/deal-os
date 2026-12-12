@@ -1,4 +1,5 @@
-"""Writes Layer 1 detections to `brand_exposures`, the evidence ledger. Rerunnable: each run
+"""Writes Layer 1 (text) and Layer 3 (visual) detections to `brand_exposures`, the evidence
+ledger. Rerunnable: each run
 upserts what it finds (row IDs stay stable) and removes the post's Layer 1 rows it no longer
 finds, so a dictionary fix cleans the ledger on the next run."""
 
@@ -10,16 +11,29 @@ from typing import cast
 
 import httpx2
 
+from app.config import data_dir
+from app.services.cache import CacheMissError
+from app.services.contact_sheet import (
+    ContactSheet,
+    load_contact_sheet,
+    make_contact_sheet,
+    tile_label,
+)
 from app.services.detection import (
     Brand,
     DisclosureTerm,
+    VisualFindings,
+    VisualOverride,
     detect_post,
     load_brand_terms,
     load_disclosure_terms,
+    load_visual_overrides,
     org_brands,
     post_text,
+    visual_exposures,
 )
-from app.services.media import download_cover
+from app.services.llm import LlmError, VisionClient, call_vision_llm
+from app.services.media import MediaToolError, Runner, download_cover, download_video, run_tool
 
 DETECTOR = "layer1_text"
 
@@ -162,3 +176,189 @@ def redetect_org(
         detect_creator(conn, org_id, c["id"], brands=brands, disclosures=disclosures, http=http)
         for c in creators.fetchall()
     ]
+
+
+# --- Layer 3, visual -----------------------------------------------------------------------
+
+VISUAL_DETECTOR = "layer3_visual"
+VISUAL_PROMPT = "contact_sheet_vision"
+
+VISUAL_UPSERT_SQL = """
+INSERT INTO brand_exposures (creator_id, content_item_id, brand, category, exposure_type,
+    evidence_url, evidence_frame_path, matched_text, confidence, timestamp_sec, posted_at,
+    detector)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (content_item_id, brand, detector) DO UPDATE SET
+    category = excluded.category,
+    exposure_type = excluded.exposure_type,
+    matched_text = excluded.matched_text,
+    confidence = excluded.confidence,
+    timestamp_sec = excluded.timestamp_sec,
+    evidence_frame_path = excluded.evidence_frame_path,
+    evidence_url = excluded.evidence_url,
+    posted_at = excluded.posted_at
+"""
+
+
+@dataclass
+class VisualRow:
+    creator: str
+    brand: str
+    exposure_type: str
+    confidence: float
+    posted_at: str
+    url: str
+    timestamp_sec: int
+    frame: str
+    matched_text: str
+
+
+@dataclass
+class VisualReport:
+    creator: str
+    scanned: int = 0
+    sheets: int = 0
+    written: int = 0
+    removed: int = 0
+    rows: list[VisualRow] = field(default_factory=list[VisualRow])
+    unknown: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
+    failed: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
+
+
+def _visual_user(external_id: str, times: Sequence[float]) -> str:
+    stamps = ", ".join(tile_label(t) for t in times)
+    return f"TikTok post {external_id}. Tile timestamps: {stamps}"
+
+
+def _sheet_for(post: sqlite3.Row, run: Runner) -> ContactSheet | str:
+    """The post's finished contact sheet, made if needed, or the reason it can't be."""
+    external_id: str = post["external_id"]
+    sheet = load_contact_sheet(external_id)
+    if sheet is not None:
+        return sheet
+    video = download_video(external_id, post["url"], run)
+    if video is None:
+        return "video download failed"
+    try:
+        return make_contact_sheet(video, external_id, run)
+    except MediaToolError as error:
+        return str(error)
+
+
+def _prune_visual(conn: sqlite3.Connection, content_item_id: int, keep: Sequence[str]) -> int:
+    sql = "DELETE FROM brand_exposures WHERE content_item_id = ? AND detector = ?"
+    if keep:
+        sql += f" AND brand NOT IN ({', '.join('?' for _ in keep)})"
+    return conn.execute(sql, (content_item_id, VISUAL_DETECTOR, *keep)).rowcount
+
+
+def detect_visual_creator(
+    conn: sqlite3.Connection,
+    org_id: int,
+    creator_id: int,
+    *,
+    brands: Sequence[Brand] | None = None,
+    overrides: Sequence[VisualOverride] | None = None,
+    client: VisionClient | None = None,
+    run: Runner = run_tool,
+    refresh: bool = False,
+) -> VisualReport:
+    """Runs Layer 3 over every dated TikTok post of one creator of the org: contact sheet
+    (made once, reused after), one vision call per sheet, then upserts this post's
+    `layer3_visual` rows and prunes the ones no longer seen. A post that fails is reported
+    and its rows are left as they were. Raises `ValueError` when the creator is not in the
+    org."""
+    creator = conn.execute(
+        "SELECT id, name FROM creators WHERE id = ? AND org_id = ?", (creator_id, org_id)
+    ).fetchone()
+    if creator is None:
+        raise ValueError(f"creator {creator_id} is not in organization {org_id}")
+    if brands is None:
+        brands = org_brands(conn, org_id, load_brand_terms())
+    if overrides is None:
+        overrides = load_visual_overrides()
+
+    report = VisualReport(creator=creator["name"])
+    posts = conn.execute(
+        "SELECT * FROM content_items WHERE creator_id = ? AND platform = 'tiktok'"
+        " AND posted_at IS NOT NULL ORDER BY posted_at DESC, id",
+        (creator_id,),
+    ).fetchall()
+    for post in posts:
+        report.scanned += 1
+        url: str = post["url"]
+        sheet = _sheet_for(post, run)
+        if isinstance(sheet, str):
+            report.failed.append((url, sheet))
+            continue
+        report.sheets += 1
+        conn.execute(
+            "UPDATE content_items SET contact_sheet_path = ? WHERE id = ?",
+            (sheet.sheet, post["id"]),
+        )
+        conn.commit()
+        try:
+            image = (data_dir() / sheet.sheet).read_bytes()
+            findings = call_vision_llm(
+                VISUAL_PROMPT,
+                _visual_user(post["external_id"], sheet.times),
+                [image],
+                VisualFindings,
+                client=client,
+                refresh=refresh,
+            )
+        except (LlmError, CacheMissError, OSError) as error:
+            report.failed.append((url, str(error)))
+            continue
+        paid = [
+            r["brand"]
+            for r in conn.execute(
+                "SELECT brand FROM brand_exposures WHERE content_item_id = ? AND detector = ?",
+                (post["id"], DETECTOR),
+            )
+        ]
+        result = visual_exposures(
+            findings.items,
+            brands,
+            sheet.times,
+            sheet.frames,
+            external_id=post["external_id"],
+            paid_brands=paid,
+            overrides=overrides,
+        )
+        report.unknown.extend((url, name) for name in result.unknown)
+        for e in result.exposures:
+            conn.execute(
+                VISUAL_UPSERT_SQL,
+                (
+                    creator_id,
+                    post["id"],
+                    e.brand,
+                    e.category,
+                    e.exposure_type,
+                    url,
+                    e.frame_path,
+                    e.matched_text,
+                    e.confidence,
+                    e.timestamp_sec,
+                    post["posted_at"],
+                    VISUAL_DETECTOR,
+                ),
+            )
+            report.written += 1
+            report.rows.append(
+                VisualRow(
+                    creator=creator["name"],
+                    brand=e.brand,
+                    exposure_type=e.exposure_type,
+                    confidence=e.confidence,
+                    posted_at=post["posted_at"],
+                    url=url,
+                    timestamp_sec=e.timestamp_sec,
+                    frame=e.frame_path,
+                    matched_text=e.matched_text,
+                )
+            )
+        report.removed += _prune_visual(conn, post["id"], [e.brand for e in result.exposures])
+        conn.commit()
+    return report
