@@ -1,0 +1,181 @@
+"""The Vault: placement slots that sales has published, read for Tier 2. Phase 3 (#25, #27)
+fills it and reuses `slot_from_row`."""
+
+import json
+import logging
+import sqlite3
+from collections.abc import Sequence
+from datetime import date
+
+from pydantic import TypeAdapter, ValidationError
+
+from app.models.schemas import (
+    BlockedBrand,
+    SceneRewrite,
+    Slot,
+    SlotPreview,
+    SlotStatus,
+    SuggestedBrand,
+)
+from app.services.orgs import brand_key, find_sponsor, fold
+from app.services.severity import AskingBrand
+
+logger = logging.getLogger(__name__)
+
+_SUGGESTED = TypeAdapter(list[SuggestedBrand])
+_BLOCKED = TypeAdapter(list[BlockedBrand])
+_PREVIEWS = TypeAdapter(list[SlotPreview])
+_STRINGS = TypeAdapter(list[str])
+_INTS = TypeAdapter(list[int])
+
+SLOT_SELECT = (
+    "SELECT s.*, p.title AS production_title, p.type AS production_type"
+    " FROM placement_slots s JOIN productions p ON p.id = s.production_id"
+)
+
+
+def _previews(raw: str) -> list[SlotPreview]:
+    """Previews only if the column already holds SlotPreview objects; #27 sets the format."""
+    try:
+        return _PREVIEWS.validate_json(raw)
+    except ValidationError:
+        return []
+
+
+def _date(raw: str | None) -> date | None:
+    return date.fromisoformat(raw) if raw else None
+
+
+def slot_from_row(row: sqlite3.Row) -> Slot:
+    """A slot from a `SLOT_SELECT` row (slot columns plus production title and type)."""
+    rewrite = row["rewrites_json"]
+    return Slot(
+        id=row["id"],
+        production_id=row["production_id"],
+        production_title=row["production_title"],
+        production_type=row["production_type"],
+        scene_number=row["scene_number"],
+        scene_heading=row["scene_heading"],
+        category=row["category"],
+        integration_level=row["integration_level"],
+        character=row["character"],
+        fit_score=row["fit_score"],
+        fit_reason=row["fit_reason"],
+        safety_flag=bool(row["safety_flag"]),
+        safety_reason=row["safety_reason"],
+        value_eur=row["value_eur"],
+        status=row["status"],
+        is_internal=bool(row["is_internal"]),
+        internal_kind=row["internal_kind"],
+        source_lines=_STRINGS.validate_json(row["source_lines_json"]),
+        suggested_brands=_SUGGESTED.validate_json(row["suggested_brands_json"]),
+        blocked_brands=_BLOCKED.validate_json(row["blocked_brands_json"]),
+        rewrite=SceneRewrite.model_validate(json.loads(rewrite)) if rewrite else None,
+        previews=_previews(row["preview_paths_json"]),
+        available_from=_date(row["available_from"]),
+        available_to=_date(row["available_to"]),
+        offer_ids=_INTS.validate_json(row["offer_ids_json"]),
+    )
+
+
+def _blocks(conn: sqlite3.Connection, org_id: int, blocked: str, names: set[str]) -> bool:
+    """Whether the blocked brand is the asking brand: by name, or through the catalog entry
+    that its name or an alias resolves to."""
+    if brand_key(blocked) in names:
+        return True
+    sponsor = find_sponsor(conn, org_id, blocked)
+    if sponsor is None:
+        return False
+    return any(brand_key(n) in names for n in (sponsor.brand, *sponsor.name_variants))
+
+
+def query_vault(
+    conn: sqlite3.Connection,
+    org_id: int,
+    category: str | None,
+    adjacent: Sequence[str],
+    asking: AskingBrand,
+    today: date,
+) -> list[Slot]:
+    """The org's published, safe slots in the brief's category or an adjacent one that are
+    available on `today`, never one that blocks the asking brand (by name, name variant or
+    catalog alias). A row that cannot be read is skipped and logged. Own category first, then
+    adjacent; within each, fit high to low (none last), then value high to low, then id."""
+    own = fold(category) if category else None
+    wanted: set[str] = {fold(c) for c in adjacent}
+    if own:
+        wanted.add(own)
+    if not wanted:
+        return []
+    marks = ", ".join("?" for _ in wanted)
+    rows = conn.execute(
+        f"{SLOT_SELECT} WHERE p.org_id = ? AND s.status = 'published' AND s.safety_flag = 0"
+        f" AND LOWER(s.category) IN ({marks})"
+        " ORDER BY s.fit_score IS NULL, s.fit_score DESC, s.value_eur DESC, s.id",
+        (org_id, *sorted(wanted)),
+    ).fetchall()
+    names = {brand_key(n) for n in (asking.brand, *asking.name_variants)}
+    slots: list[Slot] = []
+    for row in rows:
+        try:
+            slot = slot_from_row(row)
+        except ValueError as error:  # includes pydantic's ValidationError and bad JSON
+            logger.warning("query_vault: skipped slot %s: %s", row["id"], error)
+            continue
+        if slot.available_from and slot.available_from > today:
+            continue
+        if slot.available_to and slot.available_to < today:
+            continue
+        if any(_blocks(conn, org_id, b.brand, names) for b in slot.blocked_brands):
+            continue
+        slots.append(slot)
+    # Stable sort: own category first, keeping the SQL order inside each group.
+    return sorted(slots, key=lambda s: fold(s.category) != own)
+
+
+def slots_from_rows(rows: Sequence[sqlite3.Row], where: str) -> list[Slot]:
+    """The slots of `rows`; a row that cannot be read is skipped and logged."""
+    slots: list[Slot] = []
+    for row in rows:
+        try:
+            slots.append(slot_from_row(row))
+        except ValueError as error:  # includes pydantic's ValidationError and bad JSON
+            logger.warning("%s: skipped slot %s: %s", where, row["id"], error)
+    return slots
+
+
+# The Vault is inventory: with no status filter it lists what sales can sell or has sold.
+INVENTORY = ("published", "reserved", "sold")
+
+
+def list_vault(
+    conn: sqlite3.Connection,
+    org_id: int,
+    *,
+    category: str | None = None,
+    status: SlotStatus | None = None,
+    production_id: int | None = None,
+) -> list[Slot]:
+    """The organization's slots: published, reserved and sold ones, or only those in `status`
+    when given. `category` matches case- and accent-insensitively. Flagged slots are listed
+    (Tier 2 leaves them out). By production, then scene, then ID."""
+    where = ["p.org_id = ?"]
+    params: list[object] = [org_id]
+    if status is None:
+        where.append(f"s.status IN ({', '.join('?' for _ in INVENTORY)})")
+        params.extend(INVENTORY)
+    else:
+        where.append("s.status = ?")
+        params.append(status)
+    if production_id is not None:
+        where.append("s.production_id = ?")
+        params.append(production_id)
+    rows = conn.execute(
+        f"{SLOT_SELECT} WHERE {' AND '.join(where)} ORDER BY s.production_id, s.scene_number, s.id",
+        params,
+    ).fetchall()
+    slots = slots_from_rows(rows, "list_vault")
+    if category:
+        wanted = fold(category)
+        slots = [s for s in slots if fold(s.category) == wanted]
+    return slots

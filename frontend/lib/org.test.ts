@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { getOrgId, setOrgId } from "./org";
+import { getOrgId, reloadForOrg, setOrgId } from "./org";
 
 describe("organization cookie", () => {
   beforeEach(() => setOrgId(null));
@@ -29,5 +29,25 @@ describe("organization cookie", () => {
     document.cookie = "other=1; path=/";
     setOrgId("x");
     expect(getOrgId()).toBe("x");
+  });
+});
+
+describe("reloadForOrg", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("reloads the page in place", () => {
+    const location = { reload: vi.fn(), assign: vi.fn() };
+    vi.stubGlobal("location", location);
+    reloadForOrg();
+    expect(location.reload).toHaveBeenCalledOnce();
+    expect(location.assign).not.toHaveBeenCalled();
+  });
+
+  it("loads the given path as a fresh document", () => {
+    const location = { reload: vi.fn(), assign: vi.fn() };
+    vi.stubGlobal("location", location);
+    reloadForOrg("/setup");
+    expect(location.assign).toHaveBeenCalledWith("/setup");
+    expect(location.reload).not.toHaveBeenCalled();
   });
 });

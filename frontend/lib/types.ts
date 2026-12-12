@@ -72,7 +72,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Finish Youtube Connect */
+        /**
+         * Finish Youtube Connect
+         * @description Google's redirect. A state that is unknown, used, expired, from another browser or
+         *     for another organization → 400; otherwise back to the profile with `?connected=youtube`
+         *     or `?connect_error=denied|wrong_channel|no_data|failed`.
+         */
         get: operations["finish_youtube_connect"];
         put?: never;
         post?: never;
@@ -89,7 +94,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Start Youtube Connect */
+        /**
+         * Start Youtube Connect
+         * @description 307 to Google's consent screen. A creator that is not in the organization → 404, no
+         *     OAuth client → 503. Sets the HttpOnly cookie that ties the callback to this browser.
+         */
         get: operations["start_youtube_connect"];
         put?: never;
         post?: never;
@@ -294,7 +303,13 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create Production */
+        /**
+         * Create Production
+         * @description Multipart: the script as a PDF or a UTF-8 text file, saved for the organization with its
+         *     extracted text. Errors: 413 over 10 MB, 415 for a file that is neither a readable PDF nor
+         *     UTF-8 text, 422 for a file with no text, an invalid `cast`, or an entity or cast creator
+         *     outside the organization (then nothing is saved).
+         */
         post: operations["create_production"];
         delete?: never;
         options?: never;
@@ -309,7 +324,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Production */
+        /**
+         * Get Production
+         * @description The production with its saved scenes, slots and budget recovery. Before the first
+         *     analysis `scenes` and `slots` are empty. 404 for another organization's production.
+         */
         get: operations["get_production"];
         put?: never;
         post?: never;
@@ -330,7 +349,10 @@ export interface paths {
         put?: never;
         /**
          * Analyze Production
-         * @description SSE: one `RunEvent` per step; the last one carries the production ID in `result_id`.
+         * @description SSE: one event per step (split_scenes, detect_opportunities, price_slots, save_slots);
+         *     an `error` event ends the stream. The last `done` event carries the production ID in
+         *     `result_id` and the full analysis in `result`. 404 before the stream for an unknown or
+         *     another organization's production.
          */
         post: operations["analyze_production"];
         delete?: never;
@@ -348,7 +370,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Publish Production */
+        /**
+         * Publish Production
+         * @description Publishes the approved slots to the Vault and returns their IDs. Draft, rejected and
+         *     unsafe slots stay where they are; a second call returns no IDs. 404 for another
+         *     organization's production.
+         */
         post: operations["publish_production"];
         delete?: never;
         options?: never;
@@ -453,7 +480,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Scan Radar */
+        /**
+         * Scan Radar
+         * @description Re-clusters the org's paid exposures and replaces its campaigns and opportunities.
+         *     503 without an LLM key or on a demo-mode cache miss, 502 on another LLM error.
+         */
         post: operations["scan_radar"];
         delete?: never;
         options?: never;
@@ -474,7 +505,13 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Update Slot */
+        /**
+         * Update Slot
+         * @description Approves, rejects or reprices a slot; the change is saved. A price is rounded to cents.
+         *     Errors: 422 for an empty body or a price that is not above 0, 409 for a slot that is no
+         *     longer in review (published, reserved, sold) or for approving an unsafe slot, 404 for
+         *     another organization's slot.
+         */
         patch: operations["update_slot"];
         trace?: never;
     };
@@ -576,7 +613,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Vault */
+        /**
+         * List Vault
+         * @description The organization's published, reserved and sold slots; `status` lists only that status
+         *     instead (any status). `category` matches case- and accent-insensitively.
+         */
         get: operations["list_vault"];
         put?: never;
         post?: never;
@@ -657,6 +698,8 @@ export interface components {
              * @enum {string}
              */
             source: "verified" | "estimated";
+            /** Verified Via */
+            verified_via?: ("oauth" | "import") | null;
         };
         /**
          * AudioMention
@@ -759,6 +802,11 @@ export interface components {
             creators: components["schemas"]["CampaignCreator"][];
             /** Est Spend Eur */
             est_spend_eur: number;
+            /**
+             * Est Spend Is Estimate
+             * @default true
+             */
+            est_spend_is_estimate: boolean;
             /** Evidence */
             evidence: components["schemas"]["Exposure"][];
             /**
@@ -1155,6 +1203,8 @@ export interface components {
             budget_tier: "low" | "mid" | "high";
             /** Campaign Brand */
             campaign_brand: string;
+            /** Campaign Brand Is Partner */
+            campaign_brand_is_partner: boolean;
             /** Campaign Id */
             campaign_id: number;
             /** Category */
@@ -1283,6 +1333,25 @@ export interface components {
             scenes: components["schemas"]["SceneAnalysis"][];
             /** Slots */
             slots: components["schemas"]["Slot"][];
+        };
+        /**
+         * ProductionAnalyzeEvent
+         * @description A `RunEvent`; the final `save_slots` event of `/api/productions/{id}/analyze` also
+         *     carries the full analysis.
+         */
+        ProductionAnalyzeEvent: {
+            /** Detail */
+            detail: string;
+            result?: components["schemas"]["ProductionAnalysis"] | null;
+            /** Result Id */
+            result_id?: number | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "running" | "done" | "error";
+            /** Step */
+            step: string;
         };
         /** ProductionCreated */
         ProductionCreated: {
@@ -1772,12 +1841,15 @@ export interface operations {
     finish_youtube_connect: {
         parameters: {
             query: {
-                code: string;
                 state: string;
+                code?: string | null;
+                error?: string | null;
             };
             header?: never;
             path?: never;
-            cookie?: never;
+            cookie?: {
+                yt_oauth_nonce?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -1803,6 +1875,7 @@ export interface operations {
         parameters: {
             query: {
                 creator_id: number;
+                org_id: number;
             };
             header?: never;
             path?: never;

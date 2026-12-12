@@ -1,14 +1,29 @@
 import pytest
 
+from app.config import load_pricing
 from app.services.pricing import (
+    budget_recovery_totals,
     cast_reach_factor,
     cents,
+    counter_budget,
     creator_cpm,
     creator_price,
     creator_tier,
+    internal_asset_price,
     offer_total,
     slot_price,
+    tier2_cap,
 )
+
+
+def test_internal_asset_price_rounds_half_up() -> None:
+    assert internal_asset_price(2.675) == 2.68
+
+
+def test_tier2_cap() -> None:
+    cfg = load_pricing().model_copy(update={"tier2_budget_multiplier": 2.2})
+    assert tier2_cap(40000, cfg) == 88000.0
+    assert tier2_cap(333.33, cfg) == cents(733.326) == 733.33
 
 
 def test_creator_price_by_tier() -> None:
@@ -64,3 +79,33 @@ def test_cents_rounds_the_decimal_as_written() -> None:
     assert cents(1.005) == 1.01
     assert cents(0.285) == 0.29
     assert cents(10.075) == 10.08
+
+
+def test_budget_recovery_totals() -> None:
+    assert budget_recovery_totals(250000, [15000, 15000, 30000]) == (60000.0, 24.0)
+    assert budget_recovery_totals(3, [1]) == (1.0, 33.3)
+    assert budget_recovery_totals(0, [100]) == (100.0, 0.0)
+    assert budget_recovery_totals(1000, []) == (0.0, 0.0)
+
+
+@pytest.mark.parametrize(
+    ("spend", "budget"),
+    [
+        (0, 5000),
+        (4999.99, 5000),
+        (5000, 5000),
+        (5000.01, 10000),
+        (18_340, 25000),
+        (100_000, 100000),
+        (100_000.01, 200000),
+        (250_000, 300000),
+    ],
+)
+def test_counter_budget_rounds_up_to_a_step(spend: float, budget: float) -> None:
+    assert counter_budget(spend) == budget
+
+
+def test_counter_budget_steps_come_from_config() -> None:
+    cfg = load_pricing().model_copy(update={"counter_budget_steps": [1000.0, 3000.0]})
+    assert counter_budget(2000, cfg) == 3000
+    assert counter_budget(7000, cfg) == 9000

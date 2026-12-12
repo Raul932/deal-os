@@ -130,6 +130,21 @@
             ],
             "title": "Source",
             "type": "string"
+          },
+          "verified_via": {
+            "anyOf": [
+              {
+                "enum": [
+                  "oauth",
+                  "import"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified Via"
           }
         },
         "required": [
@@ -206,6 +221,7 @@
       "Body_create_production": {
         "properties": {
           "budget_eur": {
+            "exclusiveMinimum": 0.0,
             "title": "Budget Eur",
             "type": "number"
           },
@@ -393,6 +409,11 @@
           "est_spend_eur": {
             "title": "Est Spend Eur",
             "type": "number"
+          },
+          "est_spend_is_estimate": {
+            "default": true,
+            "title": "Est Spend Is Estimate",
+            "type": "boolean"
           },
           "evidence": {
             "items": {
@@ -1625,6 +1646,10 @@
             "title": "Campaign Brand",
             "type": "string"
           },
+          "campaign_brand_is_partner": {
+            "title": "Campaign Brand Is Partner",
+            "type": "boolean"
+          },
           "campaign_id": {
             "title": "Campaign Id",
             "type": "integer"
@@ -1658,6 +1683,7 @@
           "id",
           "campaign_id",
           "campaign_brand",
+          "campaign_brand_is_partner",
           "brand",
           "category",
           "is_active",
@@ -2031,6 +2057,56 @@
           "budget_recovery"
         ],
         "title": "ProductionAnalysis",
+        "type": "object"
+      },
+      "ProductionAnalyzeEvent": {
+        "description": "A `RunEvent`; the final `save_slots` event of `/api/productions/{id}/analyze` also\ncarries the full analysis.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductionAnalysis"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "result_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Id"
+          },
+          "status": {
+            "enum": [
+              "running",
+              "done",
+              "error"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step",
+          "status",
+          "detail"
+        ],
+        "title": "ProductionAnalyzeEvent",
         "type": "object"
       },
       "ProductionCreated": {
@@ -3433,17 +3509,9 @@
     },
     "/api/connect/youtube/callback": {
       "get": {
+        "description": "Google's redirect. A state that is unknown, used, expired, from another browser or\nfor another organization \u2192 400; otherwise back to the profile with `?connected=youtube`\nor `?connect_error=denied|wrong_channel|no_data|failed`.",
         "operationId": "finish_youtube_connect",
         "parameters": [
-          {
-            "in": "query",
-            "name": "code",
-            "required": true,
-            "schema": {
-              "title": "Code",
-              "type": "string"
-            }
-          },
           {
             "in": "query",
             "name": "state",
@@ -3451,6 +3519,54 @@
             "schema": {
               "title": "State",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Code"
+            }
+          },
+          {
+            "in": "query",
+            "name": "error",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "yt_oauth_nonce",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Yt Oauth Nonce"
             }
           }
         ],
@@ -3477,6 +3593,7 @@
     },
     "/api/connect/youtube/start": {
       "get": {
+        "description": "307 to Google's consent screen. A creator that is not in the organization \u2192 404, no\nOAuth client \u2192 503. Sets the HttpOnly cookie that ties the callback to this browser.",
         "operationId": "start_youtube_connect",
         "parameters": [
           {
@@ -3485,6 +3602,15 @@
             "required": true,
             "schema": {
               "title": "Creator Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "title": "Org Id",
               "type": "integer"
             }
           }
@@ -4216,6 +4342,7 @@
     },
     "/api/productions": {
       "post": {
+        "description": "Multipart: the script as a PDF or a UTF-8 text file, saved for the organization with its\nextracted text. Errors: 413 over 10 MB, 415 for a file that is neither a readable PDF nor\nUTF-8 text, 422 for a file with no text, an invalid `cast`, or an entity or cast creator\noutside the organization (then nothing is saved).",
         "operationId": "create_production",
         "parameters": [
           {
@@ -4275,6 +4402,7 @@
     },
     "/api/productions/{production_id}": {
       "get": {
+        "description": "The production with its saved scenes, slots and budget recovery. Before the first\nanalysis `scenes` and `slots` are empty. 404 for another organization's production.",
         "operationId": "get_production",
         "parameters": [
           {
@@ -4333,7 +4461,7 @@
     },
     "/api/productions/{production_id}/analyze": {
       "post": {
-        "description": "SSE: one `RunEvent` per step; the last one carries the production ID in `result_id`.",
+        "description": "SSE: one event per step (split_scenes, detect_opportunities, price_slots, save_slots);\nan `error` event ends the stream. The last `done` event carries the production ID in\n`result_id` and the full analysis in `result`. 404 before the stream for an unknown or\nanother organization's production.",
         "operationId": "analyze_production",
         "parameters": [
           {
@@ -4371,7 +4499,7 @@
                     "data": {
                       "contentMediaType": "application/json",
                       "contentSchema": {
-                        "$ref": "#/components/schemas/RunEvent"
+                        "$ref": "#/components/schemas/ProductionAnalyzeEvent"
                       },
                       "type": "string"
                     },
@@ -4414,6 +4542,7 @@
     },
     "/api/productions/{production_id}/publish": {
       "post": {
+        "description": "Publishes the approved slots to the Vault and returns their IDs. Draft, rejected and\nunsafe slots stay where they are; a second call returns no IDs. 404 for another\norganization's production.",
         "operationId": "publish_production",
         "parameters": [
           {
@@ -4771,6 +4900,7 @@
     },
     "/api/radar/scan": {
       "post": {
+        "description": "Re-clusters the org's paid exposures and replaces its campaigns and opportunities.\n503 without an LLM key or on a demo-mode cache miss, 502 on another LLM error.",
         "operationId": "scan_radar",
         "parameters": [
           {
@@ -4820,6 +4950,7 @@
     },
     "/api/slots/{slot_id}": {
       "patch": {
+        "description": "Approves, rejects or reprices a slot; the change is saved. A price is rounded to cents.\nErrors: 422 for an empty body or a price that is not above 0, 409 for a slot that is no\nlonger in review (published, reserved, sold) or for approving an unsafe slot, 404 for\nanother organization's slot.",
         "operationId": "update_slot",
         "parameters": [
           {
@@ -5302,6 +5433,7 @@
     },
     "/api/vault": {
       "get": {
+        "description": "The organization's published, reserved and sold slots; `status` lists only that status\ninstead (any status). `category` matches case- and accent-insensitively.",
         "operationId": "list_vault",
         "parameters": [
           {

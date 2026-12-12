@@ -48,6 +48,18 @@
     "result_id": null
   },
   {
+    "step": "query_vault",
+    "status": "running",
+    "detail": "Running query vault",
+    "result_id": null
+  },
+  {
+    "step": "query_vault",
+    "status": "done",
+    "detail": "Finished query vault",
+    "result_id": null
+  },
+  {
     "step": "select_tiers",
     "status": "running",
     "detail": "Running select tiers",
