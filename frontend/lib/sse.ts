@@ -195,3 +195,9 @@ export function upsertStep(steps: RunEvent[], event: RunEvent): RunEvent[] {
   next[index] = event;
   return next;
 }
+
+/** A step name as words: `parse_brief` → "Parse brief". */
+export function stepLabel(step: string): string {
+  const words = step.replaceAll("_", " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}

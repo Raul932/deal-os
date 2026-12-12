@@ -1,0 +1,50 @@
+import { render, screen, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import type { RunEvent } from "@/lib/sse";
+import { RunProgress } from "./RunProgress";
+
+const steps: RunEvent[] = [
+  { step: "parse_brief", status: "done", detail: "Parsed Pepsi" },
+  { step: "expand_competitors", status: "running", detail: "Looking up competitors" },
+];
+
+describe("RunProgress", () => {
+  it("lists the steps in arrival order", () => {
+    render(<RunProgress steps={steps} />);
+    const items = within(screen.getByRole("list")).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveTextContent("Parse brief");
+    expect(items[1]).toHaveTextContent("Expand competitors");
+  });
+
+  it("shows a done step with its status word and detail", () => {
+    render(<RunProgress steps={steps} />);
+    const [done] = within(screen.getByRole("list")).getAllByRole("listitem");
+    expect(done).toHaveTextContent("Done");
+    expect(done).toHaveTextContent("Parsed Pepsi");
+  });
+
+  it("shows a running step with a spinner", () => {
+    render(<RunProgress steps={steps} />);
+    const running = within(screen.getByRole("list")).getAllByRole("listitem")[1];
+    expect(running).toHaveTextContent("Running");
+    expect(within(running).getByTestId("step-spinner")).toBeInTheDocument();
+  });
+
+  it("shows a failed step with its error detail", () => {
+    render(<RunProgress steps={[{ step: "audit_exposures", status: "error", detail: "Database locked" }]} />);
+    const item = screen.getByRole("listitem");
+    expect(item).toHaveTextContent("Failed");
+    expect(item).toHaveTextContent("Database locked");
+  });
+
+  it("announces updates politely", () => {
+    render(<RunProgress steps={steps} />);
+    expect(screen.getByRole("list").closest("[aria-live]")).toHaveAttribute("aria-live", "polite");
+  });
+
+  it("renders nothing without steps", () => {
+    const { container } = render(<RunProgress steps={[]} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+});

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError, ORG_HEADER } from "./api";
 import { setOrgId } from "./org";
-import { readSse, RunError, type RunEvent, type SseMessage, streamRun, upsertStep } from "./sse";
+import { readSse, RunError, type RunEvent, type SseMessage, stepLabel, streamRun, upsertStep } from "./sse";
 
 /** A body that emits each chunk separately, as a network would. */
 function stream(...chunks: (string | Uint8Array)[]): ReadableStream<Uint8Array> {
@@ -194,5 +194,13 @@ describe("upsertStep", () => {
       { step: "a", status: "done", detail: "" },
       { step: "b", status: "running", detail: "" },
     ]);
+  });
+});
+
+describe("stepLabel", () => {
+  it("turns a step name into words", () => {
+    expect(stepLabel("parse_brief")).toBe("Parse brief");
+    expect(stepLabel("audit_exposures")).toBe("Audit exposures");
+    expect(stepLabel("x")).toBe("X");
   });
 });
