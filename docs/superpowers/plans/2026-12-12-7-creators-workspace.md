@@ -52,7 +52,7 @@
   - `parseCreatorId(raw: string): number | null`
   - `loadErrorMessage(error: unknown): string`
 
-- [ ] **Step 1: Write the failing tests** in `lib/creators.test.ts`:
+- [x] **Step 1: Write the failing tests** in `lib/creators.test.ts`:
   - `formatViews(950000)` → `"950K"`; `formatViews(1_234_000)` → `"1.2M"`; `formatViews(812)` → `"812"`; `formatViews(null)` and `formatViews(undefined)` → `"—"`.
   - `formatEngagement(0.021)` → `"2.1%"`; `formatEngagement(0)` → `"0.0%"`; `formatEngagement(null)` → `"—"`.
   - `initials("Anda Ionescu (mock)")` → `"AI"`; `initials("tudor")` → `"T"`; `initials("  ")` → `"?"`.
@@ -66,10 +66,10 @@
   - `timeline` orders `posted_at` descending, ties by `id` descending, and does not mutate its input (check the original array order after the call).
   - `parseCreatorId("12")` → `12`; `"0"`, `"-1"`, `"1.5"`, `"abc"`, `""`, `"12abc"` → `null`.
   - `loadErrorMessage(new BackendUnreachableError(new TypeError("x")))` → `"Can't reach the backend. Start it with pnpm dev, then retry."`; `new ApiError(400, { detail: "X-Org-Id header is required" })` → `"No organization selected."`; `new ApiError(500, {})` → `"The backend answered with an error (500)."`; `new Error("x")` → `"Something went wrong loading this page."`.
-- [ ] **Step 2:** Run `pnpm test lib/creators.test.ts`. Expected: FAIL, module not found.
-- [ ] **Step 3:** Implement `lib/creators.ts`. `formatViews` uses `Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 })`. `parseCreatorId` accepts `/^[1-9]\d*$/` only. `timeline` sorts a copy.
-- [ ] **Step 4:** Run it again. Expected: PASS.
-- [ ] **Step 5:** Commit `lib/creators.ts` and `lib/creators.test.ts`: "Creators: formatting, ledger badge rules and timeline order (#7)".
+- [x] **Step 2:** Run `pnpm test lib/creators.test.ts`. Expected: FAIL, module not found.
+- [x] **Step 3:** Implement `lib/creators.ts`. `formatViews` uses `Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 })`. `parseCreatorId` accepts `/^[1-9]\d*$/` only. `timeline` sorts a copy.
+- [x] **Step 4:** Run it again. Expected: PASS.
+- [x] **Step 5:** Commit `lib/creators.ts` and `lib/creators.test.ts`: "Creators: formatting, ledger badge rules and timeline order (#7)".
 
 ### Task 2: `EvidenceViewer` takes a label; `LedgerBadge` (AC3)
 
@@ -84,15 +84,15 @@
   - `LEDGER_TONE: Record<LedgerTone, { classes: string; icon: LucideIcon }>` in `lib/ledger-tone.ts`. hard / soft / clean reuse the `SeverityBadge` tone classes and the icons `OctagonX` / `TriangleAlert` / `CircleCheck`; neutral is `bg-muted text-muted-foreground border-border` with `Megaphone`.
   - `LedgerBadge({ exposure, spec }: { exposure: Exposure; spec: LedgerBadgeSpec })`, a client component.
 
-- [ ] **Step 1: Update the tests first.** In `EvidenceViewer.test.tsx`, replace every `severity="…"` with `label="Hard Block"` (or `label="Clean"` where it was `clean`), and add an assertion that the dialog description shows the given `label` text. Create `LedgerBadge.test.tsx`:
+- [x] **Step 1: Update the tests first.** In `EvidenceViewer.test.tsx`, replace every `severity="…"` with `label="Hard Block"` (or `label="Clean"` where it was `clean`), and add an assertion that the dialog description shows the given `label` text. Create `LedgerBadge.test.tsx`:
   - It renders a button with the spec's label and `data-tone="hard"`.
   - A click opens the dialog with the exposure's brand as the title and the spec's label as the description, and the "Open original post" link `href` equals `exposure.post_url`.
   - The button has the `min-h-11` class (44px target).
-- [ ] **Step 2:** Run `pnpm test components/EvidenceViewer.test.tsx components/LedgerBadge.test.tsx`. Expected: FAIL (unknown prop `label`, module not found).
-- [ ] **Step 3:** In `EvidenceViewer.tsx`, swap `severity: Severity` for `label: string` and render it in `DialogDescription`. In `SeverityBadge.tsx`, pass `label={SEVERITY_META[severity].label}`.
-- [ ] **Step 4:** Create `lib/ledger-tone.ts` and `components/LedgerBadge.tsx`. Same shape as `SeverityBadge`: a pill button with icon and label, YouTube preconnect on hover and focus, opening `EvidenceViewer` with `label={spec.label}`. No tooltip: the label already says everything.
-- [ ] **Step 5:** Run `pnpm test`. Expected: all PASS, including the unchanged `SeverityBadge.test.tsx`.
-- [ ] **Step 6:** Commit: "EvidenceViewer takes a label; LedgerBadge for the creator timeline (#7)".
+- [x] **Step 2:** Run `pnpm test components/EvidenceViewer.test.tsx components/LedgerBadge.test.tsx`. Expected: FAIL (unknown prop `label`, module not found).
+- [x] **Step 3:** In `EvidenceViewer.tsx`, swap `severity: Severity` for `label: string` and render it in `DialogDescription`. In `SeverityBadge.tsx`, pass `label={SEVERITY_META[severity].label}`.
+- [x] **Step 4:** Create `lib/ledger-tone.ts` and `components/LedgerBadge.tsx`. Same shape as `SeverityBadge`: a pill button with icon and label, YouTube preconnect on hover and focus, opening `EvidenceViewer` with `label={spec.label}`. No tooltip: the label already says everything.
+- [x] **Step 5:** Run `pnpm test`. Expected: all PASS, including the unchanged `SeverityBadge.test.tsx`.
+- [x] **Step 6:** Commit: "EvidenceViewer takes a label; LedgerBadge for the creator timeline (#7)".
 
 ### Task 3: `CreatorCard` and `CreatorAvatar` (AC1)
 
@@ -105,17 +105,17 @@
   - `CreatorAvatar({ name, src, size }: { name: string; src: string | null | undefined; size: "md" | "lg" })`, a client component. It shows initials when `src` is empty or the image fires `onError`.
   - `CreatorCard({ creator }: { creator: CreatorSummary })`, server-safe. The whole card is a `next/link` to `/creators/{id}`.
 
-- [ ] **Step 1: Write the failing tests** in `CreatorCard.test.tsx`, built from a `CreatorSummary` literal:
+- [x] **Step 1: Write the failing tests** in `CreatorCard.test.tsx`, built from a `CreatorSummary` literal:
   - The link `href` is `/creators/1`, and its accessible name contains the creator's name.
   - It shows `"950K"` and `"2.1%"` with their captions "median views, last 10" and "comments per view".
   - With `paid_exposures_count: 1, active_cooldowns_count: 1` it shows "1 active cooldown" and "1 paid post"; with both 0 it shows "No paid posts".
   - `is_roster: false` shows a "Watchlist" tag; `true` shows none.
   - Null metrics show "—" twice.
   - `avatar_url: null` shows "AI"; with a URL an `img` with `alt=""` renders, and `fireEvent.error(img)` replaces it with "AI".
-- [ ] **Step 2:** Run `pnpm test components/CreatorCard.test.tsx`. Expected: FAIL, module not found.
-- [ ] **Step 3:** Implement both components. The card badges are non-interactive `<span>`s using `LEDGER_TONE` (icon and label). Use the `<img>` with the `eslint-disable-next-line @next/next/no-img-element` comment, as in `EvidenceViewer`.
-- [ ] **Step 4:** Run it again. Expected: PASS.
-- [ ] **Step 5:** Commit: "CreatorCard with ledger badges (#7)".
+- [x] **Step 2:** Run `pnpm test components/CreatorCard.test.tsx`. Expected: FAIL, module not found.
+- [x] **Step 3:** Implement both components. The card badges are non-interactive `<span>`s using `LEDGER_TONE` (icon and label). Use the `<img>` with the `eslint-disable-next-line @next/next/no-img-element` comment, as in `EvidenceViewer`.
+- [x] **Step 4:** Run it again. Expected: PASS.
+- [x] **Step 5:** Commit: "CreatorCard with ledger badges (#7)".
 
 ### Task 4: The `/creators` list, `LoadError` and the skeleton (AC1, AC4)
 
@@ -130,16 +130,16 @@
   - `CreatorList(): Promise<JSX.Element>`, an async server component.
   - `CreatorListSkeleton()` and `CreatorProfileSkeleton()` in `CreatorSkeletons.tsx`.
 
-- [ ] **Step 1: Write the failing tests** in `CreatorList.test.tsx`. Mock `@/lib/api.server`, `next/cache` (`io`) and `next/navigation` (`useRouter` → `{ refresh }`), as `ConsoleTopBar.test.tsx` does:
+- [x] **Step 1: Write the failing tests** in `CreatorList.test.tsx`. Mock `@/lib/api.server`, `next/cache` (`io`) and `next/navigation` (`useRouter` → `{ refresh }`), as `ConsoleTopBar.test.tsx` does:
   - With two roster creators and one watchlist creator, `render(await CreatorList())` shows headings "Roster" and "Watchlist", with three links to `/creators/{id}`. `get` was called with `"/api/creators"`, after `io` (order check).
   - With only roster creators, there is no "Watchlist" heading.
   - With `[]`, it shows "No creators yet", and the text mentions Setup.
   - `get` rejecting with `TypeError("fetch failed")` → alert "Can't reach the backend. Start it with pnpm dev, then retry." and no links. Clicking "Retry" calls `refresh`.
   - `get` resolving `{ error: { detail: "X-Org-Id header is required" }, response: { ok: false, status: 400 } }` → "No organization selected."
-- [ ] **Step 2:** Run `pnpm test components/CreatorList.test.tsx`. Expected: FAIL, module not found.
-- [ ] **Step 3:** Implement `LoadError`, `CreatorSkeletons` and `CreatorList`. `CreatorList` catches only the `unwrap` call and returns `<LoadError message={loadErrorMessage(e)} />`. Cards sit in a responsive grid (`grid-cols-[repeat(auto-fill,minmax(18rem,1fr))]`). Rewrite `creators/page.tsx`: an `h1` "Creators", a one-line description, then `<Suspense fallback={<CreatorListSkeleton />}><CreatorList /></Suspense>`.
-- [ ] **Step 4:** Run `pnpm test`. Expected: all PASS.
-- [ ] **Step 5:** Commit: "Creators list on GET /api/creators with error and empty states (#7)".
+- [x] **Step 2:** Run `pnpm test components/CreatorList.test.tsx`. Expected: FAIL, module not found.
+- [x] **Step 3:** Implement `LoadError`, `CreatorSkeletons` and `CreatorList`. `CreatorList` catches only the `unwrap` call and returns `<LoadError message={loadErrorMessage(e)} />`. Cards sit in a responsive grid (`grid-cols-[repeat(auto-fill,minmax(18rem,1fr))]`). Rewrite `creators/page.tsx`: an `h1` "Creators", a one-line description, then `<Suspense fallback={<CreatorListSkeleton />}><CreatorList /></Suspense>`.
+- [x] **Step 4:** Run `pnpm test`. Expected: all PASS.
+- [x] **Step 5:** Commit: "Creators list on GET /api/creators with error and empty states (#7)".
 
 ### Task 5: The profile page `/creators/[id]` (AC2, AC3, AC4)
 
@@ -150,7 +150,7 @@
 - Consumes: Tasks 1 to 4 (`parseCreatorId`, `timeline`, `exposureBadge`, `formatViews`, `formatEngagement`, `loadErrorMessage`, `CreatorAvatar`, `LedgerBadge`, `LoadError`, `CreatorProfileSkeleton`); `formatPostedAt`, `EXPOSURE_TYPE_LABEL` (`lib/exposure.ts`); `notFound` from `next/navigation`.
 - Produces: `CreatorProfileView({ params }: { params: Promise<{ id: string }> }): Promise<JSX.Element>`. The page passes `props.params` (typed `PageProps<"/creators/[id]">`) straight through, so reading the runtime param happens inside Suspense.
 
-- [ ] **Step 1: Write the failing tests** in `CreatorProfileView.test.tsx`. Mocks as in Task 4, plus `notFound` mocked to throw `new Error("NEXT_NOT_FOUND")`. The profile literal has a `paid_ad` (id 7, YouTube, posted 2026-11-02), an older `paid_ad` for the same brand (id 3, 2026-08-01), an `organic_visual` (id 9, 2026-11-20), and a cooldown with `exposure_id: 7, days_left: 23`:
+- [x] **Step 1: Write the failing tests** in `CreatorProfileView.test.tsx`. Mocks as in Task 4, plus `notFound` mocked to throw `new Error("NEXT_NOT_FOUND")`. The profile literal has a `paid_ad` (id 7, YouTube, posted 2026-11-02), an older `paid_ad` for the same brand (id 3, 2026-08-01), an `organic_visual` (id 9, 2026-11-20), and a cooldown with `exposure_id: 7, days_left: 23`:
   - `get` called with `"/api/creators/{creator_id}"` and `{ params: { path: { creator_id: 12 } } }` for `id "12"`.
   - The header shows the name and entity. Metrics show median views, engagement, posts per week ("3.5") and content items ("48").
   - The cooldown section lists the brand with "23 days left". With `cooldowns: []` the section heading is absent.
@@ -160,19 +160,37 @@
   - A backend 404 rejects with `NEXT_NOT_FOUND`.
   - `TypeError` → the alert "Can't reach the backend…", and no metrics are rendered.
   - With `exposures: []` it shows "No brand exposures in the ledger."
-- [ ] **Step 2:** Run `pnpm test components/CreatorProfileView.test.tsx`. Expected: FAIL, module not found.
-- [ ] **Step 3:** Implement `CreatorProfileView`: `await params` → `parseCreatorId` (null → `notFound()`) → `io()` → `unwrap(serverApi.GET(...))`. On an `ApiError` with status 404, call `notFound()` outside the `catch`. Any other error renders `LoadError`. Sections in order: header (avatar `lg`, name, entity, Roster or Watchlist, YouTube and TikTok handle links in new tabs), Metrics (a `dl`), Active cooldowns, Exposure timeline (an `ol`: date via `formatPostedAt`, brand, category, platform, matched text in quotes, `LedgerBadge` with `exposureBadge(e, profile.cooldowns)`).
-- [ ] **Step 4:** Create `[id]/page.tsx`: a back link "← Creators" (at least 44px) and `<Suspense fallback={<CreatorProfileSkeleton />}><CreatorProfileView params={props.params} /></Suspense>`. Create `[id]/not-found.tsx`: "Creator not found" and a link back to `/creators`.
-- [ ] **Step 5:** Run `pnpm test`. Expected: all PASS.
-- [ ] **Step 6:** Commit: "Creator profile with metrics, cooldowns and the exposure timeline (#7)".
+- [x] **Step 2:** Run `pnpm test components/CreatorProfileView.test.tsx`. Expected: FAIL, module not found.
+- [x] **Step 3:** Implement `CreatorProfileView`: `await params` → `parseCreatorId` (null → `notFound()`) → `io()` → `unwrap(serverApi.GET(...))`. On an `ApiError` with status 404, call `notFound()` outside the `catch`. Any other error renders `LoadError`. Sections in order: header (avatar `lg`, name, entity, Roster or Watchlist, YouTube and TikTok handle links in new tabs), Metrics (a `dl`), Active cooldowns, Exposure timeline (an `ol`: date via `formatPostedAt`, brand, category, platform, matched text in quotes, `LedgerBadge` with `exposureBadge(e, profile.cooldowns)`).
+- [x] **Step 4:** Create `[id]/page.tsx`: a back link "← Creators" (at least 44px) and `<Suspense fallback={<CreatorProfileSkeleton />}><CreatorProfileView params={props.params} /></Suspense>`. Create `[id]/not-found.tsx`: "Creator not found" and a link back to `/creators`.
+- [x] **Step 5:** Run `pnpm test`. Expected: all PASS.
+- [x] **Step 6:** Commit: "Creator profile with metrics, cooldowns and the exposure timeline (#7)".
 
 ### Task 6: Verify on real data and close out (AC1–AC5)
 
 **Files:**
 - Modify: this plan (ticks, plus any change the work forced)
 
-- [ ] **Step 1:** From the repo root, run `pnpm check:fe`. Expected: lint, typecheck, tests and build all green. The build also proves the Suspense and `io()` placement passes `cacheComponents` prerendering.
-- [ ] **Step 2:** `pnpm dev` from the root, with `data/` pulled (`pnpm data:pull` if missing) and the org cookie set through `/dev`. Open `/creators`: the demo creators are listed with real metrics, and the demo creator with the real paid collab shows "1 active cooldown" or "N paid posts". Open its profile: the paid exposure is on the timeline, and its badge opens `EvidenceViewer` on the real post (YouTube from the second, or the TikTok cover), with "Open original post" going to the real URL. (AC1–AC3)
-- [ ] **Step 3:** Stop the backend and reload `/creators` and `/creators/{id}`. Expected: the error state with Retry, and no cards or numbers. Start it again and click Retry: the data comes back. (AC4)
-- [ ] **Step 4:** Contrast check of the neutral badge (`muted-foreground` on the `muted` badge background over `card`), the badge tones on `card`, and the skeleton text. Write the pairs to a JSON file in the scratchpad and run the apple-hig-expert `hig_checker.py batch` (`py -3`). Expected: score 100. Then run `/impeccable audit` on the two screens, fix what applies, and re-run `pnpm check:fe`.
+- [x] **Step 1:** From the repo root, run `pnpm check:fe`. Expected: lint, typecheck, tests and build all green. The build also proves the Suspense and `io()` placement passes `cacheComponents` prerendering.
+- [ ] **Step 2 (partly open, see Changes during execution):** `pnpm dev` from the root, with `data/` pulled (`pnpm data:pull` if missing) and the org cookie set through `/dev`. Open `/creators`: the demo creators are listed with real metrics, and the demo creator with the real paid collab shows "1 active cooldown" or "N paid posts". Open its profile: the paid exposure is on the timeline, and its badge opens `EvidenceViewer` on the real post (YouTube from the second, or the TikTok cover), with "Open original post" going to the real URL. (AC1–AC3)
+- [x] **Step 3:** Stop the backend and reload `/creators` and `/creators/{id}`. Expected: the error state with Retry, and no cards or numbers. Start it again and click Retry: the data comes back. (AC4)
+- [x] **Step 4:** Contrast check of the neutral badge (`muted-foreground` on the `muted` badge background over `card`), the badge tones on `card`, and the skeleton text. Write the pairs to a JSON file in the scratchpad and run the apple-hig-expert `hig_checker.py batch` (`py -3`). Expected: score 100. Then run `/impeccable audit` on the two screens, fix what applies, and re-run `pnpm check:fe`.
 - [ ] **Step 5:** Tick the acceptance criteria on issue #7 (`gh issue edit 7 --body-file …`) and in this plan. Commit any fixes with the plan file. Push `fe/7-creators-workspace` (fetch first: Raul's pipeline may have pushed). Run `gh pr create` with "Closes #7", the spec and plan paths, and the ticked ACs. Then `gh pr checks --watch`; fix anything red, then stop. Do not merge.
+
+## Changes during execution
+
+- **Sidebar streams its highlight (Task 5).** `next build` refused to prerender `/creators/[id]`
+  because `Sidebar` calls `usePathname()` outside `<Suspense>`, which is runtime data on a
+  dynamic route. `components/Sidebar.tsx` now exports a presentational `SidebarNav({ current })`,
+  and `app/(console)/layout.tsx` wraps `<Sidebar />` in `<Suspense fallback={<SidebarNav current={null} />}>`.
+  Test: `Sidebar.test.tsx` "renders the links with none current while the path streams in".
+- **Back link shared (Task 5).** `app/(console)/creators/[id]/back-link.tsx` is used by both the
+  page and `not-found.tsx`.
+- **Section count outside the heading (Task 4).** The "Roster" / "Watchlist" headings carry no
+  count in their accessible name; the count sits beside them.
+- **Real-data check (Task 6, Step 2), partly open.** No `data-snapshot` release exists yet, and
+  the local database has the 27 seeded creators without content or ledger rows. Checked on the
+  real backend: all 27 creators listed, a profile with "—" metrics and "No brand exposures in
+  the ledger.", an unknown id shows "Creator not found", no org cookie shows "No organization
+  selected.", and with the backend stopped both pages show only the error with Retry (AC4).
+  The demo creator's real paid exposure (AC3) waits on Raul's `pnpm data:push`.
