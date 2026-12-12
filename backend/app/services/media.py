@@ -3,7 +3,9 @@ so the cover is downloaded once, while the URL is fresh, and served from disk af
 
 import os
 import re
+import subprocess
 import tempfile
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import httpx2
@@ -13,13 +15,29 @@ from app.services.cache import demo_mode
 
 COVER_TIMEOUT_S = 30.0
 USER_AGENT = "Mozilla/5.0 (compatible; deal-os/0.1)"
+TOOL_TIMEOUT_S = 300
+
+Runner = Callable[[Sequence[str]], subprocess.CompletedProcess[bytes]]
+"""Runs an external tool (yt-dlp, ffmpeg, ffprobe). Injected so tests never spawn one."""
+
+
+class MediaToolError(RuntimeError):
+    """An external media tool is missing, failed or gave output we can't use."""
+
+
+def run_tool(args: Sequence[str]) -> subprocess.CompletedProcess[bytes]:
+    return subprocess.run(list(args), capture_output=True, check=False, timeout=TOOL_TIMEOUT_S)
+
+
+def post_key(platform: str, external_id: str) -> str:
+    """The post's stable key, safe as a file name, e.g. `tiktok-123`. Media files are named
+    after it, not the row ID, which changes when the DB is rebuilt."""
+    return re.sub(r"[^A-Za-z0-9_-]", "_", f"{platform}-{external_id}")
 
 
 def frame_rel_path(platform: str, external_id: str) -> str:
-    """The path under `data/`, as stored in `brand_exposures.evidence_frame_path`. It is named
-    after the post's stable key, not its row ID, which changes when the DB is rebuilt."""
-    key = re.sub(r"[^A-Za-z0-9_-]", "_", f"{platform}-{external_id}")
-    return f"media/frames/{key}.jpg"
+    """The path under `data/`, as stored in `brand_exposures.evidence_frame_path`."""
+    return f"media/frames/{post_key(platform, external_id)}.jpg"
 
 
 def _write_atomic(path: Path, data: bytes) -> None:
