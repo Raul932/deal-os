@@ -52,6 +52,7 @@ from app.services.pricing import (
     counter_budget,
     estimated_post_views,
     offer_total,
+    spend_floor,
 )
 from app.services.radar import (
     CampaignDraft,
@@ -205,7 +206,8 @@ def describe_campaign(
     conn: sqlite3.Connection, org_id: int, cluster: Cluster, cfg: PricingConfig
 ) -> CampaignDraft:
     """A cluster's facts: creators with their views, first and last day, total views and the
-    estimated spend (each creator's price, counted once per creator, summed)."""
+    estimated spend (each creator's price, counted once per creator, summed; with no known
+    price, the floor of the brand's budget tier, marked `spend_is_floor`; #158)."""
     views_by_creator: dict[int, list[int]] = {}  # known views only
     for p in cluster.posts:
         known = views_by_creator.setdefault(p.creator_id, [])
@@ -254,7 +256,9 @@ def describe_campaign(
         for cid in ids
     ]
     known_prices = [x for x in prices if x is not None]
-    spend = offer_total(known_prices) if known_prices else None  # None: spend unknown
+    # No creator price known: the floor of the brand's budget tier, shown as a floor (#158)
+    tier: BudgetTier = sponsor.budget_tier if sponsor else "mid"
+    spend = offer_total(known_prices) if known_prices else spend_floor(tier, cfg)
     return CampaignDraft(
         brand=cluster.brand,
         category=category,
@@ -270,6 +274,7 @@ def describe_campaign(
         exposure_ids=sorted(i for p in cluster.posts for i in p.exposure_ids),
         views_estimated=any(p.views_estimated for p in cluster.posts),
         post_count=len(cluster.posts),
+        spend_is_floor=not known_prices,
     )
 
 

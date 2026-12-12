@@ -40,6 +40,7 @@ class CampaignDraft:
     key_messages: list[str] = field(default_factory=list[str])
     views_estimated: bool = False  # total_views include follower-based estimates (#114)
     post_count: int = 0  # paid posts in the cluster (#158)
+    spend_is_floor: bool = False  # no creator price known: est_spend_eur is the tier floor (#158)
 
 
 @dataclass(frozen=True)

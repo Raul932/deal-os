@@ -769,25 +769,52 @@ def test_real_views_and_unknown_followers_are_not_estimated(
     assert not describe_campaign(conn, org.id, only_cluster(conn, org), CFG).views_estimated
 
 
-def test_instagram_campaign_with_no_views_shows_spend_unknown(
+def test_instagram_campaign_with_no_views_gets_the_floor(
     conn: sqlite3.Connection, org: Organization
-) -> None:  # review I3
+) -> None:  # review I3, #158
     wolt_catalog(conn, org)
     gina = creator(conn, org, "Gina", None)  # no follower count: nothing to estimate from
     ana = creator(conn, org, "Ana", None)
     instagram_paid(conn, gina, 3, None, story=False)
     instagram_paid(conn, ana, 2, None, story=True)
     draft = describe_campaign(conn, org.id, only_cluster(conn, org), CFG)
-    assert (draft.total_views, draft.est_spend_eur, draft.views_estimated) == (None, None, False)
+    assert (draft.total_views, draft.views_estimated) == (None, False)
+    assert (draft.est_spend_eur, draft.spend_is_floor) == (2500.0, True)  # Wolt: tier mid
     assert [c.views for c in draft.creators] == [None, None]
     opps = score_opportunities(conn, org.id, [draft], [], TODAY, CFG)
-    assert {o.kind: o.est_budget_eur for o in opps}["same_brand"] is None
+    assert {o.kind: o.est_budget_eur for o in opps}["same_brand"] == 2500.0
     from app.services.radar import list_campaigns, list_opportunities, save_scan
 
     save_scan(conn, org.id, [draft], opps)
     [saved] = list_campaigns(conn, org.id, "http://test/")
-    assert (saved.total_views, saved.est_spend_eur) == (None, None)
-    assert all(o.est_budget_eur is None for o in list_opportunities(conn, org.id))
+    assert (saved.total_views, saved.est_spend_eur) == (None, 2500.0)
+    assert all(o.est_budget_eur == 2500.0 for o in list_opportunities(conn, org.id))
+
+
+def test_floor_uses_the_brand_tier(conn: sqlite3.Connection, org: Organization) -> None:  # #158
+    wolt_catalog(conn, org)  # Glovo: tier high
+    gina = creator(conn, org, "Gina", None)
+    paid(conn, gina, 3, None, brand="Glovo")
+    draft = describe_campaign(conn, org.id, only_cluster(conn, org), CFG)
+    assert (draft.est_spend_eur, draft.spend_is_floor) == (5000.0, True)
+
+
+def test_floor_outside_the_catalog_is_mid(conn: sqlite3.Connection, org: Organization) -> None:
+    gina = creator(conn, org, "Gina", None)  # #158
+    paid(conn, gina, 3, None, brand="Notino", category="beauty")
+    draft = describe_campaign(conn, org.id, only_cluster(conn, org), CFG)
+    assert (draft.est_spend_eur, draft.spend_is_floor) == (2500.0, True)
+
+
+def test_one_known_price_means_no_floor(conn: sqlite3.Connection, org: Organization) -> None:
+    wolt_catalog(conn, org)  # #158
+    ana = creator(conn, org, "Ana", 200_000)
+    gina = creator(conn, org, "Gina", None)
+    paid(conn, ana, 3, 200_000)
+    paid(conn, gina, 2, None)
+    draft = describe_campaign(conn, org.id, only_cluster(conn, org), CFG)
+    assert draft.spend_is_floor is False
+    assert draft.est_spend_eur is not None and draft.est_spend_eur not in (2500.0, 0.0)
 
 
 def test_a_fixed_fee_creator_keeps_a_price_without_views(
