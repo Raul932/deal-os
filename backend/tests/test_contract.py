@@ -40,14 +40,6 @@ PRODUCTION_FORM = {
     "cast": '[{"creator_id": 1, "character": "ANDA"}]',
 }
 JSON_CASES: list[Case] = [
-    Case(
-        "POST",
-        "/api/slots/1/preview",
-        "/api/slots/{slot_id}/preview",
-        200,
-        "slot_preview",
-        json={"brand": "Pepsi", "variant": "hero"},
-    ),
     Case("GET", "/api/radar/cooldowns", "/api/radar/cooldowns", 200, "cooldowns"),
     Case("POST", "/api/pitches", "/api/pitches", 200, "pitch_email", json={"offer_id": 1}),
     Case(
@@ -155,6 +147,15 @@ REAL_CASES: list[Case] = [
         None,
     ),
     Case("PATCH", "/api/slots/1", "/api/slots/{slot_id}", 404, None, json={"status": "approved"}),
+    # Previews: tested with a fake image model in test_previews.py.
+    Case(
+        "POST",
+        "/api/slots/1/preview",
+        "/api/slots/{slot_id}/preview",
+        404,
+        None,
+        json={"brand": "Pepsi", "variant": "hero"},
+    ),
     # The Vault: tested in test_vault_api.py. Empty on the empty database.
     Case("GET", "/api/vault", "/api/vault", 200, None, params={"category": "soft_drinks"}),
     # The suggestion calls the LLM: tested with a fake in test_sponsors_api.py.

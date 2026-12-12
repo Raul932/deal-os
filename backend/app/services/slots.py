@@ -156,13 +156,13 @@ def load_scenes(conn: sqlite3.Connection, production_id: int) -> list[SceneAnaly
     return _SCENES.validate_json(row["scenes_json"])
 
 
-def production_slots(conn: sqlite3.Connection, production_id: int) -> list[Slot]:
+def production_slots(conn: sqlite3.Connection, production_id: int, media_base: str) -> list[Slot]:
     """The production's slots, by scene number, then ID."""
     rows = conn.execute(
         f"{SLOT_SELECT} WHERE s.production_id = ? ORDER BY s.scene_number, s.id",
         (production_id,),
     ).fetchall()
-    return slots_from_rows(rows, "production_slots")
+    return slots_from_rows(rows, "production_slots", media_base)
 
 
 def budget_recovery(budget_eur: float, slots: list[Slot]) -> BudgetRecovery:
@@ -175,14 +175,14 @@ def budget_recovery(budget_eur: float, slots: list[Slot]) -> BudgetRecovery:
 
 
 def get_analysis(
-    conn: sqlite3.Connection, org_id: int, production_id: int
+    conn: sqlite3.Connection, org_id: int, production_id: int, media_base: str
 ) -> ProductionAnalysis | None:
     """The production with its saved scenes, slots and budget recovery; None when it is
     unknown or belongs to another organization. Internal slots come with #27."""
     production = get_production(conn, org_id, production_id)
     if production is None:
         return None
-    slots = production_slots(conn, production_id)
+    slots = production_slots(conn, production_id, media_base)
     return ProductionAnalysis(
         production=production,
         scenes=load_scenes(conn, production_id),
@@ -207,14 +207,14 @@ def _slot_row(conn: sqlite3.Connection, org_id: int, slot_id: int) -> sqlite3.Ro
     return row
 
 
-def get_slot(conn: sqlite3.Connection, org_id: int, slot_id: int) -> Slot | None:
+def get_slot(conn: sqlite3.Connection, org_id: int, slot_id: int, media_base: str) -> Slot | None:
     """The organization's slot; None when it is unknown or belongs to another organization."""
     row = _slot_row(conn, org_id, slot_id)
-    return slot_from_row(row) if row else None
+    return slot_from_row(row, media_base) if row else None
 
 
 def update_slot(
-    conn: sqlite3.Connection, org_id: int, slot_id: int, update: SlotUpdate
+    conn: sqlite3.Connection, org_id: int, slot_id: int, update: SlotUpdate, media_base: str
 ) -> Slot | None:
     """Approves, rejects or reprices a slot in review (draft, approved or rejected). None when
     the slot is not the organization's. `SlotInvalid` for an empty update or a price that is
@@ -227,7 +227,7 @@ def update_slot(
         if not math.isfinite(value) or round(value, 2) <= 0:
             raise SlotInvalid("value_eur must be at least 0.01")
         value = round(value, 2)
-    slot = get_slot(conn, org_id, slot_id)
+    slot = get_slot(conn, org_id, slot_id, media_base)
     if slot is None:
         return None
     if slot.status not in REVIEWABLE:
@@ -245,7 +245,7 @@ def update_slot(
         ).rowcount
     if changed == 0:
         raise SlotConflict("The slot changed while it was being reviewed: reload it")
-    return get_slot(conn, org_id, slot_id)
+    return get_slot(conn, org_id, slot_id, media_base)
 
 
 def publish_production(

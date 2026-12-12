@@ -67,10 +67,12 @@ def create_production(
 
 
 @router.get("/productions/{production_id}", response_model=ProductionAnalysis)
-def get_production(production_id: int, org: CurrentOrg, conn: Db) -> ProductionAnalysis:
+def get_production(
+    production_id: int, org: CurrentOrg, conn: Db, request: Request
+) -> ProductionAnalysis:
     """The production with its saved scenes, slots and budget recovery. Before the first
     analysis `scenes` and `slots` are empty. 404 for another organization's production."""
-    analysis = slots.get_analysis(conn, org.id, production_id)
+    analysis = slots.get_analysis(conn, org.id, production_id, str(request.base_url))
     if analysis is None:
         raise HTTPException(404, f"Unknown production: {production_id}")
     return analysis
