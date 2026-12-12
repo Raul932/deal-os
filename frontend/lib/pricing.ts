@@ -50,3 +50,10 @@ const EUR = new Intl.NumberFormat("en-IE", {
 export function formatEur(cents: number): string {
   return EUR.format(cents / 100);
 }
+
+/** The CPM slider's bounds: 50%–200% of the offer CPM, on a €0.50 grid, never below €0.50. */
+export function cpmRange(offerCpmEur: number): { min: number; max: number; step: 0.5 } {
+  const min = Math.max(0.5, Math.ceil(offerCpmEur * 0.5 * 2) / 2);
+  const max = Math.max(min, Math.floor(offerCpmEur * 2 * 2) / 2);
+  return { min, max, step: 0.5 };
+}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import offer from "../../contracts/mocks/offer.json";
-import { creatorPriceCents, formatEur, offerTotalCents, toCents } from "./pricing";
+import { cpmRange, creatorPriceCents, formatEur, offerTotalCents, toCents } from "./pricing";
 
 describe("pricing, ported from backend/app/services/pricing.py", () => {
   it("prices the three hand-calculated tiers like test_pricing.py", () => {
@@ -43,5 +43,13 @@ describe("pricing, ported from backend/app/services/pricing.py", () => {
   it("formats euros with two decimals", () => {
     expect(formatEur(1_543_209)).toBe("€15,432.09");
     expect(formatEur(0)).toBe("€0.00");
+  });
+});
+
+describe("cpmRange", () => {
+  it("spans 50%–200% of the offer CPM on a €0.50 grid", () => {
+    expect(cpmRange(10)).toEqual({ min: 5, max: 20, step: 0.5 });
+    expect(cpmRange(12.25)).toEqual({ min: 6.5, max: 24.5, step: 0.5 });
+    expect(cpmRange(0.6).min).toBe(0.5);
   });
 });
