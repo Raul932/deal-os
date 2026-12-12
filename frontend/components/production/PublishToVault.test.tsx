@@ -88,6 +88,17 @@ describe("PublishToVault", () => {
     expect(post).not.toHaveBeenCalled();
   });
 
+  it("shows only the result, not the approve hint, once the approved slots are published", async () => {
+    post.mockImplementation(() => published([3, 8]));
+    const { rerender } = render(<PublishToVault productionId={1} approved={2} />);
+    await userEvent.click(openButton());
+    await userEvent.click(confirm());
+    expect(await screen.findByText("Published 2 slots")).toBeInTheDocument();
+    rerender(<PublishToVault productionId={1} approved={0} />);
+    expect(screen.getByText("Published 2 slots")).toBeInTheDocument();
+    expect(screen.queryByText("Approve a slot to publish it")).not.toBeInTheDocument();
+  });
+
   it("publishes once on a double click of Publish", async () => {
     post.mockReturnValue(new Promise(() => {}));
     render(<PublishToVault productionId={1} approved={1} />);

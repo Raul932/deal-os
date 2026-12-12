@@ -129,6 +129,30 @@ describe("SlotActions", () => {
     expect(approve()).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("ties the price error to the price input", async () => {
+    render(<SlotActions slot={draft} />);
+    await userEvent.click(screen.getByRole("button", { name: "Edit price" }));
+    await userEvent.clear(priceInput());
+    await userEvent.type(priceInput(), "abc{Enter}");
+    expect(priceInput()).toHaveAccessibleDescription(PRICE_ERROR);
+  });
+
+  it("returns focus to Edit price when the price editor closes", async () => {
+    patch.mockImplementation(() => saved({ ...draft, value_eur: 9000 }));
+    render(<SlotActions slot={draft} />);
+    const edit = () => screen.getByRole("button", { name: "Edit price" });
+    await userEvent.click(edit());
+    await userEvent.keyboard("{Escape}");
+    expect(edit()).toHaveFocus();
+    await userEvent.click(edit());
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(edit()).toHaveFocus();
+    await userEvent.click(edit());
+    await userEvent.clear(priceInput());
+    await userEvent.type(priceInput(), "9000{Enter}");
+    await vi.waitFor(() => expect(edit()).toHaveFocus());
+  });
+
   it("shows only the status for a published slot", () => {
     render(<SlotActions slot={byStatus("published")} />);
     expect(screen.queryByRole("button")).not.toBeInTheDocument();

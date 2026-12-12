@@ -2,7 +2,7 @@
 
 import { Check, Pencil, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, useTransition, type FormEvent, type KeyboardEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { api, unwrap } from "@/lib/api";
@@ -29,6 +29,17 @@ export function SlotActions({ slot }: { slot: Slot }) {
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [priceText, setPriceText] = useState("");
+  const errorId = useId();
+  const editButton = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
+
+  // The Edit price button is gone while the editor is open: give it focus back once it returns.
+  useEffect(() => {
+    if (!editing && returnFocus.current) {
+      returnFocus.current = false;
+      editButton.current?.focus();
+    }
+  }, [editing]);
 
   // Publish waits until the save and the refresh that follows it are both done.
   useReportSlotBusy(slot.id, pending || refreshing);
@@ -76,6 +87,12 @@ export function SlotActions({ slot }: { slot: Slot }) {
     setEditing(true);
   }
 
+  function closeEditor() {
+    returnFocus.current = true;
+    setEditing(false);
+    setError(null);
+  }
+
   async function savePrice(event?: FormEvent) {
     event?.preventDefault();
     const parsed = parsePriceInput(priceText);
@@ -83,14 +100,11 @@ export function SlotActions({ slot }: { slot: Slot }) {
       setError(parsed.error);
       return;
     }
-    if (await send({ value_eur: parsed.valueEur }, status)) setEditing(false);
+    if (await send({ value_eur: parsed.valueEur }, status)) closeEditor();
   }
 
   function onPriceKey(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.key === "Escape") {
-      setEditing(false);
-      setError(null);
-    }
+    if (event.key === "Escape") closeEditor();
   }
 
   const toggle = (decision: Decision, label: string, Icon: typeof Check) => (
@@ -115,7 +129,12 @@ export function SlotActions({ slot }: { slot: Slot }) {
           {toggle("rejected", "Reject", X)}
         </div>
         {!editing && (
-          <Button type="button" variant="ghost" disabled={pending} onClick={openEditor} className="min-h-11 px-4">
+          <Button
+            ref={editButton}
+            type="button"
+            variant="ghost"
+            disabled={pending}
+            onClick={openEditor} className="min-h-11 px-4">
             <Pencil aria-hidden />
             Edit price
           </Button>
@@ -134,6 +153,7 @@ export function SlotActions({ slot }: { slot: Slot }) {
               onChange={(e) => setPriceText(e.target.value)}
               onKeyDown={onPriceKey}
               aria-invalid={error !== null}
+              aria-describedby={error ? errorId : undefined}
               className="min-h-11 w-36 rounded-lg border border-input bg-background px-3 tabular-nums outline-none focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive"
             />
           </label>
@@ -144,10 +164,7 @@ export function SlotActions({ slot }: { slot: Slot }) {
             type="button"
             variant="ghost"
             disabled={pending}
-            onClick={() => {
-              setEditing(false);
-              setError(null);
-            }}
+            onClick={closeEditor}
             className="min-h-11 px-4"
           >
             Cancel
@@ -156,7 +173,7 @@ export function SlotActions({ slot }: { slot: Slot }) {
       )}
 
       {error && (
-        <p role="alert" className="text-sm text-destructive">
+        <p id={errorId} role="alert" className="text-sm text-destructive">
           {error}
         </p>
       )}
