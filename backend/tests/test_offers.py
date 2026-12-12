@@ -525,3 +525,12 @@ def test_archive_and_restore_never_touch_another_organization(
         assert r.status_code == 404
     survivor = get_offer(conn, other.id, theirs.id)
     assert survivor is not None and survivor.archived_at is None
+
+
+def test_earlier_runs_keep_their_own_status(conn: sqlite3.Connection, org: Organization) -> None:
+    older = save_offer(conn, org.id, sample_offer())
+    newer = save_offer(conn, org.id, sample_offer())
+    update_offer(conn, org.id, older.id, OfferPatch(status="won"), NOW)
+    [row] = list_offers(conn, org.id)
+    assert row.id == newer.id and row.status == "draft"
+    assert [(run.id, run.status) for run in row.earlier_runs] == [(older.id, "won")]

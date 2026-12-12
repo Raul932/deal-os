@@ -493,6 +493,7 @@ class OfferRun(BaseModel):
     id: int
     created_at: datetime
     total_eur: float
+    status: OfferStatus
 
 
 class OfferSummary(BaseModel):

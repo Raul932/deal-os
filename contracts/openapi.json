@@ -2549,6 +2549,16 @@
             "title": "Id",
             "type": "integer"
           },
+          "status": {
+            "enum": [
+              "draft",
+              "sent",
+              "won",
+              "lost"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
           "total_eur": {
             "title": "Total Eur",
             "type": "number"
@@ -2557,7 +2567,8 @@
         "required": [
           "id",
           "created_at",
-          "total_eur"
+          "total_eur",
+          "status"
         ],
         "title": "OfferRun",
         "type": "object"

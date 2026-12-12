@@ -16,7 +16,8 @@
       {
         "id": 4,
         "created_at": "2026-12-11T16:30:00Z",
-        "total_eur": 31900.0
+        "total_eur": 31900.0,
+        "status": "sent"
       }
     ]
   },

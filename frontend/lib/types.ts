@@ -1759,6 +1759,11 @@ export interface components {
             created_at: string;
             /** Id */
             id: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "sent" | "won" | "lost";
             /** Total Eur */
             total_eur: number;
         };

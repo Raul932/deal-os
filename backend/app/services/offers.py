@@ -326,7 +326,8 @@ def _summary(offer: Offer, earlier: list[Offer]) -> OfferSummary:
         included_count=sum(1 for c in current_creators(offer) if c.included),
         blocked_count=blocked_count(offer),
         earlier_runs=[
-            OfferRun(id=o.id, created_at=o.created_at, total_eur=current_total(o)) for o in earlier
+            OfferRun(id=o.id, created_at=o.created_at, total_eur=current_total(o), status=o.status)
+            for o in earlier
         ],
     )
 
