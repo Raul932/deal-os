@@ -23,18 +23,26 @@ async function collect(body: ReadableStream<Uint8Array>): Promise<SseMessage[]> 
   return messages;
 }
 
-/** Stub global fetch with an event-stream response made of `chunks`. */
+const RUN = "/api/briefs/run" as const;
+const BRIEF = {
+  brief: { brand: "Pepsi" } as never,
+};
+type Fetch = (request: Request) => Promise<Response>;
+
+/** A fetch stand-in answering with an event-stream response made of `chunks`. */
 function serveEvents(...chunks: string[]) {
-  const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(
+  const fetch = vi.fn<Fetch>(
     async () =>
       new Response(stream(...chunks), { headers: { "Content-Type": "text/event-stream" } }),
   );
-  vi.stubGlobal("fetch", fetch);
   return fetch;
 }
 
+/** Run the stubbed brief endpoint against `fetch`. */
+const run = (fetch: Fetch, options: { onEvent?: (e: RunEvent) => void; signal?: AbortSignal } = {}) =>
+  streamRun(RUN, { body: BRIEF, fetch, ...options });
+
 afterEach(() => {
-  vi.unstubAllGlobals();
   setOrgId(null);
 });
 
@@ -71,13 +79,13 @@ describe("streamRun", () => {
   const ev = (e: RunEvent) => `data: ${JSON.stringify(e)}\n\n`;
 
   it("reports every event in order and returns the result_id", async () => {
-    serveEvents(
+    const fetch = serveEvents(
       ev({ step: "parse_brief", status: "running", detail: "Running parse brief" }),
       ev({ step: "parse_brief", status: "done", detail: "Finished parse brief" }),
       ev({ step: "save_offer", status: "done", detail: "Saved", result_id: 1 }),
     );
     const events: RunEvent[] = [];
-    const result = await streamRun("/api/briefs/run", { onEvent: (e) => events.push(e) });
+    const result = await run(fetch, { onEvent: (e) => events.push(e) });
     expect(events.map((e) => [e.step, e.status])).toEqual([
       ["parse_brief", "running"],
       ["parse_brief", "done"],
@@ -87,72 +95,92 @@ describe("streamRun", () => {
   });
 
   it("ignores a null result_id", async () => {
-    serveEvents(
+    const fetch = serveEvents(
       ev({ step: "a", status: "done", detail: "", result_id: null }),
       ev({ step: "b", status: "done", detail: "", result_id: 7 }),
     );
-    await expect(streamRun("/x")).resolves.toBe(7);
+    await expect(run(fetch)).resolves.toBe(7);
   });
 
-  it("sends X-Org-Id and the JSON body", async () => {
+  it("sends X-Org-Id (through orgMiddleware) and the JSON body", async () => {
     setOrgId("1");
     const fetch = serveEvents(ev({ step: "a", status: "done", detail: "", result_id: 1 }));
-    await streamRun("/api/briefs/run", { body: { brand: "Pepsi" } });
-    const [url, init] = fetch.mock.calls[0];
-    const headers = new Headers(init.headers);
-    expect(url).toBe("http://localhost:8000/api/briefs/run");
-    expect(init.method).toBe("POST");
-    expect(headers.get(ORG_HEADER)).toBe("1");
-    expect(headers.get("Content-Type")).toBe("application/json");
-    expect(init.body).toBe('{"brand":"Pepsi"}');
+    await run(fetch);
+    const request = fetch.mock.calls[0][0];
+    expect(request.url).toBe("http://localhost:8000/api/briefs/run");
+    expect(request.method).toBe("POST");
+    expect(request.headers.get(ORG_HEADER)).toBe("1");
+    expect(request.headers.get("Accept")).toBe("text/event-stream");
+    expect(request.headers.get("Content-Type")).toBe("application/json");
+    expect(await request.text()).toBe(JSON.stringify(BRIEF));
   });
 
   it("throws RunError with the detail of an event whose status is error", async () => {
-    serveEvents(ev({ step: "match_creators", status: "error", detail: "LLM timeout" }));
-    await expect(streamRun("/x")).rejects.toThrow(new RunError("LLM timeout"));
+    const fetch = serveEvents(ev({ step: "match_creators", status: "error", detail: "LLM timeout" }));
+    await expect(run(fetch)).rejects.toThrow(new RunError("LLM timeout"));
   });
 
   it("throws RunError on a named error event", async () => {
-    serveEvents('event: error\ndata: {"detail":"LLM timeout"}\n\n');
-    await expect(streamRun("/x")).rejects.toThrow(new RunError("LLM timeout"));
+    const fetch = serveEvents('event: error\ndata: {"detail":"LLM timeout"}\n\n');
+    await expect(run(fetch)).rejects.toThrow(new RunError("LLM timeout"));
   });
 
   it("throws RunError when the stream ends without a result", async () => {
-    serveEvents(ev({ step: "a", status: "running", detail: "" }));
-    await expect(streamRun("/x")).rejects.toBeInstanceOf(RunError);
+    const fetch = serveEvents(ev({ step: "a", status: "running", detail: "" }));
+    await expect(run(fetch)).rejects.toBeInstanceOf(RunError);
   });
 
   it("throws RunError on malformed JSON", async () => {
-    serveEvents("data: {not json\n\n");
-    await expect(streamRun("/x")).rejects.toBeInstanceOf(RunError);
+    await expect(run(serveEvents("data: {not json\n\n"))).rejects.toBeInstanceOf(RunError);
   });
 
   it("throws ApiError on a non-2xx response", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => new Response('{"detail":"brief is empty"}', { status: 422 })),
+    const fetch = vi.fn<Fetch>(
+      async () =>
+        new Response('{"detail":"brief is empty"}', {
+          status: 422,
+          headers: { "Content-Type": "application/json" },
+        }),
     );
-    const error = await streamRun("/x").catch((e: unknown) => e);
+    const error = await run(fetch).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ApiError);
     expect((error as ApiError).message).toContain("brief is empty");
   });
 
   it("rejects with AbortError when aborted", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(
-        (_url: string, init: RequestInit) =>
-          new Promise<Response>((_resolve, reject) => {
-            init.signal?.addEventListener("abort", () =>
-              reject(new DOMException("aborted", "AbortError")),
-            );
-          }),
-      ),
+    const fetch = vi.fn<Fetch>(
+      (request) =>
+        new Promise<Response>((_resolve, reject) => {
+          const abort = () => reject(new DOMException("aborted", "AbortError"));
+          if (request.signal.aborted) abort();
+          else request.signal.addEventListener("abort", abort);
+        }),
     );
     const controller = new AbortController();
-    const run = streamRun("/x", { signal: controller.signal });
+    const pending = run(fetch, { signal: controller.signal });
     controller.abort();
-    await expect(run).rejects.toMatchObject({ name: "AbortError" });
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("cancels the response body when it stops early", async () => {
+    let cancelled = false;
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        // The result arrives, but the server keeps the stream open.
+        controller.enqueue(
+          encoder.encode(ev({ step: "a", status: "done", detail: "", result_id: 3 })),
+        );
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const fetch = vi.fn<Fetch>(
+      async () => new Response(body, { headers: { "Content-Type": "text/event-stream" } }),
+    );
+    await expect(run(fetch)).resolves.toBe(3);
+    expect(cancelled).toBe(true);
   });
 });
 

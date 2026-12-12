@@ -13,7 +13,7 @@
     "types": "cd backend && uv run python -m scripts.dump_openapi ../contracts/openapi.json && cd .. && openapi-typescript contracts/openapi.json -o frontend/lib/types.ts",
     "check": "pnpm check:be && pnpm check:fe && pnpm check:types",
     "check:be": "cd backend && uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run pytest -q",
-    "check:fe": "pnpm --dir frontend lint && pnpm --dir frontend typecheck && pnpm --dir frontend build",
+    "check:fe": "pnpm --dir frontend lint && pnpm --dir frontend typecheck && pnpm --dir frontend test && pnpm --dir frontend build",
     "check:types": "pnpm types && git diff --exit-code -- contracts/openapi.json frontend/lib/types.ts",
     "data:push": "node scripts/data.mjs push",
     "data:pull": "node scripts/data.mjs pull"

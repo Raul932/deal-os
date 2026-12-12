@@ -36,12 +36,6 @@ export function orgMiddleware(readOrgId: OrgReader): Middleware {
   };
 }
 
-/** `X-Org-Id` for a plain `fetch` in the browser (the SSE helper uses this). */
-export function orgHeaders(): Record<string, string> {
-  const orgId = getOrgId();
-  return orgId ? { [ORG_HEADER]: orgId } : {};
-}
-
 export function createApi(readOrgId: OrgReader): Client<paths> {
   const client = createClient<paths>({ baseUrl: API_BASE_URL });
   client.use(orgMiddleware(readOrgId));
