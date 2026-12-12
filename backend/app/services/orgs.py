@@ -9,9 +9,11 @@ import sqlite3
 import unicodedata
 from datetime import UTC, date, datetime
 
-from pydantic import ValidationError
+from pydantic import ValidationError, field_validator
 
+from app.config import load_categories
 from app.models.schemas import (
+    CompetitorExpansion,
     CreatorCreate,
     CreatorSummary,
     Entity,
@@ -22,6 +24,7 @@ from app.models.schemas import (
     SponsorCreate,
 )
 from app.services.creators import creator_summary
+from app.services.llm import ModelClient, call_llm
 
 TRUE_WORDS = {"true", "yes", "1"}
 FALSE_WORDS = {"false", "no", "0"}
@@ -58,6 +61,10 @@ class InvalidOrgNameError(ValueError):
 
 class EntityNotFoundError(ValueError):
     """The entity does not exist in this organization."""
+
+
+class UnknownCategoryError(ValueError):
+    """A category that is not on the shared list. `args[0]` is the category."""
 
 
 def _now() -> str:
@@ -191,8 +198,76 @@ def catalog_categories(conn: sqlite3.Connection, org_id: int) -> list[str]:
     return [r["category"] for r in rows]
 
 
+def check_categories(category: str | None, adjacent: list[str] | None) -> None:
+    """Raises `UnknownCategoryError` for the first name that is not on the shared list."""
+    known = load_categories()
+    for name in [*([category] if category is not None else []), *(adjacent or [])]:
+        if name not in known:
+            raise UnknownCategoryError(name)
+
+
+class SponsorSuggestion(CompetitorExpansion):
+    """The LLM schema for a suggestion: the category must be on the shared list."""
+
+    @field_validator("category")
+    @classmethod
+    def _listed_category(cls, value: str) -> str:
+        if value not in load_categories():
+            raise ValueError(f"category must be one of: {', '.join(load_categories())}")
+        return value
+
+    @field_validator("cooldown_days")
+    @classmethod
+    def _sane_cooldown(cls, value: int) -> int:
+        if not 0 < value <= 365:
+            raise ValueError("cooldown_days must be between 1 and 365")
+        return value
+
+
+def _dedupe(names: list[str], *, drop: str | None = None) -> list[str]:
+    """Names in order, the first of each `fold` kept, blanks and `drop` removed."""
+    seen = {fold(drop)} if drop is not None else set[str]()
+    kept: list[str] = []
+    for name in names:
+        key = fold(name)
+        if key and key not in seen:
+            seen.add(key)
+            kept.append(name.strip())
+    return kept
+
+
+def suggest_sponsor(brand: str, *, client: ModelClient | None = None) -> CompetitorExpansion:
+    """The model's catalog entry for a brand: a category from the shared list, competitors,
+    adjacent categories, a cooldown and name variants. Takes no organization, so the cached
+    answer is shared. Raises `ValueError` for a blank brand, and the `LlmError`s."""
+    name = brand.strip()
+    if not name:
+        raise ValueError("Type a brand name")
+    known = load_categories()
+    answer = call_llm(
+        "expand_competitors",
+        name,
+        SponsorSuggestion,
+        client=client,
+        variables={"categories": ", ".join(known)},
+    )
+    return CompetitorExpansion(
+        category=answer.category,
+        competitors=_dedupe(answer.competitors, drop=name),
+        adjacent_categories=[
+            c
+            for c in dict.fromkeys(answer.adjacent_categories)
+            if c in known and c != answer.category
+        ],
+        cooldown_days=answer.cooldown_days,
+        name_variants=_dedupe([name, *answer.name_variants]),
+    )
+
+
 def add_sponsor(conn: sqlite3.Connection, org_id: int, data: SponsorCreate) -> tuple[Sponsor, bool]:
-    """Returns the sponsor and whether it was created. An existing brand is updated."""
+    """Returns the sponsor and whether it was created. An existing brand is updated.
+    Raises `UnknownCategoryError` for a category outside the shared list."""
+    check_categories(data.category, data.adjacent_categories)
     values = (
         data.category,
         json.dumps(data.competitors, ensure_ascii=False),
@@ -386,7 +461,12 @@ def import_sponsors_csv(conn: sqlite3.Connection, org_id: int, text: str) -> Imp
             counts.skipped += 1
             counts.errors.append(f"row {number}: {error}".splitlines()[0])
             continue
-        _, created = add_sponsor(conn, org_id, data)
+        try:
+            _, created = add_sponsor(conn, org_id, data)
+        except UnknownCategoryError as error:
+            counts.skipped += 1
+            counts.errors.append(f"row {number}: unknown category {error.args[0]}")
+            continue
         if created:
             counts.created += 1
         else:

@@ -51,14 +51,6 @@ JSON_CASES: list[Case] = [
         json={"name": "Vidra Productions", "kind": "production_company"},
     ),
     Case("DELETE", "/api/entities/1", "/api/entities/{entity_id}", 204, None),
-    Case(
-        "POST",
-        "/api/sponsors/suggest",
-        "/api/sponsors/suggest",
-        200,
-        "sponsor_suggestion",
-        json={"brand": "Pepsi"},
-    ),
     Case("GET", "/api/sponsors", "/api/sponsors", 200, "sponsors"),
     Case(
         "POST",
@@ -146,6 +138,8 @@ REAL_CASES: list[Case] = [
     Case("GET", "/api/offers/1", "/api/offers/{offer_id}", 404, None),
     # SSE: the run's events are tested in test_briefs_run.py.
     Case("POST", "/api/briefs/run", "/api/briefs/run", 200, None, json={"brief": PARSED_BRIEF}),
+    # The suggestion calls the LLM: tested with a fake in test_sponsors_api.py.
+    Case("POST", "/api/sponsors/suggest", "/api/sponsors/suggest", 422, None, json={"brand": " "}),
 ]
 
 

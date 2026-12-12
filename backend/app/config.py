@@ -14,6 +14,7 @@ REPO_ROOT = BACKEND_ROOT.parent
 MOCKS_DIR = REPO_ROOT / "contracts" / "mocks"
 SEED_DIR = BACKEND_ROOT / "seed"
 PRICING_PATH = BACKEND_ROOT / "config" / "pricing.yaml"
+CATEGORIES_PATH = BACKEND_ROOT / "config" / "categories.yaml"
 FRONTEND_URL = "http://localhost:3000"
 
 
@@ -83,3 +84,12 @@ class PricingConfig(BaseModel):
 def load_pricing(path: Path | None = None) -> PricingConfig:
     source = path or PRICING_PATH
     return PricingConfig.model_validate(yaml.safe_load(source.read_text(encoding="utf-8")))
+
+
+@cache
+def load_categories() -> tuple[str, ...]:
+    """The shared sponsor categories, in file order."""
+    raw: object = yaml.safe_load(CATEGORIES_PATH.read_text(encoding="utf-8"))
+    if not isinstance(raw, list) or not all(isinstance(c, str) for c in raw):  # pyright: ignore[reportUnknownVariableType]
+        raise ValueError(f"{CATEGORIES_PATH.name} must be a list of names")
+    return tuple(str(c) for c in raw)  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
