@@ -201,7 +201,7 @@ def test_campaign_facts_and_numbers() -> None:
     assert src.facts["creators"] == "Ana, Bogdan"
     assert src.facts["creator_count"] == "2"
     assert src.facts["key_messages"] == "#adorpeWolt; Livrare rapidă"
-    assert src.facts["budget_eur"] == fmt_eur(opportunity.est_budget_eur)
+    assert src.facts["budget_eur"] == fmt_eur(opportunity.est_budget_eur or 0.0)
     assert "budget_eur" not in campaign_source(campaign, "Glovo", None, "Org").facts
     fake = FakeClient(
         [

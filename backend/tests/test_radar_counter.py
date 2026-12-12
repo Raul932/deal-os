@@ -49,7 +49,7 @@ def test_brief_is_for_the_competitor(
     [campaign] = list_campaigns(conn, org.id, MEDIA)
     brief = counter.request.brief
     assert (brief.brand, brief.category) == ("Glovo", "food_delivery")
-    assert brief.budget_eur == counter_budget(campaign.est_spend_eur)
+    assert brief.budget_eur == counter_budget(campaign.est_spend_eur or 0.0)
     assert (counter.campaign_id, counter.rival) == (campaign.id, "Wolt")
     assert counter.est_spend_eur == campaign.est_spend_eur
     assert brief.mandatory_messages == brief.exclusions == []
@@ -77,7 +77,7 @@ def test_brief_target_is_the_rivals_combined_audience(
     scan(org)
     brief = build_counter_brief(conn, org.id, glovo(conn, org).id, MEDIA).request.brief
     [campaign] = list_campaigns(conn, org.id, MEDIA)
-    views = {c.name: c.views for c in campaign.creators}
+    views = {c.name: c.views or 0 for c in campaign.creators}
     bands, countries = combined_target([(young, views["Ana"]), (older, views["Bogdan"])])
     assert (brief.target_age_bands, brief.target_countries) == (bands, countries)
     assert bands and countries
@@ -249,7 +249,7 @@ def test_same_brand_brief_targets_the_campaign_brand(
     [campaign] = list_campaigns(conn, org.id, MEDIA)
     brief = counter.request.brief
     assert (brief.brand, brief.category) == ("Wolt", "food_delivery")
-    assert brief.budget_eur == counter_budget(campaign.est_spend_eur)
+    assert brief.budget_eur == counter_budget(campaign.est_spend_eur or 0.0)
     assert brief.objectives == [
         "Continue Wolt's creator campaign with new faces",
         "Angle that worked: Late-night food",

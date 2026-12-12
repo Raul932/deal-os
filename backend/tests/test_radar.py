@@ -663,7 +663,7 @@ def test_instagram_post_without_views_uses_follower_estimate(
     assert (p2.views, p2.views_estimated) == (50_000, True)
     draft = describe_campaign(conn, org.id, only_cluster(conn, org), CFG)
     assert draft.total_views == 150_000 and draft.views_estimated
-    assert draft.est_spend_eur > 0
+    assert draft.est_spend_eur is not None and draft.est_spend_eur > 0
 
 
 def test_real_views_and_unknown_followers_are_not_estimated(

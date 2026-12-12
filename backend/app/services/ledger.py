@@ -138,8 +138,8 @@ def detect_text_post(
     """Layer 1 for one stored post: detect, find the evidence image (an imported screenshot, or
     the TikTok cover), upsert, prune. A disclosed Instagram post that names no catalog brand is
     stored for the account it tags, with `in_catalog` false. `owner` is the creator's own
-    handle, or every own handle across platforms, never taken as the partner. A post with detections and no date writes
-    nothing. Does not commit."""
+    handle, or every own handle across platforms, never taken as the partner. A post with
+    detections and no date writes nothing. Does not commit."""
     hashtags = cast(list[str], json.loads(post["hashtags_json"] or "[]"))
     text = post_text(post["title"], post["caption"], hashtags)
     found = detect_post(text, bool(post["is_sponsored"]), brands, disclosures, post["platform"])
