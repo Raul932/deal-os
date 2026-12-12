@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   SEVERITY_META,
+  exposureMedia,
   formatPostedAt,
   youtubeEmbedUrl,
   youtubeThumbnailUrl,
   zoomOrigin,
 } from "./exposure";
 import { MOCK_EXPOSURES } from "./exposure.mocks";
+import type { Exposure } from "./exposure";
 
 describe("SEVERITY_META", () => {
   it("labels each severity", () => {
@@ -75,12 +77,53 @@ describe("MOCK_EXPOSURES", () => {
     expect(severities).toEqual(
       new Set(["hard_block", "soft_warning", "clean", "prior_partner"]),
     );
-    expect(MOCK_EXPOSURES.some((e) => e.media.kind === "youtube")).toBe(true);
+    const media = MOCK_EXPOSURES.map((e) => exposureMedia(e.exposure));
+    expect(media.some((m) => m.kind === "youtube")).toBe(true);
+    expect(media.some((m) => m.kind === "image" && m.src === "/mock/cover.svg")).toBe(true);
+  });
+});
+
+describe("exposureMedia", () => {
+  const base: Exposure = {
+    id: 1,
+    creator_id: 1,
+    creator_name: "C",
+    brand: "B",
+    category: "c",
+    exposure_type: "paid_ad",
+    platform: "youtube",
+    post_url: "https://www.youtube.com/watch?v=abc123",
+    external_id: "abc123",
+    posted_at: "2026-11-03T12:00:00Z",
+    timestamp_sec: 83,
+    evidence_url: "https://example.com/e",
+  };
+
+  it("plays a YouTube post from timestamp_sec", () => {
+    expect(exposureMedia(base)).toEqual({ kind: "youtube", videoId: "abc123", startSeconds: 83 });
+  });
+  it("starts at 0 without a timestamp", () => {
+    expect(exposureMedia({ ...base, timestamp_sec: null })).toMatchObject({ startSeconds: 0 });
+  });
+  it("takes the video id from post_url when external_id is missing", () => {
+    expect(exposureMedia({ ...base, external_id: null })).toMatchObject({ videoId: "abc123" });
     expect(
-      MOCK_EXPOSURES.some(
-        (e) => e.media.kind === "image" && e.media.src === "/mock/cover.svg",
-      ),
-    ).toBe(true);
+      exposureMedia({ ...base, external_id: null, post_url: "https://youtu.be/xyz789" }),
+    ).toMatchObject({ videoId: "xyz789" });
+  });
+  it("shows the evidence frame for other platforms", () => {
+    expect(
+      exposureMedia({ ...base, platform: "tiktok", evidence_frame_url: "https://example.com/f.jpg" }),
+    ).toMatchObject({ kind: "image", src: "https://example.com/f.jpg" });
+  });
+  it("falls back to evidence_url when there is no frame", () => {
+    expect(exposureMedia({ ...base, platform: "instagram" })).toMatchObject({
+      kind: "image",
+      src: "https://example.com/e",
+    });
+  });
+  it("falls back to an image when a YouTube id cannot be found", () => {
+    expect(exposureMedia({ ...base, external_id: null, post_url: "not a url" }).kind).toBe("image");
   });
 });
 

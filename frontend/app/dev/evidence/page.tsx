@@ -1,5 +1,5 @@
 import { SeverityBadge } from "@/components/SeverityBadge";
-import { formatPostedAt } from "@/lib/exposure";
+import { EXPOSURE_TYPE_LABEL, formatPostedAt } from "@/lib/exposure";
 import { MOCK_EXPOSURES } from "@/lib/exposure.mocks";
 
 export const metadata = { title: "Evidence components · Deal OS" };
@@ -16,15 +16,15 @@ export default function EvidenceDevPage() {
         its evidence.
       </p>
       <ul className="mt-8 divide-y divide-border rounded-xl border border-border bg-card">
-        {MOCK_EXPOSURES.map((exposure) => (
+        {MOCK_EXPOSURES.map(({ exposure, severity }) => (
           <li key={exposure.id} className="flex items-center justify-between gap-4 px-5 py-3">
             <div>
               <p className="text-sm font-medium">{exposure.brand}</p>
               <p className="text-sm text-muted-foreground">
-                {exposure.exposureType} · {formatPostedAt(exposure.postedAt)}
+                {EXPOSURE_TYPE_LABEL[exposure.exposure_type]} · {formatPostedAt(exposure.posted_at)}
               </p>
             </div>
-            <SeverityBadge exposure={exposure} />
+            <SeverityBadge exposure={exposure} severity={severity} />
           </li>
         ))}
       </ul>

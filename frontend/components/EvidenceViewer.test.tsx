@@ -10,36 +10,46 @@ import {
 import { EvidenceViewer } from "./EvidenceViewer";
 
 const video: Exposure = {
-  id: "v",
+  id: 1,
+  creator_id: 1,
+  creator_name: "Mock Creator",
   brand: "Northwind Cola",
-  exposureType: "Paid",
-  postedAt: "2026-11-03",
-  matchedText: "Grab a cold Northwind Cola",
-  url: "https://www.youtube.com/watch?v=abc123&t=83s",
-  severity: "hard_block",
-  media: { kind: "youtube", videoId: "abc123", startSeconds: 83.7 },
+  category: "beverage",
+  exposure_type: "paid_ad",
+  platform: "youtube",
+  post_url: "https://www.youtube.com/watch?v=abc123&t=83s",
+  external_id: "abc123",
+  posted_at: "2026-11-03T12:00:00Z",
+  timestamp_sec: 83,
+  evidence_url: "https://www.youtube.com/watch?v=abc123&t=83s",
+  matched_text: "Grab a cold Northwind Cola",
 };
 
 const image: Exposure = {
   ...video,
-  id: "i",
-  severity: "soft_warning",
-  media: { kind: "image", src: "/mock/cover.svg", alt: "Mock cover" },
+  id: 2,
+  exposure_type: "organic_visual",
+  platform: "tiktok",
+  external_id: null,
+  timestamp_sec: null,
+  post_url: "https://www.tiktok.com/@mock/video/1",
+  evidence_url: "https://www.tiktok.com/@mock/video/1",
+  evidence_frame_url: "/mock/cover.svg",
 };
 
 const noop = () => {};
 
 describe("EvidenceViewer", () => {
   it("plays the YouTube embed from the given second", () => {
-    render(<EvidenceViewer exposure={video} open onOpenChange={noop} />);
+    render(<EvidenceViewer exposure={video} severity="hard_block" open onOpenChange={noop} />);
     const frame = screen.getByTitle("Evidence video");
     expect(frame.tagName).toBe("IFRAME");
-    expect(frame).toHaveAttribute("src", youtubeEmbedUrl("abc123", 83.7));
+    expect(frame).toHaveAttribute("src", youtubeEmbedUrl("abc123", 83));
     expect(frame.getAttribute("src")).toContain("start=83");
   });
 
   it("shows the video thumbnail and a loading status until the player loads", () => {
-    render(<EvidenceViewer exposure={video} open onOpenChange={noop} />);
+    render(<EvidenceViewer exposure={video} severity="hard_block" open onOpenChange={noop} />);
     const poster = screen.getByTestId("video-poster");
     expect(poster).toHaveAttribute("src", youtubeThumbnailUrl("abc123"));
     expect(screen.getByRole("status")).toHaveTextContent("Loading video");
@@ -49,8 +59,8 @@ describe("EvidenceViewer", () => {
   });
 
   it("shows the image and toggles zoom on and off", async () => {
-    render(<EvidenceViewer exposure={image} open onOpenChange={noop} />);
-    expect(screen.getByAltText("Mock cover")).toBeInTheDocument();
+    render(<EvidenceViewer exposure={image} severity="hard_block" open onOpenChange={noop} />);
+    expect(screen.getByAltText("Evidence from the Northwind Cola post")).toBeInTheDocument();
     const zoom = screen.getByRole("button", { name: /zoom/i });
     expect(zoom).toHaveAttribute("aria-pressed", "false");
     await userEvent.click(zoom);
@@ -60,19 +70,19 @@ describe("EvidenceViewer", () => {
   });
 
   it("zooms from the centre when toggled with the keyboard", async () => {
-    render(<EvidenceViewer exposure={image} open onOpenChange={noop} />);
+    render(<EvidenceViewer exposure={image} severity="hard_block" open onOpenChange={noop} />);
     screen.getByRole("button", { name: /zoom/i }).focus();
     await userEvent.keyboard("{Enter}");
-    expect(screen.getByAltText("Mock cover")).toHaveStyle({ transformOrigin: "50% 50%" });
+    expect(screen.getByAltText("Evidence from the Northwind Cola post")).toHaveStyle({ transformOrigin: "50% 50%" });
   });
 
   it("resets zoom when the viewer reopens", async () => {
     const { rerender } = render(
-      <EvidenceViewer exposure={image} open onOpenChange={noop} />,
+      <EvidenceViewer exposure={image} severity="hard_block" open onOpenChange={noop} />,
     );
     await userEvent.click(screen.getByRole("button", { name: /zoom/i }));
-    rerender(<EvidenceViewer exposure={image} open={false} onOpenChange={noop} />);
-    rerender(<EvidenceViewer exposure={image} open onOpenChange={noop} />);
+    rerender(<EvidenceViewer exposure={image} severity="hard_block" open={false} onOpenChange={noop} />);
+    rerender(<EvidenceViewer exposure={image} severity="hard_block" open onOpenChange={noop} />);
     expect(await screen.findByRole("button", { name: /zoom/i })).toHaveAttribute(
       "aria-pressed",
       "false",
@@ -80,26 +90,34 @@ describe("EvidenceViewer", () => {
   });
 
   it("captions brand, exposure type, post date and matched text", () => {
-    render(<EvidenceViewer exposure={video} open onOpenChange={noop} />);
+    render(<EvidenceViewer exposure={video} severity="hard_block" open onOpenChange={noop} />);
     const dialog = screen.getByRole("dialog");
     expect(dialog).toHaveTextContent("Northwind Cola");
-    expect(dialog).toHaveTextContent("Paid");
-    expect(dialog).toHaveTextContent(formatPostedAt("2026-11-03"));
+    expect(dialog).toHaveTextContent("Paid ad");
+    expect(dialog).toHaveTextContent(formatPostedAt("2026-11-03T12:00:00Z"));
     expect(dialog).toHaveTextContent("Grab a cold Northwind Cola");
   });
 
   it("links to the original post in a new tab", () => {
-    render(<EvidenceViewer exposure={video} open onOpenChange={noop} />);
+    render(<EvidenceViewer exposure={video} severity="hard_block" open onOpenChange={noop} />);
     const link = screen.getByRole("link", { name: /open original post/i });
-    expect(link).toHaveAttribute("href", video.url);
+    expect(link).toHaveAttribute("href", video.post_url);
     expect(link).toHaveAttribute("target", "_blank");
     expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  it("omits the matched text row when the exposure has none", () => {
+    render(
+      <EvidenceViewer exposure={{ ...video, matched_text: null }} severity="clean" open onOpenChange={noop} />,
+    );
+    expect(screen.queryByText("Matched text")).toBeNull();
   });
 
   it("shows an unparseable post date as given", () => {
     render(
       <EvidenceViewer
-        exposure={{ ...video, postedAt: "unknown" }}
+        exposure={{ ...video, posted_at: "unknown" }}
+        severity="hard_block"
         open
         onOpenChange={noop}
       />,

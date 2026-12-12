@@ -8,7 +8,13 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { SEVERITY_META, type Exposure, type SeverityTone } from "@/lib/exposure";
+import {
+  SEVERITY_META,
+  exposureMedia,
+  type Exposure,
+  type Severity,
+  type SeverityTone,
+} from "@/lib/exposure";
 import { preconnectYouTube } from "@/lib/preconnect";
 import { EvidenceViewer } from "./EvidenceViewer";
 
@@ -18,11 +24,11 @@ const TONE_CLASSES: Record<SeverityTone, string> = {
   clean: "bg-severity-clean/15 text-severity-clean border-severity-clean/30",
 };
 
-export function SeverityBadge({ exposure }: { exposure: Exposure }) {
+export function SeverityBadge({ exposure, severity }: { exposure: Exposure; severity: Severity }) {
   const [open, setOpen] = useState(false);
-  const { label, tone, icon: Icon, description } = SEVERITY_META[exposure.severity];
+  const { label, tone, icon: Icon, description } = SEVERITY_META[severity];
   // Warm up YouTube before the click so the evidence video starts sooner.
-  const warmUp = exposure.media.kind === "youtube" ? preconnectYouTube : undefined;
+  const warmUp = exposureMedia(exposure).kind === "youtube" ? preconnectYouTube : undefined;
 
   return (
     <>
@@ -49,7 +55,7 @@ export function SeverityBadge({ exposure }: { exposure: Exposure }) {
           <TooltipContent>{description}</TooltipContent>
         </Tooltip>
       </TooltipProvider>
-      <EvidenceViewer exposure={exposure} open={open} onOpenChange={setOpen} />
+      <EvidenceViewer exposure={exposure} severity={severity} open={open} onOpenChange={setOpen} />
     </>
   );
 }

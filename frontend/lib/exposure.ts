@@ -6,26 +6,50 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-// Component-level shape until the backend exposure schema lands in contracts/;
-// then this is replaced by the generated type.
+import type { components } from "./types";
 
-export type Severity = "hard_block" | "soft_warning" | "clean" | "prior_partner";
+/** The contract's `Exposure` (backend/app/models/schemas.py), generated into lib/types.ts. */
+export type Exposure = components["schemas"]["Exposure"];
+export type ExposureType = Exposure["exposure_type"];
+/** Severity lives on the containing model (`Finding`), not on `Exposure`. */
+export type Severity = components["schemas"]["Finding"]["severity"];
 
 export type ExposureMedia =
   | { kind: "youtube"; videoId: string; startSeconds: number }
   | { kind: "image"; src: string; alt: string };
 
-export interface Exposure {
-  id: string;
-  brand: string;
-  /** e.g. "Paid", "Organic" */
-  exposureType: string;
-  /** ISO date */
-  postedAt: string;
-  matchedText: string;
-  url: string;
-  severity: Severity;
-  media: ExposureMedia;
+export const EXPOSURE_TYPE_LABEL: Record<ExposureType, string> = {
+  paid_ad: "Paid ad",
+  organic_visual: "Organic visual",
+  audio_mention: "Audio mention",
+  safety_risk: "Safety risk",
+};
+
+function youtubeVideoId(exposure: Exposure): string | null {
+  if (exposure.external_id) return exposure.external_id;
+  try {
+    const url = new URL(exposure.post_url);
+    if (url.hostname === "youtu.be") return url.pathname.slice(1) || null;
+    return url.searchParams.get("v");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What the evidence viewer shows for an exposure: the YouTube video from `timestamp_sec`
+ * when it is a YouTube post, otherwise the evidence frame (or the evidence URL).
+ */
+export function exposureMedia(exposure: Exposure): ExposureMedia {
+  const videoId = exposure.platform === "youtube" ? youtubeVideoId(exposure) : null;
+  if (videoId) {
+    return { kind: "youtube", videoId, startSeconds: exposure.timestamp_sec ?? 0 };
+  }
+  return {
+    kind: "image",
+    src: exposure.evidence_frame_url ?? exposure.evidence_url,
+    alt: `Evidence from the ${exposure.brand} post`,
+  };
 }
 
 export type SeverityTone = "hard" | "soft" | "clean";
