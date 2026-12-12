@@ -227,7 +227,9 @@ def test_build_twice_returns_the_same_offer(
 def test_cooldowns_route_org_scoped(
     client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
 ) -> None:
-    paid(conn, creator(conn, org, "Ana", 100_000), 40, 1000)
+    ana = creator(conn, org, "Ana", 100_000)
+    conn.execute("UPDATE creators SET is_roster = 1 WHERE id = ?", (ana,))  # cooldowns: roster
+    paid(conn, ana, 40, 1000)
     [found] = client.get("/api/radar/cooldowns", headers=org_headers).json()
     assert (found["creator_name"], found["brand"], found["days_left"]) == ("Ana", "Wolt", 20)
     other = {"X-Org-Id": str(create_org(conn, "Other Org").id)}

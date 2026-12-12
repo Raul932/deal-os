@@ -75,6 +75,7 @@ class PaidPost:
     category: str
     day: date
     views: int
+    is_roster: bool = False  # the creator is ours; a roster-only cluster is never a campaign
 
 
 @dataclass(frozen=True)
@@ -100,7 +101,7 @@ def load_paid_posts(conn: sqlite3.Connection, org_id: int) -> list[PaidPost]:
     brand. Ledger rows without a content item are left out: a campaign is made of posts."""
     rows = conn.execute(
         "SELECT b.id, b.content_item_id, b.creator_id, b.brand, b.category, b.posted_at,"
-        " ci.views FROM brand_exposures b"
+        " ci.views, c.is_roster FROM brand_exposures b"
         " JOIN creators c ON c.id = b.creator_id"
         " JOIN content_items ci ON ci.id = b.content_item_id"
         " WHERE c.org_id = ? AND b.exposure_type = 'paid_ad'"
@@ -122,6 +123,7 @@ def load_paid_posts(conn: sqlite3.Connection, org_id: int) -> list[PaidPost]:
                 category=first["category"],
                 day=local_day(first["posted_at"]),
                 views=first["views"] or 0,
+                is_roster=bool(first["is_roster"]),
             )
         )
     return posts
@@ -130,7 +132,8 @@ def load_paid_posts(conn: sqlite3.Connection, org_id: int) -> list[PaidPost]:
 def cluster_campaigns(posts: Sequence[PaidPost], today: date, cfg: PricingConfig) -> list[Cluster]:
     """Posts inside the campaign window, grouped by brand and split wherever two consecutive
     posts are more than `campaign_gap_days` apart. Only clusters with at least
-    `campaign_min_creators` distinct creators are campaigns."""
+    `campaign_min_creators` distinct creators, at least one of them outside the roster, are
+    campaigns: a roster-only cluster is our own deal, not market information (#114)."""
     by_brand: dict[str, list[PaidPost]] = {}
     for p in posts:
         if p.day <= today and (today - p.day).days <= cfg.campaign_window_days:
@@ -145,7 +148,11 @@ def cluster_campaigns(posts: Sequence[PaidPost], today: date, cfg: PricingConfig
                 run = []
             run.append(p)
         clusters.append(Cluster(brand, tuple(run)))
-    campaigns = [c for c in clusters if len(c.creator_ids) >= cfg.campaign_min_creators]
+    campaigns = [
+        c
+        for c in clusters
+        if len(c.creator_ids) >= cfg.campaign_min_creators and any(not p.is_roster for p in c.posts)
+    ]
     return sorted(campaigns, key=lambda c: (c.brand, c.first_day))
 
 
@@ -342,7 +349,8 @@ def opportunity_score(
 
 def _why_now(draft: CampaignDraft, brand: str, active: bool, cfg: PricingConfig) -> str:
     seen = (
-        f"{draft.brand} ran paid posts with {len(draft.creators)} creators"
+        f"{draft.brand} ran paid posts with {len(draft.creators)}"
+        f" creator{'' if len(draft.creators) == 1 else 's'}"
         f" from {draft.first_seen} to {draft.last_seen}; "
     )
     if active:

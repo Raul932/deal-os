@@ -35,6 +35,8 @@ from tests.test_llm import FakeClient
 
 TODAY = date(2026, 12, 12)
 CFG = load_pricing()
+# The pre-#114 minimum, for tests about the gap, the window and brands, not the minimum.
+CFG_TWO = CFG.model_copy(update={"campaign_min_creators": 2})
 _items = 0
 
 
@@ -44,6 +46,7 @@ def post(
     brand: str = "Wolt",
     views: int = 1000,
     item: int | None = None,
+    is_roster: bool = False,
 ) -> PaidPost:
     """A paid post `day_offset` days from TODAY (negative = in the past)."""
     global _items
@@ -57,6 +60,7 @@ def post(
         category="food_delivery",
         day=TODAY + timedelta(days=day_offset),
         views=views,
+        is_roster=is_roster,
     )
 
 
@@ -78,31 +82,55 @@ def test_gap_over_21_days_splits() -> None:
 
 
 def test_gap_of_exactly_21_days_stays_one_campaign() -> None:
-    assert len(cluster_campaigns([post(1, -30), post(2, -9)], TODAY, CFG)) == 1
-    assert cluster_campaigns([post(1, -31), post(2, -9)], TODAY, CFG) == []
+    assert len(cluster_campaigns([post(1, -30), post(2, -9)], TODAY, CFG_TWO)) == 1
+    assert cluster_campaigns([post(1, -31), post(2, -9)], TODAY, CFG_TWO) == []
 
 
-def test_single_creator_is_not_a_campaign() -> None:
-    assert cluster_campaigns([post(1, -10), post(1, -8), post(1, -3)], TODAY, CFG) == []
+def test_config_minimum_is_one() -> None:
+    assert load_pricing().campaign_min_creators == 1
+
+
+def test_single_outside_creator_is_a_campaign() -> None:
+    clusters = cluster_campaigns([post(1, -2)], TODAY, CFG)
+    assert len(clusters) == 1
+    assert clusters[0].creator_ids == frozenset({1})
+
+
+def test_single_creator_is_not_a_campaign_when_the_minimum_is_two() -> None:
+    assert cluster_campaigns([post(1, -10), post(1, -8), post(1, -3)], TODAY, CFG_TWO) == []
+
+
+def test_roster_only_cluster_is_dropped() -> None:
+    posts = [post(1, -5, is_roster=True), post(2, -3, is_roster=True)]
+    assert cluster_campaigns(posts, TODAY, CFG) == []
+
+
+def test_mixed_cluster_is_a_campaign() -> None:
+    posts = [post(1, -5, is_roster=True), post(2, -2)]
+    clusters = cluster_campaigns(posts, TODAY, CFG)
+    assert len(clusters) == 1
+    assert clusters[0].creator_ids == frozenset({1, 2})
 
 
 def test_posts_older_than_window_are_ignored() -> None:
     posts = [post(1, -91), post(2, -80)]
-    assert cluster_campaigns(posts, TODAY, CFG) == []
-    wide = CFG.model_copy(update={"campaign_window_days": 180})
+    assert cluster_campaigns(posts, TODAY, CFG_TWO) == []
+    wide = CFG_TWO.model_copy(update={"campaign_window_days": 180})
     assert len(cluster_campaigns(posts, TODAY, wide)) == 1
 
 
 def test_gap_and_minimum_come_from_config() -> None:
     posts = [post(1, -10), post(2, -3)]
-    assert cluster_campaigns(posts, TODAY, CFG.model_copy(update={"campaign_gap_days": 5})) == []
+    assert (
+        cluster_campaigns(posts, TODAY, CFG_TWO.model_copy(update={"campaign_gap_days": 5})) == []
+    )
     three = CFG.model_copy(update={"campaign_min_creators": 3})
     assert cluster_campaigns(posts, TODAY, three) == []
 
 
 def test_brands_cluster_separately() -> None:
     posts = [post(1, -10), post(2, -3, brand="Glovo"), post(3, -4, brand="Glovo")]
-    clusters = cluster_campaigns(posts, TODAY, CFG)
+    clusters = cluster_campaigns(posts, TODAY, CFG_TWO)
     assert [c.brand for c in clusters] == ["Glovo"]
 
 
@@ -174,8 +202,11 @@ def paid(
 
 
 def creator(conn: sqlite3.Connection, org: Organization, name: str, median: int | None) -> int:
+    """A watchlist (outside) creator: a campaign needs at least one (#114)."""
     creator_id = _creator(conn, org.id, name)
-    conn.execute("UPDATE creators SET median_views_10 = ? WHERE id = ?", (median, creator_id))
+    conn.execute(
+        "UPDATE creators SET median_views_10 = ?, is_roster = 0 WHERE id = ?", (median, creator_id)
+    )
     conn.commit()
     return creator_id
 
@@ -495,3 +526,24 @@ def test_premium_creator_spend_is_the_offer_price(
         [premium_price(15000, "food_delivery", False, CFG), creator_price(200_000, 10)]
     )
     assert draft.est_spend_eur == 17000.0
+
+
+def test_load_paid_posts_carries_is_roster(conn: sqlite3.Connection, org: Organization) -> None:
+    ours = creator(conn, org, "Ours", 1000)
+    theirs = creator(conn, org, "Theirs", 1000)
+    conn.execute("UPDATE creators SET is_roster = 1 WHERE id = ?", (ours,))
+    conn.commit()
+    paid(conn, ours, 3, 100)
+    paid(conn, theirs, 2, 100)
+    by_creator = {p.creator_id: p.is_roster for p in load_paid_posts(conn, org.id)}
+    assert by_creator == {ours: True, theirs: False}
+
+
+def test_why_now_says_one_creator(conn: sqlite3.Connection, org: Organization) -> None:
+    wolt_catalog(conn, org)
+    one = draft()
+    one.creators = one.creators[:1]
+    opps = score_opportunities(conn, org.id, [one], [], TODAY, CFG)
+    text = next(o.why_now for o in opps if o.brand == "Glovo")
+    assert "with 1 creator " in text
+    assert "1 creators" not in text
