@@ -5,11 +5,13 @@ export type Offer = components["schemas"]["Offer"];
 export type OfferCreator = components["schemas"]["OfferCreator"];
 export type Slot = components["schemas"]["Slot"];
 export type InternalAsset = components["schemas"]["InternalAsset"];
+/** The edits saved on the offer (`PATCH /api/offers/{id}`), keyed by creator id. */
+export type SavedEdits = Offer["edits"];
 
 /** Tier 1: creators. Tier 2: the same creators plus Vault slots and owned events. */
 export type Tier = 1 | 2;
 
-/** One editable creator's local edits. Edits are never saved: a reload starts from the offer. */
+/** One editable creator on screen: the run's values, overlaid with the saved edits, then changed. */
 export interface CreatorEdit {
   included: boolean;
   cpmEur: number;
@@ -24,7 +26,10 @@ export type OfferAction =
   | { type: "toggle"; id: number }
   | { type: "setCpm"; id: number; cpmEur: number }
   | { type: "resetCpm"; id: number }
-  | { type: "resetAll" };
+  /** Back to the last save. */
+  | { type: "resetAll" }
+  /** Back to the run's offer, edits dropped (saved only with Save). */
+  | { type: "clearEdits" };
 
 export interface Totals {
   tier: Tier;
@@ -65,12 +70,53 @@ export function splitCreators(offer: Offer): { editable: OfferCreator[]; blocked
   return { editable, blocked };
 }
 
-export function initialState(offer: Offer): OfferState {
+/** The run's values only, as the backend built the offer. */
+export function runState(offer: Offer): OfferState {
   const creators: Record<number, CreatorEdit> = {};
   for (const c of splitCreators(offer).editable) {
     creators[c.creator_id] = { included: c.included, cpmEur: c.cpm_eur };
   }
   return { creators };
+}
+
+/** The offer as last saved: the run's values overlaid with `offer.edits`. */
+export function initialState(offer: Offer): OfferState {
+  const creators: Record<number, CreatorEdit> = {};
+  for (const c of splitCreators(offer).editable) {
+    const saved = offer.edits[String(c.creator_id)];
+    creators[c.creator_id] = {
+      included: saved?.included ?? c.included,
+      cpmEur: saved?.cpm_eur ?? c.cpm_eur,
+    };
+  }
+  return { creators };
+}
+
+const sameEdit = (a: CreatorEdit | undefined, b: CreatorEdit | undefined) =>
+  a?.included === b?.included && a?.cpmEur === b?.cpmEur;
+
+/** How many creators differ from the last save. */
+export function unsavedCount(offer: Offer, state: OfferState): number {
+  const saved = initialState(offer).creators;
+  return Object.keys(state.creators).filter((id) => !sameEdit(state.creators[Number(id)], saved[Number(id)]))
+    .length;
+}
+
+/** The body of a save: only the creators that differ from the run, keyed by creator id. */
+export function editsBody(offer: Offer, state: OfferState): SavedEdits {
+  const body: SavedEdits = {};
+  for (const c of splitCreators(offer).editable) {
+    const edit = state.creators[c.creator_id];
+    if (!edit || (edit.included === c.included && edit.cpmEur === c.cpm_eur)) continue;
+    body[String(c.creator_id)] =
+      edit.cpmEur === c.cpm_eur ? { included: edit.included } : { included: edit.included, cpm_eur: edit.cpmEur };
+  }
+  return body;
+}
+
+/** Whether the screen differs from the run's offer (saved edits included). */
+export function differsFromRun(offer: Offer, state: OfferState): boolean {
+  return Object.keys(editsBody(offer, state)).length > 0;
 }
 
 function original(offer: Offer, id: number): OfferCreator | undefined {
@@ -80,6 +126,7 @@ function original(offer: Offer, id: number): OfferCreator | undefined {
 export function offerReducer(offer: Offer) {
   return (state: OfferState, action: OfferAction): OfferState => {
     if (action.type === "resetAll") return initialState(offer);
+    if (action.type === "clearEdits") return runState(offer);
     const edit = state.creators[action.id];
     const source = original(offer, action.id);
     if (!edit || !source) return state;
@@ -142,9 +189,12 @@ export function totals(offer: Offer, state: OfferState, tier: Tier = 1): Totals 
   };
 }
 
-export function isEdited(offer: Offer, state: OfferState): boolean {
-  return splitCreators(offer).editable.some((c) => {
-    const edit = state.creators[c.creator_id];
-    return edit !== undefined && (edit.included !== c.included || edit.cpmEur !== c.cpm_eur);
-  });
+/**
+ * What adding a Bench creator leaves of the budget: budget − (Tier 1 total + its price), in
+ * cents; negative when it goes over. Null when the brief states no budget.
+ */
+export function benchEffectCents(offer: Offer, state: OfferState, id: number): number | null {
+  const { budgetCents, totalCents } = totals(offer, state, 1);
+  if (budgetCents === null) return null;
+  return budgetCents - (totalCents + priceCents(offer, state, id));
 }
