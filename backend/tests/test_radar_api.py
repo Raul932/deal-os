@@ -300,3 +300,10 @@ def test_future_stars_run_without_key_is_503(
     seed_rising_star(conn, org)
     use_llm.append(NoKey())
     assert client.post("/api/radar/future-stars/run", headers=org_headers).status_code == 503
+
+
+def test_prospects_stub_matches_mock(client: TestClient, org_headers: dict[str, str]) -> None:
+    response = client.get("/api/radar/future-stars/prospects", headers=org_headers)
+    assert response.status_code == 200
+    expected = json.loads((MOCKS_DIR / "star_prospects.json").read_text(encoding="utf-8"))
+    assert response.json() == expected
