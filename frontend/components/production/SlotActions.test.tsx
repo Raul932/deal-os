@@ -1,8 +1,8 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import raw from "../../../contracts/mocks/production_analysis.json";
-import type { ProductionAnalysis, Slot } from "@/lib/production";
+import { productionAnalysis } from "@/lib/test/production-analysis";
+import type { Slot } from "@/lib/production";
 import { PRICE_ERROR } from "@/lib/slot-review";
 
 const patch = vi.fn();
@@ -17,7 +17,7 @@ import { SlotActions } from "./SlotActions";
 
 afterEach(() => vi.clearAllMocks());
 
-const slots = (raw as ProductionAnalysis).slots;
+const slots = productionAnalysis.slots;
 const byStatus = (status: Slot["status"]) => slots.find((s) => s.status === status)!;
 const draft = byStatus("draft");
 const approved = byStatus("approved");
