@@ -446,6 +446,7 @@ async def run_analyze(
     production_id: int,
     *,
     client: ModelClient | None,
+    media_base: str,
     cancelled: threading.Event | None = None,
 ) -> AsyncIterator[ProductionAnalyzeEvent]:
     """The run's events, one running/done pair per step. The final `save_slots` `done` event
@@ -462,7 +463,7 @@ async def run_analyze(
         if event.step == STEPS[-1] and event.status == "done":
             try:
                 with closing(connect()) as conn:
-                    out.result = get_analysis(conn, org_id, production_id)
+                    out.result = get_analysis(conn, org_id, production_id, media_base)
             except Exception as error:  # the slots are saved; reading them back failed
                 detail = str(error) or type(error).__name__
                 yield ProductionAnalyzeEvent(step=event.step, status="error", detail=detail)

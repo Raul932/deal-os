@@ -14,7 +14,7 @@ import httpx2
 from PIL import Image, ImageDraw, ImageFont
 
 from app.config import data_dir, load_env
-from app.models.schemas import PreviewVariant, Scene
+from app.models.schemas import PreviewVariant, Scene, SceneAnalysis
 from app.services.cache import JsonValue, as_dict, as_list, as_str, cached
 from app.services.llm import GEMINI_URL, LlmConfigError, LlmError, load_prompt
 from app.services.orgs import fold
@@ -157,7 +157,9 @@ def _cut(text: str, limit: int) -> str:
     return (head[:space] if space > 0 else flat[:limit]).rstrip(" .,;:")
 
 
-def preview_prompt(scene: Scene, characters: list[str], variant: PreviewVariant) -> str:
+def preview_prompt(
+    scene: Scene | SceneAnalysis, characters: list[str], variant: PreviewVariant
+) -> str:
     """The image prompt for a product placed in `scene`, subtle or hero."""
     names = [c for c in dict.fromkeys(c.strip() for c in characters) if c]
     return load_prompt(

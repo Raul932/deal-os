@@ -64,7 +64,7 @@ def test_save_analysis_inserts_drafts(conn: sqlite3.Connection, org: Organizatio
     pid = production(conn, org)
     save_analysis(conn, pid, SCENES_A, [FOOD, PHONE])
 
-    slots = production_slots(conn, pid)
+    slots = production_slots(conn, pid, "http://testserver/")
     assert [(s.scene_number, s.category, s.status) for s in slots] == [
         (1, "food_delivery", "draft"),
         (2, "telecom", "draft"),
@@ -80,14 +80,14 @@ def test_save_analysis_inserts_drafts(conn: sqlite3.Connection, org: Organizatio
 def test_reanalyze_keeps_reviewed_slots(conn: sqlite3.Connection, org: Organization) -> None:
     pid = production(conn, org)
     save_analysis(conn, pid, SCENES_A, [FOOD, PHONE])
-    a, b = production_slots(conn, pid)
+    a, b = production_slots(conn, pid, "http://testserver/")
     conn.execute("UPDATE placement_slots SET status = 'approved' WHERE id = ?", (a.id,))
     conn.execute("UPDATE placement_slots SET status = 'rejected' WHERE id = ?", (b.id,))
     conn.commit()
 
     save_analysis(conn, pid, SCENES_A, [FOOD, PHONE, DRINK])
 
-    slots = production_slots(conn, pid)
+    slots = production_slots(conn, pid, "http://testserver/")
     assert len(slots) == 3
     kept = [s for s in slots if (s.scene_number, s.category) == (1, "food_delivery")]
     assert [(s.id, s.status) for s in kept] == [(a.id, "approved")]
@@ -105,7 +105,7 @@ def test_save_analysis_leaves_other_productions(
     kept = add_slot(conn, other, "food_delivery", status="draft")
     conn.commit()
     save_analysis(conn, pid, SCENES_A, [FOOD])
-    assert [s.id for s in production_slots(conn, other)] == [kept]
+    assert [s.id for s in production_slots(conn, other, "http://testserver/")] == [kept]
 
 
 def test_load_scenes_empty_before_analyze(conn: sqlite3.Connection, org: Organization) -> None:
@@ -119,7 +119,7 @@ def test_budget_recovery(conn: sqlite3.Connection, org: Organization) -> None:
     internal = add_slot(conn, film, "x", status="approved", value=3000)
     conn.execute("UPDATE placement_slots SET is_internal = 1 WHERE id = ?", (internal,))
     conn.commit()
-    slots = production_slots(conn, film)
+    slots = production_slots(conn, film, "http://testserver/")
 
     recovery = budget_recovery(100000, slots)
     assert recovery.budget_eur == 100000
