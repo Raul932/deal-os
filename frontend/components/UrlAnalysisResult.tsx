@@ -200,7 +200,7 @@ function ContactSheet({ src, detections }: { src: string; detections: VisualDete
                 key={i}
                 role="img"
                 aria-label={`Tile ${i + 1}: ${brands.join(", ")}`}
-                className="relative ring-2 ring-severity-soft ring-inset"
+                className="relative shadow-[inset_0_0_0_2px_var(--severity-soft),inset_0_0_0_4px_rgb(0_0_0/0.65)]"
               >
                 <span
                   aria-hidden

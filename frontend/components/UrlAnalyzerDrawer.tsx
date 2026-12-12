@@ -101,7 +101,7 @@ export function UrlAnalyzerDrawer({
 
   return (
     <Sheet open={open} onOpenChange={(next) => onOpenChange(next)}>
-      <SheetContent side="right" className="w-full gap-0 overflow-y-auto sm:max-w-xl">
+      <SheetContent side="right" className="gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-xl">
         <SheetHeader className="gap-1 p-6 pr-14">
           <SheetTitle className="text-lg font-semibold">Live URL Analyzer</SheetTitle>
           <SheetDescription>Paste a YouTube or TikTok link to see which brands appear in it.</SheetDescription>
