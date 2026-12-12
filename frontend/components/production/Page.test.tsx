@@ -8,15 +8,15 @@ import ProductionRoute from "@/app/(console)/script-to-sponsors/[id]/page";
 import Page from "@/app/(console)/script-to-sponsors/page";
 
 describe("Script-to-Sponsors pages", () => {
-  it("shows the intake under the Mock data banner", () => {
+  it("shows the intake, with no Mock data banner", () => {
     render(<Page />);
     expect(screen.getByRole("heading", { name: "Script-to-Sponsors" })).toBeInTheDocument();
-    expect(screen.getByText("Mock data")).toBeInTheDocument();
+    expect(screen.queryByText("Mock data")).not.toBeInTheDocument();
   });
 
-  it("shows a production's results under the banner with a way back", () => {
+  it("shows a production's results with a way back and no Mock data banner", () => {
     render(<ProductionRoute params={Promise.resolve({ id: "42" })} searchParams={Promise.resolve({})} />);
-    expect(screen.getByText("Mock data")).toBeInTheDocument();
+    expect(screen.queryByText("Mock data")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Script-to-Sponsors" })).toHaveAttribute("href", "/script-to-sponsors");
   });
 });

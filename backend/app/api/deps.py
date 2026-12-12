@@ -1,24 +1,36 @@
 """Request dependencies: the database connection, the organization in `X-Org-Id`, the LLM
-client, the clients a creator's indexing needs and the Google OAuth client."""
+client, the clients a creator's indexing and the Live URL Analyzer need, and the Google OAuth
+client."""
 
 import os
 import sqlite3
 from collections.abc import Generator, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Annotated
 
 import httpx2
 from fastapi import Depends, Header, HTTPException, UploadFile
 
 from app.config import load_env
+from app.graphs.url_analysis import AnalyzeDeps
 from app.models.db import connect
 from app.models.schemas import Organization
+from app.services import images
 from app.services.cache import CacheMissError
 from app.services.google_oauth import OAuthConfig, oauth_config
 from app.services.indexing import IndexDeps
-from app.services.llm import LlmConfigError, LlmError, ModelClient, client_for
+from app.services.ledger import default_audio_deps
+from app.services.llm import (
+    LlmConfigError,
+    LlmError,
+    ModelClient,
+    client_for,
+    vision_client_for,
+)
+from app.services.media import run_analyzer_tool
 from app.services.orgs import YouTubeKeyMissingError, get_org
+from app.services.tiktok_apify import ANALYZER_TIMEOUT_S
 from app.services.youtube import YouTubeClient, YouTubeError
 
 
@@ -53,6 +65,16 @@ def fast_llm() -> ModelClient:
     return client_for("fast")
 
 
+def strong_llm() -> ModelClient:
+    """The strong-tier client (Claude). Never raises: a missing key surfaces when it is used."""
+    return client_for("strong")
+
+
+def image_gen() -> images.ImageClient:
+    """The image client. Never raises: a missing key surfaces when it is used."""
+    return images.image_client()
+
+
 def csv_text(file: UploadFile) -> str:
     """An uploaded CSV as text, a leading BOM dropped. 422 if it is not UTF-8."""
     try:
@@ -71,6 +93,25 @@ def index_deps() -> IndexDeps:
     return IndexDeps(
         youtube=YouTubeClient(key) if key else None,
         tiktok_token=os.environ.get("APIFY_TOKEN") or None,
+    )
+
+
+_analyze_http = httpx2.Client(timeout=ANALYZER_TIMEOUT_S)
+
+
+def analyze_deps() -> AnalyzeDeps:
+    """The Live URL Analyzer's clients from `.env`: YouTube (None without `YOUTUBE_API_KEY`),
+    the Apify token, captions (no Whisper), the fast-tier model for Layer 2 and the vision
+    model for Layer 3."""
+    load_env()
+    key = os.environ.get("YOUTUBE_API_KEY") or None
+    return AnalyzeDeps(
+        youtube=YouTubeClient(key) if key else None,
+        tiktok_token=os.environ.get("APIFY_TOKEN") or None,
+        audio=replace(default_audio_deps(), client=client_for("fast")),
+        vision=vision_client_for("fast"),
+        run=run_analyzer_tool,
+        http=_analyze_http,
     )
 
 

@@ -3,11 +3,12 @@
 from collections.abc import AsyncIterator
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.sse import EventSourceResponse
 from pydantic import TypeAdapter, ValidationError
 
-from app.api.deps import CurrentOrg, Db, fast_llm
+from app.api import creators as creators_api
+from app.api.deps import CurrentOrg, Db, fast_llm, strong_llm
 from app.graphs import production as production_graph
 from app.models.schemas import (
     CastMemberInput,
@@ -66,10 +67,12 @@ def create_production(
 
 
 @router.get("/productions/{production_id}", response_model=ProductionAnalysis)
-def get_production(production_id: int, org: CurrentOrg, conn: Db) -> ProductionAnalysis:
+def get_production(
+    production_id: int, org: CurrentOrg, conn: Db, request: Request
+) -> ProductionAnalysis:
     """The production with its saved scenes, slots and budget recovery. Before the first
     analysis `scenes` and `slots` are empty. 404 for another organization's production."""
-    analysis = slots.get_analysis(conn, org.id, production_id)
+    analysis = slots.get_analysis(conn, org.id, production_id, str(request.base_url))
     if analysis is None:
         raise HTTPException(404, f"Unknown production: {production_id}")
     return analysis
@@ -99,10 +102,20 @@ async def analyze_production(
     org: CurrentOrg,
     production_id: Annotated[int, Depends(org_production)],
     llm: Annotated[ModelClient, Depends(fast_llm)],
+    strong: Annotated[ModelClient, Depends(strong_llm)],
+    request: Request,
 ) -> AsyncIterator[ProductionAnalyzeEvent]:
-    """SSE: one event per step (split_scenes, detect_opportunities, price_slots, save_slots);
-    an `error` event ends the stream. The last `done` event carries the production ID in
+    """SSE: one event per step (split_scenes, detect_opportunities, price_slots,
+    cast_conflict_check, sponsor_match, generate_rewrites, place_internal, save_slots); an
+    `error` event ends the stream. The last `done` event carries the production ID in
     `result_id` and the full analysis in `result`. 404 before the stream for an unknown or
     another organization's production."""
-    async for event in production_graph.run_analyze(org.id, production_id, client=llm):
+    async for event in production_graph.run_analyze(
+        org.id,
+        production_id,
+        client=llm,
+        strong=strong,
+        today=creators_api.today(),
+        media_base=str(request.base_url),
+    ):
         yield event

@@ -72,15 +72,15 @@
     "result_id": null
   },
   {
-    "step": "internal_slots",
+    "step": "place_internal",
     "status": "running",
-    "detail": "Running internal slots",
+    "detail": "Running place internal",
     "result_id": null
   },
   {
-    "step": "internal_slots",
+    "step": "place_internal",
     "status": "done",
-    "detail": "Finished internal slots",
+    "detail": "Finished place internal",
     "result_id": null
   },
   {

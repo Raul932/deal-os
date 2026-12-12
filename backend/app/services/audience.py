@@ -227,9 +227,6 @@ def index_audience(
 # --- Audience fit and the under-18 limit in the match score ------------------------------
 
 UNDER18_HARD_CONFIDENCE = SAFETY_HARD_CONFIDENCE  # as safety_risk: below it, a Soft Warning
-AUDIENCE_FIT_WEIGHT = 0.40
-MOMENTUM_WEIGHT = 0.25
-UNKNOWN_FIT = 0.5  # no audience data: neither rewarded nor punished
 DEFAULT_UNDER18_MAX_SHARE = 0.10
 ADULT_ONLY_PREFIX = "18+ only"
 

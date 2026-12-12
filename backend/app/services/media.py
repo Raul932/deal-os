@@ -1,10 +1,15 @@
 """Evidence images under `data/media`. A TikTok cover URL is signed and expires within a day,
 so the cover is downloaded once, while the URL is fresh, and served from disk after that."""
 
+import json
 import os
 import re
+import subprocess
+import sys
 import tempfile
+from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import cast
 
 import httpx2
 
@@ -13,13 +18,40 @@ from app.services.cache import demo_mode
 
 COVER_TIMEOUT_S = 30.0
 USER_AGENT = "Mozilla/5.0 (compatible; deal-os/0.1)"
+TOOL_TIMEOUT_S = 300
+YT_DLP_TIMEOUT_S = 60  # the Live URL Analyzer's limits: its whole run has a time limit
+FFMPEG_TIMEOUT_S = 15
+MAX_VIDEO_BYTES = 200_000_000
+MAX_VIDEO_SECONDS = 600
+
+Runner = Callable[[Sequence[str]], subprocess.CompletedProcess[bytes]]
+"""Runs an external tool (yt-dlp, ffmpeg, ffprobe). Injected so tests never spawn one."""
+
+
+class MediaToolError(RuntimeError):
+    """An external media tool is missing, failed or gave output we can't use."""
+
+
+def run_tool(args: Sequence[str]) -> subprocess.CompletedProcess[bytes]:
+    return subprocess.run(list(args), capture_output=True, check=False, timeout=TOOL_TIMEOUT_S)
+
+
+def run_analyzer_tool(args: Sequence[str]) -> subprocess.CompletedProcess[bytes]:
+    """`run_tool` with the shorter timeouts of the Live URL Analyzer (yt-dlp, then ffmpeg and
+    ffprobe), so the calls fit inside the run's limit."""
+    limit = YT_DLP_TIMEOUT_S if "yt_dlp" in args else FFMPEG_TIMEOUT_S
+    return subprocess.run(list(args), capture_output=True, check=False, timeout=limit)
+
+
+def post_key(platform: str, external_id: str) -> str:
+    """The post's stable key, safe as a file name, e.g. `tiktok-123`. Media files are named
+    after it, not the row ID, which changes when the DB is rebuilt."""
+    return re.sub(r"[^A-Za-z0-9_-]", "_", f"{platform}-{external_id}")
 
 
 def frame_rel_path(platform: str, external_id: str) -> str:
-    """The path under `data/`, as stored in `brand_exposures.evidence_frame_path`. It is named
-    after the post's stable key, not its row ID, which changes when the DB is rebuilt."""
-    key = re.sub(r"[^A-Za-z0-9_-]", "_", f"{platform}-{external_id}")
-    return f"media/frames/{key}.jpg"
+    """The path under `data/`, as stored in `brand_exposures.evidence_frame_path`."""
+    return f"media/frames/{post_key(platform, external_id)}.jpg"
 
 
 def _write_atomic(path: Path, data: bytes) -> None:
@@ -65,3 +97,101 @@ def download_cover(
     except (httpx2.HTTPError, httpx2.InvalidURL, OSError):
         return None
     return rel
+
+
+def video_rel_path(external_id: str) -> str:
+    return f"media/tiktok/{post_key('tiktok', external_id)}.mp4"
+
+
+def _rejected_marker(path: Path) -> Path:
+    return path.with_suffix(".rejected")
+
+
+def video_rejection(external_id: str) -> str | None:
+    """Why the post's video was refused as too large or too long, or `None`."""
+    marker = _rejected_marker(data_dir() / video_rel_path(external_id))
+    try:
+        return marker.read_text(encoding="utf-8").strip() or None
+    except OSError:
+        return None
+
+
+def _yt_dlp(*args: str) -> list[str]:
+    return [
+        sys.executable,
+        "-m",
+        "yt_dlp",
+        "--use-extractors",
+        "TikTok",
+        "--no-playlist",
+        "--quiet",
+        "--no-warnings",
+        *args,
+    ]
+
+
+def _too_big(run: Runner, url: str) -> str | None:
+    """From yt-dlp's metadata alone, no download: the reason the video is over the size or
+    duration limit, or `None` when it is within them or the metadata is unavailable (the
+    download's own limits then still apply)."""
+    result = run(_yt_dlp("--skip-download", "--dump-single-json", "--", url))
+    if result.returncode != 0:
+        return None
+    try:
+        info = json.loads(result.stdout.decode("utf-8", "replace"))
+    except ValueError:
+        return None
+    if not isinstance(info, dict):
+        return None
+    meta = cast(dict[str, object], info)
+    duration = meta.get("duration")
+    if isinstance(duration, (int, float)) and duration > MAX_VIDEO_SECONDS:
+        return f"video too long: {duration:.0f}s, limit {MAX_VIDEO_SECONDS}s"
+    size = meta.get("filesize") or meta.get("filesize_approx")
+    if isinstance(size, (int, float)) and size > MAX_VIDEO_BYTES:
+        return (
+            f"video too large: {size / 1_000_000:.0f} MB, limit {MAX_VIDEO_BYTES // 1_000_000} MB"
+        )
+    return None
+
+
+def download_video(external_id: str, url: str, run: Runner = run_tool) -> Path | None:
+    """The TikTok MP4 on disk, fetched once with yt-dlp, or `None` (slideshow, deleted post,
+    too large or too long, demo mode, network). The file is its own cache, and so is a
+    too-large outcome (see `video_rejection`). Size and duration are checked from the metadata
+    before the download. Never raises."""
+    path = data_dir() / video_rel_path(external_id)
+    if path.is_file():
+        return path
+    if demo_mode() or video_rejection(external_id) is not None:
+        return None
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_name(f"{path.stem}.part.mp4")
+    args = _yt_dlp(
+        "--no-progress",
+        "--max-filesize",
+        str(MAX_VIDEO_BYTES),
+        "--match-filter",
+        f"duration <= {MAX_VIDEO_SECONDS}",
+        "-f",
+        "b[ext=mp4]/b",
+        "-o",
+        str(part),
+        "--",
+        url,
+    )
+    try:
+        reason = _too_big(run, url)
+        if reason is not None:
+            _rejected_marker(path).write_text(reason, encoding="utf-8")
+            return None
+        result = run(args)
+        if result.returncode != 0 or not part.is_file() or part.stat().st_size == 0:
+            return None
+        os.replace(part, path)
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    finally:
+        part.unlink(missing_ok=True)
+        part.with_name(f"{part.name}.part").unlink(missing_ok=True)
+    return path

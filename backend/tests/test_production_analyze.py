@@ -17,13 +17,16 @@ from app.models.schemas import (
     Organization,
     ProductionAnalysis,
     ProductionAnalyzeEvent,
+    SceneRewrite,
 )
 from app.services.cache import JsonValue
 from app.services.llm import LlmError, ModelClient
 from app.services.orgs import add_creator, create_org
 from app.services.productions import create_production
 from app.services.slots import production_slots
+from tests.production_fixtures import TODAY, add_paid_exposure, seed_food_and_drinks
 from tests.test_production_graph import FOOD, SCRIPT_A, BatchFake
+from tests.test_rewrites import FakeClaude
 from tests.test_sse import read_events
 
 UNSAFE = {5: "Drunk driving"}
@@ -145,12 +148,17 @@ def test_analyze_other_org_404(
     r = client.post(f"/api/productions/{pid}/analyze", headers={"X-Org-Id": str(other.id)})
     assert r.status_code == 404
     assert r.headers["content-type"].startswith("application/json")
-    assert production_slots(conn, pid) == []
+    assert production_slots(conn, pid, "http://testserver/") == []
 
 
 def collect(org_id: int, pid: int, cancelled: threading.Event) -> list[ProductionAnalyzeEvent]:
     async def run() -> list[ProductionAnalyzeEvent]:
-        return [e async for e in run_analyze(org_id, pid, client=fake(), cancelled=cancelled)]
+        return [
+            e
+            async for e in run_analyze(
+                org_id, pid, client=fake(), media_base="http://testserver/", cancelled=cancelled
+            )
+        ]
 
     return asyncio.run(run())
 
@@ -164,7 +172,7 @@ def test_analyze_cancelled_saves_nothing(conn: sqlite3.Connection, org: Organiza
 
     assert (events[-1].step, events[-1].status) == ("save_slots", "error")
     assert all(e.result is None and e.result_id is None for e in events)
-    assert production_slots(conn, pid) == []
+    assert production_slots(conn, pid, "http://testserver/") == []
     row = conn.execute("SELECT scenes_json FROM productions WHERE id = ?", (pid,)).fetchone()
     assert row["scenes_json"] is None
 
@@ -183,7 +191,7 @@ def test_analyze_step_error_streams_error(
     last = events[-1]
     assert (last["step"], last["status"]) == ("detect_opportunities", "error")
     assert last["detail"]
-    assert production_slots(conn, pid) == []
+    assert production_slots(conn, pid, "http://testserver/") == []
 
 
 def test_analyze_read_back_failure_streams_error(
@@ -206,6 +214,65 @@ def test_analyze_read_back_failure_streams_error(
     assert (last["step"], last["status"]) == ("save_slots", "error")
     assert last["detail"] == "No item with that key"
     assert last.get("result") is None
+
+
+def test_analyze_returns_conflicts_sponsors_rewrites(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    org_headers: dict[str, str],
+    use_llm: list[ModelClient],
+    use_strong_llm: list[ModelClient],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#26: a cast member's paid Wolt post blocks Wolt's rivals on the food-delivery slot,
+    Wolt is proposed first as the affinity brand, and the slot gets a Before / After rewrite."""
+    monkeypatch.setattr("app.api.creators.today", lambda: TODAY)
+    seed_food_and_drinks(conn, org.id)
+    pid = script_a(conn, org)
+    [tudor] = [r["id"] for r in conn.execute("SELECT id FROM creators WHERE name = 'Tudor Pavel'")]
+    wolt = add_paid_exposure(
+        conn,
+        tudor,
+        "Wolt",
+        "food_delivery",
+        "2026-12-09T18:00:00",
+        post_url="https://www.tiktok.com/@tudor/video/wolt",
+    )
+    answer = SceneRewrite(
+        original_lines=["TUDOR", "Am comandat mic dejun din aplicație."],
+        subtle_lines=["TUDOR", "Am comandat mic dejun."],
+        hero_lines=["TUDOR", "Am comandat mic dejun din Wolt."],
+    )
+    claude = FakeClaude({"Wolt": answer})
+    use_strong_llm.append(claude)
+
+    events = analyze(client, org.id, pid, use_llm, fake())
+
+    steps = [e["step"] for e in events if e["status"] == "done"]
+    assert steps == list(STEPS)
+    assert {"cast_conflict_check", "sponsor_match", "generate_rewrites"} <= set(steps)
+    details = {e["step"]: e["detail"] for e in events if e["status"] == "done"}
+    assert details["cast_conflict_check"] == (
+        "1 conflict: Glovo, Bolt Food, Uber Eats blocked in food_delivery"
+    )
+    assert details["generate_rewrites"] == "1 rewrite, 0 rejected"
+    result = ProductionAnalyzeEvent.model_validate(events[-1]).result
+    assert result is not None
+    [slot] = result.slots
+    assert {b.brand for b in slot.blocked_brands} == {"Glovo", "Bolt Food", "Uber Eats"}
+    for blocked in slot.blocked_brands:
+        assert blocked.exposure is not None and blocked.exposure.id == wolt
+        assert blocked.exposure.post_url == "https://www.tiktok.com/@tudor/video/wolt"
+    assert slot.suggested_brands[0].brand == "Wolt" and slot.suggested_brands[0].is_affinity
+    assert slot.rewrite == answer
+    assert len(claude.calls) == 1
+
+    r = client.get(f"/api/productions/{pid}", headers=org_headers)
+    [read] = ProductionAnalysis.model_validate(r.json()).slots
+    assert read.blocked_brands == slot.blocked_brands
+    assert read.suggested_brands == slot.suggested_brands
+    assert read.rewrite == answer
 
 
 def test_analyze_passes_its_own_timeout(
@@ -237,7 +304,10 @@ def test_analyze_failed_batch_ends_in_error_and_keeps_drafts(
     pid = script_a(conn, org)
     events = analyze(client, org.id, pid, use_llm, fake())
     assert events[-1]["status"] == "done"
-    before = {(s.scene_number, s.category): s.id for s in production_slots(conn, pid)}
+    before = {
+        (s.scene_number, s.category): s.id
+        for s in production_slots(conn, pid, "http://testserver/")
+    }
     assert before
 
     class FoodBatchFails(BatchFake):
@@ -257,4 +327,45 @@ def test_analyze_failed_batch_ends_in_error_and_keeps_drafts(
     last = events[-1]
     assert (last["step"], last["status"]) == ("save_slots", "error")
     assert "scenes 1, 2, 3, 4" in last["detail"]
-    assert {(s.scene_number, s.category): s.id for s in production_slots(conn, pid)} == before
+    assert {
+        (s.scene_number, s.category): s.id
+        for s in production_slots(conn, pid, "http://testserver/")
+    } == before
+
+
+def test_reanalysis_updates_conflicts_and_rewrite_in_place(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    use_llm: list[ModelClient],
+    use_strong_llm: list[ModelClient],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#26 on #25's in-place update: a draft slot that comes back keeps its ID and gets the new
+    blocked brands, sponsors and rewrite."""
+    monkeypatch.setattr("app.api.creators.today", lambda: TODAY)
+    seed_food_and_drinks(conn, org.id)
+    pid = script_a(conn, org)
+    use_strong_llm.append(FakeClaude({}, failing={"Bolt Food", "Glovo", "Wolt", "Uber Eats"}))
+    analyze(client, org.id, pid, use_llm, fake())
+    [first] = production_slots(conn, pid, "http://testserver/")
+    assert first.blocked_brands == [] and first.rewrite is None
+    assert (
+        first.suggested_brands[0].brand == "Bolt Food" and not first.suggested_brands[0].is_affinity
+    )
+
+    [tudor] = [r["id"] for r in conn.execute("SELECT id FROM creators WHERE name = 'Tudor Pavel'")]
+    add_paid_exposure(conn, tudor, "Wolt", "food_delivery", "2026-12-09T18:00:00")
+    answer = SceneRewrite(
+        original_lines=["TUDOR", "Am comandat mic dejun din aplicație."],
+        subtle_lines=["TUDOR", "Am comandat mic dejun."],
+        hero_lines=["TUDOR", "Am comandat mic dejun din Wolt."],
+    )
+    use_strong_llm.append(FakeClaude({"Wolt": answer}))
+    analyze(client, org.id, pid, use_llm, fake())
+
+    [second] = production_slots(conn, pid, "http://testserver/")
+    assert second.id == first.id
+    assert {b.brand for b in second.blocked_brands} == {"Glovo", "Bolt Food", "Uber Eats"}
+    assert second.suggested_brands[0].brand == "Wolt"
+    assert second.rewrite == answer

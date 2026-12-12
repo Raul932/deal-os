@@ -15,7 +15,8 @@ export interface paths {
         put?: never;
         /**
          * Analyze Url
-         * @description SSE: there is no GET for the result, so the last event carries it in `result`.
+         * @description SSE: one event per step. There is no GET for the result, so the `save_analysis` `done`
+         *     event carries it in `result` (and its id in `result_id`). An `error` event ends the run.
          */
         post: operations["analyze_url"];
         delete?: never;
@@ -286,7 +287,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create Pitch */
+        /**
+         * Create Pitch
+         * @description A pitch for exactly one of `offer_id` or `campaign_id`. A campaign is pitched to
+         *     `brand`, or else to its best-scoring opportunity. 404 for another org's offer or campaign;
+         *     503 without an LLM key, 502 when the model's draft fails twice.
+         */
         post: operations["create_pitch"];
         delete?: never;
         options?: never;
@@ -349,8 +355,9 @@ export interface paths {
         put?: never;
         /**
          * Analyze Production
-         * @description SSE: one event per step (split_scenes, detect_opportunities, price_slots, save_slots);
-         *     an `error` event ends the stream. The last `done` event carries the production ID in
+         * @description SSE: one event per step (split_scenes, detect_opportunities, price_slots,
+         *     cast_conflict_check, sponsor_match, generate_rewrites, place_internal, save_slots); an
+         *     `error` event ends the stream. The last `done` event carries the production ID in
          *     `result_id` and the full analysis in `result`. 404 before the stream for an unknown or
          *     another organization's production.
          */
@@ -424,10 +431,56 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Cooldowns */
+        /**
+         * List Cooldowns
+         * @description Roster creators whose last paid exposure plus the brand's cooldown ends in the next
+         *     30 days (today included), soonest first.
+         */
         get: operations["list_cooldowns"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/radar/future-stars": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Future Stars
+         * @description The org's last Future Stars run; empty lists and `ran_at: null` before the first.
+         */
+        get: operations["get_future_stars"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/radar/future-stars/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Future Stars
+         * @description Ranks the org's outside creators by momentum, rates each for brand safety with evidence
+         *     and replaces the stored run. A `no` creator is never in `recommended`. 503 without an LLM
+         *     key or on a demo-mode cache miss, 502 on another LLM error.
+         */
+        post: operations["run_future_stars"];
         delete?: never;
         options?: never;
         head?: never;
@@ -524,7 +577,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Preview Slot */
+        /**
+         * Preview Slot
+         * @description A "Concept preview" image of the brand's product in the slot's scene, subtle or hero,
+         *     made with the brand's packshot as the reference. The same slot, brand and variant is
+         *     served from the slot the second time. Errors: 404 for another organization's slot, 409
+         *     for an internal, unsafe or rejected slot, 422 for a brand with no packshot, 502 when the
+         *     image model fails, 503 for a missing key or a demo-mode cache miss.
+         */
         post: operations["preview_slot"];
         delete?: never;
         options?: never;
@@ -648,6 +708,32 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AdReason
+         * @description One brand-safety reason, with its evidence: a post URL and a quote or ledger row.
+         */
+        AdReason: {
+            /** Brand */
+            brand?: string | null;
+            /** Exposure Id */
+            exposure_id?: number | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "safety_risk" | "restricted_paid" | "content_flag" | "not_checked" | "paid_brand";
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "no" | "caution" | "favour";
+            /** Post Url */
+            post_url?: string | null;
+            /** Quote */
+            quote?: string | null;
+            /** Text */
+            text: string;
+        };
         /**
          * AnalyzeUrlEvent
          * @description A `RunEvent`; the final event of `/api/analyze-url` also carries the result.
@@ -1047,6 +1133,53 @@ export interface components {
              */
             severity: "hard_block" | "soft_warning" | "clean" | "prior_partner";
         };
+        /** FutureStar */
+        FutureStar: {
+            creator: components["schemas"]["CreatorSummary"];
+            /**
+             * In Favour
+             * @default []
+             */
+            in_favour: components["schemas"]["AdReason"][];
+            /** Model Checked */
+            model_checked: boolean;
+            momentum: components["schemas"]["Momentum"];
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "youtube" | "tiktok" | "instagram";
+            /**
+             * Rating
+             * @enum {string}
+             */
+            rating: "yes" | "caution" | "no";
+            /**
+             * Reasons
+             * @default []
+             */
+            reasons: components["schemas"]["AdReason"][];
+        };
+        /** FutureStars */
+        FutureStars: {
+            /**
+             * Not Enough Data
+             * @default []
+             */
+            not_enough_data: components["schemas"]["NotEnoughData"][];
+            /**
+             * Not Recommended
+             * @default []
+             */
+            not_recommended: components["schemas"]["FutureStar"][];
+            /** Ran At */
+            ran_at?: string | null;
+            /**
+             * Recommended
+             * @default []
+             */
+            recommended: components["schemas"]["FutureStar"][];
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1116,6 +1249,43 @@ export interface components {
             quote?: string | null;
             /** Timestamp Sec */
             timestamp_sec?: number | null;
+        };
+        /**
+         * Momentum
+         * @description Deterministic: medians of the newest posts against the five before them.
+         */
+        Momentum: {
+            /** Comments To Views */
+            comments_to_views?: number | null;
+            /** Growth Pct */
+            growth_pct: number;
+            /** Newest Median Views */
+            newest_median_views: number;
+            /** Posts Per Week */
+            posts_per_week?: number | null;
+            /** Previous Median Views */
+            previous_median_views: number;
+            /** Score */
+            score: number;
+            /**
+             * Unknown
+             * @default []
+             */
+            unknown: ("cadence" | "engagement")[];
+        };
+        /** NotEnoughData */
+        NotEnoughData: {
+            creator: components["schemas"]["CreatorSummary"];
+            /** Needed */
+            needed: number;
+            /** Posts Count */
+            posts_count: number;
+            /**
+             * Reason
+             * @default too_few_posts
+             * @enum {string}
+             */
+            reason: "too_few_posts" | "no_baseline_views";
         };
         /** Offer */
         Offer: {
@@ -1661,6 +1831,20 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /**
+         * TextDetection
+         * @description A Layer 1 hit in the post's title, description or tags.
+         */
+        TextDetection: {
+            /** Brand */
+            brand: string;
+            /** Category */
+            category: string;
+            /** Confidence */
+            confidence: number;
+            /** Matched Text */
+            matched_text: string;
+        };
         /** TranscriptChunk */
         TranscriptChunk: {
             /** Start Sec */
@@ -1683,6 +1867,11 @@ export interface components {
              * @enum {string}
              */
             platform: "youtube" | "tiktok" | "instagram";
+            /**
+             * Text Detections
+             * @default []
+             */
+            text_detections: components["schemas"]["TextDetection"][];
             /** Title */
             title?: string | null;
             /** Transcript */
@@ -2539,6 +2728,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Cooldown"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_future_stars: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FutureStars"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_future_stars: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FutureStars"];
                 };
             };
             /** @description Validation Error */
