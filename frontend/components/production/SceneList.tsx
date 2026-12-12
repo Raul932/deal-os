@@ -29,7 +29,7 @@ export function SceneList({ scenes, slots }: { scenes: SceneAnalysis[]; slots: S
                 aria-hidden
                 className="size-4 shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none"
               />
-              <span className="font-semibold">{`Scene ${scene.scene_number}`}</span>
+              <h3 className="font-semibold">{`Scene ${scene.scene_number}`}</h3>
               <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
                 {scene.heading}
               </span>

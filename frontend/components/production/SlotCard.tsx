@@ -33,7 +33,7 @@ export function SlotCard({ slot }: { slot: Slot }) {
     <article className="flex flex-col gap-4 rounded-xl border border-border bg-card p-5">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="font-semibold capitalize">{categoryLabel(slot.category)}</h3>
+          <h4 className="font-semibold capitalize">{categoryLabel(slot.category)}</h4>
           <p className="text-sm text-muted-foreground">{facts.join(" · ")}</p>
         </div>
         <p className="text-lg font-semibold tabular-nums">

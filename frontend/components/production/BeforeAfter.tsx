@@ -9,7 +9,7 @@ export function BeforeAfter({ rewrite }: { rewrite: SceneRewrite }) {
   ];
   return (
     <section aria-label="Before / After" className="flex flex-col gap-3">
-      <h4 className="text-sm font-semibold">Before / After</h4>
+      <h5 className="text-sm font-semibold">Before / After</h5>
       <div className="grid gap-3 md:grid-cols-3">
         {columns.map((col) => (
           <div key={col.title} className="flex flex-col gap-2 rounded-lg border border-border p-3">

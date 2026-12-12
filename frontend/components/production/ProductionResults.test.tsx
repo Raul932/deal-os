@@ -55,6 +55,13 @@ describe("ProductionResults", () => {
     ).toBeInTheDocument();
   });
 
+  it("puts every scene in the heading outline, slots one level below", async () => {
+    await renderResults();
+    const scenes = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+    expect(scenes).toEqual(fixture.scenes.map((s) => `Scene ${s.scene_number}`));
+    expect(screen.getAllByRole("heading", { level: 4 }).length).toBe(8);
+  });
+
   it("flags the unsafe scene and shows no slot in it", async () => {
     await renderResults();
     const scene = sceneSection(5);

@@ -7,6 +7,8 @@ import { formatEurWhole } from "@/lib/production";
 import { formatDateRange, type CampaignGroup } from "@/lib/radar";
 import { OpportunityCard } from "./OpportunityCard";
 
+const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
 const PLATFORM_LABEL: Record<string, string> = {
   youtube: "YouTube",
   tiktok: "TikTok",
@@ -20,7 +22,7 @@ export function CampaignCard({ group: { campaign: c, opportunities } }: { group:
       <header className="flex flex-col gap-1">
         <h2 className="text-lg font-semibold">{c.brand}</h2>
         <p className="text-sm text-muted-foreground">
-          {`${c.category.replaceAll("_", " ")} · ${formatDateRange(c.first_seen, c.last_seen)}`}
+          {`${capitalize(c.category.replaceAll("_", " "))} · ${formatDateRange(c.first_seen, c.last_seen)}`}
         </p>
       </header>
 
