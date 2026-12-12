@@ -20,6 +20,8 @@ export interface DeliverablesEditorProps {
   /** The creator price in euros: one post in the main format. Each line is a share of it. */
   priceEur: number;
   onQuantity(format: DeliverableFormat, quantity: number): void;
+  /** A Won deal (#131): the package shows and cannot change. */
+  disabled?: boolean;
 }
 
 const STEP =
@@ -32,7 +34,13 @@ const STEP =
  * only: the card reprices through `pricing.ts`, Save sends the quantities. Nothing for a creator
  * with no formats (an offer saved before deliverables).
  */
-export function DeliverablesEditor({ creator, quantities, priceEur, onQuantity }: DeliverablesEditorProps) {
+export function DeliverablesEditor({
+  creator,
+  quantities,
+  priceEur,
+  onQuantity,
+  disabled = false,
+}: DeliverablesEditorProps) {
   const addId = useId();
   const formats = creator.formats ?? [];
   if (formats.length === 0) return null;
@@ -58,7 +66,7 @@ export function DeliverablesEditor({ creator, quantities, priceEur, onQuantity }
               <button
                 type="button"
                 aria-label={`One less ${label}`}
-                disabled={count <= 1}
+                disabled={disabled || count <= 1}
                 onClick={() => onQuantity(line.format, line.quantity - 1)}
                 className={STEP}
               >
@@ -70,7 +78,7 @@ export function DeliverablesEditor({ creator, quantities, priceEur, onQuantity }
               <button
                 type="button"
                 aria-label={`One more ${label}`}
-                disabled={line.quantity >= MAX_QUANTITY}
+                disabled={disabled || line.quantity >= MAX_QUANTITY}
                 onClick={() => onQuantity(line.format, line.quantity + 1)}
                 className={STEP}
               >
@@ -86,7 +94,7 @@ export function DeliverablesEditor({ creator, quantities, priceEur, onQuantity }
           );
         })}
       </ul>
-      {missing.length > 0 && (
+      {missing.length > 0 && !disabled && (
         <div className="flex flex-col gap-1">
           <label htmlFor={addId} className="sr-only">
             Add a deliverable
