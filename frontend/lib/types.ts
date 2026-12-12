@@ -15,7 +15,8 @@ export interface paths {
         put?: never;
         /**
          * Analyze Url
-         * @description SSE: there is no GET for the result, so the last event carries it in `result`.
+         * @description SSE: one event per step. There is no GET for the result, so the `save_analysis` `done`
+         *     event carries it in `result` (and its id in `result_id`). An `error` event ends the run.
          */
         post: operations["analyze_url"];
         delete?: never;

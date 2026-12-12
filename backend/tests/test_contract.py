@@ -149,6 +149,15 @@ REAL_CASES: list[Case] = [
     Case("POST", "/api/radar/scan", "/api/radar/scan", 200, None),
     Case("GET", "/api/radar/campaigns", "/api/radar/campaigns", 200, None),
     Case("GET", "/api/radar/opportunities", "/api/radar/opportunities", 200, None),
+    # SSE: the Live URL Analyzer's run is tested in test_analyze_url_api.py.
+    Case(
+        "POST",
+        "/api/analyze-url",
+        "/api/analyze-url",
+        200,
+        None,
+        json={"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"},
+    ),
 ]
 
 

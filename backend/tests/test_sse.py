@@ -10,7 +10,7 @@ from langgraph.graph import END, START, StateGraph  # pyright: ignore[reportMiss
 
 from app.config import MOCKS_DIR
 from app.graphs.events import Update, step, stream_events
-from app.models.schemas import Organization, RunEvent, UrlAnalysis
+from app.models.schemas import Organization, RunEvent
 
 PARSED_BRIEF = json.loads((MOCKS_DIR / "parsed_brief.json").read_text(encoding="utf-8"))
 
@@ -26,12 +26,6 @@ SSE_CASES: list[tuple[str, str, str, dict[str, Any]]] = [
         "/api/radar/opportunities/{opportunity_id}/build",
         "events_radar_build",
         {},
-    ),
-    (
-        "/api/analyze-url",
-        "/api/analyze-url",
-        "events_analyze_url",
-        {"json": {"url": "https://example.com/mock/video/1"}},
     ),
 ]
 
@@ -67,19 +61,6 @@ def test_stream_has_step_status_detail_and_ends_with_the_id(
     assert all({"step", "status", "detail"} <= set(e) for e in events)
     assert events[-1]["result_id"] == 1 and events[-1]["status"] == "done"
     assert all(e["result_id"] is None for e in events[:-1])
-
-
-def test_analyze_url_stream_ends_with_the_analysis(
-    client: TestClient, org_headers: dict[str, str]
-) -> None:
-    with client.stream(
-        "POST",
-        "/api/analyze-url",
-        headers=org_headers,
-        json={"url": "https://example.com/mock/video/1"},
-    ) as r:
-        events = read_events(r)
-    UrlAnalysis.model_validate(events[-1]["result"])
 
 
 @pytest.mark.parametrize(("path", "template", "fixture", "kwargs"), SSE_CASES)
