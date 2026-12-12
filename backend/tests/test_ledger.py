@@ -739,3 +739,18 @@ def test_tiktok_story_tagging_the_creators_own_tiktok_is_not_a_brand(
     upsert_content_items(conn, creator.id, [story])
     detect_creator(conn, org.id, creator.id, http=transport()[0])
     assert _rows(conn) == []
+
+
+@pytest.mark.usefixtures("tools_on_path")
+def test_visual_layer_skips_stories_that_expire(
+    conn: sqlite3.Connection, org: Organization
+) -> None:  # review S2
+    seed_sponsors(conn, org.id)
+    story = tiktok_post("tt-story", caption="vlog").model_copy(update={"is_story": True})
+    cid = make_creator_with_posts(conn, org.id, [story, tiktok_post("t1", caption="vlog")])
+    tools = FakeTools()
+    report = detect_visual_creator(
+        conn, org.id, cid, client=FakeVision({"t1": COKE_TILE_4}), run=tools
+    )
+    assert (report.scanned, report.failed) == (1, [])
+    assert not any("tt-story" in str(call) for call in tools.calls)

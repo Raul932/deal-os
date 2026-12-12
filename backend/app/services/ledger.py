@@ -668,7 +668,7 @@ def detect_visual_creator(
     report = VisualReport(creator=creator["name"])
     posts = conn.execute(
         "SELECT * FROM content_items WHERE creator_id = ? AND platform = 'tiktok'"
-        " AND posted_at IS NOT NULL ORDER BY posted_at DESC, id",
+        " AND posted_at IS NOT NULL AND is_story = 0 ORDER BY posted_at DESC, id",
         (creator_id,),
     ).fetchall()
     for post in posts:
