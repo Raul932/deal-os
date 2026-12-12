@@ -2,14 +2,22 @@
 for brand safety. The model only returns flags with quotes; code checks every quote and
 computes every number."""
 
+import json
+import re
 import sqlite3
 import statistics
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from datetime import date, timedelta
+from typing import Literal, cast
+
+from pydantic import BaseModel
 
 from app.config import FutureStarsConfig
 from app.models.schemas import AdReason, Momentum, Platform
 from app.services.creators import EXPOSURE_SELECT, exposure_from_row, local_day
+from app.services.detection import post_text
+from app.services.llm import LlmValidationError, ModelClient, call_llm
 from app.services.severity import SAFETY_HARD_CONFIDENCE, SAFETY_WINDOW_DAYS, age_days
 
 PLATFORM_ORDER: tuple[Platform, ...] = ("youtube", "tiktok", "instagram")
@@ -129,3 +137,128 @@ def ledger_reasons(
                 brand=e.brand,
             )
     return against, list(favour.values())
+
+
+# --- Brand-safety model check ---------------------------------------------------------
+
+FlagKind = Literal[
+    "explicit_language",
+    "sexual_content",
+    "hate",
+    "drugs",
+    "violence",
+    "gambling",
+    "alcohol",
+    "other",
+]
+
+KIND_LABEL: dict[FlagKind, str] = {
+    "explicit_language": "Explicit language",
+    "sexual_content": "Sexual content",
+    "hate": "Hate speech",
+    "drugs": "Drugs",
+    "violence": "Violence",
+    "gambling": "Gambling",
+    "alcohol": "Alcohol",
+    "other": "Brand-safety concern",
+}
+
+
+class ContentFlag(BaseModel):
+    """LLM schema: one brand-safety problem, quoted from one post."""
+
+    post_url: str
+    quote: str
+    kind: FlagKind
+    severity: Literal["severe", "mild"]
+
+
+class AdFriendlinessCheck(BaseModel):
+    """LLM schema: no numbers, no free text beyond the quotes."""
+
+    flags: list[ContentFlag]
+
+
+@dataclass(frozen=True)
+class PostText:
+    url: str
+    text: str
+
+
+def check_source(
+    conn: sqlite3.Connection, creator_id: int, cfg: FutureStarsConfig
+) -> list[PostText]:
+    """The newest `check_posts` posts on any platform with their title, caption, hashtags and
+    transcript summary; posts with no text are skipped."""
+    rows = conn.execute(
+        "SELECT url, title, caption, hashtags_json, transcript_summary FROM content_items"
+        " WHERE creator_id = ? ORDER BY posted_at IS NULL, posted_at DESC, id DESC LIMIT ?",
+        (creator_id, cfg.check_posts),
+    ).fetchall()
+    posts: list[PostText] = []
+    for r in rows:
+        hashtags = cast(list[str], json.loads(r["hashtags_json"] or "[]"))
+        parts = [post_text(r["title"], r["caption"], hashtags), r["transcript_summary"]]
+        text = "\n".join(p for p in parts if p and p.strip())
+        if text:
+            posts.append(PostText(r["url"], text))
+    return posts
+
+
+def render_source(posts: Sequence[PostText]) -> str:
+    return "\n\n".join(f"[{p.url}]\n{p.text}" for p in posts)
+
+
+def fold(text: str) -> str:
+    """Case folded, whitespace collapsed: a quote matches whatever its case or line breaks."""
+    return re.sub(r"\s+", " ", text).strip().casefold()
+
+
+def quote_check(posts: Sequence[PostText]) -> Callable[[AdFriendlinessCheck], None]:
+    """Rejects a flag whose post was not shown or whose quote is not in that post's text."""
+    texts = {p.url: fold(p.text) for p in posts}
+
+    def check(answer: AdFriendlinessCheck) -> None:
+        for flag in answer.flags:
+            if flag.post_url not in texts:
+                raise ValueError(f"post_url {flag.post_url!r} is not one of the posts shown")
+            quote = fold(flag.quote)
+            if not quote:
+                raise ValueError("a flag has an empty quote")
+            if quote not in texts[flag.post_url]:
+                raise ValueError(
+                    f"quote {flag.quote!r} is not in the text of {flag.post_url}: copy it verbatim"
+                )
+
+    return check
+
+
+def check_creator(
+    conn: sqlite3.Connection, creator_id: int, cfg: FutureStarsConfig, client: ModelClient
+) -> list[AdReason] | None:
+    """The model's brand-safety flags as reasons, each with its post URL and verified quote.
+    `[]` without asking when no post has text; `None` when the answer failed validation twice
+    (the creator stays unchecked). Cached per post text, so a rerun makes no call."""
+    posts = check_source(conn, creator_id, cfg)
+    if not posts:
+        return []
+    try:
+        answer = call_llm(
+            "ad_friendliness",
+            render_source(posts),
+            AdFriendlinessCheck,
+            client=client,
+            check=quote_check(posts),
+        )
+    except LlmValidationError:
+        return None
+    return [
+        AdReason(
+            kind="content_flag",
+            level="no" if flag.severity == "severe" else "caution",
+            text=f"{KIND_LABEL[flag.kind]} in a post",
+            post_url=flag.post_url,
+            quote=flag.quote,
+        )
+        for flag in answer.flags
+    ]

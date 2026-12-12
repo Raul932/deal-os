@@ -1,13 +1,21 @@
 """Future Stars (#96): momentum, ledger reasons, the brand-safety check and the stored run."""
 
+import json
 import sqlite3
 from datetime import date, datetime, timedelta
 
 from app.config import load_pricing
 from app.models.schemas import CreatorCreate, Organization, Platform
-from app.services.future_stars import compute_momentum, ledger_reasons, momentum_views
+from app.services.future_stars import (
+    AdFriendlinessCheck,
+    check_creator,
+    compute_momentum,
+    ledger_reasons,
+    momentum_views,
+)
 from app.services.orgs import add_creator, create_org
 from tests.test_inbound import add_exposure
+from tests.test_llm import FakeClient
 
 CFG = load_pricing().future_stars
 TODAY = date(2026, 12, 12)
@@ -153,3 +161,97 @@ def test_ledger_reasons_are_org_scoped(conn: sqlite3.Connection, org: Organizati
     add_exposure(conn, c, "Superbet", "betting", "paid_ad", days_ago(3))
     other = create_org(conn, "Other Org")
     assert ledger_reasons(conn, other.id, c, TODAY, CFG) == ([], [])
+
+
+# --- Brand-safety model check ---------------------------------------------------------
+
+
+def flags(*items: tuple[str, str, str, str]) -> str:
+    """A model answer: (post_url, quote, kind, severity) per flag."""
+    return json.dumps(
+        {"flags": [{"post_url": u, "quote": q, "kind": k, "severity": s} for u, q, k, s in items]}
+    )
+
+
+def captioned(conn: sqlite3.Connection, org: Organization) -> tuple[int, str, str]:
+    """A creator with a clean post and a post about a party; returns (id, clean, party)."""
+    c = outside(conn, org, "Ana")
+    clean = add_item(conn, c, "tiktok", TODAY - timedelta(days=9), 100, "Reteta de clatite")
+    party = add_item(
+        conn, c, "tiktok", TODAY - timedelta(days=8), 100, "Am adus  Prafuri\nde la petrecere"
+    )
+    return c, clean, party
+
+
+def test_flag_with_quote_becomes_reason(conn: sqlite3.Connection, org: Organization) -> None:
+    c, _, party = captioned(conn, org)
+    client = FakeClient([flags((party, "Prafuri", "drugs", "severe"))])
+    [reason] = check_creator(conn, c, CFG, client) or []
+    assert (reason.kind, reason.level) == ("content_flag", "no")
+    assert (reason.post_url, reason.quote) == (party, "Prafuri")
+    assert reason.text == "Drugs in a post"
+
+
+def test_mild_flag_is_caution(conn: sqlite3.Connection, org: Organization) -> None:
+    c, _, party = captioned(conn, org)
+    client = FakeClient([flags((party, "petrecere", "alcohol", "mild"))])
+    [reason] = check_creator(conn, c, CFG, client) or []
+    assert reason.level == "caution"
+
+
+def test_quote_matches_ignoring_case_and_whitespace(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    c, _, party = captioned(conn, org)
+    client = FakeClient([flags((party, "am adus prafuri de la", "drugs", "severe"))])
+    assert len(check_creator(conn, c, CFG, client) or []) == 1
+    assert len(client.calls) == 1
+
+
+def test_quote_not_in_text_is_rejected_and_retried(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    c, _, party = captioned(conn, org)
+    bad = flags((party, "cocaina", "drugs", "severe"))
+    good = flags((party, "Prafuri", "drugs", "severe"))
+    client = FakeClient([bad, good])
+    [reason] = check_creator(conn, c, CFG, client) or []
+    assert len(client.calls) == 2 and reason.quote == "Prafuri"
+
+
+def test_quote_from_another_post_is_rejected(conn: sqlite3.Connection, org: Organization) -> None:
+    c, clean, _ = captioned(conn, org)
+    wrong_post = flags((clean, "Prafuri", "drugs", "severe"))
+    client = FakeClient([wrong_post, wrong_post])
+    assert check_creator(conn, c, CFG, client) is None
+
+
+def test_url_not_shown_is_rejected(conn: sqlite3.Connection, org: Organization) -> None:
+    c, _, _ = captioned(conn, org)
+    unknown = flags(("https://www.tiktok.com/post/none", "Prafuri", "drugs", "severe"))
+    assert check_creator(conn, c, CFG, FakeClient([unknown, unknown])) is None
+
+
+def test_clean_creator_has_no_reasons(conn: sqlite3.Connection, org: Organization) -> None:
+    c, _, _ = captioned(conn, org)
+    assert check_creator(conn, c, CFG, FakeClient([flags()])) == []
+
+
+def test_creator_without_text_makes_no_call(conn: sqlite3.Connection, org: Organization) -> None:
+    c = outside(conn, org, "Ana")
+    add_item(conn, c, "tiktok", TODAY - timedelta(days=9), 100)
+    client = FakeClient([])
+    assert check_creator(conn, c, CFG, client) == [] and client.calls == []
+
+
+def test_second_check_is_a_cache_hit(conn: sqlite3.Connection, org: Organization) -> None:
+    c, _, party = captioned(conn, org)
+    client = FakeClient([flags((party, "Prafuri", "drugs", "severe"))])
+    first = check_creator(conn, c, CFG, client)
+    assert check_creator(conn, c, CFG, client) == first
+    assert len(client.calls) == 1
+
+
+def test_no_numeric_fields_in_llm_schema() -> None:
+    schema = json.dumps(AdFriendlinessCheck.model_json_schema())
+    assert '"integer"' not in schema and '"number"' not in schema
