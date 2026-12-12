@@ -1,0 +1,235 @@
+"use client";
+
+import { BookOpen, CircleAlert, Loader2, Search } from "lucide-react";
+import { useId, useState } from "react";
+
+import { Button } from "@/components/ui/button";
+import { api, unwrap } from "@/lib/api";
+import {
+  AGE_BANDS,
+  briefErrorMessage,
+  countryCode,
+  formFromParse,
+  withBrand,
+  withCompetitors,
+  type AgeBand,
+  type BriefForm,
+  type ParsedBrief,
+  type Sponsor,
+} from "@/lib/brief-form";
+import { cn } from "@/lib/utils";
+import { ChipInput } from "./ChipInput";
+
+/** Deal Room intake: paste a brief, parse it into an editable form. */
+export function BriefIntake() {
+  const [text, setText] = useState("");
+  const [parsing, setParsing] = useState(false);
+  const [parseError, setParseError] = useState<string | null>(null);
+  const [form, setForm] = useState<BriefForm | null>(null);
+  const [catalog, setCatalog] = useState<Sponsor[] | null>(null);
+  const briefId = useId();
+
+  async function parse() {
+    setParsing(true);
+    setParseError(null);
+    const body = new FormData();
+    body.set("text", text);
+    const [parsed, sponsors] = await Promise.allSettled([
+      unwrap(
+        api.POST("/api/briefs/parse", {
+          // The endpoint is multipart; openapi-fetch passes FormData through untouched.
+          body: { text },
+          bodySerializer: () => body,
+        }),
+      ),
+      unwrap(api.GET("/api/sponsors")),
+    ]);
+    setParsing(false);
+    if (parsed.status === "rejected") {
+      setParseError(briefErrorMessage(parsed.reason));
+      return;
+    }
+    const nextCatalog = sponsors.status === "fulfilled" ? sponsors.value : null;
+    setCatalog(nextCatalog);
+    setForm(formFromParse(parsed.value, nextCatalog));
+  }
+
+  const editBrief = (patch: Partial<ParsedBrief>) =>
+    setForm((current) => (current ? { ...current, brief: { ...current.brief, ...patch } } : current));
+
+  return (
+    <div className="flex max-w-3xl flex-col gap-8">
+      <section className="flex flex-col gap-3">
+        <label htmlFor={briefId} className="text-sm font-medium">
+          Brief
+        </label>
+        <textarea
+          id={briefId}
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          disabled={parsing}
+          rows={8}
+          placeholder="Paste the brand's brief: brand, budget, audience, exclusions…"
+          className="min-h-40 w-full resize-y rounded-xl border border-input bg-transparent px-4 py-3 text-sm leading-relaxed placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50"
+        />
+        <div className="flex items-center gap-3">
+          <Button
+            variant={form ? "outline" : "default"}
+            className="min-h-11 gap-2 px-5"
+            disabled={!text.trim() || parsing}
+            onClick={parse}
+          >
+            {parsing ? <Loader2 aria-hidden className="animate-spin motion-reduce:animate-none" /> : <Search aria-hidden />}
+            Parse
+          </Button>
+          {parsing ? <span className="text-sm text-muted-foreground">Reading the brief…</span> : null}
+        </div>
+        {parseError ? <ErrorNote message={parseError} /> : null}
+      </section>
+
+      {form ? (
+        <BriefFields
+          form={form}
+          onBrand={(brand) => setForm((current) => (current ? withBrand(current, brand, catalog) : current))}
+          onBrief={editBrief}
+          onCompetitors={(values) => setForm((current) => (current ? withCompetitors(current, values) : current))}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+export function ErrorNote({ message }: { message: string }) {
+  return (
+    <p role="alert" className="flex items-start gap-2 rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
+      <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+      {message}
+    </p>
+  );
+}
+
+const SOURCE_NOTE: Record<BriefForm["competitorSource"], (form: BriefForm) => string> = {
+  catalog: (form) => `From your catalog (${form.catalogBrand ?? ""})`,
+  "not-in-catalog": (form) => `${form.brief.brand?.trim() || "This brand"} is not in your catalog: add competitors`,
+  "catalog-unavailable": () => "Catalog unavailable: the run will use the catalog",
+};
+
+interface BriefFieldsProps {
+  form: BriefForm;
+  disabled?: boolean;
+  onBrand: (brand: string) => void;
+  onBrief: (patch: Partial<ParsedBrief>) => void;
+  onCompetitors: (values: string[]) => void;
+}
+
+function BriefFields({ form, disabled = false, onBrand, onBrief, onCompetitors }: BriefFieldsProps) {
+  const brandId = useId();
+  const budgetId = useId();
+  const { brief } = form;
+
+  const toggleBand = (band: AgeBand) => {
+    const on = brief.target_age_bands.includes(band);
+    const bands = on ? brief.target_age_bands.filter((b) => b !== band) : [...brief.target_age_bands, band];
+    onBrief({ target_age_bands: AGE_BANDS.filter((b) => bands.includes(b)) });
+  };
+
+  return (
+    <section aria-label="Parsed brief" className="flex flex-col gap-6 rounded-2xl border border-border bg-card/60 p-6">
+      <div className="grid gap-6 sm:grid-cols-2">
+        <div className="flex flex-col gap-2">
+          <label htmlFor={brandId} className="text-sm font-medium">
+            Brand
+          </label>
+          <input
+            id={brandId}
+            type="text"
+            value={brief.brand ?? ""}
+            disabled={disabled}
+            onChange={(event) => onBrand(event.target.value)}
+            className={INPUT}
+          />
+        </div>
+        <div className="flex flex-col gap-2">
+          <label htmlFor={budgetId} className="text-sm font-medium">
+            Budget (€)
+          </label>
+          <input
+            id={budgetId}
+            type="number"
+            min={0}
+            step="any"
+            inputMode="decimal"
+            value={brief.budget_eur ?? ""}
+            placeholder="Not stated"
+            disabled={disabled}
+            onChange={(event) => {
+              const value = event.target.valueAsNumber;
+              onBrief({ budget_eur: Number.isFinite(value) ? value : null });
+            }}
+            className={INPUT}
+          />
+        </div>
+      </div>
+
+      <fieldset disabled={disabled} className="flex flex-col gap-2">
+        <legend className="mb-2 text-sm font-medium">Age bands</legend>
+        <div className="flex flex-wrap gap-2">
+          {AGE_BANDS.map((band) => {
+            const on = brief.target_age_bands.includes(band);
+            return (
+              <button
+                key={band}
+                type="button"
+                aria-pressed={on}
+                onClick={() => toggleBand(band)}
+                className={cn(
+                  "min-h-11 min-w-16 rounded-full border px-4 text-sm font-medium tabular-nums transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50",
+                  on
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground",
+                )}
+              >
+                {band}
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
+
+      <ChipInput
+        label="Countries"
+        values={brief.target_countries}
+        onChange={(values) => onBrief({ target_countries: values })}
+        normalize={countryCode}
+        invalidHint="Use a two-letter country code, like RO"
+        placeholder="Add a country code, like RO"
+        disabled={disabled}
+      />
+
+      <ChipInput
+        label="Exclusions"
+        values={brief.exclusions}
+        onChange={(values) => onBrief({ exclusions: values })}
+        placeholder="Add an exclusion"
+        disabled={disabled}
+      />
+
+      <div className="flex flex-col gap-2">
+        <ChipInput
+          label="Competitors"
+          values={form.competitors}
+          onChange={onCompetitors}
+          placeholder="Add a competitor"
+          disabled={disabled}
+        />
+        <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+          <BookOpen aria-hidden className="size-3.5" />
+          {SOURCE_NOTE[form.competitorSource](form)}
+        </p>
+      </div>
+    </section>
+  );
+}
+
+const INPUT =
+  "h-11 w-full rounded-lg border border-input bg-transparent px-3 text-sm placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50";
