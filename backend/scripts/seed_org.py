@@ -5,6 +5,7 @@ Run from backend/:  uv run python -m scripts.seed_org
 """
 
 import sqlite3
+from datetime import date
 from pathlib import Path
 
 from app.config import SEED_DIR
@@ -14,10 +15,12 @@ from app.services.orgs import (
     add_entity,
     create_org,
     get_org_by_slug,
+    import_creator_rows,
     import_creators_csv,
     import_sponsors_csv,
     slugify,
 )
+from app.services.watchlist import record_manual_reasons
 
 DEMO_ORG_NAME = "Global Records Group"
 DEMO_ENTITIES: tuple[tuple[str, EntityKind], ...] = (
@@ -39,14 +42,17 @@ def seed_demo_org(
     org = get_org_by_slug(conn, slugify(DEMO_ORG_NAME)) or create_org(conn, DEMO_ORG_NAME)
     for name, kind in DEMO_ENTITIES:
         add_entity(conn, org.id, EntityCreate(name=name, kind=kind))
+    creators = import_creators_csv(conn, org.id, _read(seed_dir / "creators.csv"))
     watchlist_path = seed_dir / "watchlist.csv"
+    watchlist: ImportCounts | None = None
+    if watchlist_path.is_file():
+        watchlist, touched = import_creator_rows(
+            conn, org.id, _read(watchlist_path), force_watchlist=True
+        )
+        record_manual_reasons(conn, org.id, touched, date.today())
     return {
-        "creators": import_creators_csv(conn, org.id, _read(seed_dir / "creators.csv")),
-        "watchlist": (
-            import_creators_csv(conn, org.id, _read(watchlist_path), force_watchlist=True)
-            if watchlist_path.is_file()
-            else None
-        ),
+        "creators": creators,
+        "watchlist": watchlist,
         "sponsors": import_sponsors_csv(conn, org.id, _read(seed_dir / "brands.csv")),
     }
 

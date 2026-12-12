@@ -2,6 +2,7 @@ import { cn } from "cn";
 import { formatViews } from "@/lib/creators";
 import type { CreatorEdit, OfferCreator } from "@/lib/offer-state";
 import { formatEur } from "@/lib/pricing";
+import { AudienceChips } from "./AudienceChips";
 import { CreatorAvatar } from "./CreatorAvatar";
 import { PriceSlider } from "./PriceSlider";
 import { SeverityBadge, SeverityPill } from "./SeverityBadge";
@@ -59,6 +60,8 @@ export function OfferCreatorCard(props: OfferCreatorCardProps) {
         median views, last 10
       </p>
 
+      <AudienceChips audience={creator.audience} />
+
       <Findings creator={creator} />
 
       {blocked ? (
@@ -106,7 +109,9 @@ function Findings({ creator }: { creator: OfferCreator }) {
   return (
     <ul className="flex flex-col gap-3">
       {creator.findings.map((f, i) => (
-        <li key={f.exposure?.id ?? `finding-${i}`} className="flex flex-col items-start gap-1.5">
+        // One post can carry several findings (a rival campaign and a cooldown), so the index
+        // keeps the keys unique; the list is never reordered.
+        <li key={`${f.exposure?.id ?? "none"}-${i}`} className="flex flex-col items-start gap-1.5">
           {f.exposure ? (
             <SeverityBadge exposure={f.exposure} severity={f.severity} />
           ) : (

@@ -9,6 +9,7 @@ import pytest
 from app.graphs.production import PricedOpportunity
 from app.models.db import connect
 from app.models.schemas import Organization, SceneAnalysis, SceneOpportunity, Slot, SlotUpdate
+from app.services.internal_assets import AssetEntry, InternalSlotDraft
 from app.services.productions import create_production
 from app.services.scenes import split_by_headings
 from app.services.slots import (
@@ -80,7 +81,7 @@ def test_save_analysis_inserts_drafts(conn: sqlite3.Connection, org: Organizatio
     pid = production(conn, org)
     save_analysis(conn, pid, SCENES_A, [FOOD, PHONE])
 
-    slots = production_slots(conn, pid)
+    slots = production_slots(conn, pid, "http://testserver/")
     assert [(s.scene_number, s.category, s.status) for s in slots] == [
         (1, "food_delivery", "draft"),
         (2, "telecom", "draft"),
@@ -98,14 +99,14 @@ def test_reanalyze_keeps_reviewed_and_rejected_slots(
 ) -> None:
     pid = production(conn, org)
     save_analysis(conn, pid, SCENES_A, [FOOD, PHONE])
-    a, b = production_slots(conn, pid)
+    a, b = production_slots(conn, pid, "http://testserver/")
     conn.execute("UPDATE placement_slots SET status = 'approved' WHERE id = ?", (a.id,))
     conn.execute("UPDATE placement_slots SET status = 'rejected' WHERE id = ?", (b.id,))
     conn.commit()
 
     save_analysis(conn, pid, SCENES_A, [FOOD, PHONE, DRINK])
 
-    slots = production_slots(conn, pid)
+    slots = production_slots(conn, pid, "http://testserver/")
     assert len(slots) == 3
     kept = [s for s in slots if (s.scene_number, s.category) == (1, "food_delivery")]
     assert [(s.id, s.status) for s in kept] == [(a.id, "approved")]
@@ -119,14 +120,14 @@ def test_reanalyze_keeps_manual_price_and_updates_the_rest(
 ) -> None:
     pid = production(conn, org)
     save_analysis(conn, pid, SCENES_A, [FOOD, PHONE])
-    food, phone = production_slots(conn, pid)
-    update_slot(conn, org.id, food.id, SlotUpdate(value_eur=5000))
+    food, phone = production_slots(conn, pid, "http://testserver/")
+    update_slot(conn, org.id, food.id, SlotUpdate(value_eur=5000), "http://testserver/")
 
     save_analysis(
         conn, pid, SCENES_A, [priced(1, "food_delivery", 99.0), priced(2, "telecom", 77.0)]
     )
 
-    after = {s.category: s for s in production_slots(conn, pid)}
+    after = {s.category: s for s in production_slots(conn, pid, "http://testserver/")}
     assert (after["food_delivery"].id, after["food_delivery"].value_eur) == (food.id, 5000.0)
     assert (after["telecom"].id, after["telecom"].value_eur) == (phone.id, 77.0)
 
@@ -137,19 +138,21 @@ def test_reanalyze_drops_draft_whose_spot_is_gone(
     pid = production(conn, org)
     save_analysis(conn, pid, SCENES_A, [FOOD, PHONE])
     save_analysis(conn, pid, SCENES_A, [FOOD])
-    assert [s.category for s in production_slots(conn, pid)] == ["food_delivery"]
+    assert [s.category for s in production_slots(conn, pid, "http://testserver/")] == [
+        "food_delivery"
+    ]
 
 
 def test_reanalyze_never_reissues_a_slot_id(conn: sqlite3.Connection, org: Organization) -> None:
     """I4: the top draft is deleted and a new spot appears: the new slot gets a new ID."""
     pid = production(conn, org)
     save_analysis(conn, pid, SCENES_A, [FOOD, PHONE])
-    _, phone = production_slots(conn, pid)
+    _, phone = production_slots(conn, pid, "http://testserver/")
 
     save_analysis(conn, pid, SCENES_A, [FOOD])  # phone (the highest ID) is deleted
     save_analysis(conn, pid, SCENES_A, [FOOD, DRINK])
 
-    ids = {s.category: s.id for s in production_slots(conn, pid)}
+    ids = {s.category: s.id for s in production_slots(conn, pid, "http://testserver/")}
     assert ids["soft_drinks"] > phone.id
 
 
@@ -159,9 +162,9 @@ def test_reanalyze_unsafe_scene_blocks_an_approved_slot(
     """I1: scene 2 turns unsafe: its approved slot is flagged and can't be published."""
     pid = production(conn, org)
     save_analysis(conn, pid, SCENES_A, [FOOD, PHONE])
-    food, phone = production_slots(conn, pid)
-    update_slot(conn, org.id, phone.id, SlotUpdate(status="approved"))
-    update_slot(conn, org.id, food.id, SlotUpdate(status="approved"))
+    food, phone = production_slots(conn, pid, "http://testserver/")
+    update_slot(conn, org.id, phone.id, SlotUpdate(status="approved"), "http://testserver/")
+    update_slot(conn, org.id, food.id, SlotUpdate(status="approved"), "http://testserver/")
     scenes = [
         s.model_copy(update={"safety_flag": True, "safety_reason": "Alcohol"})
         if s.scene_number == 2
@@ -171,12 +174,12 @@ def test_reanalyze_unsafe_scene_blocks_an_approved_slot(
 
     save_analysis(conn, pid, scenes, [FOOD])
 
-    after = {s.category: s for s in production_slots(conn, pid)}
+    after = {s.category: s for s in production_slots(conn, pid, "http://testserver/")}
     assert (after["telecom"].safety_flag, after["telecom"].safety_reason) == (True, "Alcohol")
     assert after["telecom"].status == "draft"
     assert publish_production(conn, org.id, pid) == [food.id]
     with pytest.raises(SlotConflict):
-        update_slot(conn, org.id, phone.id, SlotUpdate(status="approved"))
+        update_slot(conn, org.id, phone.id, SlotUpdate(status="approved"), "http://testserver/")
 
 
 def test_reanalyze_unsafe_scene_flags_a_published_slot(
@@ -184,8 +187,8 @@ def test_reanalyze_unsafe_scene_flags_a_published_slot(
 ) -> None:
     pid = production(conn, org)
     save_analysis(conn, pid, SCENES_A, [PHONE])
-    (phone,) = production_slots(conn, pid)
-    update_slot(conn, org.id, phone.id, SlotUpdate(status="approved"))
+    (phone,) = production_slots(conn, pid, "http://testserver/")
+    update_slot(conn, org.id, phone.id, SlotUpdate(status="approved"), "http://testserver/")
     publish_production(conn, org.id, pid)
     scenes = [
         s.model_copy(update={"safety_flag": True}) if s.scene_number == 2 else s for s in SCENES_A
@@ -193,7 +196,7 @@ def test_reanalyze_unsafe_scene_flags_a_published_slot(
 
     save_analysis(conn, pid, scenes, [])
 
-    (after,) = production_slots(conn, pid)
+    (after,) = production_slots(conn, pid, "http://testserver/")
     assert (after.status, after.safety_flag) == ("published", True)  # Tier 2 skips flagged slots
 
 
@@ -210,7 +213,7 @@ def test_reanalyze_failed_scenes_keep_their_drafts_and_verdict(
 
     save_analysis(conn, pid, scenes, [priced(1, "food_delivery", 1.0)], failed_scenes=(2,))
 
-    after = {s.category: s for s in production_slots(conn, pid)}
+    after = {s.category: s for s in production_slots(conn, pid, "http://testserver/")}
     assert after["telecom"].value_eur == 9000.0 and not after["telecom"].safety_flag
     assert after["food_delivery"].value_eur == 1.0
     assert load_scenes(conn, pid)[1] == SCENES_A[1]  # the earlier verdict, not the fail-closed one
@@ -234,7 +237,7 @@ def test_save_analysis_leaves_other_productions(
     kept = add_slot(conn, other, "food_delivery", status="draft")
     conn.commit()
     save_analysis(conn, pid, SCENES_A, [FOOD])
-    assert [s.id for s in production_slots(conn, other)] == [kept]
+    assert [s.id for s in production_slots(conn, other, "http://testserver/")] == [kept]
 
 
 def test_load_scenes_empty_before_analyze(conn: sqlite3.Connection, org: Organization) -> None:
@@ -248,7 +251,7 @@ def test_budget_recovery(conn: sqlite3.Connection, org: Organization) -> None:
     internal = add_slot(conn, film, "x", status="approved", value=3000)
     conn.execute("UPDATE placement_slots SET is_internal = 1 WHERE id = ?", (internal,))
     conn.commit()
-    slots = production_slots(conn, film)
+    slots = production_slots(conn, film, "http://testserver/")
 
     recovery = budget_recovery(100000, slots)
     assert recovery.budget_eur == 100000
@@ -264,9 +267,9 @@ def test_publish_runs_after_a_concurrent_review_commits(
     """I2: a publish waits for the writer in flight and then sees its change."""
     pid = production(conn, org)
     save_analysis(conn, pid, SCENES_A, [FOOD, PHONE])
-    food, phone = production_slots(conn, pid)
+    food, phone = production_slots(conn, pid, "http://testserver/")
     for slot in (food, phone):
-        update_slot(conn, org.id, slot.id, SlotUpdate(status="approved"))
+        update_slot(conn, org.id, slot.id, SlotUpdate(status="approved"), "http://testserver/")
 
     other = connect()
     results: list[list[int] | None] = []
@@ -291,10 +294,10 @@ def test_update_slot_rejects_price_that_rounds_to_zero(
 ) -> None:
     pid = production(conn, org)
     save_analysis(conn, pid, SCENES_A, [FOOD])
-    (food,) = production_slots(conn, pid)
+    (food,) = production_slots(conn, pid, "http://testserver/")
     with pytest.raises(SlotInvalid):
-        update_slot(conn, org.id, food.id, SlotUpdate(value_eur=0.004))
-    assert production_slots(conn, pid)[0].value_eur == 12000.0
+        update_slot(conn, org.id, food.id, SlotUpdate(value_eur=0.004), "http://testserver/")
+    assert production_slots(conn, pid, "http://testserver/")[0].value_eur == 12000.0
 
 
 def test_update_slot_conflicts_when_nothing_was_saved(
@@ -303,18 +306,18 @@ def test_update_slot_conflicts_when_nothing_was_saved(
     """S1: the slot is published between the read and the guarded UPDATE."""
     pid = production(conn, org)
     save_analysis(conn, pid, SCENES_A, [FOOD])
-    (food,) = production_slots(conn, pid)
+    (food,) = production_slots(conn, pid, "http://testserver/")
     real = get_slot
 
-    def stale(c: sqlite3.Connection, org_id: int, slot_id: int) -> Slot | None:
-        slot = real(c, org_id, slot_id)
+    def stale(c: sqlite3.Connection, org_id: int, slot_id: int, media_base: str) -> Slot | None:
+        slot = real(c, org_id, slot_id, media_base)
         c.execute("UPDATE placement_slots SET status = 'published' WHERE id = ?", (slot_id,))
         c.commit()
         return slot
 
     monkeypatch.setattr("app.services.slots.get_slot", stale)
     with pytest.raises(SlotConflict):
-        update_slot(conn, org.id, food.id, SlotUpdate(status="rejected"))
+        update_slot(conn, org.id, food.id, SlotUpdate(status="rejected"), "http://testserver/")
 
 
 def test_production_slots_skips_a_malformed_row(
@@ -327,6 +330,43 @@ def test_production_slots_skips_a_malformed_row(
         "UPDATE placement_slots SET suggested_brands_json = 'not json' WHERE category = 'telecom'"
     )
     conn.commit()
-    assert [s.category for s in production_slots(conn, pid)] == ["food_delivery"]
-    assert get_analysis(conn, org.id, pid) is not None
-    assert [s.category for s in list_vault(conn, org.id, status="draft")] == ["food_delivery"]
+    assert [s.category for s in production_slots(conn, pid, "http://testserver/")] == [
+        "food_delivery"
+    ]
+    assert get_analysis(conn, org.id, pid, "http://testserver/") is not None
+    assert [
+        s.category
+        for s in list_vault(conn, org.id, status="draft", media_base="http://testserver/")
+    ] == ["food_delivery"]
+
+
+def test_failed_placement_deletes_internal_draft_in_unsafe_scene(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    pid = production(conn, org)
+    safe = [s.model_copy(update={"safety_flag": False, "safety_reason": None}) for s in SCENES_A]
+    asset = AssetEntry(
+        id="a", kind="owned_event", name="Fest", description="d", base_price_eur=1000
+    )
+    drafts = [
+        InternalSlotDraft(3, safe[2].heading, asset, "Fits.", 500.0),
+        InternalSlotDraft(
+            6, safe[5].heading, asset.model_copy(update={"kind": "music_sync"}), "Fits.", 500.0
+        ),
+    ]
+    save_analysis(conn, pid, safe, [priced(1, "food_delivery", 100)], (), drafts)
+    assert sorted(s.scene_number for s in production_slots(conn, pid, "") if s.is_internal) == [
+        3,
+        6,
+    ]
+    unsafe = [
+        s.model_copy(update={"safety_flag": True, "safety_reason": "Alcohol"})
+        if s.scene_number == 3
+        else s
+        for s in safe
+    ]
+    save_analysis(conn, pid, unsafe, [priced(1, "food_delivery", 100)], (), None)
+    kept = [s.scene_number for s in production_slots(conn, pid, "") if s.is_internal]
+    assert kept == [
+        6
+    ]  # the placement call failed: the safe scene's draft stays, the unsafe one goes

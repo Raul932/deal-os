@@ -3,10 +3,12 @@
 
 import json
 import sqlite3
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta, tzinfo
 
 from pydantic import ValidationError
 
+from app.config import load_categories
 from app.models.schemas import (
     Audience,
     AudienceSource,
@@ -14,9 +16,33 @@ from app.models.schemas import (
     CreatorMetrics,
     CreatorProfile,
     CreatorSummary,
+    CreatorUpdate,
     Exposure,
     Handles,
+    WatchReason,
 )
+
+
+@dataclass(frozen=True)
+class PremiumTerms:
+    """A premium creator's pricing terms: their base fee and the categories they refuse."""
+
+    base_fee_eur: float
+    refused_categories: tuple[str, ...]
+
+
+def _refused(row: sqlite3.Row) -> list[str]:
+    return [str(c) for c in json.loads(row["refused_categories_json"] or "[]")]
+
+
+def premium_terms(row: sqlite3.Row) -> PremiumTerms | None:
+    """The creator's premium terms, or None unless they are premium with a base fee above 0
+    (a premium flag without a fee prices by CPM, never at €0)."""
+    fee = row["base_fee_eur"]
+    if not row["is_premium"] or fee is None or fee <= 0:
+        return None
+    return PremiumTerms(float(fee), tuple(_refused(row)))
+
 
 DEFAULT_COOLDOWN_DAYS = 60
 RECENT_POSTS = 10
@@ -32,21 +58,29 @@ def local_day(value: str, tz: tzinfo | None = None) -> date:
 
 
 def active_cooldowns(
-    conn: sqlite3.Connection, org_id: int, creator_id: int | None, today: date
+    conn: sqlite3.Connection,
+    org_id: int,
+    creator_id: int | None,
+    today: date,
+    *,
+    roster_only: bool = False,
 ) -> list[Cooldown]:
     """Per creator and brand, from its latest `paid_ad`: the brand's catalog cooldown (60 days
-    if the brand is not in the catalog) from the post date. Active while `days_left >= 0`."""
+    if the brand is not in the catalog) from the post date. Active while `days_left >= 0`.
+    `roster_only` leaves out creators who are not on the roster."""
     sql = (
         "SELECT b.id, b.creator_id, c.name AS creator_name, b.brand, b.category, b.posted_at,"
         " s.cooldown_days"
         " FROM brand_exposures b JOIN creators c ON c.id = b.creator_id"
         " LEFT JOIN sponsor_catalog s ON s.org_id = c.org_id AND s.brand = b.brand"
-        " WHERE c.org_id = ? AND b.exposure_type = 'paid_ad'"
+        " WHERE c.org_id = ? AND b.exposure_type = 'paid_ad' AND b.in_catalog = 1"
     )
     params: list[int] = [org_id]
     if creator_id is not None:
         sql += " AND b.creator_id = ?"
         params.append(creator_id)
+    if roster_only:
+        sql += " AND c.is_roster = 1"
     rows = conn.execute(sql + " ORDER BY b.posted_at DESC, b.id DESC", params).fetchall()
     seen: set[tuple[int, str]] = set()
     cooldowns: list[Cooldown] = []
@@ -73,6 +107,18 @@ def active_cooldowns(
                 )
             )
     return sorted(cooldowns, key=lambda c: (c.ends_at, c.creator_id, c.brand))
+
+
+def expiring_cooldowns(
+    conn: sqlite3.Connection, org_id: int, today: date, within_days: int = 30
+) -> list[Cooldown]:
+    """Roster cooldowns that end today or within `within_days` days, soonest first: the
+    creators who can be pitched to a competitor of that brand soon."""
+    return [
+        c
+        for c in active_cooldowns(conn, org_id, None, today, roster_only=True)
+        if c.days_left <= within_days
+    ]
 
 
 def creator_summary(conn: sqlite3.Connection, creator_id: int, today: date) -> CreatorSummary:
@@ -102,11 +148,45 @@ def creator_summary(conn: sqlite3.Connection, creator_id: int, today: date) -> C
         comments_to_views=row["comments_to_views"],
         default_cpm_eur=row["default_cpm_eur"],
         audience_source=row["audience_source"],
+        audience=parse_audience(row["verified_audience_json"], "verified")
+        or parse_audience(row["estimated_audience_json"], "estimated"),
         index_status=row["index_status"],
         index_error=row["index_error"],
         paid_exposures_count=row["paid_exposures_count"],
         active_cooldowns_count=len(active_cooldowns(conn, row["org_id"], creator_id, today)),
+        is_premium=bool(row["is_premium"]),
+        base_fee_eur=row["base_fee_eur"],
+        refused_categories=_refused(row),
     )
+
+
+def update_creator_pricing(
+    conn: sqlite3.Connection, org_id: int, creator_id: int, body: CreatorUpdate, today: date
+) -> CreatorSummary | None:
+    """Sets the creator's premium terms; a field left None keeps the stored value. None for a
+    creator outside the organization. Raises ValueError for a premium creator with no base fee
+    above 0, or a refused category that is not a shared category."""
+    row = conn.execute(
+        "SELECT * FROM creators WHERE id = ? AND org_id = ?", (creator_id, org_id)
+    ).fetchone()
+    if row is None:
+        return None
+    is_premium = bool(row["is_premium"]) if body.is_premium is None else body.is_premium
+    fee = row["base_fee_eur"] if body.base_fee_eur is None else body.base_fee_eur
+    if is_premium and (fee is None or fee <= 0):
+        raise ValueError("A premium creator needs a base fee above 0")
+    refused = _refused(row) if body.refused_categories is None else body.refused_categories
+    known = load_categories()
+    for name in refused:
+        if name not in known:
+            raise ValueError(f"Unknown category: {name}")
+    conn.execute(
+        "UPDATE creators SET is_premium = ?, base_fee_eur = ?, refused_categories_json = ?"
+        " WHERE id = ?",
+        (int(is_premium), fee, json.dumps(list(dict.fromkeys(refused))), creator_id),
+    )
+    conn.commit()
+    return creator_summary(conn, creator_id, today)
 
 
 def list_creator_summaries(
@@ -151,6 +231,7 @@ def exposure_from_row(r: sqlite3.Row, media_base: str) -> Exposure:
         ),
         matched_text=r["matched_text"],
         confidence=r["confidence"],
+        in_catalog=bool(r["in_catalog"]),
     )
 
 
@@ -185,6 +266,24 @@ def posts_per_week(conn: sqlite3.Connection, creator_id: int) -> float | None:
     return round((len(rows) - 1) / (span_days / 7), 1)
 
 
+def watch_reasons_for(conn: sqlite3.Connection, org_id: int, creator_id: int) -> list[WatchReason]:
+    """Why the org watches this creator: the reasons of its watchlist candidate, newest first."""
+    rows = conn.execute(
+        "SELECT r.* FROM watch_reasons r JOIN watch_candidates c ON c.id = r.candidate_id"
+        " WHERE c.org_id = ? AND c.creator_id = ? ORDER BY r.seen_on DESC, r.id",
+        (org_id, creator_id),
+    )
+    return [
+        WatchReason(
+            source=r["source"],
+            text=r["text"],
+            evidence_url=r["evidence_url"],
+            seen_on=date.fromisoformat(r["seen_on"]),
+        )
+        for r in rows
+    ]
+
+
 def get_creator_profile(
     conn: sqlite3.Connection, org_id: int, creator_id: int, media_base: str, today: date
 ) -> CreatorProfile | None:
@@ -213,6 +312,7 @@ def get_creator_profile(
         tone_summary=row["tone_summary"],
         exposures=list_exposures(conn, org_id, creator_id, media_base),
         cooldowns=active_cooldowns(conn, org_id, creator_id, today),
+        watch_reasons=watch_reasons_for(conn, org_id, creator_id),
     )
 
 

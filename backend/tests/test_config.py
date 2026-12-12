@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from typing import Any, cast
 
@@ -5,9 +6,10 @@ import pytest
 import yaml
 
 from app.config import PRICING_PATH, data_dir, db_path, load_pricing
+from app.services.severity import EXCLUSION_CATEGORIES
 
 
-def test_pricing_yaml_has_the_thirteen_keys() -> None:
+def test_pricing_yaml_has_the_nineteen_keys() -> None:
     raw = cast(dict[str, Any], yaml.safe_load(PRICING_PATH.read_text(encoding="utf-8")))
     assert set(raw) == {
         "creator_cpm_eur",
@@ -23,6 +25,12 @@ def test_pricing_yaml_has_the_thirteen_keys() -> None:
         "opportunity_decay_days",
         "budget_tier_weight",
         "counter_budget_steps",
+        "watchlist_auto_promote",
+        "watchlist_trending_results",
+        "watchlist_non_creator_names",
+        "watchlist_non_creator_words",
+        "brand_factor",
+        "future_stars",
     }
 
 
@@ -45,6 +53,7 @@ def test_load_pricing_values() -> None:
         14,
     )
     assert p.budget_tier_weight == {"low": 0.5, "mid": 0.75, "high": 1.0}
+    assert (p.watchlist_auto_promote, p.watchlist_trending_results) == (15, 50)
 
 
 def test_data_dir_follows_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -71,3 +80,33 @@ def test_shared_root_ignores_git_dir_without_checkout(monkeypatch: pytest.Monkey
         assert config.shared_root() == config.REPO_ROOT
     finally:
         config.shared_root.cache_clear()
+
+
+def _pricing_with(**brand_factor: Any) -> dict[str, Any]:
+    raw = cast(dict[str, Any], yaml.safe_load(PRICING_PATH.read_text(encoding="utf-8")))
+    raw["brand_factor"] = {**raw["brand_factor"], **brand_factor}
+    return raw
+
+
+@pytest.mark.parametrize("bad", [0, -1.0, 10.5, float("inf"), float("nan")])
+def test_brand_factor_values_must_be_finite_and_bounded(bad: float, tmp_path: Path) -> None:
+    for patch in ({"default": bad}, {"ecosystem_partner": bad}, {"by_category": {"beer": bad}}):
+        path = tmp_path / "pricing.yaml"
+        path.write_text(json.dumps(_pricing_with(**patch)), encoding="utf-8")
+        with pytest.raises(ValueError):
+            load_pricing(path)
+
+
+def test_brand_factor_category_must_exist_in_categories_yaml(tmp_path: Path) -> None:
+    path = tmp_path / "pricing.yaml"
+    path.write_text(json.dumps(_pricing_with(by_category={"energy-drinks": 1.15})), "utf-8")
+    with pytest.raises(ValueError, match="energy-drinks"):
+        load_pricing(path)
+
+
+def test_future_stars_config() -> None:
+    fs = load_pricing().future_stars
+    assert fs.min_posts == 10
+    assert fs.window_posts * 2 <= fs.min_posts
+    assert fs.weights.growth + fs.weights.cadence + fs.weights.engagement == pytest.approx(1.0)
+    assert set(fs.restricted_categories) <= set(EXCLUSION_CATEGORIES)

@@ -10,6 +10,7 @@ from app.models.schemas import (
     CreatorProfile,
     CreatorSummary,
     Entity,
+    FutureStars,
     ImportCounts,
     Offer,
     Opportunity,
@@ -26,7 +27,9 @@ from app.models.schemas import (
     Slot,
     SlotPreview,
     Sponsor,
+    WatchCandidate,
 )
+from app.services.watchlist import ChromeDiscoveryRow
 
 FIXTURES: dict[str, tuple[type[BaseModel], bool]] = {
     "setup_status": (SetupStatus, False),
@@ -57,4 +60,7 @@ FIXTURES: dict[str, tuple[type[BaseModel], bool]] = {
     "pitch_email": (PitchEmail, False),
     "events_analyze_url": (AnalyzeUrlEvent, True),
     "proof_report": (ProofReport, False),
+    "watch_candidates": (WatchCandidate, True),
+    "chrome_discovery": (ChromeDiscoveryRow, True),
+    "future_stars": (FutureStars, False),
 }

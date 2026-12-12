@@ -116,14 +116,11 @@ describe("exposureMedia", () => {
       exposureMedia({ ...base, platform: "tiktok", evidence_frame_url: "https://example.com/f.jpg" }),
     ).toMatchObject({ kind: "image", src: "https://example.com/f.jpg" });
   });
-  it("falls back to evidence_url when there is no frame", () => {
-    expect(exposureMedia({ ...base, platform: "instagram" })).toMatchObject({
-      kind: "image",
-      src: "https://example.com/e",
-    });
+  it("shows no image without a frame: the evidence URL is a page, not an image", () => {
+    expect(exposureMedia({ ...base, platform: "instagram" })).toEqual({ kind: "none" });
   });
-  it("falls back to an image when a YouTube id cannot be found", () => {
-    expect(exposureMedia({ ...base, external_id: null, post_url: "not a url" }).kind).toBe("image");
+  it("shows no image when a YouTube id cannot be found and there is no frame", () => {
+    expect(exposureMedia({ ...base, external_id: null, post_url: "not a url" }).kind).toBe("none");
   });
 });
 

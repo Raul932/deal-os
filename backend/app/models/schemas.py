@@ -28,7 +28,10 @@ PreviewVariant = Literal["subtle", "hero"]
 DetectionKind = Literal["logo", "product", "text", "risk"]
 Shares = dict[str, float]  # label → share between 0 and 1
 FitScore = Annotated[int, Field(ge=1, le=10)]
+PricingMode = Literal["cpm", "premium"]
 AgeBand = Literal["13-17", "18-24", "25-34", "35+"]
+WatchStatus = Literal["candidate", "watching", "dismissed"]
+WatchSource = Literal["youtube_trending", "paid_post", "manual"]
 
 
 # --- Organizations and setup -------------------------------------------------------------
@@ -149,10 +152,23 @@ class CreatorSummary(BaseModel):
     comments_to_views: float | None = None
     default_cpm_eur: float | None = None
     audience_source: AudienceSource | None = None
+    # the audience to show: the verified one when there is one, else the estimate
+    audience: "Audience | None" = None
     index_status: IndexStatus
     index_error: str | None = None
     paid_exposures_count: int
     active_cooldowns_count: int
+    is_premium: bool = False
+    base_fee_eur: float | None = None
+    refused_categories: list[str] = []
+
+
+class CreatorUpdate(BaseModel):
+    """A creator's premium pricing terms. A field left `None` keeps the stored value."""
+
+    is_premium: bool | None = None
+    base_fee_eur: float | None = Field(default=None, gt=0, le=1_000_000, allow_inf_nan=False)
+    refused_categories: list[str] | None = None
 
 
 class CreatorCreate(BaseModel):
@@ -183,6 +199,9 @@ class Exposure(BaseModel):
     evidence_frame_url: str | None = None
     matched_text: str | None = None
     confidence: float | None = None
+    # False: a brand named by a disclosed post that matches no catalog brand: never a severity.
+    # Optional so older clients and mocks need no value (None counts as in the catalog).
+    in_catalog: bool | None = None
 
 
 class AudienceEstimate(BaseModel):
@@ -224,6 +243,15 @@ class CreatorMetrics(BaseModel):
     content_items_count: int
 
 
+class WatchReason(BaseModel):
+    """Why an outside creator is watched: a source, a sentence and the post that proves it."""
+
+    source: WatchSource
+    text: str
+    evidence_url: str
+    seen_on: date
+
+
 class CreatorProfile(BaseModel):
     creator: CreatorSummary
     metrics: CreatorMetrics
@@ -232,6 +260,30 @@ class CreatorProfile(BaseModel):
     tone_summary: str | None = None
     exposures: list[Exposure]
     cooldowns: list[Cooldown]
+    watch_reasons: list[WatchReason] = []
+
+
+# --- Watchlist ---------------------------------------------------------------------------
+
+
+class WatchCandidate(BaseModel):
+    id: int
+    name: str
+    platform: Platform  # where the person was first found
+    handles: Handles
+    avatar_url: str | None = None
+    status: WatchStatus
+    creator_id: int | None = None
+    first_seen: date
+    last_seen: date
+    reasons: list[WatchReason]  # newest evidence first
+
+
+class WatchDiscovery(BaseModel):
+    new_candidates: int
+    promoted_ids: list[int]  # candidate ids promoted by this run
+    notes: list[str]
+    candidates: list[WatchCandidate]  # strongest first
 
 
 # --- Inbound -----------------------------------------------------------------------------
@@ -288,6 +340,15 @@ class InVoiceConcept(BaseModel):
     quoted_snippet_id: str
 
 
+class PremiumPrice(BaseModel):
+    """How a premium creator's price was built: base fee × category factor × partner factor."""
+
+    base_fee_eur: float
+    category: str | None
+    category_factor: float
+    partner_factor: float
+
+
 class OfferCreator(BaseModel):
     creator_id: int
     name: str
@@ -303,6 +364,8 @@ class OfferCreator(BaseModel):
     price_eur: float
     included: bool
     concepts: list[InVoiceConcept]
+    pricing_mode: PricingMode = "cpm"
+    premium: PremiumPrice | None = None
 
 
 class InternalAsset(BaseModel):
@@ -553,6 +616,66 @@ class PitchEmail(BaseModel):
     evidence_bullets: list[str]
 
 
+AdRating = Literal["yes", "caution", "no"]
+AdReasonKind = Literal[
+    "safety_risk", "restricted_paid", "content_flag", "not_checked", "paid_brand"
+]
+AdReasonLevel = Literal["no", "caution", "favour"]
+
+
+class AdReason(BaseModel):
+    """One brand-safety reason, with its evidence: a post URL and a quote or ledger row."""
+
+    kind: AdReasonKind
+    level: AdReasonLevel
+    text: str
+    post_url: str | None = None
+    quote: str | None = None
+    exposure_id: int | None = None
+    brand: str | None = None
+
+
+class Momentum(BaseModel):
+    """Deterministic: medians of the newest posts against the five before them."""
+
+    score: float  # in [0, 1]
+    growth_pct: float
+    newest_median_views: int
+    previous_median_views: int
+    posts_per_week: float | None = None
+    comments_to_views: float | None = None
+    # Parts of the score that were unknown (left out, not scored as 0).
+    unknown: list[Literal["cadence", "engagement"]] = []
+
+
+class FutureStar(BaseModel):
+    creator: CreatorSummary
+    platform: Platform
+    momentum: Momentum
+    rating: AdRating
+    reasons: list[AdReason] = []
+    in_favour: list[AdReason] = []
+    model_checked: bool
+
+
+NotEnoughReason = Literal["too_few_posts", "no_baseline_views"]
+
+
+class NotEnoughData(BaseModel):
+    creator: CreatorSummary
+    posts_count: int
+    needed: int
+    # `no_baseline_views`: enough posts, but the window before the newest has a median of 0.
+    reason: NotEnoughReason = "too_few_posts"
+
+
+class FutureStars(BaseModel):
+    ran_at: datetime | None = None
+    recommended: list[FutureStar] = []
+    not_recommended: list[FutureStar] = []
+    not_enough_data: list[NotEnoughData] = []
+
+
 # --- Live URL and proof ------------------------------------------------------------------
 
 
@@ -585,6 +708,15 @@ class VisualDetection(BaseModel):
     confidence: float
 
 
+class TextDetection(BaseModel):
+    """A Layer 1 hit in the post's title, description or tags."""
+
+    brand: str
+    category: str
+    matched_text: str
+    confidence: float
+
+
 class UrlAnalysis(BaseModel):
     id: int
     url: str
@@ -594,6 +726,7 @@ class UrlAnalysis(BaseModel):
     contact_sheet_url: str | None = None
     audio_mentions: list[AudioMention]
     visual_detections: list[VisualDetection]
+    text_detections: list[TextDetection] = []
     exposures: list[Exposure]
 
 
@@ -642,5 +775,6 @@ class ProofReport(BaseModel):
     new_exposure: Exposure
 
 
+CreatorSummary.model_rebuild()
 OfferTier.model_rebuild()
 Offer.model_rebuild()

@@ -23,6 +23,21 @@ export function formatEurWhole(cents: number): string {
   return cents % 100 === 0 ? EUR_WHOLE.format(cents / 100) : EUR_CENTS.format(cents / 100);
 }
 
+export const LEVEL_LABEL: Record<NonNullable<Slot["integration_level"]>, string> = {
+  subtle: "Subtle",
+  prop: "Prop",
+  hero: "Hero",
+};
+
+export const STATUS_LABEL: Record<Slot["status"], string> = {
+  draft: "Draft",
+  approved: "Approved",
+  rejected: "Rejected",
+  published: "Published",
+  reserved: "Reserved",
+  sold: "Sold",
+};
+
 export type BudgetRecovery = components["schemas"]["BudgetRecovery"];
 
 /** The bar's sentence, exactly the backend's `budget_recovery` values: no money arithmetic here. */

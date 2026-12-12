@@ -1,5 +1,4 @@
 import { Suspense } from "react";
-import { MockDataBanner } from "@/components/MockDataBanner";
 import { IntakeSkeleton } from "@/components/production/IntakeSkeleton";
 import { ScriptIntakeLoader } from "@/components/production/ScriptIntakeLoader";
 
@@ -13,8 +12,6 @@ export default function Page() {
             Find sponsor moments in a production script and price them.
           </p>
         </div>
-        {/* The upload is real; the analysis behind Analyze is the backend's stub until #25. */}
-        <MockDataBanner />
       </header>
       {/* Own brands and roster are read per request, so the intake streams in. */}
       <Suspense fallback={<IntakeSkeleton />}>

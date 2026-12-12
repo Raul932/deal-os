@@ -19,6 +19,8 @@ TABLES: tuple[str, ...] = (
     "campaigns",
     "opportunities",
     "offers",
+    "watch_candidates",
+    "watch_reasons",
 )
 
 SCHEMA = """
@@ -61,6 +63,9 @@ CREATE TABLE IF NOT EXISTS creators (
     index_status TEXT NOT NULL DEFAULT 'pending',
     index_error TEXT,
     created_at TEXT NOT NULL,
+    is_premium INTEGER NOT NULL DEFAULT 0,
+    base_fee_eur REAL,
+    refused_categories_json TEXT NOT NULL DEFAULT '[]',
     UNIQUE (org_id, name)
 );
 
@@ -82,6 +87,12 @@ CREATE TABLE IF NOT EXISTS oauth_states (
     creator_id INTEGER NOT NULL,
     nonce_hash TEXT NOT NULL,
     expires_at REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS future_star_runs (
+    org_id INTEGER PRIMARY KEY REFERENCES organizations(id),
+    ran_at TEXT NOT NULL,
+    result_json TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS content_items (
@@ -116,7 +127,8 @@ CREATE TABLE IF NOT EXISTS brand_exposures (
     evidence_frame_path TEXT,
     matched_text TEXT,
     confidence REAL,
-    posted_at TEXT NOT NULL
+    posted_at TEXT NOT NULL,
+    in_catalog INTEGER NOT NULL DEFAULT 1
 );
 
 CREATE TABLE IF NOT EXISTS sponsor_catalog (
@@ -232,6 +244,53 @@ CREATE TABLE IF NOT EXISTS offers (
     share_token TEXT UNIQUE,
     created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS watch_candidates (
+    id INTEGER PRIMARY KEY,
+    org_id INTEGER NOT NULL REFERENCES organizations(id),
+    name TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    youtube_channel_id TEXT,
+    youtube_handle TEXT,
+    tiktok_handle TEXT,
+    instagram_handle TEXT,
+    avatar_url TEXT,
+    status TEXT NOT NULL DEFAULT 'candidate',
+    creator_id INTEGER REFERENCES creators(id),
+    first_seen TEXT NOT NULL,
+    last_seen TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS watch_reasons (
+    id INTEGER PRIMARY KEY,
+    candidate_id INTEGER NOT NULL REFERENCES watch_candidates(id),
+    source TEXT NOT NULL CHECK (length(trim(source)) > 0),
+    subject TEXT NOT NULL,
+    text TEXT NOT NULL CHECK (length(trim(text)) > 0),
+    evidence_url TEXT NOT NULL CHECK (length(trim(evidence_url)) > 0),
+    seen_on TEXT NOT NULL,
+    UNIQUE (candidate_id, source, subject)
+);
+
+CREATE TABLE IF NOT EXISTS url_analyses (
+    id INTEGER PRIMARY KEY,
+    org_id INTEGER NOT NULL REFERENCES organizations(id),
+    url TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    creator_id INTEGER REFERENCES creators(id),
+    result_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS voice_snippets (
+    id TEXT PRIMARY KEY,
+    creator_id INTEGER NOT NULL REFERENCES creators(id),
+    content_item_id INTEGER NOT NULL REFERENCES content_items(id),
+    start_sec INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    rank INTEGER NOT NULL
+);
 """
 
 
@@ -249,6 +308,7 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
 ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("content_items", "hashtags_json", "TEXT NOT NULL DEFAULT '[]'"),
     ("brand_exposures", "detector", "TEXT"),
+    ("brand_exposures", "in_catalog", "INTEGER NOT NULL DEFAULT 1"),
     ("offers", "category", "TEXT NOT NULL DEFAULT 'uncategorized'"),
     ("offers", "competitors_json", "TEXT NOT NULL DEFAULT '[]'"),
     ("offers", "cooldown_days", "INTEGER NOT NULL DEFAULT 60"),
@@ -262,12 +322,16 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("placement_slots", "offer_ids_json", "TEXT NOT NULL DEFAULT '[]'"),
     ("productions", "scenes_json", "TEXT"),
     ("placement_slots", "price_edited", "INTEGER NOT NULL DEFAULT 0"),
+    ("creators", "is_premium", "INTEGER NOT NULL DEFAULT 0"),
+    ("creators", "base_fee_eur", "REAL"),
+    ("creators", "refused_categories_json", "TEXT NOT NULL DEFAULT '[]'"),
 )
 
 # Created after `_ensure_columns`, because they may index an added column.
 INDEXES = (
     "CREATE UNIQUE INDEX IF NOT EXISTS ux_exposure_detector"
     " ON brand_exposures (content_item_id, brand, detector)",
+    "CREATE INDEX IF NOT EXISTS ix_voice_snippets_creator ON voice_snippets (creator_id)",
 )
 
 

@@ -28,6 +28,20 @@
     "result": null
   },
   {
+    "step": "detect_text",
+    "status": "running",
+    "detail": "Running detect text",
+    "result_id": null,
+    "result": null
+  },
+  {
+    "step": "detect_text",
+    "status": "done",
+    "detail": "Finished detect text",
+    "result_id": null,
+    "result": null
+  },
+  {
     "step": "detect_audio_mentions",
     "status": "running",
     "detail": "Running detect audio mentions",
@@ -70,16 +84,16 @@
     "result": null
   },
   {
-    "step": "save_exposures",
+    "step": "save_analysis",
     "status": "running",
-    "detail": "Running save exposures",
+    "detail": "Running save analysis",
     "result_id": null,
     "result": null
   },
   {
-    "step": "save_exposures",
+    "step": "save_analysis",
     "status": "done",
-    "detail": "Finished save exposures",
+    "detail": "Finished save analysis",
     "result_id": 1,
     "result": {
       "id": 1,
@@ -113,6 +127,14 @@
           "kind": "product",
           "description": "Red Bull can on the table",
           "confidence": 0.88
+        }
+      ],
+      "text_detections": [
+        {
+          "brand": "Red Bull",
+          "category": "energy_drinks",
+          "matched_text": "Vlog la mare #ad [#ad]",
+          "confidence": 0.9
         }
       ],
       "exposures": [

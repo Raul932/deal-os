@@ -12,9 +12,10 @@ from app.graphs.radar import COUNTER_STEPS
 from app.models.schemas import Offer, OfferTier, Organization
 from app.services.llm import ModelClient
 from app.services.orgs import create_org
+from tests.test_future_stars import RISING, add_series, flags, outside
 from tests.test_inbound import Unreachable, add_post
 from tests.test_llm import FakeClient
-from tests.test_radar import TODAY, creator
+from tests.test_radar import TODAY, creator, paid
 from tests.test_radar_graph import ANSWER, NoKey, seed_wolt_campaign
 from tests.test_sse import read_events
 
@@ -80,6 +81,9 @@ def test_scan_without_key_is_503(
         ("post", "/api/radar/scan"),
         ("get", "/api/radar/campaigns"),
         ("get", "/api/radar/opportunities"),
+        ("get", "/api/radar/cooldowns"),
+        ("get", "/api/radar/future-stars"),
+        ("post", "/api/radar/future-stars/run"),
         ("post", "/api/radar/opportunities/1/build"),
     ],
 )
@@ -218,3 +222,81 @@ def test_build_twice_returns_the_same_offer(
         results.append(events[-1]["result_id"])
     assert results[0] == results[1]
     assert conn.execute("SELECT COUNT(*) FROM offers").fetchone()[0] == 1
+
+
+def test_cooldowns_route_org_scoped(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    paid(conn, creator(conn, org, "Ana", 100_000), 40, 1000)
+    [found] = client.get("/api/radar/cooldowns", headers=org_headers).json()
+    assert (found["creator_name"], found["brand"], found["days_left"]) == ("Ana", "Wolt", 20)
+    other = {"X-Org-Id": str(create_org(conn, "Other Org").id)}
+    assert client.get("/api/radar/cooldowns", headers=other).json() == []
+
+
+# --- Future Stars (#96) -----------------------------------------------------------------
+
+
+def test_future_stars_before_run_is_empty(client: TestClient, org_headers: dict[str, str]) -> None:
+    r = client.get("/api/radar/future-stars", headers=org_headers)
+    assert r.status_code == 200
+    assert r.json() == {
+        "ran_at": None,
+        "recommended": [],
+        "not_recommended": [],
+        "not_enough_data": [],
+    }
+
+
+def seed_rising_star(conn: sqlite3.Connection, org: Organization) -> int:
+    c = outside(conn, org, "Ana")
+    add_series(conn, c, RISING)
+    conn.execute("UPDATE content_items SET caption = 'Vlog de weekend' WHERE creator_id = ?", (c,))
+    conn.commit()
+    return c
+
+
+def test_run_then_get(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    org_headers: dict[str, str],
+    use_llm: list[ModelClient],
+) -> None:
+    seed_rising_star(conn, org)
+    use_llm.append(FakeClient([flags()]))
+    run = client.post("/api/radar/future-stars/run", headers=org_headers)
+    assert run.status_code == 200
+    [star] = run.json()["recommended"]
+    assert (star["creator"]["name"], star["rating"], star["momentum"]["growth_pct"]) == (
+        "Ana",
+        "yes",
+        100.0,
+    )
+    assert client.get("/api/radar/future-stars", headers=org_headers).json() == run.json()
+
+
+def test_future_stars_org_scoped(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    org_headers: dict[str, str],
+    use_llm: list[ModelClient],
+) -> None:
+    seed_rising_star(conn, org)
+    use_llm.append(FakeClient([flags()]))
+    client.post("/api/radar/future-stars/run", headers=org_headers)
+    other = {"X-Org-Id": str(create_org(conn, "Other Org").id)}
+    assert client.get("/api/radar/future-stars", headers=other).json()["recommended"] == []
+
+
+def test_future_stars_run_without_key_is_503(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    org_headers: dict[str, str],
+    use_llm: list[ModelClient],
+) -> None:
+    seed_rising_star(conn, org)
+    use_llm.append(NoKey())
+    assert client.post("/api/radar/future-stars/run", headers=org_headers).status_code == 503

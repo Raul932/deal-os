@@ -7,15 +7,22 @@ import { RunProgress } from "@/components/RunProgress";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { UrlAnalysisResult } from "@/components/UrlAnalysisResult";
-import { analyzeErrorMessage, analyzeUrl, checkUrl, type UrlAnalysis } from "@/lib/analyze-url";
+import {
+  analyzeErrorMessage,
+  analyzeUrl,
+  checkUrl,
+  incompleteNotes,
+  isLinkError,
+  type UrlAnalysis,
+} from "@/lib/analyze-url";
 import { upsertStep, type RunEvent } from "@/lib/sse";
 
 type Phase = "idle" | "running" | "done" | "error";
 
 /**
  * The Live URL Analyzer: paste a post link, watch the run, see the brands in it.
- * The state lives here, outside `SheetContent`, so closing the drawer keeps the run and
- * its result; the top bar keeps this component mounted on every workspace.
+ * Closing the drawer aborts a run and clears the state. The top bar remounts this component
+ * (new `key`) when the organization or the page changes, which does the same.
  */
 export function UrlAnalyzerDrawer({
   open,
@@ -29,7 +36,10 @@ export function UrlAnalyzerDrawer({
   const [steps, setSteps] = useState<RunEvent[]>([]);
   const [result, setResult] = useState<UrlAnalysis | null>(null);
   const [elapsedSec, setElapsedSec] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // The link itself is wrong (client check or the backend's 422); `runError` is anything else.
+  const [fieldError, setFieldError] = useState<string | null>(null);
+  const [runError, setRunError] = useState<string | null>(null);
+  const error = fieldError ?? runError;
 
   const controllerRef = useRef<AbortController | null>(null);
   // Bumped by every new run and on unmount: events of an older run are dropped.
@@ -51,7 +61,8 @@ export function UrlAnalyzerDrawer({
     if (running) return;
     const checked = checkUrl(text);
     if (!checked.ok) {
-      setError(checked.message);
+      setFieldError(checked.message);
+      setRunError(null);
       setPhase("error");
       setSteps([]);
       return;
@@ -64,7 +75,8 @@ export function UrlAnalyzerDrawer({
     const current = () => runIdRef.current === runId;
 
     setPhase("running");
-    setError(null);
+    setFieldError(null);
+    setRunError(null);
     setSteps([]);
     setResult(null);
     setElapsedSec(null);
@@ -83,23 +95,37 @@ export function UrlAnalyzerDrawer({
       setPhase("done");
     } catch (err) {
       if (controller.signal.aborted || !current()) return;
-      setError(analyzeErrorMessage(err));
+      if (isLinkError(err)) setFieldError(analyzeErrorMessage(err));
+      else setRunError(analyzeErrorMessage(err));
       setPhase("error");
     }
   }
 
-  function reset() {
+  function clear() {
+    runIdRef.current += 1;
+    controllerRef.current?.abort();
+    controllerRef.current = null;
     setText("");
     setPhase("idle");
     setSteps([]);
     setResult(null);
     setElapsedSec(null);
-    setError(null);
+    setFieldError(null);
+    setRunError(null);
+  }
+
+  function reset() {
+    clear();
     inputRef.current?.focus();
   }
 
+  function handleOpenChange(next: boolean) {
+    if (!next) clear();
+    onOpenChange(next);
+  }
+
   return (
-    <Sheet open={open} onOpenChange={(next) => onOpenChange(next)}>
+    <Sheet open={open} onOpenChange={handleOpenChange}>
       <SheetContent side="right" className="gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-xl">
         <SheetHeader className="gap-1 p-6 pr-14">
           <SheetTitle className="text-lg font-semibold">Live URL Analyzer</SheetTitle>
@@ -107,7 +133,6 @@ export function UrlAnalyzerDrawer({
         </SheetHeader>
 
         <div className="flex flex-col gap-5 px-6 pb-6">
-
           {phase !== "done" && (
             <form onSubmit={onSubmit} className="flex flex-col gap-2" noValidate>
               <label htmlFor="url-analyzer-link" className="text-sm font-medium">
@@ -125,7 +150,7 @@ export function UrlAnalyzerDrawer({
                   value={text}
                   onChange={(e) => setText(e.target.value)}
                   disabled={running}
-                  aria-invalid={phase === "error" || undefined}
+                  aria-invalid={fieldError ? true : undefined}
                   aria-describedby={error ? "url-analyzer-error" : undefined}
                   className="min-h-11 min-w-0 flex-1 rounded-lg border border-input bg-transparent px-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-60"
                 />
@@ -149,7 +174,7 @@ export function UrlAnalyzerDrawer({
 
           {phase === "done" && result ? (
             <>
-              <UrlAnalysisResult analysis={result} elapsedSec={elapsedSec} />
+              <UrlAnalysisResult analysis={result} elapsedSec={elapsedSec} notes={incompleteNotes(steps)} />
               <Button variant="outline" className="min-h-11 w-fit px-4" onClick={reset}>
                 <RotateCcw aria-hidden />
                 Analyze another link

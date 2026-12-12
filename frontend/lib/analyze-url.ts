@@ -4,7 +4,7 @@
  * the final event carries the whole `UrlAnalysis` in `result`.
  */
 import { ApiError } from "./api";
-import { loadErrorMessage } from "./creators";
+import { isUnknownOrgError, loadErrorMessage } from "./creators";
 import type { Exposure } from "./exposure";
 import { RunError, streamEvents, type RunEvent } from "./sse";
 import type { components } from "./types";
@@ -14,16 +14,19 @@ export type AnalyzeUrlEvent = components["schemas"]["AnalyzeUrlEvent"];
 export type TranscriptChunk = components["schemas"]["TranscriptChunk"];
 export type AudioMention = components["schemas"]["AudioMention"];
 export type VisualDetection = components["schemas"]["VisualDetection"];
+export type TextDetection = components["schemas"]["TextDetection"];
 
 /** A transcript line in the excerpt; `mention` marks the line a brand is mentioned in. */
 export type ExcerptLine = TranscriptChunk & { mention: boolean };
 
-/** Everything detected about one brand, across the audio and visual layers. */
+/** Everything detected about one brand, across the text, audio and visual layers. */
 export interface BrandRow {
   brand: string;
   sponsored: boolean;
   mentions: AudioMention[];
   detections: VisualDetection[];
+  /** Brands paid for in the title, description or tags (Layer 1). */
+  textDetections: TextDetection[];
   /** The saved exposure the evidence viewer opens, when the backend saved one. */
   exposure: Exposure | null;
   confidence: number;
@@ -46,14 +49,18 @@ export async function analyzeUrl(url: string, options: AnalyzeUrlOptions = {}): 
   return event.result;
 }
 
-const URL_MESSAGE = "Paste a full link, starting with https://";
+const URL_MESSAGE = "Paste a link to a video, like https://www.youtube.com/watch?v=…";
 
-/** A first check before posting: a full http(s) link. The platform is the backend's call. */
+/**
+ * A first check before posting: an http(s) link. A link without a scheme gets https://, as
+ * the backend does. The platform is the backend's call.
+ */
 export function checkUrl(text: string): { ok: true; url: string } | { ok: false; message: string } {
-  const url = text.trim();
+  const trimmed = text.trim();
+  const url = trimmed.includes("://") ? trimmed : `https://${trimmed}`;
   try {
-    const { protocol } = new URL(url);
-    if (protocol === "http:" || protocol === "https:") return { ok: true, url };
+    const { protocol, hostname } = new URL(url);
+    if ((protocol === "http:" || protocol === "https:") && hostname.includes(".")) return { ok: true, url };
   } catch {
     // Not a URL at all.
   }
@@ -82,28 +89,34 @@ export function videoAt(url: string, sec: number): string {
 const EXCERPT_MAX = 8;
 const EXCERPT_FALLBACK = 6;
 
-/** The transcript lines around each mention (at most 8), or the opening lines without any. */
+/**
+ * The transcript lines around each mention (at most 8), or the opening lines without any.
+ * Every mention's own line is kept first; the room left is filled with their neighbours.
+ */
 export function transcriptExcerpt(transcript: TranscriptChunk[], mentions: AudioMention[]): ExcerptLine[] {
   if (transcript.length === 0) return [];
   if (mentions.length === 0) {
     return transcript.slice(0, EXCERPT_FALLBACK).map((chunk) => ({ ...chunk, mention: false }));
   }
-  const anchors = new Set<number>();
-  const picked = new Set<number>();
+  const anchors: number[] = [];
   for (const m of mentions) {
     let anchor = 0;
     transcript.forEach((chunk, i) => {
       if (chunk.start_sec <= m.timestamp_sec) anchor = i;
     });
-    anchors.add(anchor);
-    for (const i of [anchor - 1, anchor, anchor + 1]) {
-      if (i >= 0 && i < transcript.length) picked.add(i);
+    if (!anchors.includes(anchor)) anchors.push(anchor);
+  }
+  const anchorSet = new Set(anchors.slice(0, EXCERPT_MAX));
+  const picked = new Set(anchorSet);
+  for (const offset of [-1, 1]) {
+    for (const anchor of anchorSet) {
+      const i = anchor + offset;
+      if (picked.size < EXCERPT_MAX && i >= 0 && i < transcript.length) picked.add(i);
     }
   }
   return [...picked]
-    .sort((a, b) => a - b)
-    .slice(0, EXCERPT_MAX)
-    .map((i) => ({ ...transcript[i], mention: anchors.has(i) }));
+    .sort((x, y) => x - y)
+    .map((i) => ({ ...transcript[i], mention: anchorSet.has(i) }));
 }
 
 /** One row per brand (case-insensitive), sponsored first, then most confident first. */
@@ -113,12 +126,18 @@ export function brandRows(analysis: UrlAnalysis): BrandRow[] {
     const key = brand.trim().toLowerCase();
     let row = rows.get(key);
     if (!row) {
-      row = { brand: brand.trim(), sponsored: false, mentions: [], detections: [], exposure: null, confidence: 0 };
+      row = { brand: brand.trim(), sponsored: false, mentions: [], detections: [], textDetections: [], exposure: null, confidence: 0 };
       rows.set(key, row);
     }
     return row;
   };
 
+  for (const t of analysis.text_detections) {
+    const row = rowFor(t.brand);
+    row.textDetections.push(t);
+    row.sponsored = true;
+    row.confidence = Math.max(row.confidence, t.confidence);
+  }
   for (const m of analysis.audio_mentions) {
     const row = rowFor(m.brand);
     row.mentions.push(m);
@@ -133,6 +152,7 @@ export function brandRows(analysis: UrlAnalysis): BrandRow[] {
   for (const e of analysis.exposures) {
     const row = rowFor(e.brand);
     if (!row.exposure || (e.confidence ?? 0) > (row.exposure.confidence ?? 0)) row.exposure = e;
+    row.confidence = Math.max(row.confidence, e.confidence ?? 0);
   }
 
   return [...rows.values()].sort(
@@ -140,13 +160,35 @@ export function brandRows(analysis: UrlAnalysis): BrandRow[] {
   );
 }
 
+const BUSY_MESSAGE = "An analysis is already running for this organization. Wait for it to finish, then try again.";
+
+/** True when the backend refused the link itself (422): the field, not the run, is at fault. */
+export function isLinkError(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 422;
+}
+
 /** What the drawer says when a run fails. */
 export function analyzeErrorMessage(error: unknown): string {
   if (error instanceof RunError) return error.message;
   if (error instanceof ApiError) {
-    const { body } = error;
-    const detail = body && typeof body === "object" && "detail" in body ? (body as { detail: unknown }).detail : null;
-    if (typeof detail === "string" && detail) return detail;
+    if (isUnknownOrgError(error) || error.status === 400) return loadErrorMessage(error);
+    if (error.status === 429) return BUSY_MESSAGE;
+    if (error.status === 422) {
+      const { body } = error;
+      const detail = body && typeof body === "object" && "detail" in body ? (body as { detail: unknown }).detail : null;
+      if (typeof detail === "string" && detail) return detail;
+    }
   }
   return loadErrorMessage(error);
+}
+
+const INCOMPLETE = /^(Audio check failed|No contact sheet|No visual check|Visual check failed)/;
+
+/**
+ * The notes of checks that did not run or failed. The backend reports those as normal steps
+ * whose detail is a note, and the run still ends with a result, so a partial result must not
+ * read as a clean negative.
+ */
+export function incompleteNotes(steps: readonly RunEvent[]): string[] {
+  return steps.filter((s) => INCOMPLETE.test(s.detail)).map((s) => s.detail);
 }

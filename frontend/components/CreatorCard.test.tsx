@@ -1,7 +1,10 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { CreatorSummary } from "@/lib/creators";
+import creatorsFixture from "../../contracts/mocks/creators.json";
 import { CreatorCard } from "./CreatorCard";
+
+const creators = creatorsFixture as CreatorSummary[];
 
 const anda: CreatorSummary = {
   id: 1,
@@ -16,6 +19,8 @@ const anda: CreatorSummary = {
   index_status: "ready",
   paid_exposures_count: 1,
   active_cooldowns_count: 1,
+  is_premium: false,
+  refused_categories: [],
 };
 
 describe("CreatorCard", () => {
@@ -84,5 +89,22 @@ describe("CreatorCard", () => {
     fireEvent.error(img!);
     expect(container.querySelector("img")).toBeNull();
     expect(screen.getByText("AI")).toBeInTheDocument();
+  });
+
+  it("shows a verified audience's badge and chips", () => {
+    const vlad = creators.find((c) => c.audience_source === "verified")!;
+    render(<CreatorCard creator={vlad} />);
+    expect(screen.getByText("Verified audience")).toBeInTheDocument();
+    expect(screen.getByText("18–24 · 46%")).toBeInTheDocument();
+  });
+
+  it("shows an estimate with its confidence", () => {
+    render(<CreatorCard creator={creators[0]!} />);
+    expect(screen.getByText("Estimated · High confidence")).toBeInTheDocument();
+  });
+
+  it("shows no audience without one", () => {
+    render(<CreatorCard creator={{ ...anda, audience: null }} />);
+    expect(screen.queryByText(/Estimated|Verified/)).toBeNull();
   });
 });

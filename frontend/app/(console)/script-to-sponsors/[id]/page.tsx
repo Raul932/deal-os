@@ -1,11 +1,10 @@
 import { ChevronLeft } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
-import { MockDataBanner } from "@/components/MockDataBanner";
 import { ProductionPage } from "@/components/production/ProductionPage";
 import { ProductionSkeleton } from "@/components/production/ProductionSkeleton";
 
-/** One production's analysis. The analysis is the backend's stub until #25, so the banner stays. */
+/** One production's analysis, read live from the backend. */
 export default function Page(props: PageProps<"/script-to-sponsors/[id]">) {
   return (
     <section className="flex flex-col gap-8">
@@ -17,7 +16,6 @@ export default function Page(props: PageProps<"/script-to-sponsors/[id]">) {
           <ChevronLeft aria-hidden className="size-4" />
           Script-to-Sponsors
         </Link>
-        <MockDataBanner />
       </header>
       {/* The id is a runtime param and the analysis is fetched per request: both stream in. */}
       <Suspense fallback={<ProductionSkeleton />}>

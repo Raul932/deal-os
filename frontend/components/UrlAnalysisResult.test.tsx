@@ -91,7 +91,29 @@ describe("UrlAnalysisResult", () => {
   });
 
   it("says when nothing was detected", () => {
-    show({ ...ANALYSIS, audio_mentions: [], visual_detections: [], exposures: [] });
+    show({ ...ANALYSIS, audio_mentions: [], visual_detections: [], text_detections: [], exposures: [] });
     expect(screen.getByText("No brands detected in this video.")).toBeInTheDocument();
+  });
+
+  it("does not say the video is clean when a check did not complete", () => {
+    render(
+      <UrlAnalysisResult
+        analysis={{ ...ANALYSIS, audio_mentions: [], visual_detections: [], text_detections: [], exposures: [] }}
+        elapsedSec={null}
+        notes={["Audio check failed: quota"]}
+      />,
+    );
+    expect(screen.getByText("Audio check failed: quota")).toBeInTheDocument();
+    expect(screen.queryByText("No brands detected in this video.")).not.toBeInTheDocument();
+  });
+
+  it("styles a risk detection as a hard block", () => {
+    show({
+      ...ANALYSIS,
+      visual_detections: [{ ...ANALYSIS.visual_detections[0], kind: "risk", description: "Weapon" }],
+    });
+    const chip = screen.getByText("Tile 5 · Risk").closest("li");
+    expect(chip).toHaveAttribute("data-risk", "true");
+    expect(chip?.className).toContain("text-severity-hard");
   });
 });

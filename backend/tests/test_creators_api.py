@@ -14,10 +14,11 @@ from app.models.schemas import Audience, CreatorCreate, EntityCreate, Organizati
 from app.services import indexing, ingest, ledger
 from app.services.audience import store_estimate
 from app.services.content import IngestedPost, upsert_content_items
-from app.services.creators import local_day
+from app.services.creators import PremiumTerms, local_day, premium_terms
 from app.services.indexing import IndexDeps, claim, release
 from app.services.ledger import detect_creator
 from app.services.orgs import add_creator, add_entity, create_org
+from app.services.verified_audience import save_verified_audience
 from app.services.youtube import YouTubeClient
 from tests.test_contract import fixture_as_json
 from tests.test_indexing import no_cover
@@ -25,6 +26,22 @@ from tests.test_ledger import seed_sponsors, tiktok_post, transport
 from tests.test_youtube import CHANNEL, Recorder
 
 PAID_DAY = date(2026, 12, 1)
+
+ESTIMATE = Audience(
+    source="estimated",
+    age_band_shares={"13-17": 0.3, "18-24": 0.7},
+    country_shares={"RO": 1.0},
+    language_mix={"ro": 1.0},
+    sentiment=0.2,
+    confidence=0.6,
+)
+VERIFIED = Audience(
+    source="verified",
+    verified_via="oauth",
+    age_band_shares={"18-24": 0.6, "25-34": 0.4},
+    country_shares={"RO": 0.9, "MD": 0.1},
+    language_mix={},
+)
 
 
 @dataclass
@@ -317,7 +334,7 @@ def test_post_then_get_shows_ready(  # AC 2
     def one_post(*args: object, **kwargs: object) -> list[IngestedPost]:
         return [tiktok_post()]
 
-    monkeypatch.setattr(ledger, "download_cover", no_cover)
+    monkeypatch.setattr(ledger, "evidence_image", no_cover)
     monkeypatch.setattr(ingest, "latest_posts", one_post)
     body = {"name": "Ana", "youtube_handle": "@ana", "tiktok_handle": "@ana"}
     r = client.post("/api/creators", json=body, headers=_h(org))
@@ -336,7 +353,7 @@ def offline_tiktok(monkeypatch: pytest.MonkeyPatch) -> None:
     def one_post(*args: object, **kwargs: object) -> list[IngestedPost]:
         return [tiktok_post()]
 
-    monkeypatch.setattr(ledger, "download_cover", no_cover)
+    monkeypatch.setattr(ledger, "evidence_image", no_cover)
     monkeypatch.setattr(ingest, "latest_posts", one_post)
 
 
@@ -463,15 +480,7 @@ def test_import_bad_file_is_422(
 def test_profile_shows_estimated_audience(
     client: TestClient, world: World, conn: sqlite3.Connection
 ) -> None:
-    audience = Audience(
-        source="estimated",
-        age_band_shares={"13-17": 0.3, "18-24": 0.7},
-        country_shares={"RO": 1.0},
-        language_mix={"ro": 1.0},
-        sentiment=0.2,
-        confidence=0.6,
-    )
-    store_estimate(conn, world.selly, audience)
+    store_estimate(conn, world.selly, ESTIMATE)
     profile = client.get(f"/api/creators/{world.selly}", headers=_h(world.org_a)).json()
     assert profile["estimated_audience"]["age_band_shares"] == {"13-17": 0.3, "18-24": 0.7}
     assert profile["estimated_audience"]["source"] == "estimated"
@@ -527,3 +536,237 @@ def test_paid_count_counts_video_and_brand_once(
     _today(monkeypatch, PAID_DAY + timedelta(days=10))
     [selly, _] = client.get("/api/creators", headers=_h(world.org_a)).json()
     assert selly["paid_exposures_count"] == 1
+
+
+# --- Why watched (#92) ---------------------------------------------------------------------
+
+WATCH_DAY = date(2026, 12, 12)
+
+
+def _reasons(client: TestClient, org: Organization, creator_id: int) -> list[tuple[str, ...]]:
+    profile = client.get(f"/api/creators/{creator_id}", headers=_h(org)).json()
+    return [
+        (r["source"], r["text"], r["evidence_url"], r["seen_on"]) for r in profile["watch_reasons"]
+    ]
+
+
+def test_hand_added_watchlist_creator_gets_a_manual_reason(
+    client: TestClient,
+    org: Organization,
+    yt: YouTubeFake,
+    queued: list[tuple[int, list[int]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _today(monkeypatch, WATCH_DAY)
+    body = {"name": "Outside", "is_roster": False, "youtube_handle": "@outside"}
+    created = client.post("/api/creators", json=body, headers=_h(org)).json()
+    assert _reasons(client, org, created["id"]) == [
+        (
+            "manual",
+            "Added by the agency on 2026-12-12",
+            "https://www.youtube.com/@outside",
+            "2026-12-12",
+        )
+    ]
+
+
+def test_roster_creator_gets_no_reason(
+    client: TestClient,
+    org: Organization,
+    yt: YouTubeFake,
+    queued: list[tuple[int, list[int]]],
+) -> None:
+    created = client.post(
+        "/api/creators", json={"name": "Inside", "tiktok_handle": "@inside"}, headers=_h(org)
+    ).json()
+    assert _reasons(client, org, created["id"]) == []
+
+
+def test_csv_watchlist_row_gets_a_manual_reason(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    queued: list[tuple[int, list[int]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _today(monkeypatch, WATCH_DAY)
+    text = "name,is_roster,tiktok_handle,instagram_handle\nWatchy,no,watchy,\nInsta,no,,insta\n"
+    files = {"file": ("creators.csv", text.encode("utf-8"), "text/csv")}
+    assert client.post("/api/creators/import", files=files, headers=_h(org)).status_code == 200
+    ids = {
+        r["name"]: r["id"]
+        for r in conn.execute("SELECT id, name FROM creators WHERE org_id = ?", (org.id,))
+    }
+    assert _reasons(client, org, ids["Watchy"]) == [
+        (
+            "manual",
+            "Added by the agency on 2026-12-12",
+            "https://www.tiktok.com/@watchy",
+            "2026-12-12",
+        )
+    ]
+    assert _reasons(client, org, ids["Insta"])[0][2] == "https://www.instagram.com/insta/"
+
+
+def test_promoted_creator_profile_lists_its_reasons(
+    client: TestClient, conn: sqlite3.Connection, org: Organization
+) -> None:
+    from app.services import watchlist
+    from tests.test_watchlist import paid
+
+    seed_sponsors(conn, org.id)
+    cid, _ = watchlist.record_found(conn, org.id, paid("fresh", "eMAG", WATCH_DAY), WATCH_DAY)
+    watchlist.record_found(conn, org.id, paid("fresh", "Glovo", date(2026, 12, 3)), WATCH_DAY)
+    assert cid is not None
+    result = watchlist.watch_candidate(conn, org.id, cid)
+    assert result is not None and result[1] is not None
+    assert [(r[0], r[1]) for r in _reasons(client, org, result[1])] == [
+        ("paid_post", "Paid post for eMAG on 2026-12-12"),
+        ("paid_post", "Paid post for Glovo on 2026-12-03"),
+    ]
+
+
+def test_manual_add_merges_into_a_discovered_candidate(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    yt: YouTubeFake,
+    queued: list[tuple[int, list[int]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.services import watchlist
+    from tests.test_watchlist import paid
+
+    _today(monkeypatch, WATCH_DAY)
+    cid, _ = watchlist.record_found(
+        conn, org.id, paid("found", "eMAG", date(2026, 12, 3)), WATCH_DAY
+    )
+    body = {"name": "Found Person", "is_roster": False, "tiktok_handle": "@found"}
+    created = client.post("/api/creators", json=body, headers=_h(org)).json()
+    candidates = watchlist.list_candidates(conn, org.id)
+    assert [(c.id, c.status, c.creator_id) for c in candidates] == [
+        (cid, "watching", created["id"])
+    ]
+    assert {r[0] for r in _reasons(client, org, created["id"])} == {"manual", "paid_post"}
+
+
+def _summary(client: TestClient, world: World, creator_id: int) -> dict[str, object]:
+    rows = client.get("/api/creators", headers=_h(world.org_a)).json()
+    return next(r for r in rows if r["id"] == creator_id)
+
+
+def test_summary_audience_is_the_estimate(
+    client: TestClient, world: World, conn: sqlite3.Connection
+) -> None:
+    store_estimate(conn, world.selly, ESTIMATE)
+    audience = _summary(client, world, world.selly)["audience"]
+    assert isinstance(audience, dict)
+    assert audience["source"] == "estimated"
+    assert audience["confidence"] == 0.6
+
+
+def test_summary_audience_prefers_verified(
+    client: TestClient, world: World, conn: sqlite3.Connection
+) -> None:
+    store_estimate(conn, world.selly, ESTIMATE)
+    save_verified_audience(conn, world.selly, VERIFIED)
+    conn.commit()
+    audience = _summary(client, world, world.selly)["audience"]
+    assert isinstance(audience, dict)
+    assert audience["source"] == "verified"
+    assert audience["verified_via"] == "oauth"
+
+
+def test_summary_audience_is_none_without_data(client: TestClient, world: World) -> None:
+    assert _summary(client, world, world.watcher)["audience"] is None
+
+
+def test_patch_sets_premium_fields(client: TestClient, world: World) -> None:
+    body = {"is_premium": True, "base_fee_eur": 15000, "refused_categories": ["betting"]}
+    r = client.patch(f"/api/creators/{world.selly}", json=body, headers=_h(world.org_a))
+    assert r.status_code == 200
+    got = r.json()
+    assert (got["is_premium"], got["base_fee_eur"], got["refused_categories"]) == (
+        True,
+        15000.0,
+        ["betting"],
+    )
+    listed = {c["id"]: c for c in client.get("/api/creators", headers=_h(world.org_a)).json()}
+    selly = listed[world.selly]
+    assert (selly["is_premium"], selly["base_fee_eur"], selly["refused_categories"]) == (
+        True,
+        15000.0,
+        ["betting"],
+    )
+
+
+def test_patch_premium_without_fee_is_422(client: TestClient, world: World) -> None:
+    r = client.patch(
+        f"/api/creators/{world.selly}", json={"is_premium": True}, headers=_h(world.org_a)
+    )
+    assert r.status_code == 422
+    assert r.json()["detail"] == "A premium creator needs a base fee above 0"
+
+
+def test_patch_zero_fee_is_422(client: TestClient, world: World) -> None:
+    body = {"is_premium": True, "base_fee_eur": 0}
+    r = client.patch(f"/api/creators/{world.selly}", json=body, headers=_h(world.org_a))
+    assert r.status_code == 422
+
+
+def test_patch_unknown_refused_category_is_422(client: TestClient, world: World) -> None:
+    body = {"refused_categories": ["casino"]}
+    r = client.patch(f"/api/creators/{world.selly}", json=body, headers=_h(world.org_a))
+    assert r.status_code == 422
+    assert r.json()["detail"] == "Unknown category: casino"
+
+
+def test_patch_null_fields_keep_stored_values(client: TestClient, world: World) -> None:
+    url = f"/api/creators/{world.selly}"
+    body = {
+        "is_premium": True,
+        "base_fee_eur": 15000,
+        "refused_categories": ["betting", "beer", "betting"],
+    }
+    assert client.patch(url, json=body, headers=_h(world.org_a)).json()["refused_categories"] == [
+        "betting",
+        "beer",
+    ]
+    r = client.patch(url, json={"is_premium": False}, headers=_h(world.org_a))
+    assert r.status_code == 200
+    got = r.json()
+    assert (got["is_premium"], got["base_fee_eur"], got["refused_categories"]) == (
+        False,
+        15000.0,
+        ["betting", "beer"],
+    )
+
+
+def test_patch_other_orgs_creator_is_404(client: TestClient, world: World) -> None:
+    body = {"is_premium": False}
+    r = client.patch(f"/api/creators/{world.other}", json=body, headers=_h(world.org_a))
+    assert r.status_code == 404
+    assert r.json()["detail"] == "Creator not found"
+
+
+def test_premium_flag_without_fee_has_no_terms(  # Review Focus 1
+    conn: sqlite3.Connection, world: World
+) -> None:
+    conn.execute(
+        "UPDATE creators SET is_premium = 1, base_fee_eur = NULL WHERE id = ?", (world.selly,)
+    )
+    row = conn.execute("SELECT * FROM creators WHERE id = ?", (world.selly,)).fetchone()
+    assert premium_terms(row) is None
+    conn.execute("UPDATE creators SET base_fee_eur = 15000 WHERE id = ?", (world.selly,))
+    row = conn.execute("SELECT * FROM creators WHERE id = ?", (world.selly,)).fetchone()
+    assert premium_terms(row) == PremiumTerms(15000.0, ())
+
+
+@pytest.mark.parametrize("fee", ["Infinity", "-Infinity", "NaN", "-5", "0", "1e12"])
+def test_patch_non_finite_or_absurd_fee_is_422(client: TestClient, world: World, fee: str) -> None:
+    r = client.patch(
+        f"/api/creators/{world.selly}",
+        content=f'{{"is_premium": true, "base_fee_eur": {fee}}}',
+        headers={**_h(world.org_a), "Content-Type": "application/json"},
+    )
+    assert r.status_code == 422

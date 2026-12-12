@@ -7,7 +7,7 @@ from app.models.db import SCHEMA, TABLES, create_tables
 from scripts import create_db
 
 
-def test_creates_the_twelve_tables(conn: sqlite3.Connection) -> None:
+def test_creates_the_tables(conn: sqlite3.Connection) -> None:
     names = {r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert set(TABLES) <= names
     assert TABLES == (
@@ -23,6 +23,8 @@ def test_creates_the_twelve_tables(conn: sqlite3.Connection) -> None:
         "campaigns",
         "opportunities",
         "offers",
+        "watch_candidates",
+        "watch_reasons",
     )
 
 
@@ -137,3 +139,34 @@ def test_old_slots_table_gets_offer_ids(tmp_path: Path) -> None:
     columns = {r["name"]: r for r in old.execute("PRAGMA table_info(placement_slots)")}
     assert columns["offer_ids_json"]["dflt_value"] == "'[]'"
     old.close()
+
+
+def test_watch_reason_rejects_blank_evidence(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        "INSERT INTO organizations (name, slug, created_at) VALUES ('O', 'o', '2026-12-12')"
+    )
+    conn.execute(
+        "INSERT INTO watch_candidates (org_id, name, platform, first_seen, last_seen)"
+        " VALUES (1, 'X', 'tiktok', '2026-12-12', '2026-12-12')"
+    )
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "INSERT INTO watch_reasons"
+            " (candidate_id, source, subject, text, evidence_url, seen_on)"
+            " VALUES (1, 'paid_post', 'eMAG', 'Paid post for eMAG on 2026-12-12', '  ',"
+            " '2026-12-12')"
+        )
+
+
+def test_create_tables_adds_url_analyses(conn: sqlite3.Connection) -> None:
+    columns = [r["name"] for r in conn.execute("PRAGMA table_info(url_analyses)")]
+    assert columns == [
+        "id",
+        "org_id",
+        "url",
+        "platform",
+        "external_id",
+        "creator_id",
+        "result_json",
+        "created_at",
+    ]

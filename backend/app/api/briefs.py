@@ -7,7 +7,8 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from fastapi.sse import EventSourceResponse
 
 from app.api import creators as creators_api
-from app.api.deps import CurrentOrg, Db, fast_llm, llm_http_errors
+from app.api.deps import CurrentOrg, Db, fast_llm, llm_http_errors, strong_llm
+from app.config import load_categories
 from app.graphs import inbound
 from app.models.schemas import BriefRunRequest, ParsedBrief, RunEvent
 from app.services import pdf
@@ -53,15 +54,36 @@ def _pdf_text(data: bytes) -> str:
     return text
 
 
+def _shared_category(category: str | None) -> str | None:
+    """The shared category name for `category` (case and spacing ignored), None for none."""
+    if category is None or not category.strip():
+        return None
+    key = category.strip().casefold().replace(" ", "_").replace("-", "_")
+    for name in load_categories():
+        if name.casefold() == key:
+            return name
+    raise HTTPException(422, f"Unknown category: {category}")
+
+
+def shared_category_brief(body: BriefRunRequest) -> BriefRunRequest:
+    """The run request with its brief's category matched to the shared categories, ignoring
+    case; an unknown one is 422 (checked here so it answers before the stream starts)."""
+    body.brief.category = _shared_category(body.brief.category)
+    return body
+
+
 @router.post("/briefs/run", response_class=EventSourceResponse)
 async def run_brief(
-    body: BriefRunRequest,
+    body: Annotated[BriefRunRequest, Depends(shared_category_brief)],
     org: CurrentOrg,
     request: Request,
     llm: Annotated[ModelClient, Depends(fast_llm)],
+    strong: Annotated[ModelClient, Depends(strong_llm)],
 ) -> AsyncIterator[RunEvent]:
     """SSE: one `RunEvent` per step; the last one carries the offer ID in `result_id`."""
     # Each graph step sends `running` then `done`; an `error` event ends the stream.
-    events = inbound.run_inbound(org.id, body, creators_api.today(), str(request.base_url), llm)
+    events = inbound.run_inbound(
+        org.id, body, creators_api.today(), str(request.base_url), llm, strong=strong
+    )
     async for event in events:
         yield event

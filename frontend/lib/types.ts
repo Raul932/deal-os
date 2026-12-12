@@ -15,7 +15,8 @@ export interface paths {
         put?: never;
         /**
          * Analyze Url
-         * @description SSE: there is no GET for the result, so the last event carries it in `result`.
+         * @description SSE: one event per step. There is no GET for the result, so the `save_analysis` `done`
+         *     event carries it in `result` (and its id in `result_id`). An `error` event ends the run.
          */
         post: operations["analyze_url"];
         delete?: never;
@@ -166,7 +167,11 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Update Creator
+         * @description Sets a creator's premium terms: the flag, the base fee and the refused categories.
+         */
+        patch: operations["update_creator"];
         trace?: never;
     };
     "/api/creators/{creator_id}/reindex": {
@@ -286,7 +291,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create Pitch */
+        /**
+         * Create Pitch
+         * @description A pitch for exactly one of `offer_id` or `campaign_id`. A campaign is pitched to
+         *     `brand`, or else to its best-scoring opportunity. 404 for another org's offer or campaign;
+         *     503 without an LLM key, 502 when the model's draft fails twice.
+         */
         post: operations["create_pitch"];
         delete?: never;
         options?: never;
@@ -349,8 +359,9 @@ export interface paths {
         put?: never;
         /**
          * Analyze Production
-         * @description SSE: one event per step (split_scenes, detect_opportunities, price_slots, save_slots);
-         *     an `error` event ends the stream. The last `done` event carries the production ID in
+         * @description SSE: one event per step (split_scenes, detect_opportunities, price_slots,
+         *     cast_conflict_check, sponsor_match, generate_rewrites, place_internal, save_slots); an
+         *     `error` event ends the stream. The last `done` event carries the production ID in
          *     `result_id` and the full analysis in `result`. 404 before the stream for an unknown or
          *     another organization's production.
          */
@@ -424,10 +435,56 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Cooldowns */
+        /**
+         * List Cooldowns
+         * @description Roster creators whose last paid exposure plus the brand's cooldown ends in the next
+         *     30 days (today included), soonest first.
+         */
         get: operations["list_cooldowns"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/radar/future-stars": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Future Stars
+         * @description The org's last Future Stars run; empty lists and `ran_at: null` before the first.
+         */
+        get: operations["get_future_stars"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/radar/future-stars/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Future Stars
+         * @description Ranks the org's outside creators by momentum, rates each for brand safety with evidence
+         *     and replaces the stored run. A `no` creator is never in `recommended`. 503 without an LLM
+         *     key or on a demo-mode cache miss, 502 on another LLM error.
+         */
+        post: operations["run_future_stars"];
         delete?: never;
         options?: never;
         head?: never;
@@ -524,7 +581,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Preview Slot */
+        /**
+         * Preview Slot
+         * @description A "Concept preview" image of the brand's product in the slot's scene, subtle or hero,
+         *     made with the brand's packshot as the reference. The same slot, brand and variant is
+         *     served from the slot the second time. Errors: 404 for another organization's slot, 409
+         *     for an internal, unsafe or rejected slot, 422 for a brand with no packshot, 502 when the
+         *     image model fails, 503 for a missing key or a demo-mode cache miss.
+         */
         post: operations["preview_slot"];
         delete?: never;
         options?: never;
@@ -627,6 +691,89 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/watchlist/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Watch Candidates
+         * @description Strongest first: the most reasons, then the newest evidence.
+         */
+        get: operations["list_watch_candidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/watchlist/candidates/{candidate_id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dismiss Watch Candidate
+         * @description Discovery keeps refreshing a dismissed candidate's reasons but never promotes it.
+         */
+        post: operations["dismiss_watch_candidate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/watchlist/candidates/{candidate_id}/watch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Promote Watch Candidate
+         * @description Creates the outside creator (or links one with the same name) and indexes it. 422 when
+         *     the candidate has no paid post (trending alone never promotes), 409 when it is a roster
+         *     creator.
+         */
+        post: operations["promote_watch_candidate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/watchlist/discover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Discover Watchlist
+         * @description Reads both sources, records candidates and promotes the strongest until the org watches
+         *     `watchlist_auto_promote` of them. `notes` says what was skipped and why.
+         */
+        post: operations["discover_watchlist"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -648,6 +795,32 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AdReason
+         * @description One brand-safety reason, with its evidence: a post URL and a quote or ledger row.
+         */
+        AdReason: {
+            /** Brand */
+            brand?: string | null;
+            /** Exposure Id */
+            exposure_id?: number | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "safety_risk" | "restricted_paid" | "content_flag" | "not_checked" | "paid_brand";
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "no" | "caution" | "favour";
+            /** Post Url */
+            post_url?: string | null;
+            /** Quote */
+            quote?: string | null;
+            /** Text */
+            text: string;
+        };
         /**
          * AnalyzeUrlEvent
          * @description A `RunEvent`; the final event of `/api/analyze-url` also carries the result.
@@ -934,15 +1107,23 @@ export interface components {
             /** Tone Summary */
             tone_summary?: string | null;
             verified_audience?: components["schemas"]["Audience"] | null;
+            /**
+             * Watch Reasons
+             * @default []
+             */
+            watch_reasons: components["schemas"]["WatchReason"][];
         };
         /** CreatorSummary */
         CreatorSummary: {
             /** Active Cooldowns Count */
             active_cooldowns_count: number;
+            audience?: components["schemas"]["Audience"] | null;
             /** Audience Source */
             audience_source?: ("verified" | "estimated") | null;
             /** Avatar Url */
             avatar_url?: string | null;
+            /** Base Fee Eur */
+            base_fee_eur?: number | null;
             /** Comments To Views */
             comments_to_views?: number | null;
             /** Default Cpm Eur */
@@ -961,6 +1142,11 @@ export interface components {
              * @enum {string}
              */
             index_status: "pending" | "indexing" | "ready" | "failed";
+            /**
+             * Is Premium
+             * @default false
+             */
+            is_premium: boolean;
             /** Is Roster */
             is_roster: boolean;
             /** Median Views 10 */
@@ -969,6 +1155,23 @@ export interface components {
             name: string;
             /** Paid Exposures Count */
             paid_exposures_count: number;
+            /**
+             * Refused Categories
+             * @default []
+             */
+            refused_categories: string[];
+        };
+        /**
+         * CreatorUpdate
+         * @description A creator's premium pricing terms. A field left `None` keeps the stored value.
+         */
+        CreatorUpdate: {
+            /** Base Fee Eur */
+            base_fee_eur?: number | null;
+            /** Is Premium */
+            is_premium?: boolean | null;
+            /** Refused Categories */
+            refused_categories?: string[] | null;
         };
         /** Entity */
         Entity: {
@@ -1019,6 +1222,8 @@ export interface components {
             external_id?: string | null;
             /** Id */
             id: number;
+            /** In Catalog */
+            in_catalog?: boolean | null;
             /** Matched Text */
             matched_text?: string | null;
             /**
@@ -1046,6 +1251,53 @@ export interface components {
              * @enum {string}
              */
             severity: "hard_block" | "soft_warning" | "clean" | "prior_partner";
+        };
+        /** FutureStar */
+        FutureStar: {
+            creator: components["schemas"]["CreatorSummary"];
+            /**
+             * In Favour
+             * @default []
+             */
+            in_favour: components["schemas"]["AdReason"][];
+            /** Model Checked */
+            model_checked: boolean;
+            momentum: components["schemas"]["Momentum"];
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "youtube" | "tiktok" | "instagram";
+            /**
+             * Rating
+             * @enum {string}
+             */
+            rating: "yes" | "caution" | "no";
+            /**
+             * Reasons
+             * @default []
+             */
+            reasons: components["schemas"]["AdReason"][];
+        };
+        /** FutureStars */
+        FutureStars: {
+            /**
+             * Not Enough Data
+             * @default []
+             */
+            not_enough_data: components["schemas"]["NotEnoughData"][];
+            /**
+             * Not Recommended
+             * @default []
+             */
+            not_recommended: components["schemas"]["FutureStar"][];
+            /** Ran At */
+            ran_at?: string | null;
+            /**
+             * Recommended
+             * @default []
+             */
+            recommended: components["schemas"]["FutureStar"][];
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1117,6 +1369,43 @@ export interface components {
             /** Timestamp Sec */
             timestamp_sec?: number | null;
         };
+        /**
+         * Momentum
+         * @description Deterministic: medians of the newest posts against the five before them.
+         */
+        Momentum: {
+            /** Comments To Views */
+            comments_to_views?: number | null;
+            /** Growth Pct */
+            growth_pct: number;
+            /** Newest Median Views */
+            newest_median_views: number;
+            /** Posts Per Week */
+            posts_per_week?: number | null;
+            /** Previous Median Views */
+            previous_median_views: number;
+            /** Score */
+            score: number;
+            /**
+             * Unknown
+             * @default []
+             */
+            unknown: ("cadence" | "engagement")[];
+        };
+        /** NotEnoughData */
+        NotEnoughData: {
+            creator: components["schemas"]["CreatorSummary"];
+            /** Needed */
+            needed: number;
+            /** Posts Count */
+            posts_count: number;
+            /**
+             * Reason
+             * @default too_few_posts
+             * @enum {string}
+             */
+            reason: "too_few_posts" | "no_baseline_views";
+        };
         /** Offer */
         Offer: {
             /** Brand */
@@ -1172,8 +1461,15 @@ export interface components {
             median_views_10: number;
             /** Name */
             name: string;
+            premium?: components["schemas"]["PremiumPrice"] | null;
             /** Price Eur */
             price_eur: number;
+            /**
+             * Pricing Mode
+             * @default cpm
+             * @enum {string}
+             */
+            pricing_mode: "cpm" | "premium";
             score_parts: components["schemas"]["ScoreParts"];
             /**
              * Severity
@@ -1287,6 +1583,20 @@ export interface components {
             offer_id?: number | null;
             /** Production Id */
             production_id?: number | null;
+        };
+        /**
+         * PremiumPrice
+         * @description How a premium creator's price was built: base fee × category factor × partner factor.
+         */
+        PremiumPrice: {
+            /** Base Fee Eur */
+            base_fee_eur: number;
+            /** Category */
+            category: string | null;
+            /** Category Factor */
+            category_factor: number;
+            /** Partner Factor */
+            partner_factor: number;
         };
         /** PreviewRequest */
         PreviewRequest: {
@@ -1661,6 +1971,20 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /**
+         * TextDetection
+         * @description A Layer 1 hit in the post's title, description or tags.
+         */
+        TextDetection: {
+            /** Brand */
+            brand: string;
+            /** Category */
+            category: string;
+            /** Confidence */
+            confidence: number;
+            /** Matched Text */
+            matched_text: string;
+        };
         /** TranscriptChunk */
         TranscriptChunk: {
             /** Start Sec */
@@ -1683,6 +2007,11 @@ export interface components {
              * @enum {string}
              */
             platform: "youtube" | "tiktok" | "instagram";
+            /**
+             * Text Detections
+             * @default []
+             */
+            text_detections: components["schemas"]["TextDetection"][];
             /** Title */
             title?: string | null;
             /** Transcript */
@@ -1723,6 +2052,71 @@ export interface components {
             kind: "logo" | "product" | "text" | "risk";
             /** Tile Index */
             tile_index: number;
+        };
+        /** WatchCandidate */
+        WatchCandidate: {
+            /** Avatar Url */
+            avatar_url?: string | null;
+            /** Creator Id */
+            creator_id?: number | null;
+            /**
+             * First Seen
+             * Format: date
+             */
+            first_seen: string;
+            handles: components["schemas"]["Handles"];
+            /** Id */
+            id: number;
+            /**
+             * Last Seen
+             * Format: date
+             */
+            last_seen: string;
+            /** Name */
+            name: string;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "youtube" | "tiktok" | "instagram";
+            /** Reasons */
+            reasons: components["schemas"]["WatchReason"][];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "candidate" | "watching" | "dismissed";
+        };
+        /** WatchDiscovery */
+        WatchDiscovery: {
+            /** Candidates */
+            candidates: components["schemas"]["WatchCandidate"][];
+            /** New Candidates */
+            new_candidates: number;
+            /** Notes */
+            notes: string[];
+            /** Promoted Ids */
+            promoted_ids: number[];
+        };
+        /**
+         * WatchReason
+         * @description Why an outside creator is watched: a source, a sentence and the post that proves it.
+         */
+        WatchReason: {
+            /** Evidence Url */
+            evidence_url: string;
+            /**
+             * Seen On
+             * Format: date
+             */
+            seen_on: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "youtube_trending" | "paid_post" | "manual";
+            /** Text */
+            text: string;
         };
     };
     responses: never;
@@ -2024,6 +2418,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CreatorProfile"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_creator: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path: {
+                creator_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatorUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatorSummary"];
                 };
             };
             /** @description Validation Error */
@@ -2552,6 +2983,68 @@ export interface operations {
             };
         };
     };
+    get_future_stars: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FutureStars"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_future_stars: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FutureStars"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_opportunities: {
         parameters: {
             query?: never;
@@ -2947,6 +3440,136 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Slot"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_watch_candidates: {
+        parameters: {
+            query?: {
+                status?: ("candidate" | "watching" | "dismissed") | null;
+            };
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchCandidate"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dismiss_watch_candidate: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path: {
+                candidate_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchCandidate"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    promote_watch_candidate: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path: {
+                candidate_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchCandidate"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    discover_watchlist: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchDiscovery"];
                 };
             };
             /** @description Validation Error */

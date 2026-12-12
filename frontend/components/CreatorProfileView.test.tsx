@@ -44,6 +44,8 @@ const profile: CreatorProfile = {
     index_status: "ready",
     paid_exposures_count: 2,
     active_cooldowns_count: 1,
+    is_premium: false,
+    refused_categories: [],
   },
   metrics: {
     median_views_10: 950000,
@@ -61,6 +63,7 @@ const profile: CreatorProfile = {
       exposure_type: "organic_visual",
     }),
   ],
+  watch_reasons: [],
   cooldowns: [
     {
       creator_id: 12,
@@ -174,5 +177,25 @@ describe("CreatorProfileView", () => {
     get.mockResolvedValueOnce(ok({ ...profile, exposures: [], cooldowns: [] }));
     render(await view("12"));
     expect(screen.getByText("No brand exposures in the ledger.")).toBeInTheDocument();
+  });
+
+  it("shows the verified audience when there is one, else the estimate", async () => {
+    const estimate = {
+      source: "estimated" as const,
+      age_band_shares: { "18-24": 0.6, "25-34": 0.4 },
+      country_shares: { RO: 1 },
+      language_mix: { ro: 1 },
+      confidence: 0.5,
+    };
+    get.mockResolvedValue(ok({ ...profile, estimated_audience: estimate }));
+    const { unmount } = render(await view("12"));
+    const section = within(screen.getByRole("region", { name: "Audience" }));
+    expect(section.getByText("Estimated · Medium confidence")).toBeInTheDocument();
+    unmount();
+
+    const verified = { ...estimate, source: "verified" as const, verified_via: "oauth" as const, confidence: null };
+    get.mockResolvedValue(ok({ ...profile, estimated_audience: estimate, verified_audience: verified }));
+    render(await view("12"));
+    expect(screen.getByRole("region", { name: "Audience" })).toHaveTextContent("Verified audience");
   });
 });

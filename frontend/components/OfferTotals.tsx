@@ -11,9 +11,13 @@ export interface OfferTotalsProps {
   className?: string;
 }
 
-/** Tier 1's total against the brief's budget, recomputed on the client as edits happen. */
+/**
+ * A tier's total against the brief's budget, recomputed on the client as edits happen. Tier 2
+ * goes past the budget by design, so it shows no left or over line.
+ */
 export function OfferTotals({ totals, edited, onResetAll, className }: OfferTotalsProps) {
-  const { totalCents, includedCount, editableCount, budgetCents, remainingCents } = totals;
+  const { tier, totalCents, includedCount, editableCount, budgetCents } = totals;
+  const remainingCents = tier === 1 ? totals.remainingCents : null;
   const over = remainingCents !== null && remainingCents < 0;
 
   return (
@@ -21,7 +25,7 @@ export function OfferTotals({ totals, edited, onResetAll, className }: OfferTota
       aria-label="Offer totals"
       className={cn("flex flex-col gap-3 rounded-xl border border-border bg-card p-5", className)}
     >
-      <h2 className="text-sm font-medium text-muted-foreground">Tier 1 total</h2>
+      <h2 className="text-sm font-medium text-muted-foreground">{`Tier ${tier} total`}</h2>
       <div aria-live="polite" className="flex flex-col gap-1">
         <p className="text-3xl font-semibold tabular-nums">{formatEur(totalCents)}</p>
         {budgetCents !== null && (

@@ -1,0 +1,109 @@
+{
+  "kind": "youtube#channelListResponse",
+  "items": [
+    {
+      "kind": "youtube#channel",
+      "id": "UCrosterstar0000000000001",
+      "snippet": {
+        "title": "Roster Star",
+        "description": "",
+        "publishedAt": "2015-01-01T00:00:00Z",
+        "thumbnails": {
+          "default": {
+            "url": "https://yt3.ggpht.com/UCrosterstar0000000000001=s88"
+          }
+        },
+        "customUrl": "@rosterstar"
+      }
+    },
+    {
+      "kind": "youtube#channel",
+      "id": "UCdoublehit00000000000002",
+      "snippet": {
+        "title": "Double Hit",
+        "description": "",
+        "publishedAt": "2015-01-01T00:00:00Z",
+        "thumbnails": {
+          "default": {
+            "url": "https://yt3.ggpht.com/UCdoublehit00000000000002=s88"
+          }
+        },
+        "customUrl": "@doublehit"
+      }
+    },
+    {
+      "kind": "youtube#channel",
+      "id": "UCnohandle000000000000003",
+      "snippet": {
+        "title": "No Handle Channel",
+        "description": "",
+        "publishedAt": "2015-01-01T00:00:00Z",
+        "thumbnails": {
+          "default": {
+            "url": "https://yt3.ggpht.com/UCnohandle000000000000003=s88"
+          }
+        }
+      }
+    },
+    {
+      "kind": "youtube#channel",
+      "id": "UCoutsideone0000000000004",
+      "snippet": {
+        "title": "Outside One",
+        "description": "",
+        "publishedAt": "2015-01-01T00:00:00Z",
+        "thumbnails": {
+          "default": {
+            "url": "https://yt3.ggpht.com/UCoutsideone0000000000004=s88"
+          }
+        },
+        "customUrl": "@outsideone"
+      }
+    },
+    {
+      "kind": "youtube#channel",
+      "id": "UCsixthchan00000000000006",
+      "snippet": {
+        "title": "Sixth Channel",
+        "description": "",
+        "publishedAt": "2015-01-01T00:00:00Z",
+        "thumbnails": {
+          "default": {
+            "url": "https://yt3.ggpht.com/UCsixthchan00000000000006=s88"
+          }
+        },
+        "customUrl": "@sixthchannel"
+      }
+    },
+    {
+      "kind": "youtube#channel",
+      "id": "UCseventhch00000000000007",
+      "snippet": {
+        "title": "Seventh Channel",
+        "description": "",
+        "publishedAt": "2015-01-01T00:00:00Z",
+        "thumbnails": {
+          "default": {
+            "url": "https://yt3.ggpht.com/UCseventhch00000000000007=s88"
+          }
+        },
+        "customUrl": "@seventhchannel"
+      }
+    },
+    {
+      "kind": "youtube#channel",
+      "id": "UCeighthcha00000000000008",
+      "snippet": {
+        "title": "Eighth Channel",
+        "description": "",
+        "publishedAt": "2015-01-01T00:00:00Z",
+        "thumbnails": {
+          "default": {
+            "url": "https://yt3.ggpht.com/UCeighthcha00000000000008=s88"
+          }
+        },
+        "customUrl": "@eighthchannel"
+      }
+    }
+  ]
+}

@@ -57,3 +57,22 @@ export const BUDGET_TIER_LABEL: Record<Opportunity["budget_tier"], string> = {
   mid: "Mid budget",
   high: "High budget",
 };
+
+export type ScanCounts = components["schemas"]["ScanCounts"];
+
+/**
+ * How the backend estimates a campaign's spend. Worded to hold for every pricing method
+ * (`pricing.creator_price`): the response carries no per-creator basis, so no one formula is claimed.
+ */
+export const SPEND_FORMULA =
+  "Estimated by Deal OS from each creator's pricing (CPM × expected views, or a premium creator's base fee × brand factor), counted once per creator, summed.";
+
+/** The warning for pitching a competitor of an ecosystem partner, or null. */
+export function partnerWarning(o: Opportunity): string | null {
+  if (!o.campaign_brand_is_partner) return null;
+  return `${o.campaign_brand} is an ecosystem partner: pitching a competitor against them puts the partnership at risk.`;
+}
+
+export function scanSummary(c: ScanCounts): string {
+  return `Scanned ${c.exposures_scanned} exposures: ${c.campaigns} campaigns, ${c.opportunities} opportunities.`;
+}

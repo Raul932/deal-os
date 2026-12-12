@@ -4,22 +4,24 @@
   network.
 - Layer 2 (audio): a dictionary match on each transcript chunk, then one model call per video
   through `call_llm`, with only the matching chunks; every answer is checked against the
-  transcript and timed to the caption line where the quote begins."""
+  transcript and timed to the caption line where the quote begins.
+- Layer 3 (visual): the mapping of contact-sheet sightings to ledger rows. Pure."""
 
 import csv
 import json
 import re
 import sqlite3
 import unicodedata
-from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from collections.abc import Collection, Iterator, Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal, cast
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.config import SEED_DIR
-from app.models.schemas import AudioMention
+from app.models.schemas import AudioMention, VisualDetection
+from app.services.contact_sheet import tile_label
 from app.services.llm import ModelClient, call_llm
 from app.services.transcripts import Chunk
 
@@ -35,7 +37,13 @@ BRAND_TERMS_PATH = SEED_DIR / "brand_terms.csv"
 DISCLOSURE_TERMS_PATH = SEED_DIR / "disclosure_terms.csv"
 
 CONFIDENCE: dict[str, float] = {"platform": 0.95, "strong": 0.9, "weak": 0.6}
-PLATFORM_SIGNAL = "TikTok paid partnership"
+# The platform's own paid label, named in the evidence snippet.
+PLATFORM_SIGNALS: dict[str, str] = {
+    "tiktok": "TikTok paid partnership",
+    "instagram": "Instagram paid partnership",
+    "youtube": "YouTube paid promotion",
+}
+PLATFORM_SIGNAL = PLATFORM_SIGNALS["tiktok"]
 
 
 @dataclass(frozen=True)
@@ -262,10 +270,11 @@ def detect_post(
     is_sponsored: bool,
     brands: Sequence[Brand],
     disclosures: Sequence[DisclosureTerm],
+    platform: str = "tiktok",
 ) -> list[Detection]:
     """One detection per brand that is named together with a paid signal (Design 5): a
-    strong term anywhere (0.9), the TikTok paid flag (0.95), or a weak term on the brand's
-    line (0.6). The highest signal wins. A brand with no signal gives nothing."""
+    strong term anywhere (0.9), the platform's paid flag (0.95), or a weak term on the
+    brand's line (0.6). The highest signal wins. A brand with no signal gives nothing."""
     categories = {b.name: b.category for b in brands}
     found = find_disclosures(text, disclosures)
     strong = [d for d in found if d.term.strength == "strong"]
@@ -274,7 +283,8 @@ def detect_post(
     for hit in find_brand_hits(text, brands):
         signals: list[tuple[float, str]] = []
         if is_sponsored:
-            signals.append((CONFIDENCE["platform"], PLATFORM_SIGNAL))
+            signal = PLATFORM_SIGNALS.get(platform, f"{platform} paid label")
+            signals.append((CONFIDENCE["platform"], signal))
         if strong:
             signals.append((CONFIDENCE["strong"], text[strong[0].start : strong[0].end]))
         same_line = [w for w in weak if _line(text, w.start) == _line(text, hit.start)]
@@ -292,6 +302,51 @@ def detect_post(
         Detection(brand, categories[brand], conf, snippet(text, hit.start, hit.end, signal))
         for brand, (conf, hit, signal) in ordered
     ]
+
+
+UNKNOWN_CATEGORY = "uncategorized"
+_COAUTHOR_LINE = re.compile(r"^Co-authors:(.*)$", re.MULTILINE)
+_MENTION = re.compile(r"(?<![\w.@])@([A-Za-z0-9_](?:[A-Za-z0-9._]{0,28}[A-Za-z0-9_])?)")
+
+
+def tagged_account(text: str, owner: str | None = None) -> str | None:
+    """The account a post tags as its partner: the first co-author, else the first @mention
+    (the creator's own handle left out). Without the `@`, as written."""
+    own = (owner or "").strip().lstrip("@").lower()
+    lines = [m.group(1) for m in _COAUTHOR_LINE.finditer(text)]
+    for source in (*lines, text):
+        for m in _MENTION.finditer(source):
+            if m.group(1).lower() != own:
+                return m.group(1)
+    return None
+
+
+def detect_unknown_brand(
+    text: str,
+    is_sponsored: bool,
+    disclosures: Sequence[DisclosureTerm],
+    platform: str,
+    owner: str | None = None,
+) -> Detection | None:
+    """For a disclosed Instagram post that names no catalog brand: the account it tags, as a
+    brand outside the catalog (#93). Disclosed means the platform's paid label or a strong
+    disclosure term. `None` when the post is not disclosed or tags nobody."""
+    if platform != "instagram":
+        return None
+    strong = [d for d in find_disclosures(text, disclosures) if d.term.strength == "strong"]
+    if not is_sponsored and not strong:
+        return None
+    account = tagged_account(text, owner)
+    if account is None:
+        return None
+    if is_sponsored:
+        confidence, signal = CONFIDENCE["platform"], PLATFORM_SIGNALS[platform]
+        at = text.find(f"@{account}")
+        start, end = (at, at + len(account) + 1) if at >= 0 else (0, 0)
+    else:
+        confidence, signal = CONFIDENCE["strong"], text[strong[0].start : strong[0].end]
+        start, end = strong[0].start, strong[0].end
+    return Detection(account, UNKNOWN_CATEGORY, confidence, snippet(text, start, end, signal))
 
 
 # --- Layer 2: audio ----------------------------------------------------------------------
@@ -433,3 +488,213 @@ def best_per_brand(hits: Sequence[AudioHit]) -> list[AudioHit]:
     for hit in sorted(hits, key=lambda h: (not h.is_sponsored, -h.confidence, h.timestamp_sec)):
         best.setdefault(hit.brand, hit)
     return sorted(best.values(), key=lambda h: (h.timestamp_sec, h.brand))
+
+
+def audio_hits(
+    title: str | None,
+    chunks: Sequence[Chunk],
+    brands: Sequence[Brand],
+    *,
+    client: ModelClient | None = None,
+) -> tuple[list[AudioHit], int]:
+    """Layer 2 for one video: the dictionary match, one model call when a chunk names a brand
+    (none otherwise), then one hit per brand. Returns the hits and the number of answers
+    dropped. Raises `LlmError` and `CacheMissError` as `verify_audio` does."""
+    candidates = match_chunks(chunks, speech_brands(brands))
+    hits, dropped = verify_audio(title, candidates, brands, client=client)
+    return best_per_brand(hits), dropped
+
+
+# --- Layer 3, visual -----------------------------------------------------------------------
+
+RiskCategory = Literal[
+    "alcohol", "gambling", "tobacco", "crypto", "explicit", "dangerous_driving", "other"
+]
+OverrideAction = Literal["drop", "rename"]
+
+MIN_VISUAL_CONFIDENCE = 0.5
+VISUAL_OVERRIDES_PATH = SEED_DIR / "visual_overrides.csv"
+
+
+class VisualFinding(VisualDetection):
+    """The LLM schema for one sighting: `VisualDetection` with bounds and a risk category."""
+
+    tile_index: int = Field(ge=0, le=8)
+    confidence: float = Field(ge=0, le=1)
+    risk_category: RiskCategory | None = None
+
+
+class VisualFindings(BaseModel):
+    items: list[VisualFinding]
+
+
+@dataclass(frozen=True)
+class VisualOverride:
+    """A hand-check fix from `seed/visual_overrides.csv`, applied on every run."""
+
+    external_id: str
+    brand: str
+    action: OverrideAction
+    new_brand: str
+
+
+def load_visual_overrides(path: Path = VISUAL_OVERRIDES_PATH) -> list[VisualOverride]:
+    """`external_id,brand,action,new_brand,notes`. A missing file is no overrides; an unknown
+    action, or a rename with no new brand, raises `ValueError`."""
+    if not path.is_file():
+        return []
+    overrides: list[VisualOverride] = []
+    for number, row in enumerate(_read_rows(path), start=1):
+        if not row.get("external_id"):
+            continue
+        action = row.get("action", "")
+        new_brand = row.get("new_brand", "")
+        if action not in ("drop", "rename") or (action == "rename" and not new_brand):
+            raise ValueError(f"{path.name} row {number}: bad action {action!r}")
+        overrides.append(
+            VisualOverride(row["external_id"], row.get("brand", ""), action, new_brand)
+        )
+    return overrides
+
+
+def _same(a: str, b: str) -> bool:
+    return " ".join(fold(a).split()) == " ".join(fold(b).split())
+
+
+def resolve_brand(name: str, brands: Sequence[Brand]) -> Brand | None:
+    """The catalog brand the model named: the brand's name or one of its terms (folded), or
+    else the one brand `find_brand_hits` finds in the name. Two brands or none → None."""
+    if not name.strip():
+        return None
+    for brand in brands:
+        if _same(name, brand.name) or any(
+            t.match != "exclude" and _same(name, t.term.lstrip("#@")) for t in brand.terms
+        ):
+            return brand
+    hits = {h.brand for h in find_brand_hits(name, brands)}
+    if len(hits) != 1:
+        return None
+    (only,) = hits
+    return next(b for b in brands if b.name == only)
+
+
+@dataclass(frozen=True)
+class VisualExposure:
+    brand: str
+    category: str
+    exposure_type: Literal["organic_visual", "safety_risk"]
+    tile_index: int
+    timestamp_sec: int
+    frame_path: str
+    confidence: float
+    matched_text: str
+
+
+@dataclass
+class VisualResult:
+    exposures: list[VisualExposure]
+    unknown: list[str]
+
+
+def _apply_overrides(
+    finding: VisualFinding, external_id: str, overrides: Sequence[VisualOverride]
+) -> VisualFinding | None:
+    for override in overrides:
+        if override.external_id == external_id and _same(override.brand, finding.brand):
+            if override.action == "drop":
+                return None
+            return finding.model_copy(update={"brand": override.new_brand})
+    return finding
+
+
+def shown_visual(
+    findings: Sequence[VisualFinding], external_id: str, overrides: Sequence[VisualOverride]
+) -> list[VisualFinding]:
+    """The sightings worth showing for one post: hand-check overrides applied, and those below
+    `MIN_VISUAL_CONFIDENCE` dropped (the same rules `visual_exposures` stores by)."""
+    shown: list[VisualFinding] = []
+    for raw in findings:
+        finding = _apply_overrides(raw, external_id, overrides)
+        if finding is not None and finding.confidence >= MIN_VISUAL_CONFIDENCE:
+            shown.append(finding)
+    return shown
+
+
+def visual_exposures(
+    findings: Sequence[VisualFinding],
+    brands: Sequence[Brand],
+    times: Sequence[float],
+    frames: Sequence[str],
+    *,
+    external_id: str,
+    paid_brands: Collection[str] = (),
+    overrides: Sequence[VisualOverride] = (),
+) -> VisualResult:
+    """Layer 3 rows for one post (Design 6). Never `paid_ad`: a frame shows a brand, not a
+    deal. Logos, products and text need a catalog brand; risks are stored either way. One row
+    per brand and kind: a risk on a brand that is also sighted is stored under its risk label.
+    Among rows of one name, the highest confidence wins, then the lowest tile."""
+    paid = {" ".join(fold(b).split()) for b in paid_brands}
+    sightings: dict[str, VisualExposure] = {}
+    risks: dict[str, VisualExposure] = {}
+    unknown: list[str] = []
+    for finding in shown_visual(findings, external_id, overrides):
+        brand = resolve_brand(finding.brand, brands)
+        if finding.kind == "risk":
+            # A risk is stored under its risk category, never the brand's: alcohol on a Lidl
+            # bag is still `alcohol`, so it matches the brief's exclusion.
+            category = finding.risk_category or (brand.category if brand else "other")
+            name = brand.name if brand else _risk_label(category)
+            kind: Literal["organic_visual", "safety_risk"] = "safety_risk"
+            target = risks
+        else:
+            if brand is None:
+                label = finding.brand.strip()
+                if label and label not in unknown:
+                    unknown.append(label)
+                continue
+            if " ".join(fold(brand.name).split()) in paid:
+                continue
+            name, category, kind = brand.name, brand.category, "organic_visual"
+            target = sightings
+        i = finding.tile_index
+        where = f"{finding.kind}, tile {i}, {tile_label(times[i])}"
+        exposure = VisualExposure(
+            brand=name,
+            category=category,
+            exposure_type=kind,
+            tile_index=i,
+            timestamp_sec=int(times[i]),
+            frame_path=frames[i],
+            confidence=finding.confidence,
+            matched_text=f"{finding.description} [{where}]",
+        )
+        _keep_best(target, exposure)
+    best = dict(sightings)
+    for key, risk in risks.items():
+        if key in sightings:
+            # The ledger holds one row per (post, brand, detector): a risk on a brand that is
+            # also sighted keeps its own row under the risk's label, so neither is lost.
+            risk = replace(
+                risk,
+                brand=_risk_label(risk.category),
+                matched_text=f"{risk.brand}: {risk.matched_text}",
+            )
+        _keep_best(best, risk)
+    ordered = sorted(best.values(), key=lambda e: (e.tile_index, e.brand))
+    return VisualResult(ordered, unknown)
+
+
+def _risk_label(category: str) -> str:
+    return category.replace("_", " ").capitalize()
+
+
+def _keep_best(rows: dict[str, VisualExposure], exposure: VisualExposure) -> None:
+    key = fold(exposure.brand)
+    current = rows.get(key)
+    if current is None or _visual_rank(exposure) < _visual_rank(current):
+        rows[key] = exposure
+
+
+def _visual_rank(exposure: VisualExposure) -> tuple[int, float, int]:
+    return (exposure.exposure_type != "safety_risk", -exposure.confidence, exposure.tile_index)

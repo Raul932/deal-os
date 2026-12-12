@@ -1,0 +1,80 @@
+[
+  {
+    "id": 1,
+    "name": "Ana Nouă (mock)",
+    "platform": "youtube",
+    "handles": {
+      "youtube_channel_id": "UCmockananoua",
+      "youtube_handle": "@ana.noua.mock",
+      "tiktok_handle": null,
+      "instagram_handle": "ana.noua.mock"
+    },
+    "avatar_url": "https://placehold.co/88x88",
+    "status": "watching",
+    "creator_id": 31,
+    "first_seen": "2026-12-10",
+    "last_seen": "2026-12-12",
+    "reasons": [
+      {
+        "source": "youtube_trending",
+        "text": "Trending in Romania, position 4 on 2026-12-12",
+        "evidence_url": "https://example.com/watch?v=mock1",
+        "seen_on": "2026-12-12"
+      },
+      {
+        "source": "paid_post",
+        "text": "Paid post for eMAG on 2026-12-03",
+        "evidence_url": "https://example.com/instagram/p/mock1",
+        "seen_on": "2026-12-03"
+      }
+    ]
+  },
+  {
+    "id": 2,
+    "name": "Radu Test (mock)",
+    "platform": "tiktok",
+    "handles": {
+      "youtube_channel_id": null,
+      "youtube_handle": null,
+      "tiktok_handle": "@radu.test.mock",
+      "instagram_handle": null
+    },
+    "avatar_url": null,
+    "status": "candidate",
+    "creator_id": null,
+    "first_seen": "2026-12-12",
+    "last_seen": "2026-12-12",
+    "reasons": [
+      {
+        "source": "paid_post",
+        "text": "Paid post for Glovo on 2026-12-05",
+        "evidence_url": "https://example.com/tiktok/video/mock2",
+        "seen_on": "2026-12-05"
+      }
+    ]
+  },
+  {
+    "id": 3,
+    "name": "Ioana Veche (mock)",
+    "platform": "tiktok",
+    "handles": {
+      "youtube_channel_id": null,
+      "youtube_handle": null,
+      "tiktok_handle": "@ioana.veche.mock",
+      "instagram_handle": null
+    },
+    "avatar_url": null,
+    "status": "dismissed",
+    "creator_id": null,
+    "first_seen": "2026-12-01",
+    "last_seen": "2026-12-12",
+    "reasons": [
+      {
+        "source": "paid_post",
+        "text": "Paid post for eMAG on 2026-11-28",
+        "evidence_url": "https://example.com/tiktok/video/mock3",
+        "seen_on": "2026-11-28"
+      }
+    ]
+  }
+]

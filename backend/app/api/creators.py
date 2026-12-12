@@ -7,8 +7,19 @@ from typing import Annotated
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Request, UploadFile
 
 from app.api.deps import CurrentOrg, Db, csv_text, index_deps, youtube_http_errors
-from app.models.schemas import CreatorCreate, CreatorProfile, CreatorSummary, ImportCounts
-from app.services.creators import creator_summary, get_creator_profile, list_creator_summaries
+from app.models.schemas import (
+    CreatorCreate,
+    CreatorProfile,
+    CreatorSummary,
+    CreatorUpdate,
+    ImportCounts,
+)
+from app.services.creators import (
+    creator_summary,
+    get_creator_profile,
+    list_creator_summaries,
+    update_creator_pricing,
+)
 from app.services.indexing import (
     IndexDeps,
     claim,
@@ -27,6 +38,7 @@ from app.services.orgs import (
     import_creator_rows,
 )
 from app.services.orgs import create_creator as save_creator
+from app.services.watchlist import record_manual_reasons
 
 router = APIRouter(tags=["creators"])
 Deps = Annotated[IndexDeps, Depends(index_deps)]
@@ -61,6 +73,7 @@ def create_creator(
         raise HTTPException(422, f"No YouTube channel has the handle {error.args[0]}") from None
     except ValueError as error:
         raise HTTPException(422, str(error)) from None
+    record_manual_reasons(conn, org.id, [creator.id], today())
     background.add_task(index_creators, org.id, [creator.id], deps)
     return creator
 
@@ -81,6 +94,7 @@ def import_creators(
         counts, touched = import_creator_rows(conn, org.id, csv_text(file))
     except ValueError as error:
         raise HTTPException(422, str(error)) from None
+    record_manual_reasons(conn, org.id, touched, today())
     fail_handleless(conn, org.id, touched)
     queue = needs_index(conn, org.id, touched)
     if queue:
@@ -117,3 +131,17 @@ def get_creator(creator_id: int, request: Request, conn: Db, org: CurrentOrg) ->
     if profile is None:
         raise HTTPException(404, "Creator not found")
     return profile
+
+
+@router.patch("/creators/{creator_id}", response_model=CreatorSummary)
+def update_creator(
+    creator_id: int, body: CreatorUpdate, conn: Db, org: CurrentOrg
+) -> CreatorSummary:
+    """Sets a creator's premium terms: the flag, the base fee and the refused categories."""
+    try:
+        creator = update_creator_pricing(conn, org.id, creator_id, body, today())
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+    if creator is None:
+        raise HTTPException(404, "Creator not found")
+    return creator

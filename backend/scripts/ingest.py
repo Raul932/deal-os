@@ -1,5 +1,6 @@
-"""Ingest creators' last 10 YouTube videos and last 10 TikTok posts. Every external call is
-cached under data/cache/, so a second run makes none. Exits 1 if any creator failed.
+"""Ingest creators' latest 50 YouTube videos, TikTok posts and Instagram posts (TikTok and
+Instagram from data/imports/ when a file is there). Every external call is cached under
+data/cache/, so a second run makes none. Exits 1 if any creator failed.
 
 Run from backend/:
   uv run python -m scripts.ingest "Erika Isac" Selly
@@ -24,10 +25,11 @@ def _line(r: IngestReport) -> str:
     if r.error:
         return f"{r.creator}: FAILED: {r.error}"
     ratio = f"{r.comments_to_views:.4f}" if r.comments_to_views is not None else "-"
-    return (
-        f"{r.creator}: youtube {r.youtube}, tiktok {r.tiktok}, "
+    line = (
+        f"{r.creator}: youtube {r.youtube}, tiktok {r.tiktok}, instagram {r.instagram}, "
         f"median_views_10 {r.median_views_10}, comments_to_views {ratio}"
     )
+    return "".join([line, *(f"\n  WARNING: {w}" for w in r.warnings)])
 
 
 def main(argv: Sequence[str] | None = None) -> int:

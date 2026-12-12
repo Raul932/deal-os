@@ -1,5 +1,6 @@
 import json
 from collections.abc import Callable
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -31,11 +32,16 @@ class Recorder:
         path = request.url.path
         params = request.url.params
         if path.endswith("/channels"):
-            name = "channels_handle.json" if "forHandle" in params else "channels_uploads.json"
+            if "forHandle" in params:
+                name = "channels_handle.json"
+            elif params.get("part") == "snippet":
+                name = "channels_snippet.json"
+            else:
+                name = "channels_uploads.json"
         elif path.endswith("/playlistItems"):
             name = "playlist_items.json"
         elif path.endswith("/videos"):
-            name = "videos.json"
+            name = "videos_most_popular.json" if "chart" in params else "videos.json"
         else:
             return httpx2.Response(404)
         return httpx2.Response(200, json=_fixture(name))
@@ -196,3 +202,91 @@ def test_top_comments_other_403_raises() -> None:
     with pytest.raises(YouTubeError):
         yt.top_comments("vid00000000")
     assert len(rec.requests) == 2
+
+
+DAY = date(2026, 12, 12)
+
+
+def test_trending_maps_positions_and_handles() -> None:
+    rec = Recorder()
+    videos = YouTubeClient("KEY", rec.client()).trending(DAY)
+    assert [v.position for v in videos] == list(range(1, 9))
+    assert videos[0].video_id == "trendvid0001"
+    assert videos[0].url == "https://www.youtube.com/watch?v=trendvid0001"
+    assert videos[3].channel_id == "UCoutsideone0000000000004"
+    assert videos[3].channel_title == "Outside One"
+    assert videos[3].channel_handle == "@outsideone"
+    assert videos[3].avatar_url == "https://yt3.ggpht.com/UCoutsideone0000000000004=s88"
+    assert videos[2].channel_handle is None  # no customUrl
+    chart = next(r for r in rec.requests if r.url.path.endswith("/videos"))
+    assert dict(chart.url.params) == {
+        "part": "snippet",
+        "chart": "mostPopular",
+        "regionCode": "RO",
+        "maxResults": "50",
+    }
+    channels = next(r for r in rec.requests if r.url.path.endswith("/channels"))
+    assert channels.url.params["part"] == "snippet"
+    assert len(channels.url.params["id"].split(",")) == 7  # one per distinct channel
+
+
+def test_trending_is_cached_per_day() -> None:
+    rec = Recorder()
+    yt = YouTubeClient("KEY", rec.client())
+    yt.trending(DAY)
+    yt.trending(DAY)
+    assert len(rec.requests) == 2
+    yt.trending(date(2026, 12, 13))
+    assert len(rec.requests) == 4
+    assert all("day" not in r.url.params for r in rec.requests)
+
+
+def test_trending_never_calls_search() -> None:
+    rec = Recorder()
+    YouTubeClient("KEY", rec.client()).trending(DAY)
+    assert all(r.url.path.endswith(("/videos", "/channels")) for r in rec.requests)
+
+
+def test_videos_by_id_chunks_of_fifty_in_given_order() -> None:
+    rec = Recorder()
+    ids = ["vid00000003", "gone0000000", "vid00000001"] + [f"x{i:010d}" for i in range(50)]
+    posts = YouTubeClient("KEY", rec.client()).videos(ids)
+    assert [p.external_id for p in posts] == ["vid00000003", "vid00000001"]
+    calls = [r for r in rec.requests if r.url.path.endswith("/videos")]
+    assert [len(r.url.params["id"].split(",")) for r in calls] == [50, 3]
+
+
+def test_latest_videos_asks_for_fifty() -> None:
+    rec = Recorder()
+    YouTubeClient("KEY", rec.client()).latest_videos(CHANNEL)
+    page = next(r for r in rec.requests if r.url.path.endswith("/playlistItems"))
+    assert page.url.params["maxResults"] == "50"
+
+
+def test_cache_key_of_the_ten_upload_request_is_unchanged(tmp_path: Path) -> None:  # S1
+    """Demo data cached before #93 asked for 10 uploads: that request keeps its key."""
+    YouTubeClient("KEY", Recorder().client()).latest_videos(CHANNEL, 10)
+    legacy = (
+        "c8b25eefb0bea9448a108bcc04ebfeeb3e6b06e07fc48910c580f660a009492c"  # recorded before #93
+    )
+    assert (tmp_path / "cache" / "youtube" / f"{legacy}.json").is_file()
+
+
+def test_video_returns_post_and_channel() -> None:
+    rec = Recorder(lambda _: httpx2.Response(200, json=_fixture("video.json")))
+    meta = YouTubeClient("KEY", rec.client()).video("dQw4w9WgXcQ")
+    assert meta is not None
+    assert meta.post.external_id == "dQw4w9WgXcQ"
+    assert meta.post.title == "Vlog la mare #ad"
+    assert meta.post.caption == "Multumim Red Bull pentru sustinere"
+    assert meta.post.posted_at == "2026-12-10T18:00:00Z"
+    assert meta.channel_id == "UC1"
+    (request,) = rec.requests
+    assert request.url.path.endswith("/videos")
+    assert request.url.params["part"] == "snippet,statistics"
+    assert request.url.params["id"] == "dQw4w9WgXcQ"
+
+
+def test_video_missing_returns_none() -> None:
+    rec = Recorder(lambda _: httpx2.Response(200, json={"items": []}))
+    assert YouTubeClient("KEY", rec.client()).video("dQw4w9WgXcQ") is None
