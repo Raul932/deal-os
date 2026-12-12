@@ -20,6 +20,7 @@ from app.api import (
     productions,
     proof,
     radar,
+    share,
     slots,
     sponsors,
     vault,
@@ -50,4 +51,5 @@ for module in (
 api_router = APIRouter(prefix="/api")
 api_router.include_router(orgs.router)
 api_router.include_router(connect.router)
+api_router.include_router(share.router)  # the share token is the key: no organization header
 api_router.include_router(scoped)

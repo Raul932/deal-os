@@ -16,6 +16,7 @@ from datetime import datetime
 from pydantic import TypeAdapter
 
 from app.models.schemas import (
+    Audience,
     CreatorEdit,
     Offer,
     OfferCreator,
@@ -26,6 +27,12 @@ from app.models.schemas import (
     OfferSummary,
     OfferTier,
     ParsedBrief,
+    SharedAudience,
+    SharedConcept,
+    SharedCreator,
+    SharedOffer,
+    SharedSlot,
+    Slot,
 )
 from app.services import holds, pricing
 from app.services.orgs import brand_key, fold
@@ -357,6 +364,95 @@ def list_offers(
     for offer in offers:
         groups.setdefault(brief_key(offer), []).append(offer)
     return [_summary(runs[0], runs[1:]) for runs in groups.values()]
+
+
+# --- Client view ----------------------------------------------------------------------------
+
+
+def _shared_slot(slot: Slot, brand: str) -> SharedSlot:
+    # The Vault keeps every brand's previews for a slot: the client sees only its own.
+    preview = next((p for p in slot.previews if brand_key(p.brand) == brand_key(brand)), None)
+    return SharedSlot(
+        production_title=slot.production_title,
+        production_type=slot.production_type,
+        scene_number=slot.scene_number,
+        scene_heading=slot.scene_heading,
+        integration_level=slot.integration_level,
+        value_eur=slot.value_eur,
+        preview_url=preview.image_url if preview else None,
+    )
+
+
+def _shared_audience(audience: Audience | None) -> SharedAudience | None:
+    if audience is None:
+        return None
+    return SharedAudience(
+        source=audience.source,
+        age_band_shares=audience.age_band_shares,
+        country_shares=audience.country_shares,
+        language_mix=audience.language_mix,
+        gender_shares=audience.gender_shares,
+    )
+
+
+def shared_offer(offer: Offer, organization: str) -> SharedOffer:
+    """The client view: the creators included after the saved edits, at their saved prices;
+    Tier 2 adds the run's slots and owned events to that Tier 1 total."""
+    creators = [c for c in current_creators(offer) if c.included]
+    tier1_total = pricing.offer_total(c.price_eur for c in creators)
+    brief = offer.parsed_brief
+    return SharedOffer(
+        organization=organization,
+        brand=offer.brand,
+        category=offer.category,
+        created_at=offer.created_at,
+        target_age_bands=brief.target_age_bands,
+        target_countries=brief.target_countries,
+        timeline=brief.timeline,
+        objectives=brief.objectives,
+        competitors=offer.competitors,
+        cooldown_days=offer.cooldown_days,
+        creators=[
+            SharedCreator(
+                name=c.name,
+                entity_name=c.entity_name,
+                avatar_url=c.avatar_url,
+                median_views_10=c.median_views_10,
+                audience=_shared_audience(c.audience),
+                concepts=[
+                    SharedConcept(title=k.title, hook=k.hook, format=k.format, beats=k.beats)
+                    for k in c.concepts
+                ],
+                price_eur=c.price_eur,
+            )
+            for c in creators
+        ],
+        tier1_total_eur=tier1_total,
+        slots=[_shared_slot(s, offer.brand) for s in offer.tier2.slots],
+        internal_assets=offer.tier2.internal_assets,
+        tier2_total_eur=pricing.offer_total(
+            [
+                tier1_total,
+                *(s.value_eur for s in offer.tier2.slots),
+                *(a.price_eur for a in offer.tier2.internal_assets),
+            ]
+        ),
+    )
+
+
+def get_shared_offer(conn: sqlite3.Connection, token: str) -> SharedOffer | None:
+    """The client view of the offer with this share token, in any organization; None for an
+    unknown or empty token. Archived offers stay shared: the client may still hold the link."""
+    if not token:
+        return None
+    row = conn.execute(
+        "SELECT o.*, g.name AS org_name FROM offers o JOIN organizations g ON g.id = o.org_id"
+        " WHERE o.share_token = ?",
+        (token,),
+    ).fetchone()
+    if row is None:
+        return None
+    return shared_offer(_offer(row), row["org_name"])
 
 
 def _add_event(
