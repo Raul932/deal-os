@@ -148,6 +148,8 @@ def creator_summary(conn: sqlite3.Connection, creator_id: int, today: date) -> C
         comments_to_views=row["comments_to_views"],
         default_cpm_eur=row["default_cpm_eur"],
         audience_source=row["audience_source"],
+        audience=parse_audience(row["verified_audience_json"], "verified")
+        or parse_audience(row["estimated_audience_json"], "estimated"),
         index_status=row["index_status"],
         index_error=row["index_error"],
         paid_exposures_count=row["paid_exposures_count"],

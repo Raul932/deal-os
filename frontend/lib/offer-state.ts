@@ -1,8 +1,13 @@
-import { creatorPriceCents, toCents } from "./pricing";
+import { creatorPriceCents, offerTotalCents, toCents } from "./pricing";
 import type { components } from "./types";
 
 export type Offer = components["schemas"]["Offer"];
 export type OfferCreator = components["schemas"]["OfferCreator"];
+export type Slot = components["schemas"]["Slot"];
+export type InternalAsset = components["schemas"]["InternalAsset"];
+
+/** Tier 1: creators. Tier 2: the same creators plus Vault slots and owned events. */
+export type Tier = 1 | 2;
 
 /** One editable creator's local edits. Edits are never saved: a reload starts from the offer. */
 export interface CreatorEdit {
@@ -22,6 +27,7 @@ export type OfferAction =
   | { type: "resetAll" };
 
 export interface Totals {
+  tier: Tier;
   totalCents: number;
   includedCount: number;
   editableCount: number;
@@ -105,8 +111,17 @@ export function priceCents(offer: Offer, state: OfferState, id: number): number 
     : creatorPriceCents(source.median_views_10, cpm);
 }
 
-export function totals(offer: Offer, state: OfferState): Totals {
-  let totalCents = 0;
+/** Tier 2's Vault slots and owned events, at the prices the backend set. Never edited. */
+export function tier2ExtrasCents(offer: Offer): number {
+  return offerTotalCents([
+    ...offer.tier2.slots.map((s) => s.value_eur),
+    ...offer.tier2.internal_assets.map((a) => a.price_eur),
+  ]);
+}
+
+/** The edited creators' total; on Tier 2 plus its slots and events, as the backend sums them. */
+export function totals(offer: Offer, state: OfferState, tier: Tier = 1): Totals {
+  let totalCents = tier === 2 ? tier2ExtrasCents(offer) : 0;
   let includedCount = 0;
   const ids = Object.keys(state.creators).map(Number);
   for (const id of ids) {
@@ -118,6 +133,7 @@ export function totals(offer: Offer, state: OfferState): Totals {
   const budget = offer.parsed_brief.budget_eur;
   const budgetCents = budget === null || budget === undefined ? null : toCents(budget);
   return {
+    tier,
     totalCents,
     includedCount,
     editableCount: ids.length,

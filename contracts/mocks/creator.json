@@ -15,6 +15,7 @@
   "comments_to_views": null,
   "default_cpm_eur": null,
   "audience_source": null,
+  "audience": null,
   "index_status": "indexing",
   "index_error": null,
   "paid_exposures_count": 0,

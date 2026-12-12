@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpen, CircleAlert, Loader2, Play, Search } from "lucide-react";
+import { BookOpen, CircleAlert, FileUp, Loader2, Play, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 
@@ -12,6 +12,8 @@ import {
   canRun,
   countryCode,
   formFromParse,
+  parseBody,
+  pdfProblem,
   runRequest,
   withBrand,
   withCompetitors,
@@ -25,10 +27,19 @@ import { cn } from "@/lib/utils";
 import { ChipInput } from "./ChipInput";
 import { RunProgress } from "./RunProgress";
 
+/** Whether a drag carries files (not text or a link). */
+function hasFiles(event: React.DragEvent): boolean {
+  return Array.from(event.dataTransfer.types ?? []).includes("Files");
+}
+
 /** Deal Room intake: paste a brief, parse it into an editable form, run it, open the offer. */
 export function BriefIntake() {
   const [text, setText] = useState("");
   const [parsing, setParsing] = useState(false);
+  // The PDF being read, shown while it parses.
+  const [fileName, setFileName] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [parseError, setParseError] = useState<string | null>(null);
   const [form, setForm] = useState<BriefForm | null>(null);
   const [catalog, setCatalog] = useState<Sponsor[] | null>(null);
@@ -38,6 +49,7 @@ export function BriefIntake() {
   // A ref, not state: a double click must not start a second run before the re-render.
   const runningRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
+  const parseAbortRef = useRef<AbortController | null>(null);
   const router = useRouter();
   const briefId = useId();
 
@@ -46,6 +58,10 @@ export function BriefIntake() {
   useEffect(
     () => () => {
       abortRef.current?.abort();
+      parseAbortRef.current?.abort();
+      setParsing(false);
+      setFileName(null);
+      setDragging(false);
       runningRef.current = false;
       setRunning(false);
       setSteps([]);
@@ -84,22 +100,42 @@ export function BriefIntake() {
     }
   }
 
-  async function parse() {
+  /** Parses the pasted text, or a PDF on its own (the pasted text is cleared) when one is given. */
+  async function parse(file: File | null = null) {
+    if (parsing || running) {
+      if (file) setParseError("Wait for the current brief to finish before adding another");
+      return;
+    }
+    const problem = file ? pdfProblem(file) : null;
+    if (problem) {
+      setParseError(problem);
+      return;
+    }
+    const controller = new AbortController();
+    parseAbortRef.current = controller;
     setParsing(true);
+    setFileName(file?.name ?? null);
     setParseError(null);
-    const body = new FormData();
-    body.set("text", text);
+    // A dropped or chosen PDF is the whole brief: the backend would join it with any text, so
+    // an earlier paste must not ride along.
+    const sent = file ? "" : text;
+    if (file) setText("");
+    const body = parseBody(sent, file);
     const [parsed, sponsors] = await Promise.allSettled([
       unwrap(
         api.POST("/api/briefs/parse", {
           // The endpoint is multipart; openapi-fetch passes FormData through untouched.
-          body: { text },
+          body: { text: sent },
           bodySerializer: () => body,
+          signal: controller.signal,
         }),
       ),
-      unwrap(api.GET("/api/sponsors")),
+      unwrap(api.GET("/api/sponsors", { signal: controller.signal })),
     ]);
+    // The page went away mid-parse: the cleanup already reset the state.
+    if (controller.signal.aborted) return;
     setParsing(false);
+    setFileName(null);
     if (parsed.status === "rejected") {
       setParseError(briefErrorMessage(parsed.reason));
       return;
@@ -114,7 +150,24 @@ export function BriefIntake() {
 
   return (
     <div className="flex max-w-3xl flex-col gap-8">
-      <section className="flex flex-col gap-3">
+      <section
+        className="flex flex-col gap-3"
+        onDragOver={(event) => {
+          // Only file drags: text dragged into the textarea keeps its default insert.
+          if (!hasFiles(event)) return;
+          event.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(event) => {
+          if (!hasFiles(event)) return;
+          // Always, so the browser never opens a PDF dropped here, even while busy.
+          event.preventDefault();
+          setDragging(false);
+          const file = event.dataTransfer.files[0];
+          if (file) void parse(file);
+        }}
+      >
         <label htmlFor={briefId} className="text-sm font-medium">
           Brief
         </label>
@@ -124,20 +177,49 @@ export function BriefIntake() {
           onChange={(event) => setText(event.target.value)}
           disabled={parsing || running}
           rows={8}
-          placeholder="Paste the brand's brief: brand, budget, audience, exclusions…"
-          className="min-h-40 w-full resize-y rounded-xl border border-input bg-transparent px-4 py-3 text-sm leading-relaxed placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50"
+          placeholder="Paste the brand's brief (brand, budget, audience, exclusions), or drop a PDF here…"
+          className={cn(
+            dragging && "ring-2 ring-ring",
+            "min-h-40 w-full resize-y rounded-xl border border-input bg-transparent px-4 py-3 text-sm leading-relaxed placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50",
+          )}
         />
         <div className="flex items-center gap-3">
           <Button
             variant={form ? "outline" : "default"}
             className="min-h-11 gap-2 px-5"
             disabled={!text.trim() || parsing || running}
-            onClick={parse}
+            onClick={() => void parse()}
           >
             {parsing ? <Loader2 aria-hidden className="animate-spin motion-reduce:animate-none" /> : <Search aria-hidden />}
             Parse
           </Button>
-          {parsing ? <span className="text-sm text-muted-foreground">Reading the brief…</span> : null}
+          <Button
+            variant="outline"
+            className="min-h-11 gap-2 px-5"
+            disabled={parsing || running}
+            onClick={() => fileInput.current?.click()}
+          >
+            <FileUp aria-hidden />
+            Choose PDF
+          </Button>
+          <input
+            ref={fileInput}
+            type="file"
+            accept="application/pdf,.pdf"
+            aria-label="Choose PDF"
+            className="hidden"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              // Cleared, so choosing the same file again fires a change.
+              event.target.value = "";
+              if (file) void parse(file);
+            }}
+          />
+          {parsing ? (
+            <span className="text-sm text-muted-foreground">
+              {fileName ? `Reading ${fileName}…` : "Reading the brief…"}
+            </span>
+          ) : null}
         </div>
         {parseError ? <ErrorNote message={parseError} /> : null}
       </section>

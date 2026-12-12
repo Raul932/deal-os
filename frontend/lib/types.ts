@@ -1117,6 +1117,7 @@ export interface components {
         CreatorSummary: {
             /** Active Cooldowns Count */
             active_cooldowns_count: number;
+            audience?: components["schemas"]["Audience"] | null;
             /** Audience Source */
             audience_source?: ("verified" | "estimated") | null;
             /** Avatar Url */

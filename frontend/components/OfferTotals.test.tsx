@@ -5,6 +5,7 @@ import type { Totals } from "@/lib/offer-state";
 import { OfferTotals } from "./OfferTotals";
 
 const base: Totals = {
+  tier: 1,
   totalCents: 3_190_000,
   includedCount: 4,
   editableCount: 4,
@@ -56,5 +57,24 @@ describe("OfferTotals", () => {
   it("announces the total", () => {
     render(<OfferTotals totals={base} edited={false} onResetAll={vi.fn()} />);
     expect(screen.getByText("€31,900.00").closest('[aria-live="polite"]')).not.toBeNull();
+  });
+
+  it("names the tier it totals", () => {
+    render(<OfferTotals totals={base} edited={false} onResetAll={vi.fn()} />);
+    expect(screen.getByRole("heading", { name: "Tier 1 total" })).toBeInTheDocument();
+  });
+
+  it("on Tier 2 shows the budget but no left or over line", () => {
+    render(
+      <OfferTotals
+        totals={{ ...base, tier: 2, totalCents: 6_690_000, remainingCents: -2_690_000 }}
+        edited={false}
+        onResetAll={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("heading", { name: "Tier 2 total" })).toBeInTheDocument();
+    expect(screen.getByText("€66,900.00")).toBeInTheDocument();
+    expect(screen.getByText("of €40,000.00 budget")).toBeInTheDocument();
+    expect(screen.queryByText(/over budget|left$/)).toBeNull();
   });
 });
