@@ -51,7 +51,10 @@ def story_caption(item: dict[str, JsonValue]) -> str | None:
 
 
 def _story(
-    platform: StoryPlatform, item: dict[str, JsonValue], warnings: list[str] | None
+    platform: StoryPlatform,
+    item: dict[str, JsonValue],
+    warnings: list[str] | None,
+    handle: str | None = None,
 ) -> IngestedPost | None:
     story_id = as_str(item.get("storyId"))
     url = as_str(item.get("url"))
@@ -74,7 +77,7 @@ def _story(
         is_story=True,
         ad_decision=decision,
         ad_reason=reason,
-        ad_brand=story_brand(item),
+        ad_brand=story_brand(item, handle),
     )
 
 
@@ -92,5 +95,5 @@ def latest_stories(
         return []
     items = as_list(read_json(path, warnings))
     return [
-        s for item in items if isinstance(item, dict) and (s := _story(platform, item, warnings))
+        s for item in items if isinstance(item, dict) and (s := _story(platform, item, warnings, handle))
     ]

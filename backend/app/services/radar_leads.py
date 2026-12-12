@@ -28,7 +28,8 @@ SELECT ci.id, ci.platform, ci.external_id, ci.url, ci.posted_at, ci.is_story, ci
 FROM content_items ci JOIN creators c ON c.id = ci.creator_id
 WHERE c.org_id = ? AND c.is_roster = 0 AND ci.ad_decision = 'suspected'
   AND ci.ad_brand IS NOT NULL AND ci.posted_at IS NOT NULL
-  AND NOT EXISTS (SELECT 1 FROM brand_exposures b WHERE b.content_item_id = ci.id)
+  AND NOT EXISTS (SELECT 1 FROM brand_exposures b WHERE b.content_item_id = ci.id
+                                    AND b.exposure_type = 'paid_ad')
 ORDER BY ci.posted_at, ci.id
 """
 

@@ -8,7 +8,8 @@ from typing import Literal, get_args
 from app.services.cache import JsonValue, as_list, as_str
 
 AdDecision = Literal["paid", "suspected", "none"]
-MENTION = re.compile(r"@([A-Za-z0-9._]{2,30})")
+# Not after a word character or a dot: `collab@gmail.com` is an address, not a mention.
+MENTION = re.compile(r"(?<![\w.@])@([A-Za-z0-9._]{2,30})")
 
 
 def _handle(value: str | None) -> str | None:
@@ -26,12 +27,15 @@ def ad_fields(item: dict[str, JsonValue]) -> tuple[AdDecision | None, str | None
     return decision, reason  # type: ignore[return-value]
 
 
-def story_brand(item: dict[str, JsonValue]) -> str | None:
-    """A story's brand: its `partnerBrand`, else its first mention."""
-    if partner := _handle(as_str(item.get("partnerBrand"))):
+def story_brand(item: dict[str, JsonValue], creator: str | None = None) -> str | None:
+    """A story's brand: its `partnerBrand`, else its first mention. The creator's own handle
+    and an email address are never the brand."""
+    me = _handle(creator)
+    if (partner := _handle(as_str(item.get("partnerBrand")))) and partner != me:
         return partner
     for mention in as_list(item.get("mentions")):
-        if name := _handle(as_str(mention)):
+        name = _handle(as_str(mention))
+        if name and name != me and "@" not in name:
             return name
     return None
 

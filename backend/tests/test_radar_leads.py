@@ -131,6 +131,21 @@ def test_what_is_not_a_lead(conn: sqlite3.Connection, org: Organization) -> None
     ]
 
 
+def test_an_unpaid_exposure_does_not_hide_a_lead(
+    conn: sqlite3.Connection, org: Organization
+) -> None:  # review S5
+    alina = outsider(conn, org, "Alina")
+    seen = item(conn, alina, "visual")
+    conn.execute(
+        "INSERT INTO brand_exposures (creator_id, content_item_id, brand, category,"
+        " exposure_type, confidence, posted_at) VALUES (?, ?, 'Tasi', 'fashion',"
+        " 'organic_visual', 0.9, '2026-12-11')",
+        (alina, seen),
+    )
+    conn.commit()
+    assert [lead.creators for lead in list_leads(conn, org.id, TODAY, MEDIA, CFG)] == [["Alina"]]
+
+
 def test_items_group_by_brand_and_catalog_names_win(
     conn: sqlite3.Connection, org: Organization
 ) -> None:

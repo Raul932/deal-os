@@ -875,6 +875,8 @@ class BrandContact(BaseModel):
 
 
 class ContactStatusUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     status: ContactStatus
 
 

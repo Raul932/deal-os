@@ -89,3 +89,15 @@ def test_opportunity_carries_its_contact(
     glovo = scanned_glovo(client, org_headers, use_llm)
     assert glovo["contact"]["value"] == "press@glovoapp.com"
     assert glovo["contact"]["status"] == "unverified"
+
+
+def test_patch_rejects_unknown_keys(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:  # review S4
+    contact_id = lidl(conn, org)
+    r = client.patch(
+        f"/api/brand-contacts/{contact_id}",
+        json={"status": "verified", "value": "x@y.ro"},
+        headers=org_headers,
+    )
+    assert r.status_code == 422

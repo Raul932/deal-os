@@ -46,3 +46,22 @@ def test_ad_fields() -> None:
     )
     assert ad_fields({"adDecision": "maybe", "adReason": "x"}) == (None, "x")
     assert ad_fields({}) == (None, None)
+
+
+def test_story_brand_skips_the_creators_own_handle() -> None:  # review S3
+    item: dict[str, JsonValue] = {"mentions": ["@Self", "somebrand"]}
+    assert story_brand(item, "self") == "somebrand"
+    assert story_brand({"partnerBrand": "@self", "mentions": []}, "self") is None
+    assert story_brand({"mentions": ["self"]}, "@self") is None
+
+
+def test_story_brand_ignores_email_addresses() -> None:  # review S3
+    assert story_brand({"mentions": ["collab@gmail.com"]}) is None
+    assert story_brand({"mentions": ["collab@gmail.com", "brand"]}) == "brand"
+
+
+def test_post_brand_ignores_the_domain_of_an_email_address() -> None:  # review S3
+    item: dict[str, JsonValue] = {"caption": "Business: collab@gmail.com"}
+    assert post_brand(item, "me") is None
+    item = {"caption": "collab@gmail.com cu @pinkobucharest"}
+    assert post_brand(item, "me") == "pinkobucharest"
