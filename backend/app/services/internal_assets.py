@@ -1,13 +1,16 @@
-"""The organization's own inventory, from `config/internal_assets.yaml`, keyed by org slug.
+"""The organization's own assets (#138: the `own_assets` table, through `own_assets`).
 Tier 2 offers its owned events: an event is left out when one of its partners is a competitor
 of the asking brand, since sales never pitches a partner's competitor there. A production's
-analysis places every kind of asset (catalog tracks, owned events, cameos) in fitting scenes
-with one Flash call."""
+analysis places the assets (owned events, catalog tracks) in fitting scenes with one Flash
+call. `load_internal_assets` reads `config/internal_assets.yaml`, now only for the one-time
+import."""
 
 import json
 import re
-from dataclasses import dataclass, field
+from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -19,6 +22,9 @@ from app.services.orgs import brand_key
 from app.services.pitches import DIGIT, NUMBER_WORD
 from app.services.pricing import internal_asset_price
 from app.services.severity import AskingBrand
+
+if TYPE_CHECKING:
+    from app.services.own_assets import AssetRow  # own_assets imports this module
 
 
 class AssetEntry(BaseModel):
@@ -36,7 +42,6 @@ class AssetEntry(BaseModel):
 class OwnedEvents:
     offered: list[InternalAsset]
     left_out: list[tuple[str, str]]  # (event name, the partner that competes with the brand)
-    skipped: list[str] = field(default_factory=lambda: [])  # entries that could not be read
 
 
 def load_internal_assets(
@@ -80,30 +85,29 @@ def load_internal_assets(
     return result
 
 
-def owned_events(org_slug: str, asking: AskingBrand, path: Path | None = None) -> OwnedEvents:
-    """The org's owned events for this brand, priced, in file order. An org with no entry
-    gets none."""
+def owned_events(assets: "Sequence[AssetRow]", asking: AskingBrand) -> OwnedEvents:
+    """The organization's owned events for this brand, priced, in the order given. Other
+    kinds of asset are skipped."""
     competitors = {brand_key(c) for c in asking.competitors}
     offered: list[InternalAsset] = []
     left_out: list[tuple[str, str]] = []
-    skipped: list[str] = []
-    for entry in load_internal_assets(path, skipped).get(org_slug, []):
-        if entry.kind != "owned_event":
+    for asset in assets:
+        if asset.kind != "owned_event":
             continue
-        rival = next((p for p in entry.partners if brand_key(p) in competitors), None)
+        rival = next((p for p in asset.partners if brand_key(p) in competitors), None)
         if rival is not None:
-            left_out.append((entry.name, rival))
+            left_out.append((asset.name, rival))
             continue
         offered.append(
             InternalAsset(
-                id=entry.id,
-                kind=entry.kind,
-                name=entry.name,
-                description=entry.description,
-                price_eur=internal_asset_price(entry.base_price_eur),
+                id=asset.key,
+                kind=asset.kind,
+                name=asset.name,
+                description=asset.description,
+                price_eur=internal_asset_price(asset.price_eur),
             )
         )
-    return OwnedEvents(offered=offered, left_out=left_out, skipped=skipped)
+    return OwnedEvents(offered=offered, left_out=left_out)
 
 
 class InternalPlacement(BaseModel):
@@ -124,7 +128,7 @@ class InternalPlacementList(BaseModel):
 class InternalSlotDraft:
     scene_number: int
     scene_heading: str
-    asset: AssetEntry
+    asset: "AssetRow"
     reason: str
     value_eur: float
 
@@ -146,24 +150,22 @@ def check_placements(answer: InternalPlacementList) -> None:
 
 
 def place_internal_assets(
-    org_slug: str,
+    assets: "Sequence[AssetRow]",
     scenes: list[Scene] | list[SceneAnalysis],
     *,
     client: ModelClient | None = None,
-    path: Path | None = None,
 ) -> list[InternalSlotDraft]:
-    """The org's own assets placed in `scenes` (safe scenes only: the caller filters), by
-    scene, then file order. One Flash call; none when the org has no assets or there are no
-    scenes. A placement is dropped when its asset is unknown, its scene is not in `scenes` or
-    its asset was already placed; a second asset of the same kind in a scene is dropped too,
-    the first in file order kept."""
-    assets = load_internal_assets(path, []).get(org_slug, [])
+    """The organization's own assets placed in `scenes` (safe scenes only: the caller
+    filters), by scene, then the order of `assets`. One Flash call; none when there are no
+    assets or no scenes. A placement is dropped when its asset is unknown, its scene is not in
+    `scenes` or its asset was already placed; a second asset of the same kind in a scene is
+    dropped too, the first in `assets` order kept."""
     if not assets or not scenes:
         return []
     user = json.dumps(
         {
             "assets": [
-                {"id": a.id, "kind": a.kind, "name": a.name, "description": a.description}
+                {"id": a.key, "kind": a.kind, "name": a.name, "description": a.description}
                 for a in assets
             ],
             "scenes": [
@@ -178,14 +180,14 @@ def place_internal_assets(
     )
     by_scene = {s.scene_number: s for s in scenes}
     chosen: dict[str, InternalPlacement] = {}
-    known = {a.id for a in assets}
+    known = {a.key for a in assets}
     for placement in answer.placements:
         if placement.asset_id in known and placement.scene_number in by_scene:
             chosen.setdefault(placement.asset_id, placement)
     taken: set[tuple[int, str]] = set()
     drafts: list[InternalSlotDraft] = []
     for asset in assets:
-        placement = chosen.get(asset.id)
+        placement = chosen.get(asset.key)
         if placement is None or (placement.scene_number, asset.kind) in taken:
             continue
         taken.add((placement.scene_number, asset.kind))
@@ -195,7 +197,7 @@ def place_internal_assets(
                 scene_heading=by_scene[placement.scene_number].heading,
                 asset=asset,
                 reason=placement.reason.strip(),
-                value_eur=internal_asset_price(asset.base_price_eur),
+                value_eur=internal_asset_price(asset.price_eur),
             )
         )
     return sorted(drafts, key=lambda d: d.scene_number)

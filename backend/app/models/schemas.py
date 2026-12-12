@@ -792,9 +792,84 @@ class VaultTotals(BaseModel):
     sold: StatusTotal
 
 
+OwnAssetKind = Literal["owned_event", "music_sync"]
+# Where a track's categories come from: none yet, read from the lyrics, from the title and
+# artist only, or set by hand.
+CategoriesSource = Literal["none", "lyrics", "title", "user"]
+# A price typed in the app: above 0, finite, at most one million euros.
+AssetPrice = Annotated[float, Field(gt=0, le=1_000_000, allow_inf_nan=False)]
+
+
+class SceneFit(BaseModel):
+    """A script scene the production analysis placed an own asset in (an internal slot)."""
+
+    production_id: int
+    production_title: str
+    scene_number: int
+    scene_heading: str
+    reason: str | None
+
+
+class OwnAsset(BaseModel):
+    """One of the organization's own assets in the Vault (#138): an event it runs or a
+    catalog track. `artist`, `views` and `url` come from the linked video, when there is one.
+    `deals` are the live deals that list it in Tier 2 (never a hold: an asset is not
+    exclusive); `fits` the scenes it was placed in."""
+
+    id: int
+    key: str  # the id saved offers carry in Tier 2's `internal_assets`
+    kind: OwnAssetKind
+    name: str
+    description: str
+    price_eur: float
+    partners: list[str]
+    content_item_id: int | None
+    creator_id: int | None
+    artist: str | None
+    views: int | None
+    url: str | None
+    theme: str | None
+    categories: list[str]
+    categories_source: CategoriesSource
+    deals: list[DealRef]
+    fits: list[SceneFit]
+
+
+class OwnAssetCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: OwnAssetKind
+    name: str = Field(min_length=1)
+    description: str = ""
+    price_eur: AssetPrice
+    partners: list[str] = []  # events only: a competitor of a partner is never offered it
+    content_item_id: int | None = None  # tracks only: a YouTube video of a label artist
+
+
+class OwnAssetUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1)
+    description: str | None = None
+    price_eur: AssetPrice | None = None
+    partners: list[str] | None = None
+    categories: list[str] | None = None  # tracks only; marks the categories as set by hand
+
+
+class TrackCandidate(BaseModel):
+    """A YouTube video of one of the organization's label artists that is not a track yet."""
+
+    content_item_id: int
+    title: str
+    artist: str
+    views: int
+    url: str
+
+
 class VaultOverview(BaseModel):
     totals: VaultTotals
     slots: list[VaultSlot]
+    assets: list[OwnAsset] = []  # events first, then catalog tracks
 
 
 class VaultSlotUpdate(BaseModel):

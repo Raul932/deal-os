@@ -21,6 +21,7 @@ TABLES: tuple[str, ...] = (
     "offers",
     "offer_events",
     "slot_releases",
+    "own_assets",
     "watch_candidates",
     "watch_reasons",
 )
@@ -308,6 +309,27 @@ CREATE TABLE IF NOT EXISTS slot_releases (
     PRIMARY KEY (slot_id, offer_id)
 );
 
+-- The organization's own assets the Vault sells (#138): events it runs and catalog tracks.
+-- `key` is the id saved offers carry in Tier 2: a festival imported from
+-- internal_assets.yaml keeps its yaml id, an asset made in the app gets `asset-<id>`.
+CREATE TABLE IF NOT EXISTS own_assets (
+    id INTEGER PRIMARY KEY,
+    org_id INTEGER NOT NULL REFERENCES organizations(id),
+    key TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    price_eur REAL NOT NULL,
+    partners_json TEXT NOT NULL DEFAULT '[]',
+    content_item_id INTEGER REFERENCES content_items(id),
+    creator_id INTEGER REFERENCES creators(id),
+    theme TEXT,
+    categories_json TEXT NOT NULL DEFAULT '[]',
+    categories_source TEXT NOT NULL DEFAULT 'none',
+    created_at TEXT NOT NULL,
+    UNIQUE (org_id, key)
+);
+
 CREATE TABLE IF NOT EXISTS watch_candidates (
     id INTEGER PRIMARY KEY,
     org_id INTEGER NOT NULL REFERENCES organizations(id),
@@ -401,6 +423,7 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("offers", "edits_json", "TEXT NOT NULL DEFAULT '{}'"),
     ("offers", "updated_at", "TEXT"),
     ("offers", "archived_at", "TEXT"),
+    ("placement_slots", "asset_key", "TEXT"),
 )
 
 # Created after `_ensure_columns`, because they may index an added column.
@@ -418,9 +441,26 @@ def _ensure_columns(conn: sqlite3.Connection) -> None:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
 
 
+def _has_table(conn: sqlite3.Connection, name: str) -> bool:
+    return (
+        conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)
+        ).fetchone()
+        is not None
+    )
+
+
 def create_tables(conn: sqlite3.Connection) -> None:
+    """Creates what is missing. The first time it creates `own_assets`, it imports the events
+    of `internal_assets.yaml` (#138); after that the app is their only editor, so an event
+    deleted in the app stays deleted."""
+    import_assets = not _has_table(conn, "own_assets")
     conn.executescript(SCHEMA)
     _ensure_columns(conn)
     for ddl in INDEXES:
         conn.execute(ddl)
+    if import_assets:
+        from app.services.own_assets import import_config  # the service imports this module
+
+        import_config(conn)
     conn.commit()

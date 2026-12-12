@@ -64,7 +64,8 @@ def save_analysis(
     IDs above every ID handed out before.
 
     `internal` are the org's own assets placed in scenes (#27), saved as internal slots by
-    the same rules, keyed by scene and kind (their category is the kind). With `None` (the
+    the same rules, keyed by scene and kind (their category is the kind), with the key of the
+    asset they place (`asset_key`, #138). With `None` (the
     placement did not run) the production's internal slots are left as they are.
 
     With `refresh_approved` (a cast or type change, #116) an approved sponsor slot is updated
@@ -185,13 +186,14 @@ def save_analysis(
                 used.add(row["id"])
                 conn.execute(
                     "UPDATE placement_slots SET scene_heading = ?, fit_reason = ?,"
-                    " is_internal = 1, internal_kind = ?,"
+                    " is_internal = 1, internal_kind = ?, asset_key = ?,"
                     " value_eur = CASE WHEN price_edited = 1 THEN value_eur ELSE ? END"
                     " WHERE id = ?",
                     (
                         draft.scene_heading,
                         draft.reason,
                         draft.asset.kind,
+                        draft.asset.key,
                         draft.value_eur,
                         row["id"],
                     ),
@@ -200,8 +202,8 @@ def save_analysis(
             top += 1
             conn.execute(
                 "INSERT INTO placement_slots (id, production_id, scene_number, scene_heading,"
-                " category, fit_reason, value_eur, is_internal, internal_kind, status)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, 'draft')",
+                " category, fit_reason, value_eur, is_internal, internal_kind, asset_key, status)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 'draft')",
                 (
                     top,
                     production_id,
@@ -211,6 +213,7 @@ def save_analysis(
                     draft.reason,
                     draft.value_eur,
                     draft.asset.kind,
+                    draft.asset.key,
                 ),
             )
         # An approved slot whose spot did not come back (refresh_approved) can't stay

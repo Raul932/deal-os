@@ -20,6 +20,7 @@ from app.services.orgs import (
     import_sponsors_csv,
     slugify,
 )
+from app.services.own_assets import import_config
 from app.services.watchlist import record_manual_reasons
 
 DEMO_ORG_NAME = "Global Records Group"
@@ -38,8 +39,14 @@ def seed_demo_org(
     conn: sqlite3.Connection, seed_dir: Path = SEED_DIR
 ) -> dict[str, ImportCounts | None]:
     """Gets or creates the demo organization, adds its own brands, then imports creators,
-    the optional watchlist (every row a watchlist creator) and the sponsor catalog."""
-    org = get_org_by_slug(conn, slugify(DEMO_ORG_NAME)) or create_org(conn, DEMO_ORG_NAME)
+    the optional watchlist (every row a watchlist creator) and the sponsor catalog. A newly
+    created organization also gets its events from `internal_assets.yaml` (#138); an existing
+    one keeps the events edited in the app."""
+    org = get_org_by_slug(conn, slugify(DEMO_ORG_NAME))
+    if org is None:
+        org = create_org(conn, DEMO_ORG_NAME)
+        import_config(conn, slug=org.slug)
+        conn.commit()
     for name, kind in DEMO_ENTITIES:
         add_entity(conn, org.id, EntityCreate(name=name, kind=kind))
     creators = import_creators_csv(conn, org.id, _read(seed_dir / "creators.csv"))
