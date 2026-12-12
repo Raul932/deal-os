@@ -12,7 +12,7 @@ import threading
 import time
 from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequence
 from contextlib import closing
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, TypedDict
 
@@ -29,6 +29,7 @@ from app.models.db import connect
 from app.models.schemas import (
     Audience,
     AudienceSource,
+    BenchReason,
     BriefRunRequest,
     CompetitorExpansion,
     Exposure,
@@ -54,7 +55,10 @@ from app.services.audience import (
     creator_audience,
     under18_share,
 )
+from app.services.brand_fit import BrandFit, brand_fits
+from app.services.cache import CacheMissError
 from app.services.concepts import generate_concepts
+from app.services.content_profile import profile_inputs
 from app.services.creator_pricing import (
     NO_BRAND,
     BrandPricing,
@@ -78,7 +82,7 @@ from app.services.internal_assets import (
     owned_events,
 )
 from app.services.llm import ModelClient, call_llm
-from app.services.match_score import match_score
+from app.services.match_score import UNKNOWN_FIT, match_score
 from app.services.orgs import catalog_categories, find_sponsor, fold, suggest_sponsor
 from app.services.own_assets import list_assets
 from app.services.pricing import (
@@ -149,6 +153,17 @@ _LlmBrief: type[BaseModel] = create_model(  # pyright: ignore[reportCallIssue, r
     },
 )
 
+# The request before #131 added `creators_wanted`: its prompt (`parse_brief_legacy.md`) and
+# schema. A brief parse cached then still replays under DEMO_MODE (`parse_brief`).
+LegacyBrief: type[BaseModel] = create_model(  # pyright: ignore[reportCallIssue, reportUnknownVariableType]
+    "ParsedBrief",
+    **{  # pyright: ignore[reportArgumentType]
+        name: (info.annotation, info)
+        for name, info in ParsedBrief.model_fields.items()
+        if name not in ("max_under18_share", "creators_wanted")
+    },
+)
+
 _UNDER18_LIMIT = re.compile(
     r"(?:under[\s-]?18|below 18|minors)[^.%\d]{0,60}?"
     r"(?:below|under|less than|at most|no more than|max(?:imum)?(?: of)?|up to|<=?|≤)\s*"
@@ -174,13 +189,21 @@ def parse_brief(
     text does not state in euros becomes null. A pattern, not the model, reads the under-18
     limit, so the model's request and its cache key stay as they were."""
     categories = catalog_categories(conn, org_id)
-    answer: BaseModel = call_llm(
-        "parse_brief",
-        text,
-        _LlmBrief,
-        client=client,
-        variables={"categories": ", ".join(categories) or "(none)"},
-    )
+    variables = {"categories": ", ".join(categories) or "(none)"}
+    answer: BaseModel
+    try:
+        answer = call_llm("parse_brief", text, _LlmBrief, client=client, variables=variables)
+    except CacheMissError:
+        # DEMO_MODE: a parse cached before #131 asked for no creator count. Replay it, with
+        # `creators_wanted` left empty. Without it the miss stands (503).
+        answer = call_llm(
+            "parse_brief",
+            text,
+            LegacyBrief,
+            client=client,
+            variables=variables,
+            prompt_file="parse_brief_legacy",
+        )
     brief = ParsedBrief.model_validate(
         {**answer.model_dump(), "max_under18_share": _under18_limit_in(text)}
     )
@@ -330,6 +353,7 @@ class Candidate:
     audience: Audience | None = None
     notes: tuple[str, ...] = ()  # Soft Warning texts from the audience check
     terms: CreatorTerms = NO_TERMS
+    brand_fit: BrandFit | None = None  # the model's judgement against the brief (#131)
 
 
 @dataclass(frozen=True)
@@ -407,16 +431,19 @@ def match_creators(
     category: str | None = None,
     affinities: Mapping[int, float] | None = None,
     tone_fits: Mapping[int, float] | None = None,
+    brand_fits: Mapping[int, BrandFit] | None = None,
 ) -> MatchResult:
-    """The org's indexed creators ranked on audience fit (0.40), engagement momentum (0.25),
-    category affinity (0.20, from `affinities`) and tone fit (0.15, from `tone_fits`),
-    scaled to 0-1 by the weights in use (`match_score`). A creator missing from either map
-    is scored without that part. A creator without audience data counts as fit 0.5; a
-    verified audience beats the estimate. A creator with a ledger exposure in an excluded
-    category within 180 days is not a candidate, except for a `safety_risk` below the Hard
-    Block confidence: that one stays a candidate and the audit rates it a Soft Warning. With
-    `under18_limit`, a creator whose audience data puts more than that share under 18 is not a
-    candidate either; no audience data never excludes.
+    """The org's indexed creators ranked on brand fit (0.35, from `brand_fits`), audience fit
+    (0.30), engagement momentum (0.15), category affinity (0.10, from `affinities`) and tone
+    fit (0.10, from `tone_fits`), scaled to 0-1 by the weights in use (`match_score`). A
+    creator missing from `affinities` or `tone_fits` is scored without that part; one missing
+    from a non-empty `brand_fits` scores a neutral brand fit of `UNKNOWN_FIT` (its parts keep
+    it unknown), and with `brand_fits` empty (the judge unavailable) nobody has the part. A
+    creator without audience data counts as fit 0.5; a verified audience beats the estimate. A
+    creator with a ledger exposure in an excluded category within 180 days is not a candidate,
+    except for a `safety_risk` below the Hard Block confidence: that one stays a candidate and
+    the audit rates it a Soft Warning. With `under18_limit`, a creator whose audience data puts
+    more than that share under 18 is not a candidate either; no audience data never excludes.
     A creator who refuses `category` is not a candidate: they go to `refused`, unless a ledger
     exclusion already rules them out.
     Ties are broken by name, then id, so the ranking is deterministic.
@@ -517,6 +544,7 @@ def match_creators(
     best_ppw = max((p or 0.0 for p in activity.values()), default=0.0)
     candidates: list[Candidate] = []
     for r in pool:
+        fit = (brand_fits or {}).get(r["id"])
         momentum = round(
             0.5 * _share(r["comments_to_views"], best_er)
             + 0.5 * _share(activity[r["id"]], best_ppw),
@@ -527,6 +555,15 @@ def match_creators(
             engagement_momentum=momentum,
             category_affinity=(affinities or {}).get(r["id"]),
             tone_fit=(tone_fits or {}).get(r["id"]),
+            brand_fit=fit.fit / 10 if fit is not None else None,
+        )
+        # Once the judge has answered, a creator it did not judge (no content profile, or left
+        # out of its answer) scores a neutral brand fit, so the missing 0.35 part cannot lift
+        # it above a creator the model rated below average. The card still shows "unknown".
+        scored = (
+            parts.model_copy(update={"brand_fit": UNKNOWN_FIT})
+            if brand_fits and fit is None
+            else parts
         )
         candidates.append(
             Candidate(
@@ -534,11 +571,12 @@ def match_creators(
                 name=r["name"],
                 median_views_10=r["median_views_10"],
                 default_cpm_eur=r["default_cpm_eur"],
-                match_score=match_score(parts),
+                match_score=match_score(scored),
                 score_parts=parts,
                 audience=audiences[r["id"]],
                 notes=notes.get(r["id"], ()),
                 terms=terms[r["id"]],
+                brand_fit=fit,
             )
         )
     candidates.sort(key=lambda c: (-c.match_score, c.name.casefold(), c.creator_id))
@@ -553,14 +591,50 @@ class PricedCandidate:
     cpm_eur: float
     price_eur: float
     build: PriceBuild | None = None
+    bench_reason: BenchReason | None = None  # set on a benched candidate (#131)
 
 
 @dataclass
 class Tier1Pick:
     picked: list[PricedCandidate]
     blocked: list[PricedCandidate]  # hard_block, with their findings and evidence
-    over_budget: list[PricedCandidate]
+    benched: list[PricedCandidate]  # not picked, each with its `bench_reason`
     total_eur: float  # offer_total of picked
+    note: str | None = None  # no strong fit, or fewer than the brief wanted
+
+
+NO_STRONG_FIT = "No strong fit: these are the closest"
+
+
+def _walk(
+    priced: Sequence[PricedCandidate],
+    budget_eur: float,
+    limit: int,
+    good_fit_min: float | None,
+    fallback: bool = False,
+) -> Tier1Pick:
+    """One greedy pass in rank order. `good_fit_min` None makes every candidate eligible. A
+    fallback pass benches everyone it does not pick as `weak_fit`."""
+    pick = Tier1Pick([], [], [], 0.0)
+    for p in priced:
+        if p.audit.severity == "hard_block":
+            pick.blocked.append(p)
+            continue
+        eligible = good_fit_min is None or p.candidate.match_score >= good_fit_min
+        total = offer_total([*(x.price_eur for x in pick.picked), p.price_eur])
+        if eligible and len(pick.picked) < limit and total <= budget_eur:
+            pick.picked.append(p)
+            pick.total_eur = total
+            continue
+        reason: BenchReason = (
+            "weak_fit"
+            if fallback or not eligible
+            else "not_needed"
+            if len(pick.picked) >= limit
+            else "over_budget"
+        )
+        pick.benched.append(replace(p, bench_reason=reason))
+    return pick
 
 
 def select_tier1(
@@ -570,27 +644,46 @@ def select_tier1(
     cfg: PricingConfig | None = None,
     *,
     brand: BrandPricing = NO_BRAND,
+    wanted: int | None = None,
 ) -> Tier1Pick:
-    """Greedy in rank order: a hard-blocked creator is set aside, anyone else is added while
-    the offer total stays within budget; one who does not fit is skipped and the walk goes
-    on. A candidate with no audit raises KeyError: never clean by default."""
+    """Greedy in rank order (#131): a hard-blocked creator is set aside; anyone else is picked
+    while the list is short of its limit, they are eligible and the offer total stays within
+    budget; the others are benched with the first reason that applies: `weak_fit` (not
+    eligible), `not_needed` (the list is full), `over_budget`.
+
+    With `wanted` (the brief's number) the limit is that number and everyone is eligible; when
+    fewer fit, the pick says so. Without it, only good fits (match score at least
+    `selection.good_fit_min`) are eligible, at most `selection.max_creators`; when no candidate
+    is a good fit within the budget (none at that score, or only over-budget ones), the top
+    `selection.fallback_creators` affordable are picked with the note "No strong fit: these are
+    the closest". A candidate with no audit raises KeyError: never clean by
+    default."""
     cfg = cfg or load_pricing()
-    pick = Tier1Pick([], [], [], 0.0)
+    sel = cfg.selection
+    priced: list[PricedCandidate] = []
     for candidate in candidates:
         audit = audits[candidate.creator_id]
         price = price_creator(
             candidate.median_views_10, candidate.default_cpm_eur, candidate.terms, brand, cfg
         )
-        priced = PricedCandidate(candidate, audit, price.cpm_eur, price.price_eur, price.build)
-        if audit.severity == "hard_block":
-            pick.blocked.append(priced)
-            continue
-        total = offer_total([*(p.price_eur for p in pick.picked), priced.price_eur])
-        if total <= budget_eur:
-            pick.picked.append(priced)
-            pick.total_eur = total
-        else:
-            pick.over_budget.append(priced)
+        priced.append(
+            PricedCandidate(candidate, audit, price.cpm_eur, price.price_eur, price.build)
+        )
+    if wanted is not None:
+        pick = _walk(priced, budget_eur, wanted, None)
+        if len(pick.picked) < wanted:
+            pick.note = (
+                f"Only {len(pick.picked)} of the {wanted} creators wanted fit this brief and budget"
+            )
+        return pick
+    pick = _walk(priced, budget_eur, sel.max_creators, sel.good_fit_min)
+    if not pick.picked and any(p.audit.severity != "hard_block" for p in priced):
+        # No good fit, or the good fits are all over budget: the closest within budget, so the
+        # offer is never empty while someone affordable exists.
+        closest = _walk(priced, budget_eur, sel.fallback_creators, None, fallback=True)
+        if closest.picked:
+            closest.note = NO_STRONG_FIT
+            return closest
     return pick
 
 
@@ -827,23 +920,32 @@ def assemble_offer(
     source: OfferSource = "brief",
     source_campaign_id: int | None = None,
     refusals: Sequence[PricedRefusal] = (),
+    brand_fits: Mapping[int, BrandFit] | None = None,
 ) -> Offer:
     """The offer before it is saved (id 0, no share token). Tier 1 holds the picked creators
-    then the ones over budget, each in rank order; `excluded` holds the hard-blocked ones, the
+    then the benched ones with their `bench_reason`, each in rank order, and the pick's note
+    is the offer's `selection_note`; `excluded` holds the hard-blocked ones, the
     brief's exclusion hits, the creators who refuse the category, then the creators
     over the brief's under-18 limit. Tier 1's total
     is the sum of the included prices, to the cent. Tier 2 holds Tier 1's creators plus the
     picked slots and owned events, at `tier2`'s total. The offer lists the user's competitor
     chips if sent, else the catalog's competitors: `asking.competitors` also holds every
     spelling of each. Included Tier 1 creators carry their `concepts`; every other creator has
-    none."""
+    none. Every creator carries the model's brand fit and reason when it has one: a candidate
+    its own, any other creator the one in `brand_fits`."""
     ids = [
-        *(p.candidate.creator_id for p in (*tier1.picked, *tier1.over_budget, *tier1.blocked)),
+        *(p.candidate.creator_id for p in (*tier1.picked, *tier1.benched, *tier1.blocked)),
         *(x.excluded.creator_id for x in exclusions),
         *(x.excluded.creator_id for x in audience_exclusions),
         *(x.refused.creator_id for x in refusals),
     ]
     profiles = _profiles(conn, org_id, ids)
+
+    def fit_of(creator_id: int, fit: BrandFit | None = None) -> dict[str, Any]:
+        found = fit or (brand_fits or {}).get(creator_id)
+        if found is None:
+            return {}
+        return {"brand_fit": found.fit, "brand_fit_reason": found.reason}
 
     def from_pick(p: PricedCandidate, included: bool) -> OfferCreator:
         c = p.candidate
@@ -869,6 +971,8 @@ def assemble_offer(
             concepts=list((concepts or {}).get(c.creator_id, [])) if included else [],
             pricing_mode=p.build.mode if p.build else "cpm",
             price_build=p.build,
+            **fit_of(c.creator_id, c.brand_fit),
+            bench_reason=p.bench_reason,
         )
 
     def from_exclusion(x: PricedExclusion) -> OfferCreator:
@@ -897,6 +1001,7 @@ def assemble_offer(
             concepts=[],
             pricing_mode=x.build.mode if x.build else "cpm",
             price_build=x.build,
+            **fit_of(e.creator_id),
         )
 
     def from_refusal(x: PricedRefusal) -> OfferCreator:
@@ -923,6 +1028,7 @@ def assemble_offer(
             concepts=[],
             pricing_mode=x.price.build.mode,
             price_build=x.price.build,
+            **fit_of(r.creator_id),
         )
 
     def from_audience(x: PricedAudienceExclusion) -> OfferCreator:
@@ -947,11 +1053,12 @@ def assemble_offer(
             concepts=[],
             pricing_mode=x.build.mode if x.build else "cpm",
             price_build=x.build,
+            **fit_of(e.creator_id),
         )
 
     creators = [
         *(from_pick(p, True) for p in tier1.picked),
-        *(from_pick(p, False) for p in tier1.over_budget),
+        *(from_pick(p, False) for p in tier1.benched),
     ]
     total = offer_total(c.price_eur for c in creators if c.included)
     return Offer(
@@ -980,6 +1087,7 @@ def assemble_offer(
         ],
         share_token="",
         source_campaign_id=source_campaign_id,
+        selection_note=tier1.note,
     )
 
 
@@ -1033,6 +1141,8 @@ class InboundState(TypedDict):
     offer_id: int
     indexed_ids: list[int]
     tone_fit_unavailable: bool
+    brand_fit_unavailable: bool
+    brand_fits: dict[int, BrandFit]  # creator id → the model's brand fit; {} when unavailable
     cancelled: threading.Event
     source: OfferSource  # "brief" unless the first step says otherwise
     source_campaign_id: int | None
@@ -1132,6 +1242,14 @@ def _affinities(org_id: int, ids: Sequence[int], query: str) -> dict[int, float]
     return out
 
 
+BRAND_FIT_BUDGET_S = 25.0
+"""The longest the brand-fit call may take. It runs in the match step, before the concepts, so it
+also stops `CONCEPTS_RESERVE_S` before the point where concepts' own budget would end: a slow
+call leaves brand fit unknown for every creator and the run goes on."""
+CONCEPTS_RESERVE_S = 15.0
+"""What the run keeps for the steps after the match, concepts included."""
+
+
 def _match_node(state: InboundState) -> Update:
     brief = state["brief"]
     expansion = state["expansion"]
@@ -1141,6 +1259,26 @@ def _match_node(state: InboundState) -> Update:
         pricing = brand_pricing(conn, state["org_id"], brief.brand, category)
         summaries = tone_summaries(conn, state["org_id"], ids)
         tones = tone_fits(brief, summaries, client=state["llm"])
+        # Brand fit judges the creators with a content profile: without one the model would
+        # guess. The counter-campaign runs without a strong client: it scores without it.
+        strong: ModelClient | None = state.get("strong")
+        judged = {
+            cid: x
+            for cid, x in profile_inputs(conn, state["org_id"], ids).items()
+            if x.content_profile
+        }
+        started: float = state.get("started") or time.monotonic()
+        window = started + RUN_TIMEOUT_S - CONCEPTS_MARGIN_S - CONCEPTS_RESERVE_S
+        fits = (
+            brand_fits(
+                brief,
+                judged,
+                client=strong,
+                timeout_s=min(BRAND_FIT_BUDGET_S, window - time.monotonic()),
+            )
+            if strong is not None
+            else None
+        )
         return {
             "pricing": pricing,
             "price_cfg": org_pricing(conn, state["org_id"]),
@@ -1156,8 +1294,11 @@ def _match_node(state: InboundState) -> Update:
                 category=pricing.category,
                 affinities=_affinities(state["org_id"], ids, brief_query(brief)),
                 tone_fits=tones or {},
+                brand_fits=fits or {},
             ),
             "tone_fit_unavailable": tones is None,
+            "brand_fit_unavailable": fits is None,
+            "brand_fits": fits or {},
         }
 
 
@@ -1169,6 +1310,8 @@ def _match_detail(state: InboundState, update: Update) -> str:
         f" · {len(match.not_indexed)} not indexed"
         + (f" · {len(match.refused)} refused the category" if match.refused else "")
     )
+    if update["brand_fit_unavailable"]:
+        detail += " · brand fit unavailable"
     return detail + (" · tone fit unavailable" if update["tone_fit_unavailable"] else "")
 
 
@@ -1235,7 +1378,12 @@ def _select_node(state: InboundState) -> Update:
     budget = _budget(state["brief"])
     cfg = state["price_cfg"]
     tier1 = select_tier1(
-        state["match"].candidates, state["audits"], budget, cfg, brand=state["pricing"]
+        state["match"].candidates,
+        state["audits"],
+        budget,
+        cfg,
+        brand=state["pricing"],
+        wanted=state["brief"].creators_wanted,
     )
     tier2 = select_tier2(
         tier1.total_eur,
@@ -1253,11 +1401,18 @@ def _select_detail(state: InboundState, update: Update) -> str:
     tier2: Tier2Pick = update["tier2"]
     tracks = sum(a.kind == "music_sync" for a in tier2.internal_assets)
     events = len(tier2.internal_assets) - tracks
+    benched = {
+        reason: sum(p.bench_reason == reason for p in tier1.benched)
+        for reason in ("over_budget", "weak_fit", "not_needed")
+    }
     return (
-        f"{len(tier1.picked)} in Tier 1 · {len(tier1.over_budget)} over budget"
-        f" · {len(tier1.blocked)} hard-blocked"
+        f"{len(tier1.picked)} in Tier 1 · {benched['over_budget']} over budget"
+        + (f" · {benched['weak_fit']} weak fits" if benched["weak_fit"] else "")
+        + (f" · {benched['not_needed']} not needed" if benched["not_needed"] else "")
+        + f" · {len(tier1.blocked)} hard-blocked"
         f" · Tier 2: {len(tier2.slots)} slots, {events} events"
         + (f", {tracks} tracks" if tracks else "")
+        + (f" · {tier1.note}" if tier1.note else "")
     )
 
 
@@ -1354,6 +1509,7 @@ def _assemble_node(state: InboundState) -> Update:
             source=state["source"],
             source_campaign_id=state["source_campaign_id"],
             refusals=state["refusals"],
+            brand_fits=state.get("brand_fits"),
         )
     return {"offer": offer}
 
@@ -1435,7 +1591,7 @@ def run_inbound(
 ) -> AsyncIterator[RunEvent]:
     """The run's events, one running/done pair per step; the last carries the offer id. `llm`
     (fast tier) suggests competitors for a brand outside the catalog and rates tone fit;
-    `strong` writes the in-voice concepts, within the run's deadline."""
+    `strong` judges brand fit and writes the in-voice concepts, within the run's deadline."""
     cancelled = threading.Event()
     state: dict[str, Any] = {
         "cancelled": cancelled,

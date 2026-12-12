@@ -175,6 +175,7 @@ def creator_summary(conn: sqlite3.Connection, creator_id: int, today: date) -> C
         base_fee_eur=row["base_fee_eur"],
         refused_categories=_refused(row),
         category_factors=_factors(row),
+        content_profile=row["content_profile"],
     )
 
 

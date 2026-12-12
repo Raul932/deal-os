@@ -185,6 +185,8 @@ class CreatorSummary(BaseModel):
     base_fee_eur: float | None = None
     refused_categories: list[str] = []
     category_factors: dict[str, float] = {}  # the creator's own multiplier per category
+    # what they make, for whom, in what tone: one model call over their posts (#131)
+    content_profile: str | None = None
 
 
 # A creator's own category multiplier: 0.01 to the shared maximum (the editor says so).
@@ -382,6 +384,8 @@ class ParsedBrief(BaseModel):
     timeline: str | None = None
     # the largest audience share under 18 the brief allows, 0-1; only when the brief states it
     max_under18_share: Annotated[float, Field(ge=0, le=1)] | None = None
+    # how many creators the brief asks for (#131); None: the run picks the good fits
+    creators_wanted: Annotated[int, Field(ge=1, le=50)] | None = None
 
 
 class BriefRunRequest(BaseModel):
@@ -401,6 +405,7 @@ class ScoreParts(BaseModel):
     engagement_momentum: float | None = None
     category_affinity: float | None = None
     tone_fit: float | None = None
+    brand_fit: float | None = None  # the model's 1-10 brand fit / 10; None when unavailable
 
 
 class Finding(BaseModel):
@@ -434,6 +439,11 @@ class PriceBuild(BaseModel):
     partner_factor: float
 
 
+# Why a Tier 1 creator was not included at the run (#131): over the budget, below the good-fit
+# line, or the list was already full.
+BenchReason = Literal["over_budget", "weak_fit", "not_needed"]
+
+
 class OfferCreator(BaseModel):
     creator_id: int
     name: str
@@ -451,6 +461,12 @@ class OfferCreator(BaseModel):
     concepts: list[InVoiceConcept]
     pricing_mode: PricingMode = "cpm"
     price_build: PriceBuild | None = None  # None on an offer saved before #117
+    # The model's judgement of the creator against the brief (#131): 1-10 and one sentence.
+    # None on an offer saved before it, or when the model was unavailable.
+    brand_fit: FitScore | None = None
+    brand_fit_reason: str | None = None
+    # Set on a creator the run benched; None on an included one and on an offer saved before.
+    bench_reason: BenchReason | None = None
 
 
 class InternalAsset(BaseModel):
@@ -559,6 +575,8 @@ class Offer(BaseModel):
     # Where each Tier 2 slot stands now, by slot id, from `holds.offer_slot_states`; set when
     # the offer is read (#142).
     slot_states: dict[int, OfferSlotState] = {}
+    # What the run says about its pick (#131): no strong fit, or fewer than the brief wanted.
+    selection_note: str | None = None
 
 
 class SharedAudience(BaseModel):

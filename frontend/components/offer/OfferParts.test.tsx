@@ -65,6 +65,31 @@ describe("BenchRow", () => {
     expect(screen.queryByText(/over budget|left/)).toBeNull();
   });
 
+  it("says why the run left the creator out", () => {
+    const { rerender } = render(
+      <BenchRow creator={{ ...sorina, bench_reason: "weak_fit" }} priceCents={1_500_000} effectCents={null} onAdd={vi.fn()} />,
+    );
+    expect(screen.getByText("Weak fit for this brief")).toBeInTheDocument();
+    rerender(
+      <BenchRow creator={{ ...sorina, bench_reason: "not_needed" }} priceCents={1_500_000} effectCents={null} onAdd={vi.fn()} />,
+    );
+    expect(screen.getByText("Fits, but the list was full")).toBeInTheDocument();
+    rerender(<BenchRow creator={{ ...sorina, bench_reason: null }} priceCents={1_500_000} effectCents={null} onAdd={vi.fn()} />);
+    expect(screen.getByText("Over budget at the offer's run")).toBeInTheDocument();
+  });
+
+  it("gives no run reason for a creator the run included", () => {
+    render(
+      <BenchRow
+        creator={{ ...sorina, included: true, bench_reason: null }}
+        priceCents={1_500_000}
+        effectCents={null}
+        onAdd={vi.fn()}
+      />,
+    );
+    expect(screen.queryByText("Over budget at the offer's run")).toBeNull();
+  });
+
   it("adds the creator", async () => {
     const onAdd = vi.fn();
     render(<BenchRow creator={sorina} priceCents={1_500_000} effectCents={null} onAdd={onAdd} />);

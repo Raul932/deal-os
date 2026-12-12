@@ -25,7 +25,8 @@
     "exclusions": [
       "Creators with a paid soft-drink deal in the last 60 days"
     ],
-    "timeline": "January–February 2027"
+    "timeline": "January–February 2027",
+    "creators_wanted": null
   },
   "competitors": [
     "Coca-Cola"
@@ -43,7 +44,8 @@
           "audience_fit": 0.9,
           "engagement_momentum": 0.8,
           "category_affinity": 0.85,
-          "tone_fit": 0.88
+          "tone_fit": 0.88,
+          "brand_fit": 0.9
         },
         "severity": "clean",
         "findings": [],
@@ -95,7 +97,10 @@
           "category_factor": 1.0,
           "factor_source": "default",
           "partner_factor": 1.0
-        }
+        },
+        "brand_fit": 9,
+        "brand_fit_reason": "Tudor's music and challenge videos reach the Gen Z fans Pepsi Max wants, in a playful tone.",
+        "bench_reason": null
       },
       {
         "creator_id": 3,
@@ -107,7 +112,8 @@
           "audience_fit": 0.82,
           "engagement_momentum": 0.75,
           "category_affinity": 0.7,
-          "tone_fit": 0.8
+          "tone_fit": 0.8,
+          "brand_fit": 0.8
         },
         "severity": "soft_warning",
         "findings": [
@@ -182,7 +188,10 @@
           "category_factor": 1.0,
           "factor_source": "default",
           "partner_factor": 1.0
-        }
+        },
+        "brand_fit": 8,
+        "brand_fit_reason": "Mara's lifestyle vlogs feature drinks and summer outings, a natural home for Pepsi.",
+        "bench_reason": null
       },
       {
         "creator_id": 4,
@@ -194,7 +203,8 @@
           "audience_fit": 0.78,
           "engagement_momentum": 0.7,
           "category_affinity": 0.9,
-          "tone_fit": null
+          "tone_fit": null,
+          "brand_fit": 0.8
         },
         "severity": "prior_partner",
         "findings": [
@@ -272,7 +282,10 @@
           "category_factor": 1.0,
           "factor_source": "default",
           "partner_factor": 1.0
-        }
+        },
+        "brand_fit": 8,
+        "brand_fit_reason": "Vlad's gaming streams hold a young audience that already sees snack and drink brands.",
+        "bench_reason": null
       },
       {
         "creator_id": 5,
@@ -284,7 +297,8 @@
           "audience_fit": 0.8,
           "engagement_momentum": 0.85,
           "category_affinity": 0.6,
-          "tone_fit": 0.7
+          "tone_fit": 0.7,
+          "brand_fit": 0.7
         },
         "severity": "clean",
         "findings": [],
@@ -336,7 +350,10 @@
           "category_factor": 1.25,
           "factor_source": "org",
           "partner_factor": 1.0
-        }
+        },
+        "brand_fit": 7,
+        "brand_fit_reason": "Ioana's fashion content suits a summer launch, though drinks are rare on her channel.",
+        "bench_reason": null
       },
       {
         "creator_id": 10,
@@ -348,7 +365,8 @@
           "audience_fit": 0.7,
           "engagement_momentum": 0.72,
           "category_affinity": 0.6,
-          "tone_fit": 0.66
+          "tone_fit": 0.66,
+          "brand_fit": 0.6
         },
         "severity": "clean",
         "findings": [],
@@ -388,7 +406,10 @@
           "category_factor": 1.5,
           "factor_source": "creator",
           "partner_factor": 1.0
-        }
+        },
+        "brand_fit": 6,
+        "brand_fit_reason": "Sorina's travel films could carry Pepsi, but her audience skews older than the brief.",
+        "bench_reason": "over_budget"
       }
     ],
     "slots": [],
@@ -407,7 +428,8 @@
           "audience_fit": 0.9,
           "engagement_momentum": 0.8,
           "category_affinity": 0.85,
-          "tone_fit": 0.88
+          "tone_fit": 0.88,
+          "brand_fit": 0.9
         },
         "severity": "clean",
         "findings": [],
@@ -459,7 +481,10 @@
           "category_factor": 1.0,
           "factor_source": "default",
           "partner_factor": 1.0
-        }
+        },
+        "brand_fit": 9,
+        "brand_fit_reason": "Tudor's music and challenge videos reach the Gen Z fans Pepsi Max wants, in a playful tone.",
+        "bench_reason": null
       },
       {
         "creator_id": 3,
@@ -471,7 +496,8 @@
           "audience_fit": 0.82,
           "engagement_momentum": 0.75,
           "category_affinity": 0.7,
-          "tone_fit": 0.8
+          "tone_fit": 0.8,
+          "brand_fit": 0.8
         },
         "severity": "soft_warning",
         "findings": [
@@ -546,7 +572,10 @@
           "category_factor": 1.0,
           "factor_source": "default",
           "partner_factor": 1.0
-        }
+        },
+        "brand_fit": 8,
+        "brand_fit_reason": "Mara's lifestyle vlogs feature drinks and summer outings, a natural home for Pepsi.",
+        "bench_reason": null
       },
       {
         "creator_id": 4,
@@ -558,7 +587,8 @@
           "audience_fit": 0.78,
           "engagement_momentum": 0.7,
           "category_affinity": 0.9,
-          "tone_fit": null
+          "tone_fit": null,
+          "brand_fit": 0.8
         },
         "severity": "prior_partner",
         "findings": [
@@ -636,7 +666,10 @@
           "category_factor": 1.0,
           "factor_source": "default",
           "partner_factor": 1.0
-        }
+        },
+        "brand_fit": 8,
+        "brand_fit_reason": "Vlad's gaming streams hold a young audience that already sees snack and drink brands.",
+        "bench_reason": null
       },
       {
         "creator_id": 5,
@@ -648,7 +681,8 @@
           "audience_fit": 0.8,
           "engagement_momentum": 0.85,
           "category_affinity": 0.6,
-          "tone_fit": 0.7
+          "tone_fit": 0.7,
+          "brand_fit": 0.7
         },
         "severity": "clean",
         "findings": [],
@@ -700,7 +734,10 @@
           "category_factor": 1.25,
           "factor_source": "org",
           "partner_factor": 1.0
-        }
+        },
+        "brand_fit": 7,
+        "brand_fit_reason": "Ioana's fashion content suits a summer launch, though drinks are rare on her channel.",
+        "bench_reason": null
       },
       {
         "creator_id": 10,
@@ -712,7 +749,8 @@
           "audience_fit": 0.7,
           "engagement_momentum": 0.72,
           "category_affinity": 0.6,
-          "tone_fit": 0.66
+          "tone_fit": 0.66,
+          "brand_fit": 0.6
         },
         "severity": "clean",
         "findings": [],
@@ -752,7 +790,10 @@
           "category_factor": 1.5,
           "factor_source": "creator",
           "partner_factor": 1.0
-        }
+        },
+        "brand_fit": 6,
+        "brand_fit_reason": "Sorina's travel films could carry Pepsi, but her audience skews older than the brief.",
+        "bench_reason": "over_budget"
       }
     ],
     "slots": [
@@ -919,7 +960,10 @@
         "category_factor": 1.0,
         "factor_source": "default",
         "partner_factor": 1.0
-      }
+      },
+      "brand_fit": 8,
+      "brand_fit_reason": "Anda's pop audience fits Pepsi, but she ran a Coca-Cola campaign recently.",
+      "bench_reason": null
     },
     {
       "creator_id": 11,
@@ -977,7 +1021,10 @@
         "category_factor": 1.0,
         "factor_source": "default",
         "partner_factor": 1.0
-      }
+      },
+      "brand_fit": 2,
+      "brand_fit_reason": "Cristi's late-night comedy leans on alcohol brands, a poor fit for a soft-drink launch.",
+      "bench_reason": null
     }
   ],
   "share_token": "mock-share-token-1",
@@ -1011,5 +1058,6 @@
   ],
   "slot_states": {
     "7": "held_here"
-  }
+  },
+  "selection_note": null
 }

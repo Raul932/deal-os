@@ -49,11 +49,18 @@ def no_cover(*args: object, **kwargs: object) -> None:
     """Stands in for `ledger.evidence_image`: no network."""
 
 
+def no_profile(*args: object, **kwargs: object) -> None:
+    """Stands in for `indexing.build_content_profile`: no model call."""
+
+
 @pytest.fixture(autouse=True)
 def offline(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("DEMO_MODE", raising=False)
     cache.reset_stats()
     monkeypatch.setattr(ledger, "evidence_image", no_cover)
+    # The content profile step has its own tests (test_content_profile.py): here it makes no
+    # model call, so the audience fakes see only the audience prompt.
+    monkeypatch.setattr(indexing, "build_content_profile", no_profile)
 
 
 @pytest.fixture

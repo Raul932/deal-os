@@ -34,6 +34,10 @@ watchlist_non_creator_names:
 watchlist_non_creator_words:
   [music, records, recordings, label, pictures, studio, studios, films, entertainment, tv, topic,
    productions, production, games, trailers, official trailer, news]
+# Creator selection (#131): with no number on the brief, only good fits (match >= good_fit_min),
+# best first, at most max_creators, within the budget; nobody that good: the top
+# fallback_creators. high_cpm_ratio: a creator's CPM at this many times the offer's is flagged
+selection: { max_creators: 6, good_fit_min: 0.6, fallback_creators: 3, high_cpm_ratio: 3.0 }
 # every creator: price = base (fee, or views × CPM) × category factor (the creator's own, else these) × partner factor. Placeholders until the founder gives real values
 brand_factor: { default: 1.0, ecosystem_partner: 0.9, by_category: { betting: 1.8, beer: 1.4, energy_drinks: 1.15 } }
 # Future Stars (#96): momentum compares the median views of the newest window_posts posts with the window_posts before them; weights sum to 1

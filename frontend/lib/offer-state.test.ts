@@ -4,6 +4,7 @@ import { toCents } from "./pricing";
 import fixture from "../../contracts/mocks/offer.json";
 import {
   benchEffectCents,
+  benchReasonLabel,
   differsFromRun,
   editsBody,
   initialState,
@@ -41,6 +42,21 @@ function run(o: Offer, ...actions: Parameters<ReturnType<typeof offerReducer>>[1
   const reduce = offerReducer(o);
   return actions.reduce(reduce, initialState(o));
 }
+
+describe("benchReasonLabel", () => {
+  const sorina = offer.tier1.creators.find((c) => c.creator_id === SORINA) as OfferCreator;
+  it("names each reason the run gives", () => {
+    expect(benchReasonLabel({ ...sorina, bench_reason: "over_budget" })).toBe("Over budget at the offer's run");
+    expect(benchReasonLabel({ ...sorina, bench_reason: "weak_fit" })).toBe("Weak fit for this brief");
+    expect(benchReasonLabel({ ...sorina, bench_reason: "not_needed" })).toBe("Fits, but the list was full");
+  });
+  it("reads an offer saved before bench reasons as over budget", () => {
+    expect(benchReasonLabel({ ...sorina, bench_reason: null })).toBe("Over budget at the offer's run");
+    const old: OfferCreator = { ...sorina };
+    delete old.bench_reason;
+    expect(benchReasonLabel(old)).toBe("Over budget at the offer's run");
+  });
+});
 
 describe("splitCreators", () => {
   it("keeps hard blocks out wherever they are listed", () => {

@@ -1475,6 +1475,17 @@
             ],
             "title": "Comments To Views"
           },
+          "content_profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Profile"
+          },
           "default_cpm_eur": {
             "anyOf": [
               {
@@ -2545,6 +2556,17 @@
           "parsed_brief": {
             "$ref": "#/components/schemas/ParsedBrief"
           },
+          "selection_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selection Note"
+          },
           "share_token": {
             "title": "Share Token",
             "type": "string"
@@ -2655,6 +2677,46 @@
               }
             ],
             "title": "Avatar Url"
+          },
+          "bench_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "over_budget",
+                  "weak_fit",
+                  "not_needed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bench Reason"
+          },
+          "brand_fit": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Fit"
+          },
+          "brand_fit_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Fit Reason"
           },
           "concepts": {
             "items": {
@@ -3504,6 +3566,19 @@
               }
             ],
             "title": "Category"
+          },
+          "creators_wanted": {
+            "anyOf": [
+              {
+                "maximum": 50.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Creators Wanted"
           },
           "exclusions": {
             "items": {
@@ -4794,6 +4869,17 @@
               }
             ],
             "title": "Audience Fit"
+          },
+          "brand_fit": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Fit"
           },
           "category_affinity": {
             "anyOf": [

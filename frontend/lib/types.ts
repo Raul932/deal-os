@@ -1755,6 +1755,8 @@ export interface components {
             };
             /** Comments To Views */
             comments_to_views?: number | null;
+            /** Content Profile */
+            content_profile?: string | null;
             /** Default Cpm Eur */
             default_cpm_eur?: number | null;
             /** Entity Id */
@@ -2145,6 +2147,8 @@ export interface components {
             /** Id */
             id: number;
             parsed_brief: components["schemas"]["ParsedBrief"];
+            /** Selection Note */
+            selection_note?: string | null;
             /** Share Token */
             share_token: string;
             /**
@@ -2177,6 +2181,12 @@ export interface components {
             audience?: components["schemas"]["Audience"] | null;
             /** Avatar Url */
             avatar_url?: string | null;
+            /** Bench Reason */
+            bench_reason?: ("over_budget" | "weak_fit" | "not_needed") | null;
+            /** Brand Fit */
+            brand_fit?: number | null;
+            /** Brand Fit Reason */
+            brand_fit_reason?: string | null;
             /** Concepts */
             concepts: components["schemas"]["InVoiceConcept"][];
             /** Cpm Eur */
@@ -2468,6 +2478,8 @@ export interface components {
             budget_eur?: number | null;
             /** Category */
             category?: string | null;
+            /** Creators Wanted */
+            creators_wanted?: number | null;
             /** Exclusions */
             exclusions: string[];
             /** Mandatory Messages */
@@ -2930,6 +2942,8 @@ export interface components {
         ScoreParts: {
             /** Audience Fit */
             audience_fit?: number | null;
+            /** Brand Fit */
+            brand_fit?: number | null;
             /** Category Affinity */
             category_affinity?: number | null;
             /** Engagement Momentum */

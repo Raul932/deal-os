@@ -83,6 +83,20 @@ export function splitCreators(offer: Offer): { editable: OfferCreator[]; blocked
   return { editable, blocked };
 }
 
+const BENCH_REASON_LABEL: Record<NonNullable<OfferCreator["bench_reason"]>, string> = {
+  over_budget: "Over budget at the offer's run",
+  weak_fit: "Weak fit for this brief",
+  not_needed: "Fits, but the list was full",
+};
+
+/**
+ * Why the run left a Tier 1 creator out (#131). An offer saved before bench reasons left
+ * creators out only when the budget ran out, so no reason reads as over budget.
+ */
+export function benchReasonLabel(c: OfferCreator): string {
+  return BENCH_REASON_LABEL[c.bench_reason ?? "over_budget"];
+}
+
 /** A creator priced by a fixed base fee: edited with a fee, never a CPM. */
 export function isPremium(c: OfferCreator): boolean {
   return c.price_build?.mode === "premium";

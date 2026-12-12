@@ -174,6 +174,21 @@ export function removeChip(list: readonly string[], value: string): string[] {
   return list.filter((item) => item !== value);
 }
 
+/** The backend's limit on `creators_wanted` (`ParsedBrief` in `schemas.py`). */
+export const MAX_CREATORS_WANTED = 50;
+
+/**
+ * The "Creators wanted" field as the brief's `creators_wanted` (#131): a whole number from 1,
+ * capped at the backend's 50; empty, zero or not a number is null, and the run then picks
+ * the best fits.
+ */
+export function creatorsWanted(raw: string): number | null {
+  const value = Number(raw.trim());
+  if (!raw.trim() || !Number.isFinite(value)) return null;
+  const whole = Math.floor(value);
+  return whole < 1 ? null : Math.min(whole, MAX_CREATORS_WANTED);
+}
+
 /** A two-letter country code, upper-cased, or `null`. */
 export function countryCode(raw: string): string | null {
   const value = raw.trim();
