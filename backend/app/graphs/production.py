@@ -5,6 +5,7 @@ sponsors, and Claude writes a Before / After rewrite. The analyze graph (#25) ru
 LangGraph steps and saves the slots for review."""
 
 import itertools
+import logging
 import re
 import sqlite3
 import threading
@@ -35,6 +36,7 @@ from app.models.schemas import (
     Scene,
     SceneAnalysis,
     SceneOpportunity,
+    SceneRewrite,
     Sponsor,
     SuggestedBrand,
 )
@@ -46,6 +48,8 @@ from app.services.productions import production_raw
 from app.services.scenes import normalize_match, split_by_headings
 from app.services.severity import age_days
 from app.services.slots import get_analysis, save_analysis
+
+logger = logging.getLogger(__name__)
 
 BATCH_SIZE = 4
 BATCH_TRIES = 2  # a batch is retried once on a transient LLM error (429, timeout)
@@ -637,3 +641,88 @@ def sponsor_match(
             SuggestedBrand(brand=sponsor.brand, reason=reason, is_affinity=affinity is not None)
         )
     return suggested
+
+
+# --- Rewrites ----------------------------------------------------------------------------
+
+REWRITE_WORKERS = 8
+_CAPS = "A-ZĂÂÎȘȚŞŢÀ-ÖØ-Þ"
+SPEAKER_RE = re.compile(rf"^\s*(?P<name>[{_CAPS}][{_CAPS} .'\-]*?)\s*(?:\([^()]*\))?\s*$")
+"""A speaker cue: a whole line of a name in capitals (Romanian diacritics included), with at
+most one trailing parenthetical such as (CONT'D) or (V.O.)."""
+
+
+def speakers(lines: Sequence[str]) -> list[str]:
+    """The speaker cue names of `lines`, in order, without their parenthetical."""
+    return [m.group("name") for line in lines if (m := SPEAKER_RE.match(line))]
+
+
+def _is_subsequence(wanted: Sequence[str], within: Sequence[str]) -> bool:
+    rest = iter(within)
+    return all(any(name == other for other in rest) for name in wanted)
+
+
+def valid_rewrite(rewrite: SceneRewrite, scene: Scene) -> bool:
+    """Every original line is in the scene (compared after `normalize_match`, so a wrapped
+    line still matches), and the original's speaker cues are kept, in order, in both the
+    subtle and the hero lines."""
+    haystack = normalize_match(f"{scene.heading}\n{scene.text}")
+    lines = [normalize_match(line) for line in rewrite.original_lines]
+    if not lines or not all(line and line in haystack for line in lines):
+        return False
+    cues = speakers(rewrite.original_lines)
+    return _is_subsequence(cues, speakers(rewrite.subtle_lines)) and _is_subsequence(
+        cues, speakers(rewrite.hero_lines)
+    )
+
+
+@dataclass(frozen=True)
+class RewriteJob:
+    """One slot's rewrite: `key` is the caller's slot index; `brand` its top sponsor."""
+
+    key: int
+    scene: Scene
+    opportunity: SceneOpportunity
+    brand: SuggestedBrand | None
+
+
+def rewrite_text(job: RewriteJob) -> str:
+    lines = "\n".join(job.opportunity.source_lines)
+    return (
+        f"SCENE {job.scene.scene_number}: {job.scene.heading}\n{job.scene.text}"
+        f"\n\nLINES TO REWRITE:\n{lines}"
+    )
+
+
+def _rewrite(job: RewriteJob, client: ModelClient | None) -> SceneRewrite | None:
+    if job.brand is None or job.opportunity.safety_flag:
+        return None
+    try:
+        answer = call_llm(
+            "scene_rewrite",
+            rewrite_text(job),
+            SceneRewrite,
+            "strong",
+            client=client,
+            variables={"brand": job.brand.brand, "category": job.opportunity.category},
+        )
+    except LlmError as error:
+        logger.warning("Rewrite of slot %s failed: %s", job.key, error)
+        return None
+    if not valid_rewrite(answer, job.scene):
+        logger.warning("Rewrite of slot %s rejected: lines or speakers not kept", job.key)
+        return None
+    return answer
+
+
+def generate_rewrites(
+    jobs: Sequence[RewriteJob], *, client: ModelClient | None = None
+) -> dict[int, SceneRewrite | None]:
+    """A Subtle / Hero rewrite per job from the strong model, the calls in parallel. A job
+    with no brand or with a flagged spot gets None without a call; so does a failed call or a
+    rewrite that changes the original lines or drops a speaker."""
+    if not jobs:
+        return {}
+    with ThreadPoolExecutor(max_workers=REWRITE_WORKERS) as pool:
+        results = list(pool.map(_rewrite, jobs, [client] * len(jobs)))
+    return {job.key: result for job, result in zip(jobs, results, strict=True)}

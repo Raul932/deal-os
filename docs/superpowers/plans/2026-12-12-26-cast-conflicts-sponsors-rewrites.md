@@ -272,3 +272,12 @@ The cast conflict is the Production demo moment. Theo Zeciu (Global Records Grou
   Record the cold and the cached durations. If the cold run exceeds 15 s, report the step timings from the SSE events to Raul before tuning anything (effort, `max_workers`). Check one rewrite by hand: speakers kept, the brand named only in Hero. Post the output, the durations and the hand check to issue #26 and tick its AC boxes.
 - [ ] **Step 6:** `git fetch`, then rebase onto `origin/main` if #25 is merged (`git rebase --onto origin/main <#25's branch>`); `pnpm types`; `pnpm check` green. Update this plan file with anything the build changed (same PR).
 - [ ] **Step 7:** Push, then `gh pr create` with `Closes #26` and the AC ticked in the PR template. If #25 is still open, target #25's branch and say so in the body. Run `gh pr checks --watch` until all three checks are green, fixing on the branch if one is red. **Stop: do not merge.**
+
+---
+
+## Build notes (changes made while building Tasks 1–5)
+
+- Task 1: `anthropic` 2.20.0. `output_config` is typed as the SDK's `BetaOutputConfigParam`. A refusal raises `LlmError("Claude declined the request")`.
+- Task 2: `production_fixtures.py` also has `make_creator`, `add_exposure` (any `exposure_type`, for the organic test) and `MEDIA_BASE`. Lidl is `grocery_retail`, as in `seed/brands.csv`.
+- Task 3: a competitor name that is not in the catalog is still blocked, under the name the incumbent lists. Reasons say "today" / "1 day ago" / "N days ago". Extra tests: no cast runs no query; the newest post is the evidence.
+- Task 5: rewrites are matched against the scene with `normalize_match` (#24's matcher: whitespace, NFKC and ş/ș folded), not only `normalize_ws`. In Script A the line "Am comandat mic dejun din aplicație." is TUDOR's, so the tests use TUDOR. The prompt asks for `original_lines` to include the speaker cue line above the lines to rewrite, because #24's `source_lines` usually have no cue.
