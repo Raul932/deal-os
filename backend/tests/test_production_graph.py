@@ -177,7 +177,11 @@ def test_detect_returns_validated_spots() -> None:
     assert not any(s.safety_flag for s in detection.scenes)
     assert len(fake.users) == 2
     assert all("food_delivery" in s and "smartphones" in s for s in fake.systems)
-    assert fake.users[0].startswith(f"SCENE 1: {SCENES_A[0].heading}\n")
+    # the batches run in parallel: the calls arrive in any order
+    assert sorted(u.split("\n", 1)[0] for u in fake.users) == [
+        f"SCENE 1: {SCENES_A[0].heading}",
+        f"SCENE 5: {SCENES_A[4].heading}",
+    ]
 
 
 def test_detect_unsafe_scene_drops_its_spots() -> None:
