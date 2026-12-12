@@ -1,6 +1,7 @@
 import json
 import shutil
 import sqlite3
+from collections.abc import Sequence
 from pathlib import Path
 
 import httpx2
@@ -13,6 +14,7 @@ from app.services.ingest import ingest_creator, select_creators
 from app.services.orgs import add_creator, create_org
 from app.services.tiktok_apify import import_path
 from app.services.youtube import YouTubeClient
+from app.services.youtube_paid import paid_import_path
 from scripts import ingest as ingest_cli
 from scripts.seed_org import DEMO_ORG_NAME
 from tests.test_youtube import CHANNEL, Recorder
@@ -148,7 +150,7 @@ def test_second_run_no_external_calls(conn: sqlite3.Connection, org: Organizatio
     first = ingest_creator(
         conn, row, YouTubeClient("KEY", first_yt.client()), "T", http=tiktok_http
     )
-    assert (first.youtube, first.tiktok, first.error) == (10, 10, None)
+    assert (first.youtube, first.tiktok, first.error) == (10, len(items), None)
     assert cache.stats.misses == 4 and len(first_yt.requests) == 3 and len(tiktok_calls) == 1
 
     cache.reset_stats()
@@ -157,7 +159,7 @@ def test_second_run_no_external_calls(conn: sqlite3.Connection, org: Organizatio
     second = ingest_creator(
         conn, row, YouTubeClient("KEY", second_yt.client()), "T", http=tiktok_http
     )
-    assert (second.youtube, second.tiktok) == (10, 10)
+    assert (second.youtube, second.tiktok) == (10, len(items))
     assert cache.stats.misses == 0
     assert second_yt.requests == [] and tiktok_calls == []
 
@@ -200,3 +202,77 @@ def test_youtube_failure_still_tries_tiktok(conn: sqlite3.Connection, org: Organ
     assert report.tiktok == 10
     assert _status(conn, row["id"])["index_status"] == "failed"
     assert _status(conn, row["id"])["median_views_10"] is not None
+
+
+def _video(vid: str) -> IngestedPost:
+    return IngestedPost(
+        platform="youtube",
+        external_id=vid,
+        url=f"https://www.youtube.com/watch?v={vid}",
+        posted_at="2026-12-01T00:00:00Z",
+        views=100,
+        comments_count=1,
+    )
+
+
+class FlagYouTube(FakeYouTube):
+    """Latest uploads are a, b, c; `videos()` knows a few more IDs and records each call."""
+
+    def __init__(self, known: tuple[str, ...] = ()) -> None:
+        super().__init__()
+        self.known = known
+        self.asked: list[list[str]] = []
+
+    def latest_videos(self, channel_id: str, limit: int = 50) -> list[IngestedPost]:
+        return [_video(v) for v in ("a", "b", "c")]
+
+    def videos(self, ids: Sequence[str]) -> list[IngestedPost]:
+        self.asked.append(list(ids))
+        return [_video(v) for v in ids if v in self.known]
+
+
+def _flags(handle: str, rows: list[dict[str, object]]) -> None:
+    path = paid_import_path(handle)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(rows), encoding="utf-8")
+
+
+def _sponsored(conn: sqlite3.Connection, creator_id: int) -> dict[str, int]:
+    rows = conn.execute(
+        "SELECT external_id, is_sponsored FROM content_items WHERE creator_id = ?"
+        " AND platform = 'youtube'",
+        (creator_id,),
+    ).fetchall()
+    return {r["external_id"]: r["is_sponsored"] for r in rows}
+
+
+def test_youtube_flags_mark_sponsored(conn: sqlite3.Connection, org: Organization) -> None:
+    row = _row(conn, org, youtube_channel_id="UCx", youtube_handle="@Theo.")
+    _flags("theo", [{"videoId": "b", "paidPromotion": True}, {"videoId": "c", "paidPromotion": False}])
+    yt = FlagYouTube()
+    report = ingest_creator(conn, row, yt, None)
+    assert report.error is None
+    assert _sponsored(conn, row["id"]) == {"a": 0, "b": 1, "c": 0}
+    assert yt.asked == []
+
+
+def test_flagged_video_outside_latest_is_fetched(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    row = _row(conn, org, youtube_channel_id="UCx", youtube_handle="@theo")
+    _flags("theo", [{"videoId": "old", "paidPromotion": True}, {"videoId": "x", "paidPromotion": False}])
+    yt = FlagYouTube(known=("old",))
+    ingest_creator(conn, row, yt, None)
+    assert yt.asked == [["old"]]
+    assert _sponsored(conn, row["id"]) == {"a": 0, "b": 0, "c": 0, "old": 1}
+
+
+def test_flagged_video_missing_from_api_is_skipped(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    row = _row(conn, org, youtube_channel_id="UCx", youtube_handle="@theo")
+    _flags("theo", [{"videoId": "deleted", "paidPromotion": True}])
+    yt = FlagYouTube()
+    report = ingest_creator(conn, row, yt, None)
+    assert (report.error, report.youtube) == (None, 3)
+    assert _sponsored(conn, row["id"]) == {"a": 0, "b": 0, "c": 0}

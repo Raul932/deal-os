@@ -1,0 +1,37 @@
+[
+  {
+    "videoId": "y6nj0hj8S0E",
+    "url": "https://www.youtube.com/watch?v=y6nj0hj8S0E",
+    "paidPromotion": true,
+    "evidence": "paidContentOverlay present in ytInitialPlayerResponse: \"Include promovare plătită\"",
+    "collectedAt": "2026-12-12T10:41:54Z"
+  },
+  {
+    "videoId": "s1EY6JvBF80",
+    "url": "https://www.youtube.com/watch?v=s1EY6JvBF80",
+    "paidPromotion": false,
+    "evidence": "no paidContentOverlay in ytInitialPlayerResponse",
+    "collectedAt": "2026-12-12T10:41:59Z"
+  },
+  {
+    "videoId": "mzCo2ZBNeIg",
+    "url": "https://www.youtube.com/watch?v=mzCo2ZBNeIg",
+    "paidPromotion": true,
+    "evidence": "paidContentOverlay present in ytInitialPlayerResponse: \"Include promovare plătită\"",
+    "collectedAt": "2026-12-12T10:41:57Z"
+  },
+  {
+    "videoId": "F77A4dDVPDQ",
+    "url": "https://www.youtube.com/watch?v=F77A4dDVPDQ",
+    "paidPromotion": false,
+    "evidence": "no paidContentOverlay in ytInitialPlayerResponse",
+    "collectedAt": "2026-12-12T10:42:02Z"
+  },
+  {
+    "videoId": "7kWRY2L0K34",
+    "url": "https://www.youtube.com/watch?v=7kWRY2L0K34",
+    "paidPromotion": false,
+    "evidence": "no paidContentOverlay in ytInitialPlayerResponse",
+    "collectedAt": "2026-12-12T10:42:18Z"
+  }
+]

@@ -11,6 +11,7 @@ import httpx2
 from app.services.content import IngestedPost, refresh_creator_metrics, upsert_content_items
 from app.services.tiktok_apify import latest_posts
 from app.services.youtube import YouTubeClient
+from app.services.youtube_paid import apply_paid_flags, load_paid_flags
 
 
 class IngestError(RuntimeError):
@@ -72,9 +73,10 @@ def set_status(
 def fetch_youtube_posts(
     conn: sqlite3.Connection, creator: sqlite3.Row, youtube: YouTubeClient | None
 ) -> list[IngestedPost]:
-    """The creator's latest YouTube videos; [] without a channel or handle. A handle without
-    a channel ID is resolved first and the ID saved. Raises `IngestError` without a client or
-    for an unknown handle, and the client's errors."""
+    """The creator's latest YouTube videos, plus older videos the Chrome export flags as paid,
+    with `is_sponsored` from that export; [] without a channel or handle. A handle without a
+    channel ID is resolved first and the ID saved. Raises `IngestError` without a client or for
+    an unknown handle, and the client's errors."""
     channel_id: str | None = creator["youtube_channel_id"]
     handle: str | None = creator["youtube_handle"]
     if not channel_id and not handle:
@@ -90,7 +92,13 @@ def fetch_youtube_posts(
             "UPDATE creators SET youtube_channel_id = ? WHERE id = ?", (channel_id, creator["id"])
         )
         conn.commit()
-    return youtube.latest_videos(channel_id)
+    videos = youtube.latest_videos(channel_id)
+    flags = load_paid_flags(handle)
+    have = {v.external_id for v in videos}
+    missing = [vid for vid, paid in flags.items() if paid and vid not in have]
+    if missing:
+        videos += youtube.videos(missing)
+    return apply_paid_flags(videos, flags)
 
 
 def fetch_tiktok_posts(

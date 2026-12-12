@@ -181,6 +181,6 @@ def _post(video_id: str, item: dict[str, JsonValue]) -> IngestedPost:
         views=as_int(stats.get("viewCount")),
         comments_count=as_int(stats.get("commentCount")),
         cover_image_url=cover,
-        # The Data API exposes no paid-promotion flag.
+        # The Data API exposes no paid-promotion flag: `youtube_paid` sets it from the export.
         is_sponsored=False,
     )
