@@ -9,6 +9,12 @@ const io = vi.fn(async () => {});
 vi.mock("next/cache", () => ({ io: () => io() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 
+vi.mock("./AddSponsor", () => ({
+  AddSponsor: ({ knownCategories }: { knownCategories: string[] }) => (
+    <p data-testid="add-sponsor">{knownCategories.join("|")}</p>
+  ),
+}));
+
 import { BrandList } from "./BrandList";
 import { SetupCreatorList } from "./SetupCreatorList";
 import { SponsorList } from "./SponsorList";
@@ -82,9 +88,16 @@ describe("SponsorList", () => {
     expect(screen.getByRole("button", { name: "Delete Pepsi" })).toBeInTheDocument();
   });
 
-  it("says when there are none", async () => {
+  it("puts the add form above the list with the distinct categories", async () => {
+    get.mockResolvedValue(ok([sponsor(1, "Pepsi", []), sponsor(2, "Fanta", [])]));
+    render(await SponsorList());
+    expect(screen.getByTestId("add-sponsor")).toHaveTextContent(/^soft_drinks$/);
+  });
+
+  it("says when there are none, with the add form still there", async () => {
     get.mockResolvedValue(ok([]));
     render(await SponsorList());
+    expect(screen.getByTestId("add-sponsor")).toBeInTheDocument();
     expect(screen.getByText("No sponsors yet.")).toBeInTheDocument();
   });
 

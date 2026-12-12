@@ -5,6 +5,7 @@ import { serverApi } from "@/lib/api.server";
 import { loadErrorMessage } from "@/lib/creators";
 import type { Sponsor } from "@/lib/setup";
 import { LoadError } from "../LoadError";
+import { AddSponsor } from "./AddSponsor";
 import { DeleteRowButton } from "./DeleteRowButton";
 import { ROW, SetupSection } from "./SetupSection";
 
@@ -26,7 +27,12 @@ export async function SponsorList() {
     return <LoadError message={loadErrorMessage(error)} />;
   }
   return (
-    <SetupSection title="Sponsors" count={sponsors.length} empty="No sponsors yet.">
+    <SetupSection
+      title="Sponsors"
+      count={sponsors.length}
+      empty="No sponsors yet."
+      before={<AddSponsor knownCategories={[...new Set(sponsors.map((s) => s.category))]} />}
+    >
       {sponsors.map((s) => (
         <li key={s.id} className={ROW}>
           <div className="min-w-0">
