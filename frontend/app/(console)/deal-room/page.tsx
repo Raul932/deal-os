@@ -1,4 +1,8 @@
+import { Suspense } from "react";
+
 import { BriefIntake } from "@/components/BriefIntake";
+import { DealRoomGate } from "@/components/DealRoomGate";
+import { SetupListSkeleton } from "@/components/setup/SetupSkeletons";
 
 export default function Page() {
   return (
@@ -9,7 +13,12 @@ export default function Page() {
           Turn an inbound brief into a priced offer with brand-safe creators.
         </p>
       </header>
-      <BriefIntake />
+      {/* The gate reads the org cookie and calls the backend per request, so it streams in. */}
+      <Suspense fallback={<SetupListSkeleton label="the Deal Room" />}>
+        <DealRoomGate>
+          <BriefIntake />
+        </DealRoomGate>
+      </Suspense>
     </section>
   );
 }

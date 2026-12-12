@@ -66,7 +66,7 @@ describe("CreatorList", () => {
     get.mockResolvedValueOnce(ok([]));
     render(await CreatorList());
     expect(screen.getByText("No creators yet")).toBeInTheDocument();
-    expect(screen.getByText(/Setup/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open Setup" })).toHaveAttribute("href", "/setup");
   });
 
   it("shows an error with Retry, and no creators, when the backend is unreachable", async () => {
