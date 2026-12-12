@@ -197,12 +197,12 @@ Move the `Audience(...)` from `test_profile_shows_estimated_audience` to a modul
 
 ### Task 6: Real-data check, audit and PR
 
-> Execution note: blocked on 2026-12-12. `scripts.audience` stops with "YOUTUBE_API_KEY is not set" on this laptop, and the backend already running on :8000 was started before this branch (no `audience` field), so the live checks and the rendered audit have not run.
+> Execution note: unblocked later on 2026-12-12 once YouTube was ingested (8 creators estimated). The live checks ran against this branch on a side port: :8020 backend, :3030 frontend. Real data showed the estimate's `OTHER` country bucket (INNA 44%) becoming the top chip; fixed test-first in `lib/audience.ts` (`shareLabel`, `topShares`, OTHER last). The rendered audit's only finding (white on #ce7106) is the Next.js dev overlay, not app code.
 
 **Files:** none new; the issue checklist.
 
-- [ ] **Step 1: Audience data.** `pnpm data:pull`, or in `backend/`: `uv run python -m scripts.audience --roster --watchlist`. Check: `uv run python -c "import sqlite3;print(sqlite3.connect('../data/deal_os.db').execute('select count(*) from creators where estimated_audience_json is not null').fetchone())"` > 0.
-- [ ] **Step 2: Live check** with `pnpm dev`: `/creators` cards show chips and the estimate's confidence (AC 1); a profile shows the audience section (AC 2); drop a real PDF brief on `/deal-room` and the form fills (AC 3); run it, open the offer, switch tiers: Tier 2 shows owned events (Vault empty), and both totals equal the API's `tier1.total_eur` / `tier2.total_eur` from `GET /api/offers/{id}` (AC 4, 5).
-- [ ] **Step 3: `/impeccable audit`** on `/creators`, a profile, `/deal-room` and an offer; fix the findings; commit `Audience and Tier 2 polish from the audit (#20)` if anything changed.
-- [ ] **Step 4: Run** `pnpm check` → all green (AC 6). Tick the plan's checkboxes and commit the plan.
+- [x] **Step 1: Audience data.** `pnpm data:pull`, or in `backend/`: `uv run python -m scripts.audience --roster --watchlist`. Check: `uv run python -c "import sqlite3;print(sqlite3.connect('../data/deal_os.db').execute('select count(*) from creators where estimated_audience_json is not null').fetchone())"` > 0.
+- [x] **Step 2: Live check** with `pnpm dev`: `/creators` cards show chips and the estimate's confidence (AC 1); a profile shows the audience section (AC 2); drop a real PDF brief on `/deal-room` and the form fills (AC 3); run it, open the offer, switch tiers: Tier 2 shows owned events (Vault empty), and both totals equal the API's `tier1.total_eur` / `tier2.total_eur` from `GET /api/offers/{id}` (AC 4, 5).
+- [x] **Step 3: `/impeccable audit`** on `/creators`, a profile, `/deal-room` and an offer; fix the findings; commit `Audience and Tier 2 polish from the audit (#20)` if anything changed.
+- [x] **Step 4: Run** `pnpm check` → all green (AC 6). Tick the plan's checkboxes and commit the plan.
 - [ ] **Step 5: PR.** `git fetch` first (Raul's pipeline may commit to the branch), `git push -u origin fe/20-audience-tier2`, `gh pr create` with "Closes #20", the acceptance criteria ticked, and a note that it touches `schemas.py` / `services/creators.py` (agreed with Raul). `gh pr checks --watch`; fix red checks; do not merge.
