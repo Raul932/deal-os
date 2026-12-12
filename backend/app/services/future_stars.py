@@ -6,6 +6,7 @@ import json
 import re
 import sqlite3
 import statistics
+import unicodedata
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -22,6 +23,7 @@ from app.models.schemas import (
     FutureStars,
     Momentum,
     NotEnoughData,
+    NotEnoughReason,
     Platform,
 )
 from app.services.creators import (
@@ -32,8 +34,13 @@ from app.services.creators import (
     posts_per_week,
 )
 from app.services.detection import post_text
-from app.services.llm import LlmValidationError, ModelClient, call_llm
-from app.services.severity import SAFETY_HARD_CONFIDENCE, SAFETY_WINDOW_DAYS, age_days
+from app.services.llm import LlmConfigError, LlmError, ModelClient, call_llm
+from app.services.severity import (
+    SAFETY_HARD_CONFIDENCE,
+    SAFETY_WINDOW_DAYS,
+    age_days,
+    excluded_categories,
+)
 
 PLATFORM_ORDER: tuple[Platform, ...] = ("youtube", "tiktok", "instagram")
 
@@ -71,8 +78,10 @@ def compute_momentum(
     cfg: FutureStarsConfig,
 ) -> Momentum | None:
     """Median views of the newest `window_posts` posts against the window before them, plus
-    capped cadence and engagement. `None` with fewer than `min_posts` posts or a previous
-    median of 0 (not enough data, never a division error)."""
+    capped cadence and engagement; the score is in [0, 1] (growth counts fully at
+    `growth_cap`). Cadence or engagement of `None` is unknown: left out of the score and listed
+    in `unknown`. `None` with fewer than `min_posts` posts or a previous median of 0 (not
+    enough data, never a division error)."""
     if len(views) < cfg.min_posts:
         return None
     w = cfg.window_posts
@@ -81,12 +90,27 @@ def compute_momentum(
     if previous == 0:
         return None
     growth = newest / previous - 1
-    cadence = min((posts_per_week or 0) / cfg.cadence_target_per_week, 1)
-    engagement = min((comments_to_views or 0) / cfg.engagement_target, 1)
     weights = cfg.weights
-    score = weights.growth * growth + weights.cadence * cadence + weights.engagement * engagement
+    parts = [(weights.growth, min(max(growth, 0) / cfg.growth_cap, 1))]
+    unknown: list[Literal["cadence", "engagement"]] = []
+    if posts_per_week is None:
+        unknown.append("cadence")
+    else:
+        parts.append(
+            (weights.cadence, min(max(posts_per_week, 0) / cfg.cadence_target_per_week, 1))
+        )
+    if comments_to_views is None:
+        unknown.append("engagement")
+    else:
+        parts.append(
+            (weights.engagement, min(max(comments_to_views, 0) / cfg.engagement_target, 1))
+        )
+    # An unknown part is left out and the remaining weights renormalised, never scored as 0.
+    total_weight = sum(w for w, _ in parts)
+    score = sum(w * value for w, value in parts) / total_weight
     return Momentum(
-        score=round(score, 4),
+        score=round(min(max(score, 0.0), 1.0), 4),
+        unknown=unknown,
         growth_pct=round(growth * 100, 1),
         newest_median_views=newest,
         previous_median_views=previous,
@@ -111,6 +135,7 @@ def ledger_reasons(
         " ORDER BY b.posted_at DESC, b.id DESC",
         (creator_id, org_id),
     ).fetchall()
+    restricted = excluded_categories(cfg.restricted_categories)
     against: list[AdReason] = []
     favour: dict[str, AdReason] = {}
     for row in rows:
@@ -130,7 +155,7 @@ def ledger_reasons(
                         exposure_id=e.id,
                     )
                 )
-        elif e.category in cfg.restricted_categories:
+        elif e.category.casefold() in restricted:
             if recent:
                 against.append(
                     AdReason(
@@ -224,9 +249,21 @@ def render_source(posts: Sequence[PostText]) -> str:
     return "\n\n".join(f"[{p.url}]\n{p.text}" for p in posts)
 
 
+_COMMA_BELOW = str.maketrans({"ş": "ș", "Ş": "Ș", "ţ": "ț", "Ţ": "Ț"})
+MIN_QUOTE_WORDS = 3
+MIN_QUOTE_CHARS = 12
+
+
 def fold(text: str) -> str:
-    """Case folded, whitespace collapsed: a quote matches whatever its case or line breaks."""
-    return re.sub(r"\s+", " ", text).strip().casefold()
+    """NFC, cedilla ş/ţ as comma-below ș/ț, case folded, whitespace collapsed: a quote matches
+    whatever its case, line breaks or Romanian diacritic spelling."""
+    composed = unicodedata.normalize("NFC", text).translate(_COMMA_BELOW)
+    return re.sub(r"\s+", " ", composed).strip().casefold()
+
+
+def quote_in(quote: str, text: str) -> bool:
+    """`quote` (folded) is in `text` (folded) on word boundaries."""
+    return re.search(rf"(?<!\w){re.escape(quote)}(?!\w)", text) is not None
 
 
 def quote_check(posts: Sequence[PostText]) -> Callable[[AdFriendlinessCheck], None]:
@@ -240,7 +277,12 @@ def quote_check(posts: Sequence[PostText]) -> Callable[[AdFriendlinessCheck], No
             quote = fold(flag.quote)
             if not quote:
                 raise ValueError("a flag has an empty quote")
-            if quote not in texts[flag.post_url]:
+            if len(quote.split()) < MIN_QUOTE_WORDS and len(quote) < MIN_QUOTE_CHARS:
+                raise ValueError(
+                    f"quote {flag.quote!r} is too short to be evidence: quote at least"
+                    f" {MIN_QUOTE_WORDS} words or {MIN_QUOTE_CHARS} characters"
+                )
+            if not quote_in(quote, texts[flag.post_url]):
                 raise ValueError(
                     f"quote {flag.quote!r} is not in the text of {flag.post_url}: copy it verbatim"
                 )
@@ -252,8 +294,10 @@ def check_creator(
     conn: sqlite3.Connection, creator_id: int, cfg: FutureStarsConfig, client: ModelClient
 ) -> list[AdReason] | None:
     """The model's brand-safety flags as reasons, each with its post URL and verified quote.
-    `[]` without asking when no post has text; `None` when the answer failed validation twice
-    (the creator stays unchecked). Cached per post text, so a rerun makes no call."""
+    `[]` without asking when no post has text; `None` when the call failed (a twice-failed
+    validation, a rate limit, any `LlmError`) and the creator stays unchecked. A missing key
+    (`LlmConfigError`) propagates: it hits every creator, so the run reports it (503).
+    Cached per post text, so a rerun makes no call."""
     posts = check_source(conn, creator_id, cfg)
     if not posts:
         return []
@@ -265,7 +309,9 @@ def check_creator(
             client=client,
             check=quote_check(posts),
         )
-    except LlmValidationError:
+    except LlmConfigError:
+        raise
+    except LlmError:
         return None
     return [
         AdReason(
@@ -305,7 +351,7 @@ def run_future_stars(
 ) -> FutureStars:
     """Ranks the org's outside creators by momentum, checks the top `max_llm_creators` with the
     model, rates every one and stores the snapshot (replacing the last). A `no` creator is
-    never recommended. LLM errors other than a twice-failed validation propagate."""
+    never recommended. A failed model call leaves that creator unchecked and the run goes on."""
     cfg = cfg or load_pricing().future_stars
     ids = [
         int(r["id"])
@@ -322,8 +368,13 @@ def run_future_stars(
             views, posts_per_week(conn, creator_id), summary.comments_to_views, cfg
         )
         if platform is None or momentum is None:
+            reason: NotEnoughReason = (
+                "too_few_posts" if len(views) < cfg.min_posts else "no_baseline_views"
+            )
             not_enough.append(
-                NotEnoughData(creator=summary, posts_count=len(views), needed=cfg.min_posts)
+                NotEnoughData(
+                    creator=summary, posts_count=len(views), needed=cfg.min_posts, reason=reason
+                )
             )
         else:
             candidates.append((summary, platform, momentum))

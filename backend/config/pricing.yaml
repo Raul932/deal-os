@@ -22,7 +22,8 @@ future_stars:
   min_post_age_days: 3
   max_llm_creators: 15
   check_posts: 20
+  growth_cap: 2.0
   cadence_target_per_week: 3
   engagement_target: 0.01
   weights: { growth: 0.6, cadence: 0.2, engagement: 0.2 }
-  restricted_categories: [betting, beer]
+  restricted_categories: [alcohol, gambling, tobacco, crypto]

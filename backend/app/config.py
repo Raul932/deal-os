@@ -87,10 +87,11 @@ class FutureStarsConfig(BaseModel):
     min_post_age_days: int
     max_llm_creators: int
     check_posts: int
+    growth_cap: float  # growth (0.5 = +50%) at which the growth part of the score is full
     cadence_target_per_week: float
     engagement_target: float
     weights: FutureStarsWeights
-    restricted_categories: list[str]
+    restricted_categories: list[str]  # exclusion tags, expanded by `excluded_categories`
 
 
 class PricingConfig(BaseModel):

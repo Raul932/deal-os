@@ -1267,6 +1267,11 @@ export interface components {
             previous_median_views: number;
             /** Score */
             score: number;
+            /**
+             * Unknown
+             * @default []
+             */
+            unknown: ("cadence" | "engagement")[];
         };
         /** NotEnoughData */
         NotEnoughData: {
@@ -1275,6 +1280,12 @@ export interface components {
             needed: number;
             /** Posts Count */
             posts_count: number;
+            /**
+             * Reason
+             * @default too_few_posts
+             * @enum {string}
+             */
+            reason: "too_few_posts" | "no_baseline_views";
         };
         /** Offer */
         Offer: {

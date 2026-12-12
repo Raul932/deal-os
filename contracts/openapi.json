@@ -1615,6 +1615,18 @@
           "score": {
             "title": "Score",
             "type": "number"
+          },
+          "unknown": {
+            "default": [],
+            "items": {
+              "enum": [
+                "cadence",
+                "engagement"
+              ],
+              "type": "string"
+            },
+            "title": "Unknown",
+            "type": "array"
           }
         },
         "required": [
@@ -1638,6 +1650,15 @@
           "posts_count": {
             "title": "Posts Count",
             "type": "integer"
+          },
+          "reason": {
+            "default": "too_few_posts",
+            "enum": [
+              "too_few_posts",
+              "no_baseline_views"
+            ],
+            "title": "Reason",
+            "type": "string"
           }
         },
         "required": [

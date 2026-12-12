@@ -4,7 +4,8 @@ from typing import Any, cast
 import pytest
 import yaml
 
-from app.config import PRICING_PATH, data_dir, db_path, load_categories, load_pricing
+from app.config import PRICING_PATH, data_dir, db_path, load_pricing
+from app.services.severity import EXCLUSION_CATEGORIES
 
 
 def test_pricing_yaml_has_the_fourteen_keys() -> None:
@@ -79,4 +80,4 @@ def test_future_stars_config() -> None:
     assert fs.min_posts == 10
     assert fs.window_posts * 2 <= fs.min_posts
     assert fs.weights.growth + fs.weights.cadence + fs.weights.engagement == pytest.approx(1.0)
-    assert set(fs.restricted_categories) <= set(load_categories())
+    assert set(fs.restricted_categories) <= set(EXCLUSION_CATEGORIES)

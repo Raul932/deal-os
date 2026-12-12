@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta
 
 from app.config import load_pricing
 from app.models.schemas import CreatorCreate, FutureStar, FutureStars, Organization, Platform
+from app.services.cache import JsonValue
 from app.services.creators import creator_summary, posts_per_week
 from app.services.future_stars import (
     AdFriendlinessCheck,
@@ -16,6 +17,7 @@ from app.services.future_stars import (
     momentum_views,
     run_future_stars,
 )
+from app.services.llm import LlmError
 from app.services.orgs import add_creator, create_org
 from tests.test_inbound import add_exposure
 from tests.test_llm import FakeClient
@@ -68,12 +70,31 @@ def test_momentum_hand_calculation() -> None:
     assert m is not None
     assert m.growth_pct == 100.0
     assert (m.newest_median_views, m.previous_median_views) == (200_000, 100_000)
-    assert m.score == 0.6
+    assert m.score == 0.5  # growth 1.0 of a cap of 2.0; cadence and engagement unknown
+    assert m.unknown == ["cadence", "engagement"]
 
 
 def test_momentum_full_score() -> None:
-    m = compute_momentum([200_000] * 5 + [100_000] * 5, 6.0, 0.02, CFG)
-    assert m is not None and m.score == 1.0
+    m = compute_momentum([300_000] * 5 + [100_000] * 5, 6.0, 0.02, CFG)
+    assert m is not None and m.score == 1.0 and m.unknown == []
+
+
+def test_momentum_score_is_clamped_to_unit_range() -> None:
+    viral = compute_momentum([500_000] * 5 + [10_000] * 5, 99.0, 5.0, CFG)
+    assert viral is not None and viral.score == 1.0 and viral.growth_pct == 4900.0
+    falling = compute_momentum([10_000] * 5 + [100_000] * 5, 0.0, 0.0, CFG)
+    assert falling is not None and falling.score == 0.0 and falling.growth_pct == -90.0
+
+
+def test_unknown_parts_are_left_out_not_zero() -> None:
+    views = [200_000] * 5 + [100_000] * 5
+    known = compute_momentum(views, 3.0, 0.01, CFG)
+    no_comments = compute_momentum(views, 3.0, None, CFG)
+    assert known is not None and no_comments is not None
+    assert known.score == 0.7 and known.unknown == []
+    # (0.6 * 0.5 + 0.2 * 1) / 0.8: the missing engagement does not pull the score down.
+    assert no_comments.score == 0.625 and no_comments.unknown == ["engagement"]
+    assert no_comments.comments_to_views is None
 
 
 def test_fewer_than_min_posts_is_none() -> None:
@@ -159,6 +180,18 @@ def test_paid_brands_in_favour_once_per_brand(conn: sqlite3.Connection, org: Org
     assert reason.exposure_id == newest and reason.text == "Already paid by Vodafone"
 
 
+def test_paid_spirits_is_caution_not_in_favour(conn: sqlite3.Connection, org: Organization) -> None:
+    c = outside(conn, org, "Ana")
+    add_exposure(conn, c, "Finlandia", "spirits", "paid_ad", days_ago(20))
+    add_exposure(conn, c, "Marlboro", "tobacco", "paid_ad", days_ago(20))
+    against, favour = ledger_reasons(conn, org.id, c, TODAY, CFG)
+    assert {(r.kind, r.brand) for r in against} == {
+        ("restricted_paid", "Finlandia"),
+        ("restricted_paid", "Marlboro"),
+    }
+    assert favour == []
+
+
 def test_ledger_reasons_are_org_scoped(conn: sqlite3.Connection, org: Organization) -> None:
     c = outside(conn, org, "Ana")
     add_exposure(conn, c, "Superbet", "betting", "paid_ad", days_ago(3))
@@ -188,16 +221,16 @@ def captioned(conn: sqlite3.Connection, org: Organization) -> tuple[int, str, st
 
 def test_flag_with_quote_becomes_reason(conn: sqlite3.Connection, org: Organization) -> None:
     c, _, party = captioned(conn, org)
-    client = FakeClient([flags((party, "Prafuri", "drugs", "severe"))])
+    client = FakeClient([flags((party, "Am adus Prafuri", "drugs", "severe"))])
     [reason] = check_creator(conn, c, CFG, client) or []
     assert (reason.kind, reason.level) == ("content_flag", "no")
-    assert (reason.post_url, reason.quote) == (party, "Prafuri")
+    assert (reason.post_url, reason.quote) == (party, "Am adus Prafuri")
     assert reason.text == "Drugs in a post"
 
 
 def test_mild_flag_is_caution(conn: sqlite3.Connection, org: Organization) -> None:
     c, _, party = captioned(conn, org)
-    client = FakeClient([flags((party, "petrecere", "alcohol", "mild"))])
+    client = FakeClient([flags((party, "de la petrecere", "alcohol", "mild"))])
     [reason] = check_creator(conn, c, CFG, client) or []
     assert reason.level == "caution"
 
@@ -216,23 +249,61 @@ def test_quote_not_in_text_is_rejected_and_retried(
 ) -> None:
     c, _, party = captioned(conn, org)
     bad = flags((party, "cocaina", "drugs", "severe"))
-    good = flags((party, "Prafuri", "drugs", "severe"))
+    good = flags((party, "Am adus Prafuri", "drugs", "severe"))
     client = FakeClient([bad, good])
     [reason] = check_creator(conn, c, CFG, client) or []
-    assert len(client.calls) == 2 and reason.quote == "Prafuri"
+    assert len(client.calls) == 2 and reason.quote == "Am adus Prafuri"
 
 
 def test_quote_from_another_post_is_rejected(conn: sqlite3.Connection, org: Organization) -> None:
     c, clean, _ = captioned(conn, org)
-    wrong_post = flags((clean, "Prafuri", "drugs", "severe"))
+    wrong_post = flags((clean, "Am adus Prafuri", "drugs", "severe"))
     client = FakeClient([wrong_post, wrong_post])
     assert check_creator(conn, c, CFG, client) is None
 
 
 def test_url_not_shown_is_rejected(conn: sqlite3.Connection, org: Organization) -> None:
     c, _, _ = captioned(conn, org)
-    unknown = flags(("https://www.tiktok.com/post/none", "Prafuri", "drugs", "severe"))
+    unknown = flags(("https://www.tiktok.com/post/none", "Am adus Prafuri", "drugs", "severe"))
     assert check_creator(conn, c, CFG, FakeClient([unknown, unknown])) is None
+
+
+def test_quote_matches_cedilla_and_comma_below_and_nfd(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    c = outside(conn, org, "Ana")
+    cedilla = add_item(
+        conn, c, "tiktok", TODAY - timedelta(days=9), 100, "Am \u015fi prafuri \u0163ara"
+    )
+    for quote in (
+        "Am \u0219i prafuri \u021bara",  # comma below
+        "Am \u015fi prafuri \u0163ara",  # cedilla
+        "Am s\u0326i prafuri t\u0326ara",  # NFD comma below
+    ):
+        client = FakeClient([flags((cedilla, quote, "drugs", "severe"))])
+        assert len(check_creator(conn, c, CFG, client) or []) == 1, quote
+
+
+def test_short_quote_is_rejected(conn: sqlite3.Connection, org: Organization) -> None:
+    c, _, party = captioned(conn, org)
+    short = flags((party, "de", "drugs", "severe"))
+    assert check_creator(conn, c, CFG, FakeClient([short, short])) is None
+
+
+def test_quote_must_match_on_word_boundaries(conn: sqlite3.Connection, org: Organization) -> None:
+    c, _, party = captioned(conn, org)
+    partial = flags((party, "adus Prafuri de la petrec", "drugs", "severe"))
+    assert check_creator(conn, c, CFG, FakeClient([partial, partial])) is None
+
+
+def test_llm_error_leaves_creator_unchecked(conn: sqlite3.Connection, org: Organization) -> None:
+    c, _, _ = captioned(conn, org)
+
+    class RateLimited(FakeClient):
+        def generate(self, system: str, user: str, schema: dict[str, JsonValue]) -> str:
+            raise LlmError("Gemini rate limit: try again in a minute")
+
+    assert check_creator(conn, c, CFG, RateLimited([])) is None
 
 
 def test_clean_creator_has_no_reasons(conn: sqlite3.Connection, org: Organization) -> None:
@@ -249,7 +320,7 @@ def test_creator_without_text_makes_no_call(conn: sqlite3.Connection, org: Organ
 
 def test_second_check_is_a_cache_hit(conn: sqlite3.Connection, org: Organization) -> None:
     c, _, party = captioned(conn, org)
-    client = FakeClient([flags((party, "Prafuri", "drugs", "severe"))])
+    client = FakeClient([flags((party, "Am adus Prafuri", "drugs", "severe"))])
     first = check_creator(conn, c, CFG, client)
     assert check_creator(conn, c, CFG, client) == first
     assert len(client.calls) == 1
@@ -301,12 +372,17 @@ def test_flagged_top_momentum_creator_is_never_recommended(
 ) -> None:
     a = ranked(conn, org, "Ana", RISING)
     b = ranked(conn, org, "Bia", STEADY)
-    client = FakeClient([flags((newest_url(conn, a), "prafuri", "drugs", "severe")), flags()])
+    client = FakeClient(
+        [flags((newest_url(conn, a), "Vlog cu Ana si prafuri", "drugs", "severe")), flags()]
+    )
     result = run(conn, org, client)
     assert names(result.recommended) == ["Bia"]
     [held] = result.not_recommended
     assert held.creator.name == "Ana" and held.rating == "no"
-    assert (held.reasons[0].post_url, held.reasons[0].quote) == (newest_url(conn, a), "prafuri")
+    assert (held.reasons[0].post_url, held.reasons[0].quote) == (
+        newest_url(conn, a),
+        "Vlog cu Ana si prafuri",
+    )
     assert result.recommended[0].rating == "yes" and b == result.recommended[0].creator.id
 
 
@@ -317,6 +393,7 @@ def test_fewer_than_ten_posts_listed_as_not_enough_data(
     result = run(conn, org, FakeClient([]))
     [entry] = result.not_enough_data
     assert (entry.creator.name, entry.posts_count, entry.needed) == ("Ana", 9, 10)
+    assert entry.reason == "too_few_posts"
     assert result.recommended == [] and result.not_recommended == []
 
 
@@ -343,6 +420,32 @@ def test_creators_past_the_cap_are_caution_not_checked(
     assert len(client.calls) == 1
 
 
+def test_rate_limit_for_one_creator_still_stores_the_run(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    ranked(conn, org, "Ana", RISING)
+    ranked(conn, org, "Bia", STEADY)
+
+    class SecondRateLimited(FakeClient):
+        def generate(self, system: str, user: str, schema: dict[str, JsonValue]) -> str:
+            if self.calls:
+                raise LlmError("Gemini rate limit: try again in a minute")
+            return super().generate(system, user, schema)
+
+    result = run(conn, org, SecondRateLimited([flags()]))
+    ana, bia = result.recommended
+    assert (ana.model_checked, bia.model_checked, bia.rating) == (True, False, "caution")
+    assert load_future_stars(conn, org.id) == result
+
+
+def test_previous_median_zero_is_not_enough_data_with_its_own_reason(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    ranked(conn, org, "Ana", [10] * 5 + [0] * 7)
+    [entry] = run(conn, org, FakeClient([])).not_enough_data
+    assert (entry.posts_count, entry.needed, entry.reason) == (12, 10, "no_baseline_views")
+
+
 def test_failed_check_is_caution_not_checked(conn: sqlite3.Connection, org: Organization) -> None:
     ranked(conn, org, "Ana", RISING)
     bad = flags(("https://www.tiktok.com/post/none", "x", "drugs", "severe"))
@@ -366,7 +469,9 @@ def test_numbers_match_deterministic_momentum(conn: sqlite3.Connection, org: Org
 def test_second_run_makes_no_llm_call(conn: sqlite3.Connection, org: Organization) -> None:
     a = ranked(conn, org, "Ana", RISING)
     ranked(conn, org, "Bia", STEADY)
-    client = FakeClient([flags((newest_url(conn, a), "prafuri", "drugs", "mild")), flags()])
+    client = FakeClient(
+        [flags((newest_url(conn, a), "Vlog cu Ana si prafuri", "drugs", "mild")), flags()]
+    )
     first = run(conn, org, client)
     second = run(conn, org, client)
     assert len(client.calls) == 2

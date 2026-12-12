@@ -575,12 +575,14 @@ class AdReason(BaseModel):
 class Momentum(BaseModel):
     """Deterministic: medians of the newest posts against the five before them."""
 
-    score: float
+    score: float  # in [0, 1]
     growth_pct: float
     newest_median_views: int
     previous_median_views: int
     posts_per_week: float | None = None
     comments_to_views: float | None = None
+    # Parts of the score that were unknown (left out, not scored as 0).
+    unknown: list[Literal["cadence", "engagement"]] = []
 
 
 class FutureStar(BaseModel):
@@ -593,10 +595,15 @@ class FutureStar(BaseModel):
     model_checked: bool
 
 
+NotEnoughReason = Literal["too_few_posts", "no_baseline_views"]
+
+
 class NotEnoughData(BaseModel):
     creator: CreatorSummary
     posts_count: int
     needed: int
+    # `no_baseline_views`: enough posts, but the window before the newest has a median of 0.
+    reason: NotEnoughReason = "too_few_posts"
 
 
 class FutureStars(BaseModel):

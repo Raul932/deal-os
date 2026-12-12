@@ -26,7 +26,7 @@
       },
       "platform": "tiktok",
       "momentum": {
-        "score": 1.6,
+        "score": 0.9,
         "growth_pct": 166.7,
         "newest_median_views": 240000,
         "previous_median_views": 90000,
@@ -63,7 +63,7 @@
       },
       "platform": "youtube",
       "momentum": {
-        "score": 0.71,
+        "score": 0.4583,
         "growth_pct": 55.0,
         "newest_median_views": 77500,
         "previous_median_views": 50000,
@@ -122,7 +122,7 @@
       },
       "platform": "tiktok",
       "momentum": {
-        "score": 2.2,
+        "score": 1.0,
         "growth_pct": 300.0,
         "newest_median_views": 480000,
         "previous_median_views": 120000,
@@ -170,7 +170,8 @@
         "active_cooldowns_count": 0
       },
       "posts_count": 6,
-      "needed": 10
+      "needed": 10,
+      "reason": "too_few_posts"
     }
   ]
 }
