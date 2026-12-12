@@ -1,5 +1,5 @@
 import sqlite3
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 
 import httpx2
@@ -15,7 +15,7 @@ from app.services import llm
 from app.services.cache import JsonValue
 from app.services.google_oauth import OAuthConfig
 from app.services.indexing import IndexDeps
-from app.services.llm import ModelClient
+from app.services.llm import ModelClient, VisionClient
 from app.services.orgs import create_org
 
 
@@ -35,13 +35,22 @@ class NoLlm:
     def generate(self, system: str, user: str, schema: dict[str, JsonValue]) -> str:
         raise AssertionError("a test reached the real LLM: inject a fake client")
 
+    def generate_vision(
+        self, system: str, user: str, schema: dict[str, JsonValue], images: Sequence[bytes]
+    ) -> str:
+        raise AssertionError("a test reached the real LLM: inject a fake client")
+
 
 @pytest.fixture(autouse=True)
 def no_real_llm(monkeypatch: pytest.MonkeyPatch) -> None:
     def client_for(tier: llm.Tier) -> ModelClient:
         return NoLlm()
 
+    def vision_client_for(tier: llm.Tier) -> VisionClient:
+        return NoLlm()
+
     monkeypatch.setattr(llm, "client_for", client_for)
+    monkeypatch.setattr(llm, "vision_client_for", vision_client_for)
     monkeypatch.setattr(deps, "client_for", client_for)
 
 
