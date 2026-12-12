@@ -467,11 +467,13 @@ def assemble_offer(
     exclusions: Sequence[PricedExclusion],
     today: date,
     now: datetime,
+    chips: Sequence[str] | None = None,
 ) -> Offer:
     """The offer before it is saved (id 0, no share token). Tier 1 holds the picked creators
     then the ones over budget, each in rank order; `excluded` holds the hard-blocked ones then
     the brief's exclusion hits. Tier 1's total is the sum of the included prices, to the cent.
-    Tier 2 stays empty until #18."""
+    Tier 2 stays empty until #18. The offer lists the user's competitor chips if sent, else
+    the catalog's competitors: `asking.competitors` also holds every spelling of each."""
     ids = [
         *(p.candidate.creator_id for p in (*tier1.picked, *tier1.over_budget, *tier1.blocked)),
         *(x.excluded.creator_id for x in exclusions),
@@ -535,7 +537,9 @@ def assemble_offer(
         category=brief.category or (expansion.category if expansion else None) or "uncategorized",
         created_at=now,
         parsed_brief=brief,
-        competitors=list(asking.competitors),
+        competitors=list(
+            chips if chips is not None else (expansion.competitors if expansion else [])
+        ),
         cooldown_days=asking.cooldown_days,
         tier1=OfferTier(creators=creators, slots=[], internal_assets=[], total_eur=total),
         tier2=OfferTier(creators=[], slots=[], internal_assets=[], total_eur=0),
@@ -608,17 +612,20 @@ def _expand_node(state: InboundState) -> Update:
     brief = state["brief"]
     with closing(connect()) as conn:
         expansion = expand_competitors(conn, state["org_id"], brief.brand)
-    asking = asking_brand(brief, expansion, state["request"].competitors)
+        asking = asking_brand(conn, state["org_id"], brief, expansion, state["request"].competitors)
     return {"expansion": expansion, "asking": asking}
 
 
 def _expand_detail(state: InboundState, update: Update) -> str:
     asking: AskingBrand = update["asking"]
-    source = "your chips" if state["request"].competitors is not None else "the catalog"
-    if not asking.competitors:
+    expansion: CompetitorExpansion | None = update["expansion"]
+    chips = state["request"].competitors
+    listed = chips if chips is not None else (expansion.competitors if expansion else [])
+    source = "your chips" if chips is not None else "the catalog"
+    if not listed:
         return f"No competitors for {asking.brand} in {source}"
     return (
-        f"{len(asking.competitors)} competitors from {source}: {', '.join(asking.competitors)}"
+        f"{len(listed)} competitors from {source}: {', '.join(listed)}"
         f" · {asking.cooldown_days}-day cooldown"
     )
 
@@ -704,6 +711,7 @@ def _assemble_node(state: InboundState) -> Update:
             state["exclusions"],
             state["today"],
             datetime.now(UTC),
+            chips=state["request"].competitors,
         )
     return {"offer": offer}
 

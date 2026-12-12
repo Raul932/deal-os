@@ -173,7 +173,7 @@ def test_assemble_places_every_creator(conn: sqlite3.Connection, org: Organizati
     beer = add_exposure(conn, drinker, "Ursus", "beer", "paid_ad", _days_ago(10))
 
     brief = parsed(budget_eur=2000)
-    asking = asking_brand(brief, EXPANSION)
+    asking = asking_brand(conn, org.id, brief, EXPANSION)
     audits = audit_exposures(
         conn, org.id, [alpha, bravo, charlie, selly, drinker], asking, TODAY, MEDIA
     )
@@ -235,10 +235,8 @@ def test_totals_recompute_to_the_cent(conn: sqlite3.Connection, org: Organizatio
     brief = parsed(budget_eur=1300)
     tier1 = select_tier1(candidates, audits, 1300)
 
-    offer = assemble_offer(
-        conn, org.id, brief, EXPANSION, asking_brand(brief, EXPANSION), tier1, audits, [],
-        TODAY, NOW,
-    )  # fmt: skip
+    asking = asking_brand(conn, org.id, brief, EXPANSION)
+    offer = assemble_offer(conn, org.id, brief, EXPANSION, asking, tier1, audits, [], TODAY, NOW)
 
     for c in offer.tier1.creators:
         assert creator_price(c.median_views_10, c.cpm_eur) == c.price_eur
@@ -252,7 +250,16 @@ def test_offer_category_fallback(conn: sqlite3.Connection, org: Organization) ->
     brief = parsed(brand="Glovo", category=None)
     empty = select_tier1([], {}, 1000)
     offer = assemble_offer(
-        conn, org.id, brief, None, asking_brand(brief, None), empty, {}, [], TODAY, NOW
+        conn,
+        org.id,
+        brief,
+        None,
+        asking_brand(conn, org.id, brief, None),
+        empty,
+        {},
+        [],
+        TODAY,
+        NOW,
     )
     assert offer.category == "uncategorized"
     assert offer.competitors == [] and offer.cooldown_days == 60
@@ -260,10 +267,35 @@ def test_offer_category_fallback(conn: sqlite3.Connection, org: Organization) ->
 
     from_expansion = assemble_offer(
         conn, org.id, parsed(category=None), EXPANSION,
-        asking_brand(parsed(), EXPANSION, ["Wolt"]), empty, {}, [], TODAY, NOW,
+        asking_brand(conn, org.id, parsed(), EXPANSION, ["Wolt"]), empty, {}, [], TODAY, NOW,
+        chips=["Wolt"],
     )  # fmt: skip
     assert from_expansion.category == "soft_drinks"
     assert from_expansion.competitors == ["Wolt"]
+
+
+def test_offer_lists_competitors_not_their_spellings(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    _pepsi(conn, org)
+    add_sponsor(
+        conn,
+        org.id,
+        SponsorCreate(
+            brand="Coca-Cola",
+            category="soft_drinks",
+            competitors=["Pepsi"],
+            cooldown_days=90,
+            name_variants=["Coke"],
+        ),
+    )
+    brief = parsed()
+    asking = asking_brand(conn, org.id, brief, EXPANSION)
+    assert "Coke" in asking.competitors  # severity matches every spelling
+    offer = assemble_offer(
+        conn, org.id, brief, EXPANSION, asking, select_tier1([], {}, 1000), {}, [], TODAY, NOW
+    )
+    assert offer.competitors == ["Coca-Cola"]
 
 
 # --- The graph and its event stream (Task 4) ---------------------------------------------
