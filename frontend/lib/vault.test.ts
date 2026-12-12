@@ -1,0 +1,133 @@
+import { describe, expect, it } from "vitest";
+import raw from "../../contracts/mocks/vault_overview.json";
+import {
+  NO_FILTERS,
+  categoriesOf,
+  dealsHeading,
+  filterSlots,
+  groupByProduction,
+  holdLine,
+  holders,
+  isFiltered,
+  parseLayout,
+  productionsOf,
+  slotCount,
+  type VaultOverview,
+} from "./vault";
+
+const overview = raw as VaultOverview;
+const slots = overview.slots;
+const byId = (id: number) => slots.find((s) => s.id === id)!;
+const ids = (list: readonly { id: number }[]) => list.map((s) => s.id);
+
+// The fixture: 7 available, no deal; 8 available, one Draft deal (Bolt Food);
+// 11 reserved by two Sent deals; 12 sold to a Won deal, with a Sent deal that no longer holds it.
+describe("filterSlots", () => {
+  it("returns every slot without filters", () => {
+    expect(ids(filterSlots(slots, NO_FILTERS))).toEqual([7, 8, 11, 12]);
+  });
+
+  it("finds a slot by a brand in its deals or its suggested brands", () => {
+    expect(ids(filterSlots(slots, { ...NO_FILTERS, query: "bolt" }))).toEqual([8]);
+    expect(ids(filterSlots(slots, { ...NO_FILTERS, query: "JACOBS" }))).toEqual([11]);
+  });
+
+  it("matches a heading with diacritics from a query without them", () => {
+    expect(ids(filterSlots(slots, { ...NO_FILTERS, query: "studentesc" }))).toEqual([8]);
+    expect(ids(filterSlots(slots, { ...NO_FILTERS, query: "plaja" }))).toEqual([7]);
+  });
+
+  it("matches the category label, the production and the level", () => {
+    expect(ids(filterSlots(slots, { ...NO_FILTERS, query: "soft drinks" }))).toEqual([7]);
+    expect(ids(filterSlots(slots, { ...NO_FILTERS, query: "selly" }))).toEqual([11, 12]);
+    expect(ids(filterSlots(slots, { ...NO_FILTERS, query: "hero" }))).toEqual([8, 12]);
+  });
+
+  it("keeps only the slots in the chosen state", () => {
+    expect(ids(filterSlots(slots, { ...NO_FILTERS, state: "reserved" }))).toEqual([11]);
+    expect(ids(filterSlots(slots, { ...NO_FILTERS, state: "published" }))).toEqual([7, 8]);
+    expect(ids(filterSlots(slots, { ...NO_FILTERS, state: "sold" }))).toEqual([12]);
+  });
+
+  it("combines production, category and level", () => {
+    expect(ids(filterSlots(slots, { ...NO_FILTERS, productionId: 2, category: "coffee" }))).toEqual([11]);
+    expect(ids(filterSlots(slots, { ...NO_FILTERS, productionId: 1, category: "coffee" }))).toEqual([]);
+    expect(ids(filterSlots(slots, { ...NO_FILTERS, productionId: 1, level: "hero" }))).toEqual([8]);
+  });
+});
+
+describe("isFiltered", () => {
+  it("is false for no filters and a blank query, true for any filter", () => {
+    expect(isFiltered(NO_FILTERS)).toBe(false);
+    expect(isFiltered({ ...NO_FILTERS, query: "  " })).toBe(false);
+    expect(isFiltered({ ...NO_FILTERS, query: "x" })).toBe(true);
+    expect(isFiltered({ ...NO_FILTERS, state: "sold" })).toBe(true);
+    expect(isFiltered({ ...NO_FILTERS, productionId: 1 })).toBe(true);
+  });
+});
+
+describe("holders and holdLine", () => {
+  it("names the holding deals' brands, in deal order", () => {
+    expect(holders(byId(11))).toEqual(["Jacobs", "Nescafé"]);
+    expect(holders(byId(12))).toEqual(["Vodafone"]);
+    expect(holders(byId(8))).toEqual([]);
+  });
+
+  it("says who holds the slot, that its deals are not sent, or that it is in no deal", () => {
+    expect(holdLine(byId(11))).toBe("Jacobs, Nescafé");
+    expect(holdLine(byId(8))).toBe("In 1 deal, not sent");
+    expect(holdLine(byId(7))).toBe("Not in a deal yet");
+  });
+
+  it("does not call a released Sent deal unsent", () => {
+    const released = {
+      ...byId(8),
+      deals: [{ ...byId(8).deals[0]!, status: "sent" as const, released: true }],
+    };
+    expect(holdLine(released)).toBe("In 1 deal, none holds it");
+  });
+});
+
+describe("dealsHeading", () => {
+  it("names the buyer, the reserving deals, unsent deals or no deal", () => {
+    expect(dealsHeading(byId(12))).toBe("Sold to Vodafone");
+    expect(dealsHeading(byId(11))).toBe("Reserved by 2 deals");
+    expect(dealsHeading(byId(8))).toBe("In 1 deal, none sent");
+    expect(dealsHeading(byId(7))).toBe("Not in a deal yet");
+  });
+});
+
+describe("grouping and filter options", () => {
+  it("groups by production in input order", () => {
+    const groups = groupByProduction(slots);
+    expect(groups.map((g) => [g.title, g.type, ids(g.slots)])).toEqual([
+      ["Weekend la mare", "film", [7, 8]],
+      ["Selly Show S2", "youtube_show", [11, 12]],
+    ]);
+    const reversed = groupByProduction([...slots].reverse());
+    expect(reversed.map((g) => g.productionId)).toEqual([2, 1]);
+    expect(ids(reversed[0]!.slots)).toEqual([12, 11]);
+  });
+
+  it("lists the productions and the sorted, unique categories", () => {
+    expect(productionsOf(slots)).toEqual([
+      { id: 1, title: "Weekend la mare" },
+      { id: 2, title: "Selly Show S2" },
+    ]);
+    expect(categoriesOf([...slots, slots[0]!])).toEqual(["coffee", "food_delivery", "soft_drinks", "telecom"]);
+  });
+});
+
+describe("small helpers", () => {
+  it("reads a stored layout, Cards by default", () => {
+    expect(parseLayout("list")).toBe("list");
+    expect(parseLayout("cards")).toBe("cards");
+    expect(parseLayout(null)).toBe("cards");
+    expect(parseLayout("grid")).toBe("cards");
+  });
+
+  it("counts slots", () => {
+    expect(slotCount(1)).toBe("1 slot");
+    expect(slotCount(3)).toBe("3 slots");
+  });
+});
