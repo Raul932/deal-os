@@ -54,7 +54,7 @@ def fast_llm() -> ModelClient:
 
 
 def strong_llm() -> ModelClient:
-    """The strong-tier client. Never raises: a missing key surfaces when it is used."""
+    """The strong-tier client (Claude). Never raises: a missing key surfaces when it is used."""
     return client_for("strong")
 
 

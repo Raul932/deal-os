@@ -8,9 +8,8 @@ import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
-from typing import ClassVar
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel
 
 from app.models.schemas import Campaign, Offer, Opportunity, PitchEmail
 from app.services.llm import LlmValidationError, ModelClient, call_llm
@@ -33,26 +32,20 @@ NUMBER_WORD = re.compile(r"(?<!\w)(?:" + "|".join(NUMBER_WORDS) + r")(?!\w)", re
 
 
 class PitchDraft(BaseModel):
-    """LLM schema: the email's subject and body, with `{key}` placeholders for every fact.
-    The checks run inside `call_llm`'s validation, so a bad draft is retried and never cached."""
-
-    model_config = ConfigDict(title="PitchDraft")
+    """LLM schema: the email's subject and body, with `{key}` placeholders for every fact."""
 
     subject: str
     body: str
 
-    # The keys a placeholder may name; None skips the check (see `draft_model`).
-    allowed_keys: ClassVar[frozenset[str] | None] = None
 
-    @field_validator("subject", "body")
-    @classmethod
-    def only_placeholders_for_facts(cls, text: str) -> str:
-        if cls.allowed_keys is not None:
-            unknown = sorted({k for k in PLACEHOLDER.findall(text) if k not in cls.allowed_keys})
-            if unknown:
-                raise ValueError(
-                    f"unknown placeholder {{{unknown[0]}}}: use only {sorted(cls.allowed_keys)}"
-                )
+def check_draft(draft: PitchDraft, keys: Iterable[str]) -> None:
+    """Rejects a draft that has a placeholder outside `keys`, a malformed brace, a digit or a
+    number word. Passed to `call_llm` as `check`, so a bad draft is retried, never cached."""
+    allowed = set(keys)
+    for text in (draft.subject, draft.body):
+        unknown = sorted({k for k in PLACEHOLDER.findall(text) if k not in allowed})
+        if unknown:
+            raise ValueError(f"unknown placeholder {{{unknown[0]}}}: use only {sorted(allowed)}")
         rest = PLACEHOLDER.sub("", text)
         if "{" in rest or "}" in rest:
             raise ValueError("malformed placeholder: write {key} in lowercase, with no spaces")
@@ -62,16 +55,6 @@ class PitchDraft(BaseModel):
             raise ValueError(
                 f"number word {word.group(0)!r} is not allowed: write a {{key}} placeholder"
             )
-        return text
-
-
-def draft_model(keys: Iterable[str]) -> type[PitchDraft]:
-    """A PitchDraft that also rejects any `{key}` that is not one of `keys`."""
-
-    class BoundPitchDraft(PitchDraft):
-        allowed_keys: ClassVar[frozenset[str] | None] = frozenset(keys)
-
-    return BoundPitchDraft
 
 
 @dataclass(frozen=True)
@@ -171,7 +154,14 @@ def fill(text: str, facts: Mapping[str, str]) -> str:
 def generate_pitch(source: PitchSource, client: ModelClient) -> PitchEmail:
     """Asks the strong model for a placeholder draft and fills it from the source."""
     user = json.dumps({"facts": source.facts}, ensure_ascii=False, sort_keys=True)
-    draft = call_llm("pitch_email", user, draft_model(source.facts), "strong", client=client)
+    draft = call_llm(
+        "pitch_email",
+        user,
+        PitchDraft,
+        "strong",
+        client=client,
+        check=lambda d: check_draft(d, source.facts),
+    )
     return PitchEmail(
         subject=fill(draft.subject, source.facts),
         body=fill(draft.body, source.facts),

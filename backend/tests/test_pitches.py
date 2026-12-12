@@ -6,14 +6,13 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
-from pydantic import ValidationError
 
 from app.models.schemas import Campaign, CampaignCreator, Exposure, Offer, Opportunity
 from app.services.llm import LlmValidationError
 from app.services.pitches import (
     PitchDraft,
     campaign_source,
-    draft_model,
+    check_draft,
     fill,
     fmt_date,
     fmt_eur,
@@ -101,18 +100,19 @@ def test_formatters() -> None:
     assert fmt_date(date(2026, 12, 1)) == "01.12.2026"
 
 
-def test_draft_rejects_digits() -> None:
-    with pytest.raises(ValidationError):
-        PitchDraft.model_validate({"subject": "Oferta", "body": "Pret 400 euro"})
-    with pytest.raises(ValidationError):
-        PitchDraft.model_validate({"subject": "Top 3 creatori", "body": "x"})
-    ok = PitchDraft.model_validate({"subject": "Oferta", "body": "Pret {tier1_total_eur}"})
-    assert ok.body == "Pret {tier1_total_eur}"
+KEYS = {"brand", "tier1_total_eur"}
+
+
+def check(subject: str, body: str) -> None:
+    check_draft(PitchDraft(subject=subject, body=body), KEYS)
 
 
 @pytest.mark.parametrize(
     "text",
     [
+        "Pret 400 euro",
+        "Top 3 creatori",
+        "Pret {pret}",
         "Propunere pentru {Brand}",
         "Pentru {{brand}}",
         "Pentru { brand }",
@@ -124,20 +124,15 @@ def test_draft_rejects_digits() -> None:
         "ten creators",
     ],
 )
-def test_draft_rejects_malformed_placeholders_and_number_words(text: str) -> None:
-    with pytest.raises(ValidationError):
-        PitchDraft.model_validate({"subject": "Oferta", "body": text})
-    with pytest.raises(ValidationError):
-        PitchDraft.model_validate({"subject": text, "body": "x"})
+def test_check_rejects_bad_drafts(text: str) -> None:
+    with pytest.raises(ValueError):
+        check("Oferta", text)
+    with pytest.raises(ValueError):
+        check(text, "x")
 
 
-def test_draft_allows_plain_words_and_known_keys() -> None:
-    ok = PitchDraft.model_validate({"subject": "Operatiune noua", "body": "Un creator, {brand}"})
-    assert ok.body == "Un creator, {brand}"
-    bound = draft_model({"brand"})
-    assert bound.model_validate({"subject": "{brand}", "body": "x"}).subject == "{brand}"
-    with pytest.raises(ValidationError, match="unknown placeholder"):
-        bound.model_validate({"subject": "x", "body": "Pret {tier1_total_eur}"})
+def test_check_allows_plain_words_and_known_keys() -> None:
+    check("Operatiune noua {brand}", "Un creator, pret {tier1_total_eur}")
 
 
 def test_fill_unknown_placeholder() -> None:

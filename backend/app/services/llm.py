@@ -5,7 +5,7 @@ a cache file or an error message."""
 
 import copy
 import os
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Protocol, TypeVar, cast
@@ -25,7 +25,9 @@ PROMPTS_DIR = Path(__file__).resolve().parents[1] / "prompts"
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta"
 DEFAULT_FAST_MODEL = "gemini-3.8-flash"
 DEFAULT_STRONG_MODEL = "claude-opus-5-5"
+CLAUDE_MAX_TOKENS = 16000
 CLAUDE_TIMEOUT_S = 60.0
+CLAUDE_MAX_RETRIES = 1
 CLAUDE_FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 
@@ -103,81 +105,82 @@ class GeminiClient:
 
 
 def strict_schema(schema: dict[str, JsonValue]) -> dict[str, JsonValue]:
-    """A deep copy of `schema` with `additionalProperties: false` on every object node, as
-    Claude's structured output requires."""
-    strict = copy.deepcopy(schema)
+    """A deep copy of `schema` with `"additionalProperties": false` on every object schema,
+    those under `$defs` included, as Claude's structured output needs."""
 
-    def mark(node: JsonValue) -> None:
+    def close(node: JsonValue) -> None:
         if isinstance(node, dict):
-            if node.get("type") == "object":
+            if node.get("type") == "object" or "properties" in node:
                 node["additionalProperties"] = False
             for value in node.values():
-                mark(value)
+                close(value)
         elif isinstance(node, list):
-            for value in node:
-                mark(value)
+            for item in node:
+                close(item)
 
-    mark(strict)
+    strict = copy.deepcopy(schema)
+    close(strict)
     return strict
 
 
 class ClaudeClient:
-    """Claude Messages API through the `anthropic` SDK, with structured JSON output. Never
-    sends `temperature`: the strong model rejects it."""
+    """Claude Messages API through the `anthropic` SDK, with structured JSON output, low
+    effort and the server-side refusal fallback. The SDK reads `ANTHROPIC_API_KEY` (or an
+    `ant auth login` profile) itself; it is built on the first call."""
 
-    def __init__(
-        self, model_id: str, api_key: str | None, sdk: anthropic.Anthropic | None = None
-    ) -> None:
+    def __init__(self, model_id: str, sdk: anthropic.Anthropic | None = None) -> None:
         self._model = model_id
-        self._key = api_key
         self._sdk = sdk
 
     @property
     def model_id(self) -> str:
         return self._model
 
+    def _client(self) -> anthropic.Anthropic:
+        if self._sdk is None:
+            try:
+                self._sdk = anthropic.Anthropic(
+                    timeout=CLAUDE_TIMEOUT_S, max_retries=CLAUDE_MAX_RETRIES
+                )
+            except anthropic.AnthropicError:
+                raise LlmConfigError("ANTHROPIC_API_KEY is not set") from None
+        return self._sdk
+
     def generate(self, system: str, user: str, schema: dict[str, JsonValue]) -> str:
-        if not self._key:
-            raise LlmConfigError("ANTHROPIC_API_KEY is not set")
-        output: BetaOutputConfigParam = {
-            "effort": "medium",
+        sdk = self._client()
+        output_config: BetaOutputConfigParam = {
             "format": {"type": "json_schema", "schema": dict(strict_schema(schema))},
+            "effort": "low",
         }
         try:
-            sdk = self._sdk or _claude_sdk(self._key)
             message = sdk.beta.messages.create(
                 model=self._model,
-                max_tokens=16000,
+                max_tokens=CLAUDE_MAX_TOKENS,
                 system=system,
                 messages=[{"role": "user", "content": user}],
-                output_config=output,
+                output_config=output_config,
                 betas=[CLAUDE_FALLBACK_BETA],
                 fallbacks="default",
             )
         except anthropic.AuthenticationError:
-            raise LlmConfigError("ANTHROPIC_API_KEY was rejected") from None
+            raise LlmConfigError("ANTHROPIC_API_KEY is not set or invalid") from None
         except anthropic.RateLimitError:
             raise LlmError("Claude rate limit: try again in a minute") from None
         except anthropic.APIStatusError as error:
             raise LlmError(f"Claude returned {error.status_code}") from None
-        except anthropic.APIError as error:
-            # Connection errors, timeouts and every other SDK error.
-            raise LlmError(f"Claude request failed: {type(error).__name__}") from None
+        except anthropic.APIConnectionError:
+            raise LlmError("Claude request failed") from None
+        except anthropic.AnthropicError:
+            raise LlmError("Claude request failed") from None
         except TypeError:
-            # The SDK raises a TypeError when it has no usable API key.
+            # The SDK raises a plain TypeError at send time when it has no credential.
             raise LlmConfigError("ANTHROPIC_API_KEY is not set") from None
         if message.stop_reason == "refusal":
-            raise LlmError("Claude refused the request")
+            raise LlmError("Claude declined the request")
         text = "".join(block.text for block in message.content if block.type == "text")
         if not text:
             raise LlmError("Claude returned no answer")
         return text
-
-
-@lru_cache(maxsize=4)
-def _claude_sdk(api_key: str) -> anthropic.Anthropic:
-    """One SDK client (and connection pool) per key in the process."""
-    return anthropic.Anthropic(api_key=api_key, timeout=CLAUDE_TIMEOUT_S, max_retries=1)
 
 
 @lru_cache(maxsize=1)
@@ -190,8 +193,7 @@ def client_for(tier: Tier) -> ModelClient:
     """The client for a tier. A missing key surfaces at `generate`, not here."""
     load_env()
     if tier == "strong":
-        model = os.environ.get("CLAUDE_STRONG_MODEL") or DEFAULT_STRONG_MODEL
-        return ClaudeClient(model, os.environ.get("ANTHROPIC_API_KEY") or None)
+        return ClaudeClient(os.environ.get("CLAUDE_STRONG_MODEL") or DEFAULT_STRONG_MODEL)
     model = os.environ.get("GEMINI_FAST_MODEL") or DEFAULT_FAST_MODEL
     return GeminiClient(model, os.environ.get("GEMINI_API_KEY") or None, _shared_http())
 
@@ -202,7 +204,7 @@ def load_prompt(name: str, **variables: str) -> str:
     return template.format_map(variables) if variables else template
 
 
-def _retry_text(user: str, answer: str, error: ValidationError) -> str:
+def _retry_text(user: str, answer: str, error: ValueError) -> str:
     return (
         f"{user}\n\nYour previous answer:\n{answer}\n\nIt failed validation:\n{error}"
         "\n\nReturn corrected JSON only."
@@ -218,25 +220,38 @@ def call_llm(
     client: ModelClient | None = None,
     variables: Mapping[str, str] | None = None,
     refresh: bool = False,
+    check: Callable[[M], None] | None = None,
 ) -> M:
     """Asks the model for a `schema` instance. One retry on a validation failure; only a valid
-    answer is cached. `DEMO_MODE=1` with a cache miss raises `CacheMissError`."""
+    answer is cached. `check` runs after the schema validation: it raises `ValueError` to
+    reject an answer, which then retries and is not cached; an older cached answer that fails
+    it is asked for again. `DEMO_MODE=1` with a cache miss raises `CacheMissError`."""
     model = client or client_for(tier)
     system = load_prompt(prompt, **dict(variables or {}))
     json_schema = cast(dict[str, JsonValue], schema.model_json_schema())
 
+    def parse(answer: str) -> M:
+        parsed = schema.model_validate_json(answer)
+        if check is not None:
+            check(parsed)
+        return parsed
+
     def fetch() -> JsonValue:
         answer = model.generate(system, user, json_schema)
         try:
-            parsed = schema.model_validate_json(answer)
-        except ValidationError as error:
+            parsed = parse(answer)
+        except ValueError as error:  # a ValidationError is a ValueError
             answer = model.generate(system, _retry_text(user, answer, error), json_schema)
             try:
-                parsed = schema.model_validate_json(answer)
-            except ValidationError as second:
+                parsed = parse(answer)
+            except ValueError as second:
+                errors = (
+                    f" ({second.error_count()} errors)"
+                    if isinstance(second, ValidationError)
+                    else ""
+                )
                 raise LlmValidationError(
-                    f"{prompt}: the model's answer failed validation twice "
-                    f"({second.error_count()} errors)"
+                    f"{prompt}: the model's answer failed validation twice{errors}"
                 ) from None
         return cast(JsonValue, parsed.model_dump(mode="json"))
 
@@ -247,4 +262,10 @@ def call_llm(
         "user": user,
         "schema": json_schema,
     }
-    return schema.model_validate(cached("llm", request, fetch, refresh=refresh))
+    result = schema.model_validate(cached("llm", request, fetch, refresh=refresh))
+    if check is not None and not refresh:
+        try:
+            check(result)
+        except ValueError:  # cached before `check` existed or changed: ask again, replace it
+            result = schema.model_validate(cached("llm", request, fetch, refresh=True))
+    return result

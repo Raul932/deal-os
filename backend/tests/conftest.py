@@ -122,3 +122,12 @@ def use_llm() -> Iterator[list[ModelClient]]:
     yield clients
     app.dependency_overrides.pop(fast_llm, None)
     app.dependency_overrides.pop(strong_llm, None)
+
+
+@pytest.fixture
+def use_strong_llm() -> Iterator[list[ModelClient]]:
+    """Like `use_llm`, for the strong tier."""
+    clients: list[ModelClient] = []
+    app.dependency_overrides[strong_llm] = lambda: clients[-1]
+    yield clients
+    app.dependency_overrides.pop(strong_llm, None)
