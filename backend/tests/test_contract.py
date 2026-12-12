@@ -40,24 +40,6 @@ PRODUCTION_FORM = {
     "cast": '[{"creator_id": 1, "character": "ANDA"}]',
 }
 JSON_CASES: list[Case] = [
-    Case("GET", "/api/sponsors", "/api/sponsors", 200, "sponsors"),
-    Case(
-        "POST",
-        "/api/sponsors",
-        "/api/sponsors",
-        201,
-        "sponsor",
-        json={"brand": "Pepsi", "category": "soft_drinks"},
-    ),
-    Case(
-        "PATCH",
-        "/api/sponsors/1",
-        "/api/sponsors/{sponsor_id}",
-        200,
-        "sponsor",
-        json={"cooldown_days": 90},
-    ),
-    Case("DELETE", "/api/sponsors/1", "/api/sponsors/{sponsor_id}", 204, None),
     Case("POST", "/api/sponsors/import", "/api/sponsors/import", 200, "import_counts", files=CSV),
     Case("POST", "/api/creators", "/api/creators", 201, "creator", json={"name": "New One"}),
     Case("POST", "/api/creators/import", "/api/creators/import", 200, "import_counts", files=CSV),
@@ -140,6 +122,24 @@ REAL_CASES: list[Case] = [
         json={"name": "Vidra Productions", "kind": "production_company"},
     ),
     Case("DELETE", "/api/entities/1", "/api/entities/{entity_id}", 404, None),
+    Case("GET", "/api/sponsors", "/api/sponsors", 200, None),
+    Case(
+        "POST",
+        "/api/sponsors",
+        "/api/sponsors",
+        201,
+        None,
+        json={"brand": "Pepsi", "category": "soft_drinks"},
+    ),
+    Case(
+        "PATCH",
+        "/api/sponsors/1",
+        "/api/sponsors/{sponsor_id}",
+        404,
+        None,
+        json={"cooldown_days": 90},
+    ),
+    Case("DELETE", "/api/sponsors/1", "/api/sponsors/{sponsor_id}", 404, None),
     # The suggestion calls the LLM: tested with a fake in test_sponsors_api.py.
     Case("POST", "/api/sponsors/suggest", "/api/sponsors/suggest", 422, None, json={"brand": " "}),
 ]

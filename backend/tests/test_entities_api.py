@@ -4,6 +4,8 @@ from fastapi.testclient import TestClient
 
 import app.api.entities
 import app.api.orgs
+import app.api.sponsors
+import app.services.orgs
 import scripts.seed_org
 from app.models.schemas import CreatorCreate, EntityCreate, Organization, SponsorCreate
 from app.services.orgs import add_creator, add_entity, add_sponsor, create_org
@@ -91,3 +93,5 @@ def test_setup_status_matches_the_database(
 def test_endpoints_use_the_seed_functions() -> None:  # AC 7
     assert app.api.orgs.create_org is scripts.seed_org.create_org
     assert app.api.entities.add_entity is scripts.seed_org.add_entity
+    # `seed_org.import_sponsors_csv` saves every row through `orgs.add_sponsor`.
+    assert app.api.sponsors.add_sponsor is app.services.orgs.add_sponsor

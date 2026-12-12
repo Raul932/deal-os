@@ -23,6 +23,7 @@ from app.models.schemas import (
     SetupStatus,
     Sponsor,
     SponsorCreate,
+    SponsorUpdate,
 )
 from app.services.creators import creator_summary
 from app.services.llm import ModelClient, call_llm
@@ -72,6 +73,10 @@ class EntityInUseError(ValueError):
         self.name = name
         self.creators = creators
         self.productions = productions
+
+
+class SponsorExistsError(ValueError):
+    """Another catalog brand has the same name, ignoring case and diacritics."""
 
 
 class UnknownCategoryError(ValueError):
@@ -373,6 +378,75 @@ def add_sponsor(conn: sqlite3.Connection, org_id: int, data: SponsorCreate) -> t
     conn.commit()
     row = conn.execute("SELECT * FROM sponsor_catalog WHERE id = ?", (sponsor_id,)).fetchone()
     return _sponsor(row), existing is None
+
+
+def list_sponsors(conn: sqlite3.Connection, org_id: int) -> list[Sponsor]:
+    rows = conn.execute(
+        "SELECT * FROM sponsor_catalog WHERE org_id = ? ORDER BY brand COLLATE NOCASE, id",
+        (org_id,),
+    )
+    return [_sponsor(r) for r in rows]
+
+
+def sponsor_by_brand(conn: sqlite3.Connection, org_id: int, brand: str) -> Sponsor | None:
+    """The catalog entry whose brand (not a variant) equals `brand` under `fold`."""
+    wanted = fold(brand)
+    return next((s for s in list_sponsors(conn, org_id) if fold(s.brand) == wanted), None)
+
+
+def _get_sponsor(conn: sqlite3.Connection, org_id: int, sponsor_id: int) -> Sponsor | None:
+    row = conn.execute(
+        "SELECT * FROM sponsor_catalog WHERE id = ? AND org_id = ?", (sponsor_id, org_id)
+    ).fetchone()
+    return _sponsor(row) if row else None
+
+
+def update_sponsor(
+    conn: sqlite3.Connection, org_id: int, sponsor_id: int, data: SponsorUpdate
+) -> Sponsor | None:
+    """Merges the fields that are not `None`. None when the sponsor is not in the org. Raises
+    `SponsorExistsError` when a rename lands on another brand, `UnknownCategoryError` for a
+    category outside the shared list."""
+    current = _get_sponsor(conn, org_id, sponsor_id)
+    if current is None:
+        return None
+    changes = data.model_dump(exclude_none=True)
+    check_categories(data.category, data.adjacent_categories)
+    if data.brand is not None:
+        clash = sponsor_by_brand(conn, org_id, data.brand)
+        if clash is not None and clash.id != sponsor_id:
+            raise SponsorExistsError(data.brand)
+    merged = current.model_copy(update=changes)
+    conn.execute(
+        "UPDATE sponsor_catalog SET brand = ?, category = ?, competitors_json = ?,"
+        " adjacent_categories_json = ?, cooldown_days = ?, budget_tier = ?,"
+        " age_restriction = ?, is_ecosystem_partner = ?, name_variants_json = ?, notes = ?"
+        " WHERE id = ?",
+        (
+            merged.brand,
+            merged.category,
+            json.dumps(merged.competitors, ensure_ascii=False),
+            json.dumps(merged.adjacent_categories, ensure_ascii=False),
+            merged.cooldown_days,
+            merged.budget_tier,
+            merged.age_restriction,
+            int(merged.is_ecosystem_partner),
+            json.dumps(merged.name_variants, ensure_ascii=False),
+            merged.notes,
+            sponsor_id,
+        ),
+    )
+    conn.commit()
+    return _get_sponsor(conn, org_id, sponsor_id)
+
+
+def delete_sponsor(conn: sqlite3.Connection, org_id: int, sponsor_id: int) -> bool:
+    """False when the sponsor is not in the org."""
+    cur = conn.execute(
+        "DELETE FROM sponsor_catalog WHERE id = ? AND org_id = ?", (sponsor_id, org_id)
+    )
+    conn.commit()
+    return cur.rowcount > 0
 
 
 # --- Creators ----------------------------------------------------------------------------

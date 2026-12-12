@@ -1,11 +1,13 @@
 """The sponsor catalog of the organization in `X-Org-Id`, and the sponsor suggestion."""
 
+from collections.abc import Generator
+from contextlib import contextmanager
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 
-from app.api.deps import CurrentOrg, fast_llm, llm_http_errors
-from app.api.mocks import mock, mock_list
+from app.api.deps import CurrentOrg, Db, fast_llm, llm_http_errors
+from app.api.mocks import mock
 from app.models.schemas import (
     CompetitorExpansion,
     ImportCounts,
@@ -16,6 +18,7 @@ from app.models.schemas import (
 )
 from app.services import orgs
 from app.services.llm import ModelClient
+from app.services.orgs import add_sponsor
 
 router = APIRouter(tags=["sponsors"])
 
@@ -34,13 +37,19 @@ def suggest_sponsor(
 
 
 @router.get("/sponsors", response_model=list[Sponsor])
-def list_sponsors() -> list[Sponsor]:
-    return mock_list("sponsors", Sponsor)
+def get_sponsors(org: CurrentOrg, conn: Db) -> list[Sponsor]:
+    return orgs.list_sponsors(conn, org.id)
 
 
 @router.post("/sponsors", status_code=201, response_model=Sponsor)
-def create_sponsor(body: SponsorCreate) -> Sponsor:
-    return mock("sponsor", Sponsor)
+def create_sponsor(body: SponsorCreate, org: CurrentOrg, conn: Db) -> Sponsor:
+    if not body.brand.strip():
+        raise HTTPException(422, "Type a brand name")
+    if orgs.sponsor_by_brand(conn, org.id, body.brand) is not None:
+        raise HTTPException(409, f"{body.brand} is already in the catalog")
+    with _category_errors():
+        sponsor, _ = add_sponsor(conn, org.id, body)
+    return sponsor
 
 
 @router.post("/sponsors/import", response_model=ImportCounts)
@@ -49,10 +58,29 @@ def import_sponsors(file: Annotated[UploadFile, File()]) -> ImportCounts:
 
 
 @router.patch("/sponsors/{sponsor_id}", response_model=Sponsor)
-def update_sponsor(sponsor_id: int, body: SponsorUpdate) -> Sponsor:
-    return mock("sponsor", Sponsor)
+def update_sponsor(sponsor_id: int, body: SponsorUpdate, org: CurrentOrg, conn: Db) -> Sponsor:
+    if body.brand is not None and not body.brand.strip():
+        raise HTTPException(422, "Type a brand name")
+    try:
+        with _category_errors():
+            sponsor = orgs.update_sponsor(conn, org.id, sponsor_id, body)
+    except orgs.SponsorExistsError:
+        raise HTTPException(409, f"{body.brand} is already in the catalog") from None
+    if sponsor is None:
+        raise HTTPException(404, "Sponsor not found")
+    return sponsor
 
 
 @router.delete("/sponsors/{sponsor_id}", status_code=204)
-def delete_sponsor(sponsor_id: int) -> None:
-    return None
+def delete_sponsor(sponsor_id: int, org: CurrentOrg, conn: Db) -> Response:
+    if not orgs.delete_sponsor(conn, org.id, sponsor_id):
+        raise HTTPException(404, "Sponsor not found")
+    return Response(status_code=204)
+
+
+@contextmanager
+def _category_errors() -> Generator[None]:
+    try:
+        yield
+    except orgs.UnknownCategoryError as error:
+        raise HTTPException(422, f"Unknown category: {error.args[0]}") from None
