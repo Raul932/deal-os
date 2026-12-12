@@ -55,7 +55,7 @@ export function SeverityBadge({ exposure, severity }: { exposure: Exposure; seve
           <TooltipContent>{description}</TooltipContent>
         </Tooltip>
       </TooltipProvider>
-      <EvidenceViewer exposure={exposure} severity={severity} open={open} onOpenChange={setOpen} />
+      <EvidenceViewer exposure={exposure} label={label} open={open} onOpenChange={setOpen} />
     </>
   );
 }
