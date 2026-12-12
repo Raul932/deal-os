@@ -10,6 +10,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
 
+from app.config import Factor
+
 IndexStatus = Literal["pending", "indexing", "ready", "failed"]
 Platform = Literal["youtube", "tiktok", "instagram"]
 ExposureType = Literal["paid_ad", "organic_visual", "audio_mention", "safety_risk"]
@@ -161,14 +163,22 @@ class CreatorSummary(BaseModel):
     is_premium: bool = False
     base_fee_eur: float | None = None
     refused_categories: list[str] = []
+    category_factors: dict[str, float] = {}  # the creator's own multiplier per category
 
 
 class CreatorUpdate(BaseModel):
-    """A creator's premium pricing terms. A field left `None` keeps the stored value."""
+    """A creator's details and pricing rules. A field that is not sent keeps the stored
+    value. `entity_id` and `default_cpm_eur` sent as null are cleared (read
+    `model_fields_set`); null on any other field keeps it."""
 
+    name: str | None = Field(default=None, min_length=1)
+    entity_id: int | None = None
+    is_roster: bool | None = None
     is_premium: bool | None = None
     base_fee_eur: float | None = Field(default=None, gt=0, le=1_000_000, allow_inf_nan=False)
+    default_cpm_eur: float | None = Field(default=None, gt=0, le=1000, allow_inf_nan=False)
     refused_categories: list[str] | None = None
+    category_factors: dict[str, Factor] | None = None
 
 
 class CreatorCreate(BaseModel):

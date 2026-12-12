@@ -15,11 +15,12 @@ from app.models.schemas import (
     ImportCounts,
 )
 from app.services.creators import (
+    NameTakenError,
     creator_summary,
     get_creator_profile,
     list_creator_summaries,
-    update_creator_pricing,
 )
+from app.services.creators import update_creator as save_creator_update
 from app.services.indexing import (
     IndexDeps,
     claim,
@@ -137,9 +138,12 @@ def get_creator(creator_id: int, request: Request, conn: Db, org: CurrentOrg) ->
 def update_creator(
     creator_id: int, body: CreatorUpdate, conn: Db, org: CurrentOrg
 ) -> CreatorSummary:
-    """Sets a creator's premium terms: the flag, the base fee and the refused categories."""
+    """Sets a creator's details (name, agency, roster) and pricing rules (base fee on or off,
+    base fee, CPM, refused categories, own multipliers). Handles cannot change here."""
     try:
-        creator = update_creator_pricing(conn, org.id, creator_id, body, today())
+        creator = save_creator_update(conn, org.id, creator_id, body, today())
+    except NameTakenError as error:
+        raise HTTPException(409, f"{error.args[0]} already exists") from None
     except ValueError as error:
         raise HTTPException(422, str(error)) from None
     if creator is None:

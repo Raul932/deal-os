@@ -14,7 +14,7 @@ from app.models.schemas import Audience, CreatorCreate, EntityCreate, Organizati
 from app.services import indexing, ingest, ledger
 from app.services.audience import store_estimate
 from app.services.content import IngestedPost, upsert_content_items
-from app.services.creators import PremiumTerms, local_day, premium_terms
+from app.services.creators import CreatorTerms, creator_terms, local_day
 from app.services.indexing import IndexDeps, claim, release
 from app.services.ledger import detect_creator
 from app.services.orgs import add_creator, add_entity, create_org
@@ -740,6 +740,20 @@ def test_patch_null_fields_keep_stored_values(client: TestClient, world: World) 
         15000.0,
         ["betting", "beer"],
     )
+    # null keeps the stored value on every field but `entity_id` and `default_cpm_eur`
+    nulls = {
+        "name": None,
+        "is_roster": None,
+        "is_premium": None,
+        "base_fee_eur": None,
+        "refused_categories": None,
+        "category_factors": None,
+    }
+    r = client.patch(url, json=nulls, headers=_h(world.org_a))
+    assert r.status_code == 200
+    got = r.json()
+    assert (got["name"], got["is_roster"], got["base_fee_eur"]) == ("Selly", True, 15000.0)
+    assert got["refused_categories"] == ["betting", "beer"]
 
 
 def test_patch_other_orgs_creator_is_404(client: TestClient, world: World) -> None:
@@ -756,10 +770,10 @@ def test_premium_flag_without_fee_has_no_terms(  # Review Focus 1
         "UPDATE creators SET is_premium = 1, base_fee_eur = NULL WHERE id = ?", (world.selly,)
     )
     row = conn.execute("SELECT * FROM creators WHERE id = ?", (world.selly,)).fetchone()
-    assert premium_terms(row) is None
+    assert creator_terms(row).base_fee_eur is None
     conn.execute("UPDATE creators SET base_fee_eur = 15000 WHERE id = ?", (world.selly,))
     row = conn.execute("SELECT * FROM creators WHERE id = ?", (world.selly,)).fetchone()
-    assert premium_terms(row) == PremiumTerms(15000.0, ())
+    assert creator_terms(row) == CreatorTerms(15000.0, (), {})
 
 
 @pytest.mark.parametrize("fee", ["Infinity", "-Infinity", "NaN", "-5", "0", "1e12"])
@@ -770,3 +784,91 @@ def test_patch_non_finite_or_absurd_fee_is_422(client: TestClient, world: World,
         headers={**_h(world.org_a), "Content-Type": "application/json"},
     )
     assert r.status_code == 422
+
+
+def _patch(client: TestClient, world: World, body: object, creator: int | None = None):
+    return client.patch(
+        f"/api/creators/{creator or world.selly}", json=body, headers=_h(world.org_a)
+    )
+
+
+def test_patch_sets_own_multipliers(client: TestClient, world: World) -> None:
+    r = _patch(client, world, {"category_factors": {"betting": 5}})
+    assert r.status_code == 200 and r.json()["category_factors"] == {"betting": 5.0}
+    assert _summary(client, world, world.selly)["category_factors"] == {"betting": 5.0}
+
+
+@pytest.mark.parametrize(
+    "factors", [{"casino": 2}, {"betting": 0}, {"betting": 11}, {"betting": "NaN"}]
+)
+def test_patch_bad_multiplier_is_422(
+    client: TestClient, world: World, factors: dict[str, object]
+) -> None:
+    r = _patch(client, world, {"category_factors": factors})
+    assert r.status_code == 422
+    assert _summary(client, world, world.selly)["category_factors"] == {}
+
+
+def test_patch_refused_and_multiplied_is_422(client: TestClient, world: World) -> None:
+    body = {"refused_categories": ["betting"], "category_factors": {"betting": 5}}
+    r = _patch(client, world, body)
+    assert r.status_code == 422
+    assert r.json()["detail"] == "betting cannot be both refused and have its own multiplier"
+    got = _summary(client, world, world.selly)
+    assert (got["refused_categories"], got["category_factors"]) == ([], {})
+
+
+def test_patch_refusal_against_stored_multiplier_is_422(client: TestClient, world: World) -> None:
+    assert _patch(client, world, {"category_factors": {"betting": 5}}).status_code == 200
+    r = _patch(client, world, {"refused_categories": ["betting"]})
+    assert r.status_code == 422
+    assert r.json()["detail"] == "betting cannot be both refused and have its own multiplier"
+    assert _summary(client, world, world.selly)["refused_categories"] == []
+
+
+def test_patch_refusal_works_without_premium(client: TestClient, world: World) -> None:
+    r = _patch(client, world, {"is_premium": False, "refused_categories": ["betting"]})
+    assert r.status_code == 200
+    assert (r.json()["is_premium"], r.json()["refused_categories"]) == (False, ["betting"])
+
+
+def test_patch_details(client: TestClient, world: World) -> None:
+    r = _patch(client, world, {"name": "  Selly 2 ", "is_roster": False})
+    assert r.status_code == 200
+    assert (r.json()["name"], r.json()["is_roster"]) == ("Selly 2", False)
+    got = _summary(client, world, world.selly)
+    assert (got["name"], got["is_roster"]) == ("Selly 2", False)
+
+
+def test_patch_taken_name_is_409(client: TestClient, world: World) -> None:
+    r = _patch(client, world, {"name": "watcher"})
+    assert r.status_code == 409
+    assert r.json()["detail"] == "watcher already exists"
+    assert _summary(client, world, world.selly)["name"] == "Selly"
+
+
+def test_patch_same_name_other_case_on_itself_is_200(client: TestClient, world: World) -> None:
+    r = _patch(client, world, {"name": "SELLY"})
+    assert r.status_code == 200 and r.json()["name"] == "SELLY"
+
+
+def test_patch_clears_cpm_and_agency_with_null(
+    conn: sqlite3.Connection, client: TestClient, world: World
+) -> None:
+    agency, _ = add_entity(conn, world.org_a.id, EntityCreate(name="Agency A", kind="agency"))
+    r = _patch(client, world, {"default_cpm_eur": 12.5, "entity_id": agency.id})
+    assert r.status_code == 200
+    assert (r.json()["default_cpm_eur"], r.json()["entity_id"]) == (12.5, agency.id)
+    r = _patch(client, world, {"default_cpm_eur": None, "entity_id": None})
+    assert r.status_code == 200
+    assert (r.json()["default_cpm_eur"], r.json()["entity_id"]) == (None, None)
+
+
+def test_patch_unknown_agency_is_422(
+    conn: sqlite3.Connection, client: TestClient, world: World
+) -> None:
+    theirs, _ = add_entity(conn, world.org_b.id, EntityCreate(name="Agency B", kind="agency"))
+    r = _patch(client, world, {"entity_id": theirs.id})
+    assert r.status_code == 422
+    assert r.json()["detail"] == "Unknown own brand"
+    assert _summary(client, world, world.selly)["entity_id"] is None
