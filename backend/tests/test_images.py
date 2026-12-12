@@ -1,10 +1,27 @@
+import base64
 import io
+import json
 from pathlib import Path
 
+import httpx2
 import pytest
 from PIL import Image
 
-from app.services.images import brand_slug, packshot_path, stamp_concept_preview
+from app.models.schemas import Scene
+from app.services.images import (
+    GeminiImageClient,
+    brand_slug,
+    generate_image_cached,
+    packshot_path,
+    preview_prompt,
+    stamp_concept_preview,
+)
+from app.services.llm import LlmConfigError, LlmError
+from app.services.scenes import split_by_headings
+
+SCRIPT_A = (Path(__file__).parent / "fixtures" / "scripts" / "script_a.txt").read_text(
+    encoding="utf-8"
+)
 
 
 def _white_png(width: int = 1024, height: int = 576) -> bytes:
@@ -53,3 +70,119 @@ def test_packshot_path_found_and_missing(tmp_path: Path, monkeypatch: pytest.Mon
     assert packshot_path("Pepsi") == pepsi
     assert packshot_path("Fanta") is None
     assert packshot_path("") is None
+
+
+def _scene_6() -> Scene:
+    return split_by_headings(SCRIPT_A)[5]
+
+
+def test_prompt_subtle_and_hero() -> None:
+    scene = _scene_6()
+    subtle = preview_prompt(scene, ["Ioana"], "subtle")
+    hero = preview_prompt(scene, ["Ioana"], "hero")
+    assert scene.heading in subtle and scene.heading in hero
+    assert "in the background, on a table, partly out of focus" in subtle
+    assert "held by the main character, label readable, in focus" in hero
+    assert "Ioana" in subtle
+
+
+def test_prompt_cuts_long_scene_text_and_defaults_characters() -> None:
+    long = Scene(scene_number=1, heading="INT. CLUB — NOAPTE", text="word " * 400)
+    prompt = preview_prompt(long, [], "subtle")
+    description = prompt.split("INT. CLUB — NOAPTE.\n", 1)[1].split(". Characters:", 1)[0]
+    assert 0 < len(description) <= 800
+    assert not description.endswith(" ")
+    assert "two young adults" in prompt
+
+
+def _image_answer(png: bytes) -> dict[str, object]:
+    data = base64.b64encode(png).decode("ascii")
+    return {
+        "candidates": [
+            {
+                "content": {
+                    "parts": [
+                        {"text": "here"},
+                        {"inlineData": {"mimeType": "image/png", "data": data}},
+                    ]
+                }
+            }
+        ]
+    }
+
+
+def test_gemini_image_sends_packshot_as_reference() -> None:
+    packshot = _white_png(8, 8)
+    answer = _white_png(16, 9)
+    seen: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request)
+        return httpx2.Response(200, json=_image_answer(answer))
+
+    http = httpx2.Client(transport=httpx2.MockTransport(handler))
+    client = GeminiImageClient("img-x", "k-secret", http)
+    assert client.generate_image("a prompt", packshot) == answer
+    (request,) = seen
+    assert str(request.url).endswith("/v1beta/models/img-x:generateContent")
+    assert "k-secret" not in str(request.url)
+    assert request.headers["x-goog-api-key"] == "k-secret"
+    body = json.loads(request.content)
+    assert body["contents"][0]["parts"] == [
+        {"text": "a prompt"},
+        {"inlineData": {"mimeType": "image/png", "data": base64.b64encode(packshot).decode()}},
+    ]
+    assert body["generationConfig"]["responseModalities"] == ["IMAGE"]
+
+
+def test_gemini_image_no_image_part_raises() -> None:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, json={"candidates": [{"content": {"parts": [{"text": "no"}]}}]})
+
+    def failing(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(500, json={})
+
+    for h in (handler, failing):
+        client = GeminiImageClient(
+            "img-x", "k-secret", httpx2.Client(transport=httpx2.MockTransport(h))
+        )
+        with pytest.raises(LlmError) as info:
+            client.generate_image("p", b"png")
+        assert "k-secret" not in str(info.value)
+
+
+def test_gemini_image_missing_key_raises() -> None:
+    with pytest.raises(LlmConfigError):
+        GeminiImageClient("img-x", None).generate_image("p", b"png")
+
+
+class CountingImages:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    @property
+    def model_id(self) -> str:
+        return "fake-image"
+
+    def generate_image(self, prompt: str, reference_png: bytes) -> bytes:
+        self.calls += 1
+        return _white_png(16, 9)
+
+
+def test_generate_image_cached_calls_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    fake = CountingImages()
+    first = generate_image_cached("p", b"packshot-a", fake)
+    second = generate_image_cached("p", b"packshot-a", fake)
+    assert fake.calls == 1
+    assert first == second == _white_png(16, 9)
+    generate_image_cached("p", b"packshot-b", fake)
+    assert fake.calls == 2
+    assert list((tmp_path / "cache" / "images").glob("*.json"))
+
+
+def test_real_image_client_is_blocked_in_tests() -> None:
+    from app.api.deps import image_gen
+
+    with pytest.raises(AssertionError, match="real image model"):
+        image_gen().generate_image("p", b"png")

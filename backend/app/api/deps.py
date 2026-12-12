@@ -14,6 +14,7 @@ from fastapi import Depends, Header, HTTPException, UploadFile
 from app.config import load_env
 from app.models.db import connect
 from app.models.schemas import Organization
+from app.services import images
 from app.services.cache import CacheMissError
 from app.services.google_oauth import OAuthConfig, oauth_config
 from app.services.indexing import IndexDeps
@@ -51,6 +52,11 @@ CurrentOrg = Annotated[Organization, Depends(current_org)]
 def fast_llm() -> ModelClient:
     """The fast-tier client. Never raises: a missing key surfaces when it is used."""
     return client_for("fast")
+
+
+def image_gen() -> images.ImageClient:
+    """The image client. Never raises: a missing key surfaces when it is used."""
+    return images.image_client()
 
 
 def csv_text(file: UploadFile) -> str:
