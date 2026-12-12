@@ -859,3 +859,30 @@ def test_every_response_model_is_in_the_openapi_document() -> None:             
 4. `pnpm dev` + the curl calls in Task 10 Step 4 — real organization list, mock offer with
    the header, 400 without it, a live SSE stream.
 5. CI on the pull request: `backend`, `frontend`, `contract` green before the squash merge.
+
+## Changes during the build
+
+Recorded as rulings while executing Tasks 3–10; the code is the source of truth.
+
+- **Commit trailer:** Tasks 3–10 use `Co-Authored-By: Claude Opus 5.5`, the model that built them.
+- **Task 4:** required CSV headers are `name` (creators) and `brand`, `category` (sponsors);
+  other columns are optional. A sponsor row with an invalid tier or cooldown is skipped with
+  `row N: <error>`. `active_cooldowns_count` is `0` until the creators issue (#52) computes it.
+- **Task 6:** `creators.json` has 7 creators: the five roster creators stay `ready`, Radu
+  Marin (watchlist) is `indexing` and a seventh watchlist creator, Elena Voicu (mock), is
+  `failed`. The beach-party slot is in Pepsi's tier 2 and has Pepsi in `blocked_brands`; it
+  is reconciled by `available_from` 2027-01-02, the day after Anda's Coca-Cola cooldown
+  ends. Analyze-URL steps: `fetch_metadata`, `fetch_transcript`, `detect_audio_mentions`,
+  `build_contact_sheet`, `detect_visual_brands`, `save_exposures`; radar build steps:
+  `build_synthetic_brief` then the inbound steps.
+- **Task 7:** the lifespan is typed `AsyncGenerator[None]` (pyright strict flags
+  `AsyncIterator` with `@asynccontextmanager` as deprecated).
+- **Task 8:** the `cast` form field of `POST /api/productions` is a JSON string (default
+  `"[]"`); the real handler validates it as `list[CastMemberInput]`.
+- **Task 9:** `declared_operations()` reads `app.openapi()["paths"]`: FastAPI 0.168 keeps
+  included routers nested, so `app.routes` does not list the `/api` routes. `test_sse.py`
+  types responses with `httpx2.Response` (the dev dependency is `httpx2`).
+- **Task 10:** `openapi-typescript` accepts the SSE operations but types their
+  `text/event-stream` body as `unknown`; the frontend reads events as
+  `components["schemas"]["RunEvent"]` / `["AnalyzeUrlEvent"]`. README gained the
+  `seed_org` command under "Start".
