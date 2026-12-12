@@ -18,6 +18,7 @@ import {
 import { formatPostedAt, type Exposure } from "@/lib/exposure";
 import { AudienceSection } from "./AudienceSection";
 import { CreatorAvatar } from "./CreatorAvatar";
+import { CreatorPricingEditor } from "./CreatorPricingEditor";
 import { LedgerBadge } from "./LedgerBadge";
 import { LoadError } from "./LoadError";
 
@@ -62,6 +63,10 @@ export async function CreatorProfileView({ params }: { params: Promise<{ id: str
           <Handles handles={creator.handles} />
         </div>
       </header>
+
+      <Region id="pricing" title="Pricing">
+        <CreatorPricingEditor creator={creator} initial={profile.pricing} />
+      </Region>
 
       <Region id="metrics" title="Metrics">
         <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
