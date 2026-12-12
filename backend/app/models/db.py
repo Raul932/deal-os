@@ -20,6 +20,7 @@ TABLES: tuple[str, ...] = (
     "opportunities",
     "offers",
     "offer_events",
+    "slot_releases",
     "watch_candidates",
     "watch_reasons",
 )
@@ -266,6 +267,17 @@ CREATE TABLE IF NOT EXISTS offer_events (
     at TEXT NOT NULL,
     kind TEXT NOT NULL,
     detail TEXT NOT NULL
+);
+
+-- A hold ended by hand in the Vault: the deal stays Sent or Won and no longer holds the slot.
+-- `slot_id` has no foreign key: a released slot can leave the Vault and be deleted by a new
+-- analysis while its deal is still Sent. `holds.sync_slot_statuses` removes a deal's rows
+-- once it is no longer Sent or Won.
+CREATE TABLE IF NOT EXISTS slot_releases (
+    slot_id INTEGER NOT NULL,
+    offer_id INTEGER NOT NULL REFERENCES offers(id),
+    released_at TEXT NOT NULL,
+    PRIMARY KEY (slot_id, offer_id)
 );
 
 CREATE TABLE IF NOT EXISTS watch_candidates (
