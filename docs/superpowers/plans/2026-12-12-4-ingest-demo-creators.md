@@ -379,9 +379,9 @@ no `playCount`.
       issue). Update this plan file if anything changed. Push, then run `gh pr create` with
       "Closes #4", the hand calculation and the demo set. If #58 has merged by then, rebase
       first (Global Constraints) and target `main`. Otherwise target `be/2-schemas-stubs`.
-- [x] **Step 8:** Run `gh pr checks --watch`. Merge per CLAUDE.md step 6 only when all three
+- [ ] **Step 8:** Run `gh pr checks --watch`. Merge per CLAUDE.md step 6 only when all three
       checks are green and #58 is already in `main`.
-- [x] **Step 9:** Ask Raul before running `pnpm data:push`, which shares `data/` with Dev 2
+- [ ] **Step 9:** Ask Raul before running `pnpm data:push`, which shares `data/` with Dev 2
       through a GitHub Release.
 
 ## Verification (end to end)
