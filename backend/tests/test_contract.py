@@ -232,6 +232,25 @@ REAL_CASES: list[Case] = [
         None,
         json={"offer_id": 1},
     ),
+    # Own assets (events and catalog tracks): tested in test_own_assets_api.py.
+    Case("GET", "/api/own-assets/track-candidates", "/api/own-assets/track-candidates", 200, None),
+    Case(
+        "POST",
+        "/api/own-assets",
+        "/api/own-assets",
+        201,
+        None,
+        json={"kind": "owned_event", "name": "Beach, Please!", "price_eur": 25000},
+    ),
+    Case(
+        "PATCH",
+        "/api/own-assets/1",
+        "/api/own-assets/{asset_id}",
+        404,
+        None,
+        json={"name": "New name"},
+    ),
+    Case("DELETE", "/api/own-assets/1", "/api/own-assets/{asset_id}", 404, None),
     # The suggestion calls the LLM: tested with a fake in test_sponsors_api.py.
     Case("POST", "/api/sponsors/suggest", "/api/sponsors/suggest", 422, None, json={"brand": " "}),
     # Market Radar: an empty database scans to zero counts and an empty feed.
@@ -350,9 +369,9 @@ def declared_operations() -> set[tuple[str, str]]:
     }
 
 
-def test_the_contract_has_63_operations_and_each_one_has_a_test() -> None:  # AC 1
+def test_the_contract_has_67_operations_and_each_one_has_a_test() -> None:  # AC 1
     covered = {(c.method, c.template) for c in JSON_CASES + REAL_CASES} | UNSCOPED
-    assert declared_operations() == covered and len(covered) == 63
+    assert declared_operations() == covered and len(covered) == 67
 
 
 def test_operation_ids_are_unique_function_names() -> None:  # Decision 9

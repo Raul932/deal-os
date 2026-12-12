@@ -155,13 +155,16 @@ def slot_deals(
             )
         ]
         buyer = min(won, key=lambda d: (d.status_at, d.offer_id)).offer_id if won else None
+        guarded = {d.offer_id for d in candidates.values() if d.status == "won"} - {
+            d.offer_id for d in won
+        }
         refs: list[DealRef] = []
         for deal in listed:
             hold: SlotHold = "none"
             if buyer is not None:
                 if deal.offer_id == buyer:
                     hold = "sold"
-            elif deal.offer_id in candidates:
+            elif deal.offer_id in candidates and deal.offer_id not in guarded:
                 hold = "reserved"
             was_released = deal.status in HOLDING and (slot_id, deal.offer_id) in released
             refs.append(_ref(deal, hold, was_released))

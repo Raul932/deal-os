@@ -1,6 +1,7 @@
 """The Vault screen's data (#136): the inventory slots with the deals that list each one, the
-totals per status, and the two changes sales makes to an available slot (a new price, taking
-it out of the Vault). Holds come from `holds`; every sum goes through `pricing`."""
+totals per status, the organization's own assets with their deals and scene fits (#138), and
+the two changes sales makes to an available slot (a new price, taking it out of the Vault).
+Holds come from `holds`; every sum goes through `pricing`."""
 
 import math
 import sqlite3
@@ -8,6 +9,7 @@ from collections.abc import Iterable, Sequence
 
 from app.models.schemas import (
     DealRef,
+    OwnAsset,
     Slot,
     SlotStatus,
     StatusTotal,
@@ -16,7 +18,7 @@ from app.models.schemas import (
     VaultSlotUpdate,
     VaultTotals,
 )
-from app.services import holds
+from app.services import holds, own_assets
 from app.services.pricing import cents, offer_total
 from app.services.vault import SLOT_SELECT, list_vault, slot_from_row
 
@@ -42,10 +44,29 @@ def _slot_deals(conn: sqlite3.Connection, org_id: int) -> dict[int, list[DealRef
     return holds.slot_deals(holds.org_deals(conn, org_id), holds.released_pairs(conn, org_id))
 
 
+def own_asset(conn: sqlite3.Connection, org_id: int, asset_id: int) -> OwnAsset | None:
+    """One own asset with its live deals and scene fits; None outside the organization."""
+    row = own_assets.get_asset(conn, org_id, asset_id)
+    if row is None:
+        return None
+    deals = holds.asset_deals(holds.org_deals(conn, org_id)).get(row.key, [])
+    fits = own_assets.scene_fits(conn, org_id).get(row.key, [])
+    return own_assets.to_own_asset(conn, row, deals, fits)
+
+
+def _assets(conn: sqlite3.Connection, org_id: int) -> list[OwnAsset]:
+    deals = holds.asset_deals(holds.org_deals(conn, org_id))
+    fits = own_assets.scene_fits(conn, org_id)
+    return [
+        own_assets.to_own_asset(conn, row, deals.get(row.key, []), fits.get(row.key, []))
+        for row in own_assets.list_assets(conn, org_id)
+    ]
+
+
 def overview(conn: sqlite3.Connection, org_id: int, media_base: str) -> VaultOverview:
     """The organization's published, reserved and sold sponsor slots, by production, scene and
-    id, each with its live deals; and the totals. `in_review` counts the sponsor slots that
-    are still draft or approved and not flagged unsafe."""
+    id, each with its live deals; the totals; and its own assets, events first. `in_review`
+    counts the sponsor slots that are still draft or approved and not flagged unsafe."""
     deals = _slot_deals(conn, org_id)
     slots = [
         _with_deals(slot, deals.get(slot.id, []))
@@ -67,7 +88,7 @@ def overview(conn: sqlite3.Connection, org_id: int, media_base: str) -> VaultOve
         reserved=of("reserved"),
         sold=of("sold"),
     )
-    return VaultOverview(totals=totals, slots=slots)
+    return VaultOverview(totals=totals, slots=slots, assets=_assets(conn, org_id))
 
 
 def _row(conn: sqlite3.Connection, org_id: int, slot_id: int) -> sqlite3.Row | None:

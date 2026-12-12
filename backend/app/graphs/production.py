@@ -17,7 +17,6 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any, Self, TypedDict
 
-import yaml
 from langgraph.graph import END, START, StateGraph  # pyright: ignore[reportMissingTypeStubs]
 from langgraph.graph.state import (  # pyright: ignore[reportMissingTypeStubs]
     CompiledStateGraph,
@@ -46,7 +45,8 @@ from app.services.cache import CacheMissError
 from app.services.creators import DEFAULT_COOLDOWN_DAYS, EXPOSURE_SELECT, exposure_from_row
 from app.services.internal_assets import InternalSlotDraft, place_internal_assets
 from app.services.llm import LlmError, LlmValidationError, ModelClient, call_llm
-from app.services.orgs import brand_key, fold, get_org, list_sponsors, match_sponsor
+from app.services.orgs import brand_key, fold, list_sponsors, match_sponsor
+from app.services.own_assets import list_assets
 from app.services.pricing import slot_price
 from app.services.productions import production_raw
 from app.services.scenes import normalize_match, split_by_headings
@@ -863,17 +863,15 @@ def is_partial(event: RunEvent) -> bool:
 
 
 def _place_node(state: ProductionState) -> Update:
-    """The org's own assets placed in the safe scenes (#27). A failed placement call places
-    none and says so in the step detail: the sponsor slots are still saved, and the internal
-    slots of an earlier analysis are kept."""
+    """The org's own assets (#138: from the database) placed in the safe scenes (#27). A
+    failed placement call places none and says so in the step detail: the sponsor slots are
+    still saved, and the internal slots of an earlier analysis are kept."""
     with closing(connect()) as conn:
-        org = get_org(conn, state["org_id"])
+        assets = list_assets(conn, state["org_id"])
     safe = [s for s in state["detection"].scenes if not s.safety_flag]
-    if org is None:
-        return {"internal": [], "internal_skipped": None}
     try:
-        drafts = place_internal_assets(org.slug, safe, client=state["client"])
-    except (LlmError, CacheMissError, ValueError, OSError, yaml.YAMLError) as error:
+        drafts = place_internal_assets(assets, safe, client=state["client"])
+    except (LlmError, CacheMissError, ValueError) as error:
         return {"internal": None, "internal_skipped": str(error) or type(error).__name__}
     return {"internal": drafts, "internal_skipped": None}
 

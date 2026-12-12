@@ -25,6 +25,7 @@ def test_creates_the_tables(conn: sqlite3.Connection) -> None:
         "offers",
         "offer_events",
         "slot_releases",
+        "own_assets",
         "watch_candidates",
         "watch_reasons",
     )

@@ -8,6 +8,7 @@ import pytest
 
 from app.config import SEED_DIR
 from app.services.orgs import get_org_by_slug
+from app.services.own_assets import delete_asset, list_assets
 from scripts import seed_org
 from scripts.seed_org import seed_demo_org
 
@@ -93,3 +94,15 @@ def test_main_prints_the_org_id(
     out = capsys.readouterr().out
     assert "Demo organization id: 1 (send it as X-Org-Id)" in out
     assert f"watchlist: created {csv_rows('watchlist.csv')}, updated 0, skipped 0" in out
+
+
+def test_a_new_demo_org_gets_the_festivals_once(conn: sqlite3.Connection) -> None:
+    """The tables exist before the organization, so the seed imports its events (#138)."""
+    seed_demo_org(conn)
+    org = get_org_by_slug(conn, "global-records-group")
+    assert org is not None
+    names = [a.name for a in list_assets(conn, org.id)]
+    assert names == ["Beach, Please!", "NIBIRU"]
+    delete_asset(conn, org.id, list_assets(conn, org.id)[0].id)
+    seed_demo_org(conn)
+    assert [a.name for a in list_assets(conn, org.id)] == ["NIBIRU"]
