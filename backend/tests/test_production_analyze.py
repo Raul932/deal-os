@@ -1,0 +1,183 @@
+"""`POST /api/productions/{id}/analyze` and `GET /api/productions/{id}` (#25, AC 1)."""
+
+import asyncio
+import sqlite3
+import threading
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.graphs.production import STEPS, run_analyze
+from app.models.schemas import (
+    CastMemberInput,
+    CreatorCreate,
+    Organization,
+    ProductionAnalysis,
+    ProductionAnalyzeEvent,
+)
+from app.services.llm import ModelClient
+from app.services.orgs import add_creator, create_org
+from app.services.productions import create_production
+from app.services.slots import production_slots
+from tests.test_production_graph import FOOD, SCRIPT_A, BatchFake
+from tests.test_sse import read_events
+
+UNSAFE = {5: "Drunk driving"}
+
+
+@pytest.fixture(autouse=True)
+def no_retry_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("app.graphs.production.RETRY_DELAY_S", 0.0)
+
+
+def fake() -> BatchFake:
+    """Script A splits by regex (no call); the batches answer with the food-delivery spot in
+    scene 1 and an unsafe verdict for scene 5."""
+    return BatchFake([FOOD], unsafe=UNSAFE)
+
+
+def script_a(conn: sqlite3.Connection, org: Organization) -> int:
+    tudor, _ = add_creator(conn, org.id, CreatorCreate(name="Tudor Pavel"))
+    conn.execute("UPDATE creators SET median_views_10 = 129937 WHERE id = ?", (tudor.id,))
+    conn.commit()
+    return create_production(
+        conn,
+        org.id,
+        title="Weekend la mare",
+        type="film",
+        budget_eur=250000,
+        entity_id=None,
+        cast=[CastMemberInput(creator_id=tudor.id, character="TUDOR")],
+        raw_text=SCRIPT_A,
+    )
+
+
+def analyze(
+    client: TestClient, org_id: int, production_id: int, llm: list[ModelClient], answer: ModelClient
+) -> list[dict[str, Any]]:
+    llm.append(answer)
+    with client.stream(
+        "POST", f"/api/productions/{production_id}/analyze", headers={"X-Org-Id": str(org_id)}
+    ) as r:
+        assert r.status_code == 200
+        assert r.headers["content-type"].startswith("text/event-stream")
+        return read_events(r)
+
+
+def test_analyze_streams_steps_and_full_analysis(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    use_llm: list[ModelClient],
+) -> None:
+    pid = script_a(conn, org)
+    events = analyze(client, org.id, pid, use_llm, fake())
+
+    assert [(e["step"], e["status"]) for e in events] == [
+        (name, status) for name in STEPS for status in ("running", "done")
+    ]
+    assert all(e["detail"] for e in events)
+    assert all(e["result_id"] is None and e.get("result") is None for e in events[:-1])
+    last = ProductionAnalyzeEvent.model_validate(events[-1])
+    assert last.result_id == pid and last.result is not None
+    result = last.result
+    assert result.production.title == "Weekend la mare"
+    assert [m.name for m in result.production.cast] == ["Tudor Pavel"]
+    assert len(result.scenes) == 7
+    assert result.scenes[4].safety_flag and not result.scenes[0].safety_flag
+    [slot] = result.slots
+    assert (slot.scene_number, slot.category, slot.status) == (1, "food_delivery", "draft")
+    assert slot.value_eur > 0
+    assert result.internal_slots == []
+
+
+def test_get_production_matches_analysis(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    org_headers: dict[str, str],
+    use_llm: list[ModelClient],
+) -> None:
+    pid = script_a(conn, org)
+    events = analyze(client, org.id, pid, use_llm, fake())
+    r = client.get(f"/api/productions/{pid}", headers=org_headers)
+    assert r.status_code == 200
+    assert ProductionAnalysis.model_validate(r.json()) == ProductionAnalysis.model_validate(
+        events[-1]["result"]
+    )
+
+
+def test_get_production_before_analyze(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    pid = script_a(conn, org)
+    r = client.get(f"/api/productions/{pid}", headers=org_headers)
+    assert r.status_code == 200
+    analysis = ProductionAnalysis.model_validate(r.json())
+    assert analysis.scenes == [] and analysis.slots == []
+    assert analysis.budget_recovery.covered_eur == 0
+    assert analysis.budget_recovery.budget_eur == 250000
+
+
+def test_get_production_other_org_404(
+    client: TestClient, conn: sqlite3.Connection, org: Organization
+) -> None:
+    pid = script_a(conn, org)
+    other = create_org(conn, "Other Org")
+    r = client.get(f"/api/productions/{pid}", headers={"X-Org-Id": str(other.id)})
+    assert r.status_code == 404
+    assert client.get("/api/productions/999", headers={"X-Org-Id": str(org.id)}).status_code == 404
+
+
+def test_analyze_other_org_404(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    use_llm: list[ModelClient],
+) -> None:
+    pid = script_a(conn, org)
+    other = create_org(conn, "Other Org")
+    use_llm.append(fake())
+    r = client.post(f"/api/productions/{pid}/analyze", headers={"X-Org-Id": str(other.id)})
+    assert r.status_code == 404
+    assert r.headers["content-type"].startswith("application/json")
+    assert production_slots(conn, pid) == []
+
+
+def collect(org_id: int, pid: int, cancelled: threading.Event) -> list[ProductionAnalyzeEvent]:
+    async def run() -> list[ProductionAnalyzeEvent]:
+        return [e async for e in run_analyze(org_id, pid, client=fake(), cancelled=cancelled)]
+
+    return asyncio.run(run())
+
+
+def test_analyze_cancelled_saves_nothing(conn: sqlite3.Connection, org: Organization) -> None:
+    pid = script_a(conn, org)
+    cancelled = threading.Event()
+    cancelled.set()  # the stream already ended when save_slots runs
+
+    events = collect(org.id, pid, cancelled)
+
+    assert (events[-1].step, events[-1].status) == ("save_slots", "error")
+    assert all(e.result is None and e.result_id is None for e in events)
+    assert production_slots(conn, pid) == []
+    row = conn.execute("SELECT scenes_json FROM productions WHERE id = ?", (pid,)).fetchone()
+    assert row["scenes_json"] is None
+
+
+def test_analyze_step_error_streams_error(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    use_llm: list[ModelClient],
+) -> None:
+    pid = script_a(conn, org)
+    failing = fake()
+    failing.fail_calls = 100  # every batch fails: detection raises
+    events = analyze(client, org.id, pid, use_llm, failing)
+
+    last = events[-1]
+    assert (last["step"], last["status"]) == ("detect_opportunities", "error")
+    assert last["detail"]
+    assert production_slots(conn, pid) == []

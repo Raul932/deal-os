@@ -41,13 +41,6 @@ PRODUCTION_FORM = {
 }
 JSON_CASES: list[Case] = [
     Case(
-        "GET",
-        "/api/productions/1",
-        "/api/productions/{production_id}",
-        200,
-        "production_analysis",
-    ),
-    Case(
         "POST",
         "/api/productions/1/publish",
         "/api/productions/{production_id}/publish",
@@ -78,7 +71,7 @@ JSON_CASES: list[Case] = [
 
 # Real routes: their behaviour is tested in test_creators_api.py, test_briefs_api.py,
 # test_offers.py, test_briefs_run.py, test_entities_api.py, test_sponsors_api.py and
-# test_radar_api.py and test_productions_api.py.
+# test_radar_api.py, test_productions_api.py and test_production_analyze.py.
 # They still need the org.
 REAL_CASES: list[Case] = [
     Case("GET", "/api/creators", "/api/creators", 200, None),
@@ -142,6 +135,16 @@ REAL_CASES: list[Case] = [
         None,
         data=PRODUCTION_FORM,
         files={"file": ("a.txt", b"1. INT. ROOM - DAY\nHello.", "text/plain")},
+    ),
+    # Reading and analyzing a production: tested in test_production_analyze.py. 404 on the
+    # empty test database (the analysis answers 404 before its stream starts).
+    Case("GET", "/api/productions/1", "/api/productions/{production_id}", 404, None),
+    Case(
+        "POST",
+        "/api/productions/1/analyze",
+        "/api/productions/{production_id}/analyze",
+        404,
+        None,
     ),
     # The suggestion calls the LLM: tested with a fake in test_sponsors_api.py.
     Case("POST", "/api/sponsors/suggest", "/api/sponsors/suggest", 422, None, json={"brand": " "}),

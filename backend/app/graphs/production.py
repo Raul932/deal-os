@@ -1,21 +1,30 @@
 """Production graph steps: a script becomes scenes, each scene gets a safety verdict, and the
 safe scenes give validated placement opportunities, priced by integration level and the cast's
-reach. Plain functions; #25 wires them into
-LangGraph with the analyze endpoint."""
+reach. The analyze graph (#25) runs them as LangGraph steps and saves the slots for review."""
 
+import itertools
 import re
 import sqlite3
+import threading
 import time
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from dataclasses import dataclass
-from typing import Self
+from typing import Any, Self, TypedDict
 
+from langgraph.graph import END, START, StateGraph  # pyright: ignore[reportMissingTypeStubs]
+from langgraph.graph.state import (  # pyright: ignore[reportMissingTypeStubs]
+    CompiledStateGraph,
+)
 from pydantic import BaseModel, model_validator
 
 from app.config import load_categories
+from app.graphs.events import Update, step, stream_events
+from app.models.db import connect
 from app.models.schemas import (
     CastMemberInput,
+    ProductionAnalyzeEvent,
     ProductionType,
     Scene,
     SceneAnalysis,
@@ -24,7 +33,9 @@ from app.models.schemas import (
 from app.services.llm import LlmError, LlmValidationError, ModelClient, call_llm
 from app.services.orgs import fold
 from app.services.pricing import slot_price
+from app.services.productions import production_raw
 from app.services.scenes import normalize_match, split_by_headings
+from app.services.slots import get_analysis, save_analysis
 
 BATCH_SIZE = 4
 BATCH_TRIES = 2  # a batch is retried once on a transient LLM error (429, timeout)
@@ -336,3 +347,120 @@ def price_opportunities(
             )
         )
     return priced
+
+
+# --- The analyze graph (#25) -------------------------------------------------------------
+
+STEPS = ("split_scenes", "detect_opportunities", "price_slots", "save_slots")
+
+
+class ProductionState(TypedDict):
+    """The run's state. The run starts with `org_id`, `production_id`, `client` and
+    `cancelled`; each step adds its own."""
+
+    org_id: int
+    production_id: int
+    client: ModelClient | None
+    cancelled: threading.Event
+    production_type: ProductionType
+    cast: list[CastMemberInput]
+    scenes: list[Scene]
+    detection: Detection
+    priced: list[PricedOpportunity]
+    saved: int
+
+
+def _split_node(state: ProductionState) -> Update:
+    with closing(connect()) as conn:
+        found = production_raw(conn, state["org_id"], state["production_id"])
+    if found is None:
+        raise ValueError(f"Unknown production: {state['production_id']}")
+    production, text, cast = found
+    return {
+        "production_type": production.type,
+        "cast": cast,
+        "scenes": split_scenes(text, client=state["client"]),
+    }
+
+
+def _split_detail(state: ProductionState, update: Update) -> str:
+    return f"{len(update['scenes'])} scenes"
+
+
+def _detect_node(state: ProductionState) -> Update:
+    return {"detection": detect_opportunities(state["scenes"], client=state["client"])}
+
+
+def _detect_detail(state: ProductionState, update: Update) -> str:
+    found: Detection = update["detection"]
+    unsafe = sum(1 for s in found.scenes if s.safety_flag)
+    return (
+        f"{len(found.opportunities)} opportunities · {unsafe} unsafe scenes"
+        f" · {found.dropped} dropped"
+    )
+
+
+def _price_node(state: ProductionState) -> Update:
+    with closing(connect()) as conn:
+        reach = load_cast_reach(conn, state["org_id"], state["cast"])
+    spots = state["detection"].opportunities
+    return {"priced": price_opportunities(spots, state["production_type"], reach)}
+
+
+def _price_detail(state: ProductionState, update: Update) -> str:
+    return f"{len(update['priced'])} slots priced"
+
+
+def _save_node(state: ProductionState) -> Update:
+    if state["cancelled"].is_set():
+        raise RuntimeError("The run ended before the slots were saved")
+    with closing(connect()) as conn:
+        save_analysis(conn, state["production_id"], state["detection"].scenes, state["priced"])
+    return {"saved": len(state["priced"])}
+
+
+def _save_detail(state: ProductionState, update: Update) -> str:
+    return f"{update['saved']} slots saved for review"
+
+
+def build_production_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
+    """split_scenes → detect_opportunities → price_slots → save_slots. No checkpointer."""
+    graph = StateGraph(ProductionState)
+    nodes = [
+        step("split_scenes", _split_node, _split_detail),
+        step("detect_opportunities", _detect_node, _detect_detail),
+        step("price_slots", _price_node, _price_detail),
+        step("save_slots", _save_node, _save_detail),
+    ]
+    for name, node in zip(STEPS, nodes, strict=True):
+        graph.add_node(name, node)  # pyright: ignore[reportUnknownMemberType]
+    graph.add_edge(START, STEPS[0])
+    for before, after in itertools.pairwise(STEPS):
+        graph.add_edge(before, after)
+    graph.add_edge(STEPS[-1], END)
+    return graph.compile()  # pyright: ignore[reportUnknownMemberType]
+
+
+async def run_analyze(
+    org_id: int,
+    production_id: int,
+    *,
+    client: ModelClient | None,
+    cancelled: threading.Event | None = None,
+) -> AsyncIterator[ProductionAnalyzeEvent]:
+    """The run's events, one running/done pair per step. The final `save_slots` `done` event
+    carries the production ID in `result_id` and the saved analysis in `result`."""
+    stop = cancelled or threading.Event()
+    state: dict[str, Any] = {
+        "org_id": org_id,
+        "production_id": production_id,
+        "client": client,
+        "cancelled": stop,
+    }
+    async for event in stream_events(build_production_graph(), state, stop):
+        out = ProductionAnalyzeEvent.model_validate(event.model_dump())
+        if event.step == STEPS[-1] and event.status == "done":
+            with closing(connect()) as conn:
+                out.result = get_analysis(conn, org_id, production_id)
+            out.result_id = production_id
+        yield out

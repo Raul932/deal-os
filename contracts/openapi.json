@@ -2059,6 +2059,56 @@
         "title": "ProductionAnalysis",
         "type": "object"
       },
+      "ProductionAnalyzeEvent": {
+        "description": "A `RunEvent`; the final `save_slots` event of `/api/productions/{id}/analyze` also\ncarries the full analysis.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductionAnalysis"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "result_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Id"
+          },
+          "status": {
+            "enum": [
+              "running",
+              "done",
+              "error"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step",
+          "status",
+          "detail"
+        ],
+        "title": "ProductionAnalyzeEvent",
+        "type": "object"
+      },
       "ProductionCreated": {
         "properties": {
           "production_id": {
@@ -4352,6 +4402,7 @@
     },
     "/api/productions/{production_id}": {
       "get": {
+        "description": "The production with its saved scenes, slots and budget recovery. Before the first\nanalysis `scenes` and `slots` are empty. 404 for another organization's production.",
         "operationId": "get_production",
         "parameters": [
           {
@@ -4410,7 +4461,7 @@
     },
     "/api/productions/{production_id}/analyze": {
       "post": {
-        "description": "SSE: one `RunEvent` per step; the last one carries the production ID in `result_id`.",
+        "description": "SSE: one event per step (split_scenes, detect_opportunities, price_slots, save_slots);\nan `error` event ends the stream. The last `done` event carries the production ID in\n`result_id` and the full analysis in `result`. 404 before the stream for an unknown or\nanother organization's production.",
         "operationId": "analyze_production",
         "parameters": [
           {
@@ -4448,7 +4499,7 @@
                     "data": {
                       "contentMediaType": "application/json",
                       "contentSchema": {
-                        "$ref": "#/components/schemas/RunEvent"
+                        "$ref": "#/components/schemas/ProductionAnalyzeEvent"
                       },
                       "type": "string"
                     },

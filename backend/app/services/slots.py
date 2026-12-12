@@ -10,9 +10,11 @@ from pydantic import TypeAdapter
 
 from app.models.schemas import (
     BudgetRecovery,
+    ProductionAnalysis,
     SceneAnalysis,
     Slot,
 )
+from app.services.productions import get_production
 from app.services.vault import SLOT_SELECT, slot_from_row
 
 if TYPE_CHECKING:
@@ -107,4 +109,22 @@ def budget_recovery(budget_eur: float, slots: list[Slot]) -> BudgetRecovery:
     percent = round(total / budget_eur * 100, 1) if budget_eur > 0 else 0.0
     return BudgetRecovery(
         budget_eur=budget_eur, covered_eur=total, approved_slots=len(covered), percent=percent
+    )
+
+
+def get_analysis(
+    conn: sqlite3.Connection, org_id: int, production_id: int
+) -> ProductionAnalysis | None:
+    """The production with its saved scenes, slots and budget recovery; None when it is
+    unknown or belongs to another organization. Internal slots come with #27."""
+    production = get_production(conn, org_id, production_id)
+    if production is None:
+        return None
+    slots = production_slots(conn, production_id)
+    return ProductionAnalysis(
+        production=production,
+        scenes=load_scenes(conn, production_id),
+        slots=slots,
+        internal_slots=[],
+        budget_recovery=budget_recovery(production.budget_eur, slots),
     )

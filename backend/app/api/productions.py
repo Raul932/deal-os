@@ -1,24 +1,26 @@
-"""Productions: script upload, analysis and publishing to the Vault. The upload saves the
-production; reading it back, the analysis and publishing stay stubs until #25."""
+"""Productions: script upload, analysis and publishing to the Vault. Publishing stays a stub
+until its task lands."""
 
 from collections.abc import AsyncIterator
 from typing import Annotated
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.sse import EventSourceResponse
 from pydantic import TypeAdapter, ValidationError
 
-from app.api.deps import CurrentOrg, Db
-from app.api.mocks import mock, mock_events
+from app.api.deps import CurrentOrg, Db, fast_llm
+from app.api.mocks import mock
+from app.graphs import production as production_graph
 from app.models.schemas import (
     CastMemberInput,
     ProductionAnalysis,
+    ProductionAnalyzeEvent,
     ProductionCreated,
     ProductionType,
     PublishResult,
-    RunEvent,
 )
-from app.services import pdf, productions
+from app.services import pdf, productions, slots
+from app.services.llm import ModelClient
 from app.services.scenes import ScriptFileError, script_text
 
 router = APIRouter(tags=["productions"])
@@ -66,8 +68,13 @@ def create_production(
 
 
 @router.get("/productions/{production_id}", response_model=ProductionAnalysis)
-def get_production(production_id: int) -> ProductionAnalysis:
-    return mock("production_analysis", ProductionAnalysis)
+def get_production(production_id: int, org: CurrentOrg, conn: Db) -> ProductionAnalysis:
+    """The production with its saved scenes, slots and budget recovery. Before the first
+    analysis `scenes` and `slots` are empty. 404 for another organization's production."""
+    analysis = slots.get_analysis(conn, org.id, production_id)
+    if analysis is None:
+        raise HTTPException(404, f"Unknown production: {production_id}")
+    return analysis
 
 
 @router.post("/productions/{production_id}/publish", response_model=PublishResult)
@@ -75,8 +82,23 @@ def publish_production(production_id: int) -> PublishResult:
     return mock("publish_result", PublishResult)
 
 
+def org_production(production_id: int, org: CurrentOrg, conn: Db) -> int:
+    """The production's ID once it is known to belong to the organization; 404 otherwise,
+    before a stream starts."""
+    if productions.get_production(conn, org.id, production_id) is None:
+        raise HTTPException(404, f"Unknown production: {production_id}")
+    return production_id
+
+
 @router.post("/productions/{production_id}/analyze", response_class=EventSourceResponse)
-async def analyze_production(production_id: int) -> AsyncIterator[RunEvent]:
-    """SSE: one `RunEvent` per step; the last one carries the production ID in `result_id`."""
-    async for event in mock_events("events_production_analyze", RunEvent):
+async def analyze_production(
+    org: CurrentOrg,
+    production_id: Annotated[int, Depends(org_production)],
+    llm: Annotated[ModelClient, Depends(fast_llm)],
+) -> AsyncIterator[ProductionAnalyzeEvent]:
+    """SSE: one event per step (split_scenes, detect_opportunities, price_slots, save_slots);
+    an `error` event ends the stream. The last `done` event carries the production ID in
+    `result_id` and the full analysis in `result`. 404 before the stream for an unknown or
+    another organization's production."""
+    async for event in production_graph.run_analyze(org.id, production_id, client=llm):
         yield event
