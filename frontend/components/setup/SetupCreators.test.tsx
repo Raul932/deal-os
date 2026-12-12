@@ -1,5 +1,6 @@
 import { act, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError, BackendUnreachableError } from "@/lib/api";
 import type { CreatorSummary } from "@/lib/setup";
 
 const get = vi.fn();
@@ -96,5 +97,66 @@ describe("SetupCreators", () => {
     expect(item("Elena")).toHaveTextContent("Indexing failed.");
     expect(within(item("Dan")).getByRole("button", { name: "Retry Dan" })).toBeInTheDocument();
     expect(within(item("Carla")).queryByRole("button")).toBeNull();
+  });
+});
+
+describe("SetupCreators live status", () => {
+  const ok = (data: unknown) => Promise.resolve({ data, response: new Response(null, { status: 200 }) });
+
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  async function tick(ms = 2000) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  }
+
+  it("updates the status on screen and refreshes the page once when indexing ends", async () => {
+    get
+      .mockImplementationOnce(() => ok([row(1, "indexing", { name: "Ana" })]))
+      .mockImplementationOnce(() => ok([row(1, "ready", { name: "Ana" })]));
+    render(<SetupCreators initial={[row(1, "pending", { name: "Ana" })]} entities={[]} />);
+    await tick();
+    expect(item("Ana")).toHaveTextContent("Indexing…");
+    await tick();
+    expect(item("Ana")).toHaveTextContent("Ready");
+    await tick(10_000);
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it("says it can't check after three failed polls and keeps the rows", async () => {
+    get.mockRejectedValue(new BackendUnreachableError(new TypeError("fetch failed")));
+    render(<SetupCreators initial={[row(1, "indexing", { name: "Ana" })]} entities={[]} />);
+    await tick(6000);
+    expect(screen.getByText("Can't check the indexing status. Retrying…")).toBeInTheDocument();
+    expect(item("Ana")).toHaveTextContent("Indexing…");
+  });
+
+  it("retries a failed creator once and resumes polling", async () => {
+    let answer: (v: unknown) => void = () => {};
+    post.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    get.mockImplementation(() => ok([row(4, "indexing", { name: "Dan" })]));
+    render(<SetupCreators initial={[row(4, "failed", { name: "Dan", index_error: "boom" })]} entities={[]} />);
+    const retry = within(item("Dan")).getByRole("button", { name: "Retry Dan" });
+    act(() => retry.click());
+    expect(retry).toBeDisabled();
+    act(() => retry.click());
+    expect(post).toHaveBeenCalledOnce();
+    expect(post).toHaveBeenCalledWith("/api/creators/{creator_id}/reindex", {
+      params: { path: { creator_id: 4 } },
+    });
+    await act(async () => answer({ data: row(4, "pending", { name: "Dan" }), response: new Response(null, { status: 200 }) }));
+    expect(item("Dan")).toHaveTextContent("Waiting");
+    await tick();
+    expect(item("Dan")).toHaveTextContent("Indexing…");
+  });
+
+  it("shows why a retry was refused under the row", async () => {
+    post.mockRejectedValue(new ApiError(409, { detail: "Dan is already indexing" }));
+    render(<SetupCreators initial={[row(4, "failed", { name: "Dan" })]} entities={[]} />);
+    await act(async () => within(item("Dan")).getByRole("button", { name: "Retry Dan" }).click());
+    expect(item("Dan")).toHaveTextContent("Dan is already indexing");
   });
 });

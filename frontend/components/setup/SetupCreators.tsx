@@ -1,8 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useRef, useState } from "react";
 
-import type { CreatorSummary, Entity } from "@/lib/setup";
+import { api, unwrap } from "@/lib/api";
+import { actionErrorMessage, type CreatorSummary, type Entity } from "@/lib/setup";
+import { useCreatorPolling } from "@/lib/use-creator-polling";
 import { AddCreatorForm } from "./AddCreatorForm";
 import { CreatorStatus } from "./CreatorStatus";
 import { ROW, SetupSection } from "./SetupSection";
@@ -21,6 +24,33 @@ export function SetupCreators({ initial, entities }: { initial: CreatorSummary[]
     setSeen(initial);
     setRows(initial);
   }
+  const router = useRouter();
+  const { unreachable } = useCreatorPolling(rows, setRows, { onSettled: () => router.refresh() });
+  const [retrying, setRetrying] = useState<number | null>(null);
+  const [retryErrors, setRetryErrors] = useState<Record<number, string>>({});
+  const inFlight = useRef(false);
+
+  async function retry(id: number) {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setRetrying(id);
+    setRetryErrors((current) => {
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+    try {
+      const next = await unwrap(
+        api.POST("/api/creators/{creator_id}/reindex", { params: { path: { creator_id: id } } }),
+      );
+      setRows((current) => current.map((r) => (r.id === id ? next : r)));
+    } catch (err) {
+      setRetryErrors((current) => ({ ...current, [id]: actionErrorMessage(err) }));
+    } finally {
+      inFlight.current = false;
+      setRetrying(null);
+    }
+  }
 
   return (
     <SetupSection
@@ -28,10 +58,17 @@ export function SetupCreators({ initial, entities }: { initial: CreatorSummary[]
       count={rows.length}
       empty="No creators yet. Add one above or import a CSV."
       before={
-        <AddCreatorForm
-          entities={entities}
-          onAdded={(c) => setRows((current) => [...current.filter((r) => r.id !== c.id), c])}
-        />
+        <>
+          <AddCreatorForm
+            entities={entities}
+            onAdded={(c) => setRows((current) => [...current.filter((r) => r.id !== c.id), c])}
+          />
+          {unreachable ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              Can&apos;t check the indexing status. Retrying…
+            </p>
+          ) : null}
+        </>
       }
     >
       {rows.map((c) => {
@@ -52,8 +89,13 @@ export function SetupCreators({ initial, entities }: { initial: CreatorSummary[]
               {c.index_status === "failed" ? (
                 <p className="text-sm text-destructive">{c.index_error || "Indexing failed."}</p>
               ) : null}
+              {retryErrors[c.id] ? (
+                <p role="alert" className="text-sm text-destructive">
+                  {retryErrors[c.id]}
+                </p>
+              ) : null}
             </div>
-            <CreatorStatus creator={c} onRetry={() => {}} retrying={false} />
+            <CreatorStatus creator={c} onRetry={() => void retry(c.id)} retrying={retrying === c.id} />
           </li>
         );
       })}
