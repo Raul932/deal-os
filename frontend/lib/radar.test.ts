@@ -3,6 +3,9 @@ import rawCampaigns from "../../contracts/mocks/campaigns.json";
 import rawOpportunities from "../../contracts/mocks/opportunities.json";
 import {
   BUDGET_TIER_LABEL,
+  BUILD_LABEL,
+  CONTACT_STATUS_LABEL,
+  OPPORTUNITY_KIND_LABEL,
   formatDateRange,
   formatScore,
   groupOpportunities,
@@ -17,17 +20,24 @@ const campaigns = rawCampaigns as Campaign[];
 const opportunities = rawOpportunities as Opportunity[];
 
 describe("groupOpportunities", () => {
-  it("nests each campaign's opportunities under it, best score first", () => {
+  it("nests each campaign's opportunities under it, the brand itself first, then competitors by score", () => {
     const { groups, orphans } = groupOpportunities(campaigns, opportunities);
     expect(groups.map((g) => g.campaign.brand)).toEqual(["Wolt", "Vodafone"]);
-    expect(groups[0]!.opportunities.map((o) => o.brand)).toEqual(["Glovo", "Bolt Food"]);
-    expect(groups[1]!.opportunities.map((o) => o.brand)).toEqual(["Orange", "Digi"]);
+    expect(groups[0]!.opportunities.map((o) => o.brand)).toEqual(["Wolt", "Glovo", "Bolt Food"]);
+    expect(groups[1]!.opportunities.map((o) => o.brand)).toEqual(["lidlromania", "Orange", "Digi"]);
     expect(orphans).toEqual([]);
   });
 
   it("sorts by score whatever order the backend sends", () => {
     const { groups } = groupOpportunities(campaigns, [...opportunities].reverse());
-    expect(groups[0]!.opportunities.map((o) => o.brand)).toEqual(["Glovo", "Bolt Food"]);
+    expect(groups[0]!.opportunities.map((o) => o.brand)).toEqual(["Wolt", "Glovo", "Bolt Food"]);
+  });
+
+  it("groupOpportunities puts same_brand first", () => {
+    const low = { ...opportunities[0]!, id: 60, brand: "Low", kind: "same_brand" as const, score: 0.01 };
+    const high = { ...opportunities[1]!, id: 61, brand: "High", kind: "competitor" as const, score: 0.99 };
+    const { groups } = groupOpportunities(campaigns, [high, low]);
+    expect(groups[0]!.opportunities.map((o) => o.brand)).toEqual(["Low", "High"]);
   });
 
   it("keeps an opportunity whose campaign is not in the list", () => {
@@ -85,5 +95,18 @@ describe("SPEND_FORMULA", () => {
   it("does not claim a CPM-only formula", () => {
     expect(SPEND_FORMULA).toContain("base fee");
     expect(SPEND_FORMULA).not.toContain("median views of their last 10 posts");
+  });
+});
+
+describe("labels", () => {
+  it("names the opportunity kind, its Build button and the contact status", () => {
+    expect(OPPORTUNITY_KIND_LABEL).toEqual({ same_brand: "This brand", competitor: "Competitor" });
+    expect(BUILD_LABEL).toEqual({ same_brand: "Build pitch", competitor: "Build counter-campaign" });
+    expect(CONTACT_STATUS_LABEL).toEqual({
+      unverified: "Unverified",
+      verified: "Verified",
+      bounced: "Bounced",
+      opted_out: "Opted out",
+    });
   });
 });

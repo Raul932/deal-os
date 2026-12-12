@@ -2,16 +2,21 @@ import type { components } from "./types";
 
 export type Campaign = components["schemas"]["Campaign"];
 export type Opportunity = components["schemas"]["Opportunity"];
+export type BrandContact = components["schemas"]["BrandContact"];
+export type ContactStatus = BrandContact["status"];
 
 export interface CampaignGroup {
   campaign: Campaign;
   opportunities: Opportunity[];
 }
 
-const byScore = (a: Opportunity, b: Opportunity) => b.score - a.score;
+/** The campaign brand itself (`same_brand`) first, then the rest by best score. */
+const byScore = (a: Opportunity, b: Opportunity) =>
+  Number(b.kind === "same_brand") - Number(a.kind === "same_brand") || b.score - a.score;
 
 /**
- * Each campaign with the competitors to pitch against it, best score first. Opportunities
+ * Each campaign with its opportunities: the campaign brand itself first, then the
+ * competitors to pitch against it, best score first. Opportunities
  * whose campaign is not in the list are returned as `orphans`, so none is hidden.
  */
 export function groupOpportunities(
@@ -57,6 +62,34 @@ export const BUDGET_TIER_LABEL: Record<Opportunity["budget_tier"], string> = {
   mid: "Mid budget",
   high: "High budget",
 };
+
+export const OPPORTUNITY_KIND_LABEL: Record<Opportunity["kind"], string> = {
+  same_brand: "This brand",
+  competitor: "Competitor",
+};
+
+export const BUILD_LABEL: Record<Opportunity["kind"], string> = {
+  same_brand: "Build pitch",
+  competitor: "Build counter-campaign",
+};
+
+export const CONTACT_STATUS_LABEL: Record<ContactStatus, string> = {
+  unverified: "Unverified",
+  verified: "Verified",
+  bounced: "Bounced",
+  opted_out: "Opted out",
+};
+
+export const CONTACT_KIND_LABEL: Record<BrandContact["kind"], string> = {
+  generic: "Generic",
+  person: "Person",
+  agency: "Agency",
+};
+
+/** A bounced or opted-out contact is never shown or written to again. */
+export function isContactUsable(c: BrandContact | null | undefined): c is BrandContact {
+  return !!c && c.status !== "bounced" && c.status !== "opted_out";
+}
 
 export type ScanCounts = components["schemas"]["ScanCounts"];
 

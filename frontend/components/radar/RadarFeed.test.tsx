@@ -49,11 +49,11 @@ describe("RadarFeed", () => {
     expect(order.slice(1).sort()).toEqual(["/api/radar/campaigns", "/api/radar/opportunities"]);
   });
 
-  it("nests each campaign's opportunities under it, best score first", async () => {
+  it("nests each campaign's opportunities under it, the brand itself first, then competitors by score", async () => {
     await renderFeed();
     const wolt = within(card("Wolt"));
     const names = wolt.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
-    expect(names).toEqual(["Glovo", "Bolt Food"]);
+    expect(names).toEqual(["Wolt", "Glovo", "Bolt Food"]);
     const vodafone = within(card("Vodafone"));
     expect(vodafone.getByRole("heading", { level: 3, name: "Orange" })).toBeInTheDocument();
     expect(vodafone.getByRole("heading", { level: 3, name: "Digi" })).toBeInTheDocument();
@@ -132,10 +132,32 @@ describe("RadarFeed", () => {
     expect(screen.queryByText(/ecosystem partner/)).toBeNull();
   });
 
-  it("every opportunity has Build counter-campaign", async () => {
+  it("every opportunity has the Build button for its kind", async () => {
     await renderFeed();
     for (const o of opportunities) {
-      expect(screen.getByRole("button", { name: `Build counter-campaign for ${o.brand}` })).toBeInTheDocument();
+      const label = o.kind === "same_brand" ? "Build pitch" : "Build counter-campaign";
+      expect(screen.getByRole("button", { name: `${label} for ${o.brand}` })).toBeInTheDocument();
     }
+  });
+
+  it("a same_brand card says This brand, offers Build pitch and shows its contact", async () => {
+    await renderFeed();
+    const wolt = within(within(card("Wolt")).getByRole("heading", { level: 3, name: "Wolt" }).closest("li")!);
+    expect(wolt.getByText("This brand")).toBeInTheDocument();
+    expect(wolt.getByRole("button", { name: "Build pitch for Wolt" })).toBeInTheDocument();
+    expect(wolt.getByText("press.ro@wolt.com")).toBeInTheDocument();
+    const glovo = within(screen.getByRole("heading", { level: 3, name: "Glovo" }).closest("li")!);
+    expect(glovo.getByText("Competitor")).toBeInTheDocument();
+    expect(glovo.getByText("No contact found yet")).toBeInTheDocument();
+  });
+
+  it("a story evidence item shows a Story badge and its platform", async () => {
+    const [wolt, ...rest] = campaigns;
+    const [first, ...others] = wolt!.evidence;
+    const story = { ...first!, platform: "instagram", is_story: true };
+    await renderFeed([{ ...wolt!, evidence: [story, ...others] }, ...rest], opportunities);
+    const evidence = within(within(card("Wolt")).getByRole("region", { name: "Evidence" }));
+    expect(evidence.getAllByText("Story")).toHaveLength(1);
+    expect(evidence.getByText(/Instagram/)).toBeInTheDocument();
   });
 });
