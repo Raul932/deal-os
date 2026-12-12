@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from app.config import load_pricing
 from app.models.db import create_tables
 from app.models.schemas import (
     CreatorEdit,
@@ -829,10 +830,28 @@ def test_default_package_is_not_saved_as_an_edit() -> None:
     }
 
 
-def test_a_patch_rejects_a_quantity_over_ten(
+def test_a_patch_rejects_a_quantity_over_the_configured_maximum(
     client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
 ) -> None:
     saved = save_offer(conn, org.id, packaged_offer())
     body = {"edits": {"1": {"included": True, "deliverables": {"youtube_short": 11}}}}
     r = client.patch(f"/api/offers/{saved.id}", headers=org_headers, json=body)
     assert r.status_code == 422, r.text
+
+
+def test_max_quantity_comes_from_the_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    cfg = load_pricing()
+    cfg.deliverables.max_quantity = 3
+    monkeypatch.setattr("app.services.offers.load_pricing", lambda: cfg)
+    offer = packaged_offer()
+    ok: dict[DeliverableFormat, int] = {"youtube_integration": 1, "youtube_short": 3}
+    assert normalize_edits(offer, {1: CreatorEdit(included=True, deliverables=ok)}) != {}
+    with pytest.raises(EditError, match="^Alpha: at most 3 of youtube_short$"):
+        normalize_edits(
+            offer,
+            {1: CreatorEdit(included=True, deliverables={"youtube_short": 4})},
+        )
+
+
+def test_a_format_option_carries_the_configured_maximum() -> None:
+    assert FormatOption(format="youtube_short", share=0.25).max_quantity == 10

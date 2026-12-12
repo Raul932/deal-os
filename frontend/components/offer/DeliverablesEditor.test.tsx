@@ -8,9 +8,9 @@ import { DeliverablesEditor } from "./DeliverablesEditor";
 const CREATOR: PackageCreator & { name: string } = {
   name: "Tudor",
   formats: [
-    { format: "youtube_integration", share: 1 },
-    { format: "youtube_dedicated", share: 2 },
-    { format: "youtube_short", share: 0.25 },
+    { format: "youtube_integration", share: 1, max_quantity: 10 },
+    { format: "youtube_dedicated", share: 2, max_quantity: 10 },
+    { format: "youtube_short", share: 0.25, max_quantity: 10 },
   ],
   deliverables: [{ format: "youtube_integration", quantity: 1 }],
 };
@@ -54,6 +54,16 @@ describe("DeliverablesEditor", () => {
   it("stops + at ten", () => {
     editor({ youtube_integration: 1, youtube_short: 10 });
     expect(screen.getByRole("button", { name: "One more YouTube Short" })).toBeDisabled();
+  });
+
+  it("stops + at the format's max_quantity from the config", () => {
+    const capped = {
+      ...CREATOR,
+      formats: CREATOR.formats?.map((f) => ({ ...f, max_quantity: 3 })),
+    };
+    editor({ youtube_integration: 1, youtube_short: 3 }, capped);
+    expect(screen.getByRole("button", { name: "One more YouTube Short" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "One more YouTube integration" })).toBeEnabled();
   });
 
   it("adds a format from the select", async () => {

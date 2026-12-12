@@ -15,6 +15,7 @@ from datetime import datetime
 
 from pydantic import TypeAdapter
 
+from app.config import load_pricing
 from app.models.schemas import (
     Audience,
     CreatorEdit,
@@ -308,6 +309,10 @@ def _normal_package(
     for fmt in quantities:
         if fmt not in offered:
             raise EditError(f"{creator.name} cannot deliver {fmt}")
+    limit = load_pricing().deliverables.max_quantity
+    for fmt, quantity in quantities.items():
+        if quantity > limit:
+            raise EditError(f"{creator.name}: at most {limit} of {fmt}")
     package: dict[DeliverableFormat, int] = {
         f.format: quantities[f.format] for f in creator.formats if quantities.get(f.format, 0) > 0
     }

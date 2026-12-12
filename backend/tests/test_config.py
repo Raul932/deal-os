@@ -33,6 +33,7 @@ def test_pricing_yaml_has_the_twenty_one_keys() -> None:
         "instagram_reach_rate",
         "future_stars",
         "selection",
+        "deliverables",
     }
 
 
@@ -129,3 +130,13 @@ def test_future_stars_discovery_config() -> None:
     assert fs.discovery.youtube_max_searches * 100 <= 1000  # at most a tenth of the daily quota
     assert fs.seeds.tiktok_hashtags and fs.seeds.tiktok_queries and fs.seeds.youtube_queries
     assert not any(tag.startswith("#") for tag in fs.seeds.tiktok_hashtags)
+
+
+def test_deliverable_format_keys_must_be_known_formats(tmp_path: Path) -> None:
+    raw = cast(dict[str, Any], yaml.safe_load(PRICING_PATH.read_text(encoding="utf-8")))
+    load_pricing()  # the shipped config passes
+    raw["deliverables"]["formats"]["instagram_live"] = {"platform": "instagram", "share": 0.75}
+    path = tmp_path / "pricing.yaml"
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    with pytest.raises(ValueError, match="instagram_live"):
+        load_pricing(path)

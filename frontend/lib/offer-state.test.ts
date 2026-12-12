@@ -345,7 +345,7 @@ describe("deliverables (#131)", () => {
     const state = initialState(at3500);
     const reduce = offerReducer(at3500);
     expect(reduce(state, { type: "setQuantity", id: TUDOR, format: "youtube_integration", quantity: 0 })).toBe(state);
-    expect(reduce(state, { type: "setQuantity", id: TUDOR, format: "tiktok_video", quantity: 1 })).toBe(state);
+    expect(reduce(state, { type: "setQuantity", id: TUDOR, format: "instagram_reel", quantity: 1 })).toBe(state);
     const swapped = run(
       at3500,
       { type: "setQuantity", id: TUDOR, format: "youtube_dedicated", quantity: 1 },
