@@ -206,12 +206,18 @@ def list_campaigns(conn: sqlite3.Connection, org_id: int, media_base: str) -> li
 
 
 def get_campaign(
-    conn: sqlite3.Connection, org_id: int, campaign_id: int, media_base: str
+    conn: sqlite3.Connection,
+    org_id: int,
+    campaign_id: int,
+    media_base: str,
+    *,
+    include_past: bool = False,
 ) -> Campaign | None:
-    """One current campaign of the org, with its ledger rows; None if it is not the org's."""
+    """One current campaign of the org, with its ledger rows; None if it is not the org's.
+    `include_past` also finds a campaign a re-scan replaced but an offer still points to."""
+    current = "" if include_past else " AND is_current = 1"
     row = conn.execute(
-        "SELECT * FROM campaigns WHERE id = ? AND org_id = ? AND is_current = 1",
-        (campaign_id, org_id),
+        "SELECT * FROM campaigns WHERE id = ? AND org_id = ?" + current, (campaign_id, org_id)
     ).fetchone()
     return _campaign_from_row(conn, org_id, row, media_base) if row else None
 

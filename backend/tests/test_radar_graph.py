@@ -115,3 +115,14 @@ def test_campaign_opportunity_picks_best_or_named(
     assert campaign_opportunity(conn, org.id, campaign.id, "Pepsi") is None
     other = create_org(conn, "Other Org")
     assert campaign_opportunity(conn, other.id, campaign.id, None) is None
+
+
+def test_get_campaign_include_past(conn: sqlite3.Connection, org: Organization) -> None:
+    seed_wolt_campaign(conn, org)
+    run_scan(org.id, TODAY, FakeClient([ANSWER]))
+    [listed] = list_campaigns(conn, org.id, "/")
+    conn.execute("UPDATE campaigns SET is_current = 0 WHERE id = ?", (listed.id,))
+    conn.commit()
+    assert get_campaign(conn, org.id, listed.id, "/") is None
+    past = get_campaign(conn, org.id, listed.id, "/", include_past=True)
+    assert past is not None and past.brand == "Wolt"
