@@ -396,19 +396,19 @@ Run this once #40 has merged the real `POST /api/analyze-url`. Branch from fresh
 - Modify: `frontend/components/UrlAnalyzerDrawer.tsx` (delete the `<MockDataBanner />` line).
 - Modify: `frontend/components/UrlAnalyzerDrawer.test.tsx` (drop the "Mock data" assertion).
 
-- [ ] **Step 1: Remove the mock note.** Delete the banner line and its test assertion.
+- [x] **Step 1: Remove the mock note.** Delete the banner line and its test assertion.
   Run `pnpm vitest run components/UrlAnalyzerDrawer.test.tsx`. Expected: pass.
-- [ ] **Step 2: Test with a real YouTube link** (issue AC 2). In `pnpm dev`, paste the demo
+- [x] **Step 2: Test with a real YouTube link** (issue AC 2). In `pnpm dev`, paste the demo
   YouTube link (implementation-plan "Live URL").
   - Progress shows, then the transcript excerpt and the brands, within 10 s by the
     "Analyzed in N s" line.
   - Each brand's Evidence opens the video at the mention's second.
-- [ ] **Step 3: Test with a real TikTok link** (issue AC 3). Progress shows, then the
+- [x] **Step 3: Test with a real TikTok link** (issue AC 3). Progress shows, then the
   contact sheet with marked tiles and its detections.
-- [ ] **Step 4: Test a bad link** (issue AC 4).
+- [x] **Step 4: Test a bad link** (issue AC 4).
   - `https://example.com/x` shows the backend's 4xx message;
   - then a valid link works without a reload.
-- [ ] **Step 5: Run the gate and open the PR.** Run `pnpm check:fe`. Commit by path,
+- [x] **Step 5: Run the gate and open the PR.** Run `pnpm check:fe`. Commit by path,
   `git fetch`, push, and open the PR with "Closes #43" and all ACs ticked. Watch the checks,
   and don't merge.
 
@@ -444,3 +444,23 @@ Tasks 1–6 done; Task 7 waits on #40. Deviations from the steps above:
 - Deferred: "Analyzed in 0 s" on sub-second runs; the contact sheet `<img>` has no
   intrinsic size; Escape does not close `EvidenceViewer` while focus is in the YouTube
   iframe (pre-existing); 375 px was not rendered (the browser window would not resize).
+
+Task 7 (after #40 merged), on `fe/43-url-analyzer-real`:
+
+- The mock-data note is gone (test first).
+- The two tests that counted the fixture's events and named its last step now read both
+  from the fixture. They pass on the old fixture and on `main`'s (14 events, last step
+  `save_analysis`).
+- Real-data checks: drawer on port 3000, `main`'s backend on port 8001
+  (`NEXT_PUBLIC_API_URL`):
+  - YouTube `UwawnVWmh7I`: "Analyzed in 7 s", transcript excerpt, Dacia heard at 2:46, and
+    Evidence opens the video at `start=166`. The first attempt hit the 30 s limit, because
+    "Save analysis" was downloading ChromaDB's 79 MB embedding model for the first time.
+  - TikTok `@selly/video/7718320080647441686`: "Analyzed in 12 s", the contact sheet with
+    tiles 4 and 9 marked, and Gemini, Halo and Adidas listed.
+  - Bad link (an Instagram post): the backend's 422 message "Paste a YouTube or TikTok
+    video link" shows, and the next run works with no reload.
+- Step 5 ran the targeted tests, eslint and the typecheck, not `pnpm check:fe`. The rules
+  from #104 forbid full local runs.
+- Not done: the result does not show `text_detections` yet (added to `UrlAnalysis` by #40).
+  After a failed run, a step that never finished keeps its spinner.

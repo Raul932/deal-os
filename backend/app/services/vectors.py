@@ -34,6 +34,14 @@ def _collection(
     )
 
 
+def warm_embedding_model() -> None:
+    """Downloads and loads Chroma's default local model (79 MB the first time), so no run pays
+    for it inside its time limit."""
+    from chromadb.utils.embedding_functions import DefaultEmbeddingFunction
+
+    DefaultEmbeddingFunction()(["warm up"])
+
+
 def comments_collection(
     path: Path | None = None, embedding_function: EmbeddingFunction[Documents] | None = None
 ) -> Collection:
