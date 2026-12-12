@@ -212,6 +212,27 @@ REAL_CASES: list[Case] = [
     # has no outside creators, so the run makes no LLM call and both answer empty lists.
     Case("GET", "/api/radar/future-stars", "/api/radar/future-stars", 200, None),
     Case("POST", "/api/radar/future-stars/run", "/api/radar/future-stars/run", 200, None),
+    # Future Stars discovery: tested in test_prospects.py and test_radar_api.py. Without keys
+    # the run only adds notes; prospect 999 is not in the empty test database → 404.
+    Case("POST", "/api/radar/future-stars/discover", "/api/radar/future-stars/discover", 200, None),
+    Case(
+        "GET", "/api/radar/future-stars/prospects", "/api/radar/future-stars/prospects", 200, None
+    ),
+    Case(
+        "POST",
+        "/api/radar/future-stars/prospects/999/shortlist",
+        "/api/radar/future-stars/prospects/{prospect_id}/shortlist",
+        404,
+        None,
+        json={},
+    ),
+    Case(
+        "POST",
+        "/api/radar/future-stars/prospects/999/dismiss",
+        "/api/radar/future-stars/prospects/{prospect_id}/dismiss",
+        404,
+        None,
+    ),
     # Pitches: tested in test_pitches_api.py. Offer 1 is not in the empty test database → 404.
     Case("POST", "/api/pitches", "/api/pitches", 404, None, json={"offer_id": 1}),
     # SSE: the Live URL Analyzer's run is tested in test_analyze_url_api.py.
@@ -285,9 +306,9 @@ def declared_operations() -> set[tuple[str, str]]:
     }
 
 
-def test_the_contract_has_47_operations_and_each_one_has_a_test() -> None:  # AC 1
+def test_the_contract_has_51_operations_and_each_one_has_a_test() -> None:  # AC 1
     covered = {(c.method, c.template) for c in JSON_CASES + REAL_CASES} | UNSCOPED
-    assert declared_operations() == covered and len(covered) == 47
+    assert declared_operations() == covered and len(covered) == 51
 
 
 def test_operation_ids_are_unique_function_names() -> None:  # Decision 9
