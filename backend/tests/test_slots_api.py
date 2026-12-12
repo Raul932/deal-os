@@ -83,7 +83,13 @@ def test_patch_approve_and_reprice_together(
 
 @pytest.mark.parametrize(
     "body",
-    [{}, {"status": None, "value_eur": None}, {"value_eur": 0}, {"value_eur": -5}],
+    [
+        {},
+        {"status": None, "value_eur": None},
+        {"value_eur": 0},
+        {"value_eur": -5},
+        {"value_eur": 0.004},
+    ],
 )
 def test_patch_invalid_body_422(
     client: TestClient, org_headers: dict[str, str], slots: list[int], body: object

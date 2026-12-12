@@ -5,6 +5,7 @@ publishing the approved ones to the Vault. Slots have no `org_id`: every org che
 import json
 import math
 import sqlite3
+from collections.abc import Collection
 from typing import TYPE_CHECKING
 
 from pydantic import TypeAdapter
@@ -16,8 +17,9 @@ from app.models.schemas import (
     Slot,
     SlotUpdate,
 )
+from app.services.pricing import budget_recovery_totals
 from app.services.productions import get_production
-from app.services.vault import SLOT_SELECT, slot_from_row
+from app.services.vault import SLOT_SELECT, slot_from_row, slots_from_rows
 
 if TYPE_CHECKING:
     from app.graphs.production import PricedOpportunity
@@ -37,52 +39,101 @@ def save_analysis(
     production_id: int,
     scenes: list[SceneAnalysis],
     priced: "list[PricedOpportunity]",
+    failed_scenes: Collection[int] = (),
 ) -> None:
-    """Saves the scenes and the priced spots as `draft` slots, in one transaction. Draft and
-    rejected slots of the production are replaced; reviewed slots are kept, and a spot in the
-    same scene and category as a kept slot is skipped."""
+    """Saves the scenes and the priced spots as slots, in one transaction.
+
+    A draft or rejected slot whose spot (scene and category) comes back is updated in place:
+    it keeps its ID and status, and a rejection and a price set by hand survive. A draft or
+    rejected slot whose spot is gone is deleted. A reviewed slot is kept, and a new spot in
+    the same scene and category is skipped; if its scene is now unsafe, the slot is flagged
+    and an approved one goes back to draft, so it can't be published. The scenes in
+    `failed_scenes` (their batch failed) keep their earlier verdict and slots. New slots get
+    IDs above every ID handed out before."""
+    failed = set(failed_scenes)
     headings = {s.scene_number: s.heading for s in scenes}
     with conn:
+        if not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")  # one analysis at a time, as publish does
+        previous = {s.scene_number: s for s in load_scenes(conn, production_id)}
+        saved = [previous.get(s.scene_number, s) if s.scene_number in failed else s for s in scenes]
         conn.execute(
             "UPDATE productions SET scenes_json = ? WHERE id = ?",
-            (_SCENES.dump_json(scenes).decode("utf-8"), production_id),
+            (_SCENES.dump_json(saved).decode("utf-8"), production_id),
         )
-        conn.execute(
-            "DELETE FROM placement_slots WHERE production_id = ?"
-            " AND status IN ('draft', 'rejected')",
+        unsafe = {s.scene_number: s for s in saved if s.safety_flag}
+        floor = conn.execute("SELECT last_id FROM slot_id_floor WHERE id = 1").fetchone()
+        top = max(
+            floor["last_id"] if floor else 0,
+            conn.execute("SELECT COALESCE(MAX(id), 0) FROM placement_slots").fetchone()[0],
+        )
+        reviewed: set[tuple[int, str]] = set()
+        open_rows: dict[tuple[int, str], sqlite3.Row] = {}
+        candidates: set[int] = set()  # draft and rejected slots outside the failed scenes
+        for row in conn.execute(
+            "SELECT id, scene_number, category, status, price_edited FROM placement_slots"
+            " WHERE production_id = ? ORDER BY id",
             (production_id,),
-        )
-        kept = {
-            (row["scene_number"], row["category"])
-            for row in conn.execute(
-                "SELECT scene_number, category FROM placement_slots WHERE production_id = ?",
-                (production_id,),
-            )
-        }
+        ):
+            key = (row["scene_number"], row["category"])
+            if row["status"] in REVIEWED:
+                reviewed.add(key)
+                scene = unsafe.get(row["scene_number"])
+                if scene is not None and row["scene_number"] not in failed:
+                    conn.execute(
+                        "UPDATE placement_slots SET safety_flag = 1, safety_reason = ?,"
+                        " status = CASE WHEN status = 'approved' THEN 'draft' ELSE status END"
+                        " WHERE id = ?",
+                        (scene.safety_reason, row["id"]),
+                    )
+            elif row["scene_number"] not in failed:
+                open_rows.setdefault(key, row)
+                candidates.add(row["id"])
+        used: set[int] = set()
         for item in priced:
             spot = item.opportunity
-            if (spot.scene_number, spot.category) in kept:
+            key = (spot.scene_number, spot.category)
+            if key in reviewed or spot.scene_number in failed:
                 continue
-            conn.execute(
-                "INSERT INTO placement_slots (production_id, scene_number, scene_heading,"
-                " category, integration_level, character, fit_score, fit_reason, safety_flag,"
-                " safety_reason, value_eur, source_lines_json, status)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft')",
-                (
-                    production_id,
-                    spot.scene_number,
-                    headings.get(spot.scene_number, ""),
-                    spot.category,
-                    spot.integration_level,
-                    spot.character,
-                    spot.fit_score,
-                    spot.fit_reason,
-                    int(spot.safety_flag),
-                    spot.safety_reason,
-                    item.value_eur,
-                    json.dumps(spot.source_lines, ensure_ascii=False),
-                ),
+            fields = (
+                headings.get(spot.scene_number, ""),
+                spot.integration_level,
+                spot.character,
+                spot.fit_score,
+                spot.fit_reason,
+                int(spot.safety_flag),
+                spot.safety_reason,
+                json.dumps(spot.source_lines, ensure_ascii=False),
             )
+            row = open_rows.pop(key, None)
+            if row is not None:
+                used.add(row["id"])
+                conn.execute(
+                    "UPDATE placement_slots SET scene_heading = ?, integration_level = ?,"
+                    " character = ?, fit_score = ?, fit_reason = ?, safety_flag = ?,"
+                    " safety_reason = ?, source_lines_json = ?,"
+                    " value_eur = CASE WHEN price_edited = 1 THEN value_eur ELSE ? END"
+                    " WHERE id = ?",
+                    (*fields, item.value_eur, row["id"]),
+                )
+                continue
+            top += 1
+            conn.execute(
+                "INSERT INTO placement_slots (id, production_id, scene_number, scene_heading,"
+                " integration_level, character, fit_score, fit_reason, safety_flag,"
+                " safety_reason, source_lines_json, category, value_eur, status)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft')",
+                (top, production_id, spot.scene_number, *fields, spot.category, item.value_eur),
+            )
+        conn.executemany(
+            "DELETE FROM placement_slots WHERE id = ?",
+            [(i,) for i in sorted(candidates - used)],
+        )
+        conn.execute(
+            "INSERT INTO slot_id_floor (id, last_id) VALUES (1, ?)"
+            " ON CONFLICT (id) DO UPDATE SET last_id = excluded.last_id",
+            (top,),
+        )
 
 
 def load_scenes(conn: sqlite3.Connection, production_id: int) -> list[SceneAnalysis]:
@@ -101,14 +152,13 @@ def production_slots(conn: sqlite3.Connection, production_id: int) -> list[Slot]
         f"{SLOT_SELECT} WHERE s.production_id = ? ORDER BY s.scene_number, s.id",
         (production_id,),
     ).fetchall()
-    return [slot_from_row(row) for row in rows]
+    return slots_from_rows(rows, "production_slots")
 
 
 def budget_recovery(budget_eur: float, slots: list[Slot]) -> BudgetRecovery:
     """What the approved and sold non-internal slots cover of the budget."""
     covered = [s for s in slots if not s.is_internal and s.status in COVERED]
-    total = round(sum(s.value_eur for s in covered), 2)
-    percent = round(total / budget_eur * 100, 1) if budget_eur > 0 else 0.0
+    total, percent = budget_recovery_totals(budget_eur, (s.value_eur for s in covered))
     return BudgetRecovery(
         budget_eur=budget_eur, covered_eur=total, approved_slots=len(covered), percent=percent
     )
@@ -164,8 +214,8 @@ def update_slot(
         raise SlotInvalid("Send a status, a value_eur or both")
     value = update.value_eur
     if value is not None:
-        if not math.isfinite(value) or value <= 0:
-            raise SlotInvalid("value_eur must be a positive number")
+        if not math.isfinite(value) or round(value, 2) <= 0:
+            raise SlotInvalid("value_eur must be at least 0.01")
         value = round(value, 2)
     slot = get_slot(conn, org_id, slot_id)
     if slot is None:
@@ -175,11 +225,16 @@ def update_slot(
     if update.status == "approved" and slot.safety_flag:
         raise SlotConflict("Unsafe slots can't be approved")
     with conn:
-        conn.execute(
+        changed = conn.execute(
             "UPDATE placement_slots SET status = COALESCE(?, status),"
-            " value_eur = COALESCE(?, value_eur) WHERE id = ? AND status IN (?, ?, ?)",
-            (update.status, value, slot_id, *REVIEWABLE),
-        )
+            " value_eur = COALESCE(?, value_eur),"
+            " price_edited = CASE WHEN ? IS NULL THEN price_edited ELSE 1 END"
+            " WHERE id = ? AND status IN (?, ?, ?)"
+            " AND NOT (COALESCE(?, '') = 'approved' AND safety_flag = 1)",
+            (update.status, value, value, slot_id, *REVIEWABLE, update.status),
+        ).rowcount
+    if changed == 0:
+        raise SlotConflict("The slot changed while it was being reviewed: reload it")
     return get_slot(conn, org_id, slot_id)
 
 
@@ -193,6 +248,10 @@ def publish_production(
     ).fetchone():
         return None
     with conn:
+        if not conn.in_transaction:
+            # Take the write lock before reading: two publishes run one after the other, and
+            # the second finds nothing left to publish.
+            conn.execute("BEGIN IMMEDIATE")
         ids = [
             row["id"]
             for row in conn.execute(

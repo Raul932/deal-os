@@ -351,6 +351,9 @@ def price_opportunities(
 
 # --- The analyze graph (#25) -------------------------------------------------------------
 
+# A full-length script is ~25 detection batches: far more than the 60 s a brief run gets.
+ANALYZE_TIMEOUT_S: float = 300
+
 STEPS = ("split_scenes", "detect_opportunities", "price_slots", "save_slots")
 
 
@@ -393,11 +396,13 @@ def _detect_node(state: ProductionState) -> Update:
 
 def _detect_detail(state: ProductionState, update: Update) -> str:
     found: Detection = update["detection"]
-    unsafe = sum(1 for s in found.scenes if s.safety_flag)
-    return (
+    failed = set(found.failed_scenes)
+    unsafe = sum(1 for s in found.scenes if s.safety_flag and s.scene_number not in failed)
+    detail = (
         f"{len(found.opportunities)} opportunities · {unsafe} unsafe scenes"
         f" · {found.dropped} dropped"
     )
+    return f"{detail} · {len(failed)} scenes not checked" if failed else detail
 
 
 def _price_node(state: ProductionState) -> Update:
@@ -411,11 +416,24 @@ def _price_detail(state: ProductionState, update: Update) -> str:
     return f"{len(update['priced'])} slots priced"
 
 
+class PartialAnalysis(Exception):
+    """Some batches of the detection failed: what could be saved was saved."""
+
+
 def _save_node(state: ProductionState) -> Update:
     if state["cancelled"].is_set():
         raise RuntimeError("The run ended before the slots were saved")
     with closing(connect()) as conn:
-        save_analysis(conn, state["production_id"], state["detection"].scenes, state["priced"])
+        detection = state["detection"]
+        save_analysis(
+            conn, state["production_id"], detection.scenes, state["priced"], detection.failed_scenes
+        )
+    if detection.failed_scenes:  # saved, but not complete: the run does not end as `done`
+        numbers = ", ".join(str(n) for n in detection.failed_scenes)
+        raise PartialAnalysis(
+            f"Saved, but the safety check failed for scenes {numbers}. Their earlier slots were"
+            " kept and none were added: run the analysis again"
+        )
     return {"saved": len(state["priced"])}
 
 
@@ -457,7 +475,9 @@ async def run_analyze(
         "client": client,
         "cancelled": stop,
     }
-    async for event in stream_events(build_production_graph(), state, stop):
+    async for event in stream_events(
+        build_production_graph(), state, stop, timeout_s=ANALYZE_TIMEOUT_S
+    ):
         out = ProductionAnalyzeEvent.model_validate(event.model_dump())
         if event.step == STEPS[-1] and event.status == "done":
             try:
