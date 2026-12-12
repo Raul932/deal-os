@@ -7,7 +7,7 @@ import yaml
 from app.config import PRICING_PATH, data_dir, db_path, load_pricing
 
 
-def test_pricing_yaml_has_the_thirteen_keys() -> None:
+def test_pricing_yaml_has_the_fourteen_keys() -> None:
     raw = cast(dict[str, Any], yaml.safe_load(PRICING_PATH.read_text(encoding="utf-8")))
     assert set(raw) == {
         "creator_cpm_eur",
@@ -23,6 +23,7 @@ def test_pricing_yaml_has_the_thirteen_keys() -> None:
         "opportunity_decay_days",
         "budget_tier_weight",
         "counter_budget_steps",
+        "brand_factor",
     }
 
 

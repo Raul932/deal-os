@@ -69,6 +69,17 @@ class CastReachConfig(BaseModel):
     max: float
 
 
+class BrandFactorConfig(BaseModel):
+    """A premium creator's price factors: by the brand's category (else `default`), and
+    `ecosystem_partner` for a brand that is one of the organization's ecosystem partners."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    default: float
+    ecosystem_partner: float
+    by_category: dict[str, float]
+
+
 class PricingConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -85,6 +96,7 @@ class PricingConfig(BaseModel):
     opportunity_decay_days: int
     budget_tier_weight: dict[str, float]
     counter_budget_steps: list[float]
+    brand_factor: BrandFactorConfig
 
 
 def load_pricing(path: Path | None = None) -> PricingConfig:
