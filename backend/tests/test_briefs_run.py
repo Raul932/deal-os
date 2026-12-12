@@ -12,7 +12,15 @@ from app.models.schemas import Offer, Organization
 from app.services.llm import ModelClient
 from app.services.orgs import create_org
 from tests.test_concepts import ConceptClient
-from tests.test_inbound_graph import TODAY, parsed, priced_creator, seed_profiles, seed_run
+from tests.test_inbound import make_premium
+from tests.test_inbound_graph import (
+    TODAY,
+    _sponsor,  # pyright: ignore[reportPrivateUsage]
+    parsed,
+    priced_creator,
+    seed_profiles,
+    seed_run,
+)
 from tests.test_sponsors_api import BRAUN, ScriptedClient
 from tests.test_sse import read_events
 
@@ -133,3 +141,29 @@ def test_run_endpoint_offers_concepts_from_the_strong_tier(
     offer = _offer(client, org.id, events[-1]["result_id"])
     included = [c for c in offer.tier1.creators if c.included]
     assert included and all(len(c.concepts) == 3 for c in included)
+
+
+def test_run_category_is_matched_ignoring_case(
+    client: TestClient, conn: sqlite3.Connection, org: Organization
+) -> None:  # a "Betting" brief must still meet a premium creator's refusal of "betting"
+    ids = seed_run(conn, org)
+    make_premium(conn, ids["Alpha"], 15000, ["betting"])
+    _sponsor(conn, org, "Betano", "betting")
+
+    events = run_brief(
+        client, org.id, brand="Betano", category="Betting", budget_eur=100000, exclusions=[]
+    )
+
+    offer = _offer(client, org.id, events[-1]["result_id"])
+    assert [c.creator_id for c in offer.excluded if c.creator_id == ids["Alpha"]] == [ids["Alpha"]]
+    assert ids["Alpha"] not in [c.creator_id for c in offer.tier1.creators]
+
+
+def test_run_unknown_category_is_422(
+    client: TestClient, conn: sqlite3.Connection, org: Organization
+) -> None:
+    seed_run(conn, org)
+    body = {"brief": parsed(category="gambling").model_dump(mode="json")}
+    r = client.post("/api/briefs/run", headers={"X-Org-Id": str(org.id)}, json=body)
+    assert r.status_code == 422
+    assert r.json()["detail"] == "Unknown category: gambling"

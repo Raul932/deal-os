@@ -608,3 +608,13 @@ def test_premium_flag_without_fee_has_no_terms(  # Review Focus 1
     conn.execute("UPDATE creators SET base_fee_eur = 15000 WHERE id = ?", (world.selly,))
     row = conn.execute("SELECT * FROM creators WHERE id = ?", (world.selly,)).fetchone()
     assert premium_terms(row) == PremiumTerms(15000.0, ())
+
+
+@pytest.mark.parametrize("fee", ["Infinity", "-Infinity", "NaN", "-5", "0", "1e12"])
+def test_patch_non_finite_or_absurd_fee_is_422(client: TestClient, world: World, fee: str) -> None:
+    r = client.patch(
+        f"/api/creators/{world.selly}",
+        content=f'{{"is_premium": true, "base_fee_eur": {fee}}}',
+        headers={**_h(world.org_a), "Content-Type": "application/json"},
+    )
+    assert r.status_code == 422

@@ -163,7 +163,7 @@ class CreatorUpdate(BaseModel):
     """A creator's premium pricing terms. A field left `None` keeps the stored value."""
 
     is_premium: bool | None = None
-    base_fee_eur: float | None = Field(default=None, gt=0)
+    base_fee_eur: float | None = Field(default=None, gt=0, le=1_000_000, allow_inf_nan=False)
     refused_categories: list[str] | None = None
 
 

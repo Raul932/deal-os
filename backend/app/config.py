@@ -4,10 +4,11 @@ import os
 import subprocess
 from functools import cache
 from pathlib import Path
+from typing import Annotated, Self
 
 import yaml
 from dotenv import load_dotenv
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = BACKEND_ROOT.parent
@@ -69,15 +70,19 @@ class CastReachConfig(BaseModel):
     max: float
 
 
+MAX_BRAND_FACTOR = 10.0
+Factor = Annotated[float, Field(gt=0, le=MAX_BRAND_FACTOR, allow_inf_nan=False)]
+
+
 class BrandFactorConfig(BaseModel):
     """A premium creator's price factors: by the brand's category (else `default`), and
     `ecosystem_partner` for a brand that is one of the organization's ecosystem partners."""
 
     model_config = ConfigDict(extra="forbid")
 
-    default: float
-    ecosystem_partner: float
-    by_category: dict[str, float]
+    default: Factor
+    ecosystem_partner: Factor
+    by_category: dict[str, Factor]
 
 
 class PricingConfig(BaseModel):
@@ -97,6 +102,17 @@ class PricingConfig(BaseModel):
     budget_tier_weight: dict[str, float]
     counter_budget_steps: list[float]
     brand_factor: BrandFactorConfig
+
+    @model_validator(mode="after")
+    def _factor_categories_exist(self) -> Self:
+        known = load_categories()
+        unknown = sorted(set(self.brand_factor.by_category) - set(known))
+        if unknown:
+            raise ValueError(
+                f"brand_factor.by_category has categories that are not in categories.yaml: "
+                f"{', '.join(unknown)}"
+            )
+        return self
 
 
 def load_pricing(path: Path | None = None) -> PricingConfig:
