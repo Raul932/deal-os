@@ -233,6 +233,7 @@ export function VaultBoard({
               onEdit={() => setForm({ open: true, asset: selectedAsset })}
               categories={categories}
               autoRead={selectedAsset.id === toRead}
+              onAutoRead={() => setToRead(null)}
             />
           ) : (
             <div className="flex flex-col gap-2 rounded-xl border border-dashed border-border p-4 text-sm">

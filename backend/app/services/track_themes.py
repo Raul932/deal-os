@@ -86,7 +86,8 @@ def read_track(
     sources: TranscriptSources,
 ) -> AssetRow | None:
     """Reads the track and saves its theme, categories, their reasons and where they come from
-    ("lyrics" when the song's words were found, else "title"). None outside the organization;
+    ("lyrics" when the song's words were found, else "title"). Categories a person set (source
+    "user") are kept: only the theme is refreshed. None outside the organization;
     `AssetInvalid` for an event. A model failure raises an `LlmError` and changes nothing."""
     asset = get_asset(conn, org_id, asset_id)
     if asset is None:
@@ -114,6 +115,14 @@ def read_track(
         ensure_ascii=False,
     )
     answer = call_llm("track_theme", user, TrackTheme, client=client, check=check_theme(categories))
+    if asset.categories_source == "user":
+        # A person set these categories by hand: a re-read only refreshes the theme.
+        with conn:
+            conn.execute(
+                "UPDATE own_assets SET theme = ? WHERE id = ? AND org_id = ?",
+                (answer.theme.strip(), asset_id, org_id),
+            )
+        return get_asset(conn, org_id, asset_id)
     reasons = {item.category: item.reason.strip() for item in answer.categories}
     with conn:
         conn.execute(

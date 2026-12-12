@@ -221,6 +221,42 @@ describe("VaultBoard catalog tracks", () => {
     expect(screen.getByText("Reading the song…")).toBeInTheDocument();
   });
 
+  it("does not read a track again after a failed first read, when it is selected again", async () => {
+    const added: OwnAsset = {
+      ...track,
+      id: 9,
+      key: "asset-9",
+      name: "Unreleased demo",
+      content_item_id: null,
+      theme: null,
+      categories: [],
+      category_reasons: {},
+      categories_source: "none",
+    };
+    get.mockImplementation(() => ok([]));
+    post.mockImplementation((url: string) =>
+      url === "/api/own-assets"
+        ? ok(added, 201)
+        : Promise.resolve({ error: { detail: "The model failed twice" }, response: new Response(null, { status: 502 }) }),
+    );
+    const { rerender } = render(<VaultBoard overview={overview} categories={["beer"]} />);
+    await userEvent.click(screen.getByRole("button", { name: "Add an asset" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Catalog track" }));
+    await userEvent.type(screen.getByLabelText("Name"), "Unreleased demo");
+    await userEvent.type(screen.getByLabelText("Price"), "3000");
+    await userEvent.click(screen.getByRole("button", { name: "Save asset" }));
+    expect(await screen.findByText("Saved Unreleased demo.")).toBeInTheDocument();
+    rerender(<VaultBoard overview={{ ...overview, assets: [...overview.assets, added] }} categories={["beer"]} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("The model failed twice");
+    const reads = () => post.mock.calls.filter(([url]) => url === "/api/own-assets/{asset_id}/read");
+    expect(reads()).toHaveLength(1);
+
+    await userEvent.click(screen.getByRole("button", { name: /Slabiciuni/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Unreleased demo/ }));
+    expect(screen.getByRole("button", { name: "Read the song" })).toBeEnabled();
+    expect(reads()).toHaveLength(1);
+  });
+
   it("does not read a track opened from the list", async () => {
     render(<VaultBoard overview={overview} categories={["beer"]} />);
     await userEvent.click(screen.getByRole("button", { name: /Slabiciuni/ }));

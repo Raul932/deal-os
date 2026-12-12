@@ -269,6 +269,8 @@ REAL_CASES: list[Case] = [
         json={"name": "New name"},
     ),
     Case("DELETE", "/api/own-assets/1", "/api/own-assets/{asset_id}", 404, None),
+    # Reading a track calls the LLM: tested with a fake in test_track_themes.py.
+    Case("POST", "/api/own-assets/1/read", "/api/own-assets/{asset_id}/read", 404, None),
     # The suggestion calls the LLM: tested with a fake in test_sponsors_api.py.
     Case("POST", "/api/sponsors/suggest", "/api/sponsors/suggest", 422, None, json={"brand": " "}),
     # Market Radar: an empty database scans to zero counts and an empty feed.
@@ -387,9 +389,9 @@ def declared_operations() -> set[tuple[str, str]]:
     }
 
 
-def test_the_contract_has_69_operations_and_each_one_has_a_test() -> None:  # AC 1
+def test_the_contract_has_70_operations_and_each_one_has_a_test() -> None:  # AC 1
     covered = {(c.method, c.template) for c in JSON_CASES + REAL_CASES} | UNSCOPED
-    assert declared_operations() == covered and len(covered) == 69
+    assert declared_operations() == covered and len(covered) == 70
 
 
 def test_operation_ids_are_unique_function_names() -> None:  # Decision 9

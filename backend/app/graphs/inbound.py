@@ -1215,7 +1215,7 @@ def _vault_node(state: InboundState) -> Update:
     return {
         "vault_slots": slots,
         "events": owned_events(assets, asking),
-        "tracks": offered_tracks(assets, category),
+        "tracks": offered_tracks(assets, category, asking.exclusions),
     }
 
 

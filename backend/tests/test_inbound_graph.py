@@ -730,6 +730,17 @@ def test_run_tier2_offers_the_track_suited_to_the_category(
     )
 
 
+def test_run_tier2_skips_a_track_the_brief_excludes(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    seed_run(conn, org)
+    add_track(conn, org.id, "Party song", 9000, ["soft_drinks", "beer"])
+    add_track(conn, org.id, "Summer song", 8000, ["soft_drinks"])
+    events = collect(org.id, run_request(exclusions=["alcohol"]))
+    offer = saved_offer(conn, org, events)
+    assert [a.name for a in offer.tier2.internal_assets] == ["Summer song"]
+
+
 def test_run_tier2_searches_the_category_the_offer_shows(
     conn: sqlite3.Connection, org: Organization
 ) -> None:

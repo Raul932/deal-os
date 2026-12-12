@@ -259,3 +259,21 @@ def test_user_edit_drops_removed_reasons(conn: sqlite3.Connection, org: Organiza
     assert row.categories == ["beer", "coffee"]
     assert row.category_reasons == {"beer": "Summer fun suits beer."}
     assert row.categories_source == "user"
+
+
+def test_a_re_read_keeps_the_categories_a_person_set(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    track = add_track(conn, org.id)
+    read_track(conn, org.id, track, client=FakeReader(), sources=sources(SONG))
+    update_asset(conn, org.id, track, OwnAssetUpdate(categories=["beer", "coffee"]))
+
+    row = read_track(
+        conn, org.id, track, client=FakeReader(("soft_drinks",)), sources=sources(SONG)
+    )
+
+    assert row is not None
+    assert row.theme == "A summer night at the seaside, dancing until morning."
+    assert row.categories == ["beer", "coffee"]
+    assert row.category_reasons == {"beer": "Summer fun suits beer."}
+    assert row.categories_source == "user"

@@ -7,7 +7,7 @@ import."""
 
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -23,7 +23,7 @@ from app.services.llm import ModelClient, call_llm
 from app.services.orgs import brand_key
 from app.services.pitches import DIGIT, NUMBER_WORD
 from app.services.pricing import internal_asset_price
-from app.services.severity import AskingBrand
+from app.services.severity import AskingBrand, excluded_categories
 
 if TYPE_CHECKING:
     from app.services.own_assets import AssetRow  # own_assets imports this module
@@ -115,17 +115,23 @@ def owned_events(assets: "Sequence[AssetRow]", asking: AskingBrand) -> OwnedEven
 MAX_TRACKS_PER_DEAL = 2
 
 
-def offered_tracks(assets: "Sequence[AssetRow]", category: str | None) -> list[InternalAsset]:
+def offered_tracks(
+    assets: "Sequence[AssetRow]", category: str | None, exclusions: Iterable[str] = ()
+) -> list[InternalAsset]:
     """The catalog tracks suited to the brief's category (#141), priced, highest price first,
     then by id. A track suits a category it was read for or given by hand, in any case or
-    spelling of accents. None without a category; other kinds of asset are skipped."""
+    spelling of accents. A track with any category the brief's exclusions rule out is never
+    offered. None without a category; other kinds of asset are skipped."""
     if not category:
         return []
     wanted = fold(category.strip())
+    excluded = {fold(c) for c in excluded_categories(exclusions)}
     suited = [
         asset
         for asset in assets
-        if asset.kind == "music_sync" and any(fold(c) == wanted for c in asset.categories)
+        if asset.kind == "music_sync"
+        and any(fold(c) == wanted for c in asset.categories)
+        and not any(fold(c) in excluded for c in asset.categories)
     ]
     suited.sort(key=lambda a: (-a.price_eur, a.id))
     return [

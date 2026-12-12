@@ -1,5 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Activity, StrictMode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import raw from "../../../contracts/mocks/vault_overview.json";
 import type { OwnAsset, VaultOverview } from "@/lib/vault";
@@ -101,5 +102,46 @@ describe("TrackTheme", () => {
   it("says when the reading rests on the title only", () => {
     render(<TrackTheme asset={{ ...track, categories_source: "title" }} categories={CATEGORIES} />);
     expect(screen.getByText(/Based on the title only/)).toBeInTheDocument();
+  });
+
+  it("still reads a new track when React runs the effect twice (StrictMode)", async () => {
+    post.mockImplementation(() => ok(track));
+    render(
+      <StrictMode>
+        <TrackTheme asset={unread} categories={CATEGORIES} autoRead />
+      </StrictMode>,
+    );
+    expect(await screen.findByText(track.theme!)).toBeInTheDocument();
+    expect(screen.queryByText("Reading the song…")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Read the song again" })).toBeEnabled();
+  });
+
+  it("does not stay on 'Reading the song…' when hidden and shown again (Activity)", async () => {
+    let calls = 0;
+    post.mockImplementation(() => (++calls === 1 ? new Promise(() => {}) : ok(track)));
+    const view = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <TrackTheme asset={unread} categories={CATEGORIES} autoRead />
+      </Activity>
+    );
+    const { rerender } = render(view("visible"));
+    expect(screen.getByText("Reading the song…")).toBeInTheDocument();
+    rerender(view("hidden"));
+    rerender(view("visible"));
+    expect(await screen.findByText(track.theme!)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Read the song again" })).toBeEnabled();
+  });
+
+  it("ends the automatic read after a failure: the error, Try again, and onAutoRead once", async () => {
+    post.mockImplementation(() => failed(502, "The model failed twice"));
+    const onAutoRead = vi.fn();
+    render(<TrackTheme asset={unread} categories={CATEGORIES} autoRead onAutoRead={onAutoRead} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("The model failed twice");
+    expect(onAutoRead).toHaveBeenCalledTimes(1);
+    post.mockImplementation(() => ok(track));
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(track.theme!)).toBeInTheDocument();
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(onAutoRead).toHaveBeenCalledTimes(1);
   });
 });

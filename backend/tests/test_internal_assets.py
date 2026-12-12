@@ -180,3 +180,13 @@ def test_shipped_internal_assets_file_loads() -> None:
     entries = load_internal_assets()["global-records-group"]
     assert [a.name for a in entries if a.kind == "owned_event"] == ["Beach, Please!", "NIBIRU"]
     assert {a.kind for a in entries} == {"owned_event"}
+
+
+def test_offered_tracks_skip_a_track_the_exclusions_rule_out() -> None:
+    assets = [
+        track("party", 9000, ["soft_drinks", "beer"], asset_id=1),
+        track("calm", 5000, ["soft_drinks"], asset_id=2),
+    ]
+    assert [t.id for t in offered_tracks(assets, "soft_drinks")] == ["party", "calm"]
+    assert [t.id for t in offered_tracks(assets, "soft_drinks", ["alcohol"])] == ["calm"]
+    assert [t.id for t in offered_tracks(assets, "soft_drinks", ["Beer"])] == ["calm"]

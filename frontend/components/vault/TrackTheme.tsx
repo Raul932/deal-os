@@ -17,16 +17,21 @@ const label = "mb-2 text-xs font-medium text-muted-foreground";
  * gave. Removing or adding a category saves at once (the categories are then set by hand);
  * "Read the song again" asks the backend to read the lyrics, or the title when there are none.
  * Tier 2 offers the track to a brief in one of its categories. With `autoRead`, a track never
- * read is read once when this mounts (the board passes it for the track just added).
+ * read is read once when this mounts (the board passes it for the track just added); `onAutoRead`
+ * is called when that first attempt has ended, whether it worked or failed, so it is never
+ * repeated: a failure shows the error and "Try again". An attempt cut short by leaving (or by
+ * React re-running the effect: StrictMode, Activity) does not count, and starts again.
  */
 export function TrackTheme({
   asset,
   categories,
   autoRead = false,
+  onAutoRead,
 }: {
   asset: OwnAsset;
   categories: readonly string[];
   autoRead?: boolean;
+  onAutoRead?: () => void;
 }) {
   const router = useRouter();
   const addId = useId();
@@ -42,7 +47,14 @@ export function TrackTheme({
   const addable = categories.filter((c) => !chosen.includes(c));
   const path = { params: { path: { asset_id: asset.id } } };
 
-  async function run(kind: "read" | "save", request: (signal: AbortSignal) => Promise<OwnAsset>) {
+  // The asset whose automatic read has ended: a re-run of the effect must not read it again.
+  const autoReadDone = useRef<number | null>(null);
+
+  async function run(
+    kind: "read" | "save",
+    request: (signal: AbortSignal) => Promise<OwnAsset>,
+    auto = false,
+  ) {
     if (lock.current) return;
     lock.current = true;
     const controller = new AbortController();
@@ -58,6 +70,10 @@ export function TrackTheme({
       if (controller.signal.aborted) return;
       setError(actionErrorMessage(err));
     } finally {
+      if (auto && !controller.signal.aborted) {
+        autoReadDone.current = asset.id;
+        onAutoRead?.();
+      }
       if (abort.current === controller) {
         abort.current = null;
         lock.current = false;
@@ -66,8 +82,12 @@ export function TrackTheme({
     }
   }
 
-  function read() {
-    void run("read", (signal) => unwrap(api.POST("/api/own-assets/{asset_id}/read", { ...path, signal })));
+  function read(auto = false) {
+    void run(
+      "read",
+      (signal) => unwrap(api.POST("/api/own-assets/{asset_id}/read", { ...path, signal })),
+      auto,
+    );
   }
 
   function save(next: string[]) {
@@ -76,17 +96,17 @@ export function TrackTheme({
     );
   }
 
-  // Read a track just added, once. Leaving stops the request.
-  const shouldAutoRead = useRef(autoRead && asset.categories_source === "none");
+  // Read a track just added, once. Leaving stops the request and frees the panel, so a re-run
+  // of the effect starts the read again instead of leaving "Reading the song…" on screen.
   useEffect(() => {
-    if (shouldAutoRead.current) {
-      shouldAutoRead.current = false;
-      read();
+    if (autoRead && asset.categories_source === "none" && autoReadDone.current !== asset.id) {
+      read(true);
     }
     return () => {
       abort.current?.abort();
       abort.current = null;
       lock.current = false;
+      setPending(null);
     };
     // Mount only: `read` is recreated each render and reads nothing that changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -173,9 +193,9 @@ export function TrackTheme({
             </select>
           </>
         )}
-        <Button type="button" variant="outline" disabled={busy} onClick={read} className="min-h-9 gap-1.5 px-3">
+        <Button type="button" variant="outline" disabled={busy} onClick={() => read()} className="min-h-9 gap-1.5 px-3">
           <Music aria-hidden className="size-3.5" />
-          {neverRead ? "Read the song" : "Read the song again"}
+          {error && neverRead ? "Try again" : neverRead ? "Read the song" : "Read the song again"}
         </Button>
       </div>
 
