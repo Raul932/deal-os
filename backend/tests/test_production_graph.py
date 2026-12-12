@@ -1,11 +1,15 @@
 import json
+import re
 from pathlib import Path
+from typing import cast
 
 import pytest
+from pydantic import ValidationError
 
-from app.graphs.production import split_scenes
+from app.graphs.production import SceneSafety, batches, detect_opportunities, split_scenes
 from app.services.cache import JsonValue
 from app.services.llm import LlmValidationError
+from app.services.scenes import split_by_headings
 
 SCRIPTS = Path(__file__).parent / "fixtures" / "scripts"
 SCRIPT_A = (SCRIPTS / "script_a.txt").read_text(encoding="utf-8")
@@ -75,3 +79,155 @@ def test_split_scenes_rejects_duplicate_numbers() -> None:
 def test_split_scenes_rejects_empty_list() -> None:
     with pytest.raises(LlmValidationError):
         split_scenes(SCRIPT_B, client=FakeClient(segments([])))
+
+
+# --- detect_opportunities -----------------------------------------------------------------
+
+SCENES_A = split_by_headings(SCRIPT_A)
+
+
+def spot(scene: int, lines: list[str], **extra: object) -> dict[str, object]:
+    return {
+        "scene_number": scene,
+        "source_lines": lines,
+        "category": "food_delivery",
+        "integration_level": "prop",
+        "character": "TUDOR",
+        "fit_score": 8,
+        "fit_reason": "Keeps the joke.",
+        "safety_flag": False,
+        "safety_reason": None,
+    } | extra
+
+
+class BatchFake:
+    """Answers each batch with a verdict for each of its scenes and the spots planted in it.
+    A spot is returned in the batch that holds scene `in_batch` (default: its own scene)."""
+
+    def __init__(
+        self,
+        spots: list[dict[str, object]],
+        unsafe: dict[int, str] | None = None,
+        in_batch: dict[int, int] | None = None,
+    ) -> None:
+        self.spots = spots
+        self.unsafe = unsafe or {}
+        self.in_batch = in_batch or {}
+        self.users: list[str] = []
+        self.systems: list[str] = []
+
+    @property
+    def model_id(self) -> str:
+        return "fake"
+
+    def generate(self, system: str, user: str, schema: dict[str, JsonValue]) -> str:
+        self.users.append(user)
+        self.systems.append(system)
+        numbers = [int(n) for n in re.findall(r"^SCENE (\d+):", user, re.MULTILINE)]
+        verdicts = [
+            {
+                "scene_number": n,
+                "safety_flag": n in self.unsafe,
+                "safety_reason": self.unsafe.get(n),
+            }
+            for n in numbers
+        ]
+        planted = [
+            s
+            for i, s in enumerate(self.spots)
+            if self.in_batch.get(i, cast(int, s["scene_number"])) in numbers
+        ]
+        return json.dumps({"scenes": verdicts, "opportunities": planted})
+
+
+FOOD = spot(1, ["Am comandat mic dejun din aplicație."], fit_score=9)
+
+
+def test_batches_sizes() -> None:
+    assert [len(b) for b in batches(SCENES_A)] == [4, 3]
+    assert [len(b) for b in batches(SCENES_A[:3])] == [3]
+    assert batches([]) == []
+
+
+def test_detect_returns_validated_spots() -> None:
+    fake = BatchFake([FOOD])
+    detection = detect_opportunities(SCENES_A, client=fake)
+    assert [o.scene_number for o in detection.opportunities] == [1]
+    assert detection.opportunities[0].category == "food_delivery"
+    assert detection.dropped == 0
+    assert [s.scene_number for s in detection.scenes] == [1, 2, 3, 4, 5, 6, 7]
+    assert detection.scenes[0].heading == SCENES_A[0].heading
+    assert not any(s.safety_flag for s in detection.scenes)
+    assert len(fake.users) == 2
+    assert all("food_delivery" in s and "smartphones" in s for s in fake.systems)
+    assert fake.users[0].startswith(f"SCENE 1: {SCENES_A[0].heading}\n")
+
+
+def test_detect_unsafe_scene_drops_its_spots() -> None:
+    gas = spot(5, ["Dragoș oprește la o benzinărie."], category="cars")
+    fake = BatchFake([FOOD, gas], unsafe={5: "Drunk driving"})
+    detection = detect_opportunities(SCENES_A, client=fake)
+    assert [o.scene_number for o in detection.opportunities] == [1]
+    assert detection.scenes[4].safety_flag is True
+    assert detection.scenes[4].safety_reason == "Drunk driving"
+    assert detection.dropped == 1
+
+
+def test_detect_keeps_flagged_spot_in_safe_scene() -> None:
+    energy = spot(
+        4,
+        ["Tudor ridică un bax de băuturi energizante."],
+        category="energy_drinks",
+        safety_flag=True,
+        safety_reason="Energy drinks and young viewers",
+    )
+    detection = detect_opportunities(SCENES_A, client=BatchFake([energy]))
+    [kept] = detection.opportunities
+    assert kept.safety_flag is True
+    assert kept.safety_reason == "Energy drinks and young viewers"
+
+
+def test_detect_drops_lines_not_in_scene() -> None:
+    wrong = spot(1, ["Am comandat mic dejun din aplicație.", "Avem buget de război."])
+    detection = detect_opportunities(SCENES_A, client=BatchFake([wrong]))
+    assert detection.opportunities == []
+    assert detection.dropped == 1
+
+
+def test_detect_accepts_wrapped_source_line() -> None:
+    chips = spot(
+        4,
+        ["Tudor aruncă în el pachete de chips cu o precizie de baschetbalist."],
+        category="grocery_retail",
+    )
+    detection = detect_opportunities(SCENES_A, client=BatchFake([chips]))
+    assert [o.scene_number for o in detection.opportunities] == [4]
+
+
+def test_detect_drops_unknown_category_and_foreign_scene() -> None:
+    jewelry = spot(1, ["Am comandat mic dejun din aplicație."], category="jewelry")
+    foreign = spot(6, ["Muzică tare."])
+    fake = BatchFake([jewelry, foreign], in_batch={1: 1})
+    detection = detect_opportunities(SCENES_A, client=fake)
+    assert detection.opportunities == []
+    assert detection.dropped == 2
+
+
+def test_detect_sorts_by_scene_then_fit() -> None:
+    weak = spot(1, ["Am comandat mic dejun din aplicație."], fit_score=4)
+    phone = spot(1, ["Ecranul e spart în"], category="smartphones", fit_score=7)
+    chips = spot(4, ["Anda împinge un cărucior."], category="grocery_retail", fit_score=9)
+    detection = detect_opportunities(SCENES_A, client=BatchFake([chips, weak, phone, FOOD]))
+    assert [(o.scene_number, o.fit_score) for o in detection.opportunities] == [
+        (1, 9),
+        (1, 7),
+        (1, 4),
+        (4, 9),
+    ]
+
+
+def test_scene_safety_requires_reason() -> None:
+    with pytest.raises(ValidationError):
+        SceneSafety(scene_number=5, safety_flag=True)
+    with pytest.raises(ValidationError):
+        SceneSafety(scene_number=5, safety_flag=True, safety_reason="  ")
