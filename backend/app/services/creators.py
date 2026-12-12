@@ -2,7 +2,7 @@
 `orgs.py` uses `creator_summary`, so this module must not import `orgs.py`."""
 
 import sqlite3
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, tzinfo
 
 from app.models.schemas import (
     Cooldown,
@@ -17,8 +17,13 @@ DEFAULT_COOLDOWN_DAYS = 60
 RECENT_POSTS = 10
 
 
-def _day(value: str) -> date:
-    return date.fromisoformat(value[:10])
+def local_day(value: str, tz: tzinfo | None = None) -> date:
+    """The calendar day of `posted_at` in local time, the zone `today()` uses. `tz` is for
+    tests. A value without a zone is taken as already local."""
+    moment = datetime.fromisoformat(value)
+    if moment.tzinfo is None:
+        return moment.date()
+    return moment.astimezone(tz).date()
 
 
 def active_cooldowns(
@@ -45,7 +50,7 @@ def active_cooldowns(
         if key in seen:
             continue
         seen.add(key)
-        started = _day(row["posted_at"])
+        started = local_day(row["posted_at"])
         days = row["cooldown_days"] if row["cooldown_days"] is not None else DEFAULT_COOLDOWN_DAYS
         ends = started + timedelta(days=days)
         days_left = (ends - today).days
