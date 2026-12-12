@@ -459,7 +459,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Scan Radar */
+        /**
+         * Scan Radar
+         * @description Re-clusters the org's paid exposures and replaces its campaigns and opportunities.
+         *     503 without an LLM key or on a demo-mode cache miss, 502 on another LLM error.
+         */
         post: operations["scan_radar"];
         delete?: never;
         options?: never;
@@ -765,6 +769,11 @@ export interface components {
             creators: components["schemas"]["CampaignCreator"][];
             /** Est Spend Eur */
             est_spend_eur: number;
+            /**
+             * Est Spend Is Estimate
+             * @default true
+             */
+            est_spend_is_estimate: boolean;
             /** Evidence */
             evidence: components["schemas"]["Exposure"][];
             /**
@@ -1161,6 +1170,8 @@ export interface components {
             budget_tier: "low" | "mid" | "high";
             /** Campaign Brand */
             campaign_brand: string;
+            /** Campaign Brand Is Partner */
+            campaign_brand_is_partner: boolean;
             /** Campaign Id */
             campaign_id: number;
             /** Category */

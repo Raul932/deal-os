@@ -4,7 +4,13 @@ import pymupdf
 import pytest
 
 from app.services.pdf import MAX_PDF_BYTES
-from app.services.scenes import ScriptFileError, normalize_ws, script_text, split_by_headings
+from app.services.scenes import (
+    ScriptFileError,
+    normalize_match,
+    normalize_ws,
+    script_text,
+    split_by_headings,
+)
 
 SCRIPTS = Path(__file__).parent / "fixtures" / "scripts"
 SCRIPT_A = (SCRIPTS / "script_a.txt").read_text(encoding="utf-8")
@@ -35,6 +41,44 @@ def test_split_accepts_int_ext_and_unnumbered_headings() -> None:
         (2, "EXT. PLAJĂ — NOAPTE"),
     ]
     assert [s.text for s in scenes] == ["A.", "B."]
+
+
+def test_split_renumbers_duplicate_scene_numbers_by_position() -> None:
+    scenes = split_by_headings("INT. A\nx\n\n1. EXT. B\ny\n\n2. INT. C\nz\n")
+    assert [s.scene_number for s in scenes] == [1, 2, 3]
+    assert [s.heading for s in scenes] == ["INT. A", "EXT. B", "INT. C"]
+
+
+@pytest.mark.parametrize(
+    "heading",
+    [
+        "EXT./INT. CASĂ — ZI",
+        "I/E. MAȘINĂ",
+        "Int. bucătărie",
+        "INT.APARTAMENT — NOAPTE",
+        "int./ext. curte",
+    ],
+)
+def test_split_accepts_heading_variants(heading: str) -> None:
+    scenes = split_by_headings(f"INT. PRIMA\nA.\n\n{heading}\nB.\n")
+    assert [s.heading for s in scenes] == ["INT. PRIMA", heading]
+
+
+def test_split_accepts_alphanumeric_scene_numbers() -> None:
+    scenes = split_by_headings("5. INT. A\nx\n\n5A. INT. B\ny\n\n6. EXT. C\nz\n")
+    assert [(s.scene_number, s.heading) for s in scenes] == [
+        (1, "INT. A"),
+        (2, "INT. B"),
+        (3, "EXT. C"),
+    ]
+
+
+def test_split_ignores_prose_that_only_starts_like_a_heading() -> None:
+    assert split_by_headings("Interior decor.\nExterior shots.\nINTRO\n") == []
+
+
+def test_normalize_match_folds_cedilla_and_ligatures() -> None:
+    assert normalize_match("Ştefan şi  ţara \nﬁlm") == "Ștefan și țara film"
 
 
 def test_split_outline_has_no_headings() -> None:

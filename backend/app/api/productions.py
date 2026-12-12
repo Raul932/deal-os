@@ -33,7 +33,7 @@ def create_production(
     file: Annotated[UploadFile, File()],
     title: Annotated[str, Form()],
     type: Annotated[ProductionType, Form()],
-    budget_eur: Annotated[float, Form()],
+    budget_eur: Annotated[float, Form(gt=0, allow_inf_nan=False)],
     entity_id: Annotated[int | None, Form()] = None,
     cast: Annotated[str, Form(description="JSON list of CastMemberInput")] = "[]",
 ) -> ProductionCreated:

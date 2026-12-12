@@ -64,9 +64,6 @@ JSON_CASES: list[Case] = [
         json={"brand": "Pepsi", "variant": "hero"},
     ),
     Case("GET", "/api/vault", "/api/vault", 200, "vault", params={"category": "soft_drinks"}),
-    Case("POST", "/api/radar/scan", "/api/radar/scan", 200, "scan_counts"),
-    Case("GET", "/api/radar/campaigns", "/api/radar/campaigns", 200, "campaigns"),
-    Case("GET", "/api/radar/opportunities", "/api/radar/opportunities", 200, "opportunities"),
     Case("GET", "/api/radar/cooldowns", "/api/radar/cooldowns", 200, "cooldowns"),
     Case("POST", "/api/pitches", "/api/pitches", 200, "pitch_email", json={"offer_id": 1}),
     Case(
@@ -81,7 +78,7 @@ JSON_CASES: list[Case] = [
 
 # Real routes: their behaviour is tested in test_creators_api.py, test_briefs_api.py,
 # test_offers.py, test_briefs_run.py, test_entities_api.py, test_sponsors_api.py and
-# test_productions_api.py.
+# test_radar_api.py and test_productions_api.py.
 # They still need the org.
 REAL_CASES: list[Case] = [
     Case("GET", "/api/creators", "/api/creators", 200, None),
@@ -148,6 +145,10 @@ REAL_CASES: list[Case] = [
     ),
     # The suggestion calls the LLM: tested with a fake in test_sponsors_api.py.
     Case("POST", "/api/sponsors/suggest", "/api/sponsors/suggest", 422, None, json={"brand": " "}),
+    # Market Radar: an empty database scans to zero counts and an empty feed.
+    Case("POST", "/api/radar/scan", "/api/radar/scan", 200, None),
+    Case("GET", "/api/radar/campaigns", "/api/radar/campaigns", 200, None),
+    Case("GET", "/api/radar/opportunities", "/api/radar/opportunities", 200, None),
 ]
 
 

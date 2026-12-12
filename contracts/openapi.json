@@ -206,6 +206,7 @@
       "Body_create_production": {
         "properties": {
           "budget_eur": {
+            "exclusiveMinimum": 0.0,
             "title": "Budget Eur",
             "type": "number"
           },
@@ -393,6 +394,11 @@
           "est_spend_eur": {
             "title": "Est Spend Eur",
             "type": "number"
+          },
+          "est_spend_is_estimate": {
+            "default": true,
+            "title": "Est Spend Is Estimate",
+            "type": "boolean"
           },
           "evidence": {
             "items": {
@@ -1625,6 +1631,10 @@
             "title": "Campaign Brand",
             "type": "string"
           },
+          "campaign_brand_is_partner": {
+            "title": "Campaign Brand Is Partner",
+            "type": "boolean"
+          },
           "campaign_id": {
             "title": "Campaign Id",
             "type": "integer"
@@ -1658,6 +1668,7 @@
           "id",
           "campaign_id",
           "campaign_brand",
+          "campaign_brand_is_partner",
           "brand",
           "category",
           "is_active",
@@ -4772,6 +4783,7 @@
     },
     "/api/radar/scan": {
       "post": {
+        "description": "Re-clusters the org's paid exposures and replaces its campaigns and opportunities.\n503 without an LLM key or on a demo-mode cache miss, 502 on another LLM error.",
         "operationId": "scan_radar",
         "parameters": [
           {

@@ -5,6 +5,7 @@ LangGraph with the analyze endpoint."""
 
 import re
 import sqlite3
+import time
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -18,37 +19,92 @@ from app.models.schemas import (
     ProductionType,
     Scene,
     SceneAnalysis,
-    SceneList,
     SceneOpportunity,
 )
-from app.services.llm import ModelClient, call_llm
+from app.services.llm import LlmError, LlmValidationError, ModelClient, call_llm
 from app.services.orgs import fold
 from app.services.pricing import slot_price
-from app.services.scenes import normalize_ws, split_by_headings
+from app.services.scenes import normalize_match, split_by_headings
 
 BATCH_SIZE = 4
+BATCH_TRIES = 2  # a batch is retried once on a transient LLM error (429, timeout)
+RETRY_DELAY_S = 2.0
 
 
-class SegmentSplit(SceneList):
-    """`SceneList` as the LLM must answer it: at least one segment, each number once. A
-    failure triggers `call_llm`'s one retry."""
+class SegmentHeading(BaseModel):
+    """LLM schema (backend only): one segment of an outline, by its heading line."""
 
-    @model_validator(mode="after")
-    def _numbers_unique(self) -> Self:
-        if not self.scenes:
-            raise ValueError("the outline has at least one segment")
-        numbers = [s.scene_number for s in self.scenes]
-        if len(set(numbers)) != len(numbers):
-            raise ValueError("every segment has its own scene_number")
-        return self
+    scene_number: int
+    heading: str
+
+
+class SegmentHeadings(BaseModel):
+    """LLM schema (backend only): the heading lines of an outline's segments, in order. The
+    bodies are cut from the script by `split_scenes`, so the model copies nothing else."""
+
+    segments: list[SegmentHeading]
+
+
+def _heading_lines(raw: str) -> list[str]:
+    return raw.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+
+
+def _heading_indices(raw: str, headings: Sequence[str]) -> list[int] | None:
+    """The line of the script where each heading is, in order; None when one is not there."""
+    lines = [normalize_match(line) for line in _heading_lines(raw)]
+    found: list[int] = []
+    cursor = 0
+    for heading in headings:
+        wanted = normalize_match(heading)
+        index = next((i for i in range(cursor, len(lines)) if wanted and lines[i] == wanted), None)
+        if index is None:
+            return None
+        found.append(index)
+        cursor = index + 1
+    return found
+
+
+def _segment_schema(raw: str) -> type[SegmentHeadings]:
+    """`SegmentHeadings` that also checks the headings against the script `raw`: at least
+    one, each number once, each heading a line of the script, in script order. A failure
+    triggers `call_llm`'s one retry. Same JSON schema, so the same cache key."""
+
+    class SegmentHeadings(_SegmentHeadings):
+        @model_validator(mode="after")
+        def _in_script(self) -> Self:
+            if not self.segments:
+                raise ValueError("the outline has at least one segment")
+            numbers = [s.scene_number for s in self.segments]
+            if len(set(numbers)) != len(numbers):
+                raise ValueError("every segment has its own scene_number")
+            if _heading_indices(raw, [s.heading for s in self.segments]) is None:
+                raise ValueError("every heading is a line of the script, in script order")
+            return self
+
+    return SegmentHeadings
+
+
+_SegmentHeadings = SegmentHeadings
 
 
 def split_scenes(text: str, *, client: ModelClient | None = None) -> list[Scene]:
     """Screenplay headings split by regex with no LLM call; text with no heading (an outline
-    or a treatment) is split by Gemini Flash. Scenes are sorted by number."""
+    or a treatment) is split by Gemini Flash, which names the segment headings and the code
+    cuts the bodies from the script. Scenes are sorted by number."""
     scenes = split_by_headings(text)
     if not scenes:
-        scenes = call_llm("split_scenes", text, SegmentSplit, client=client).scenes
+        answer = call_llm("split_scenes", text, _segment_schema(text), client=client)
+        lines = _heading_lines(text)
+        starts = _heading_indices(text, [s.heading for s in answer.segments]) or []
+        ends = [*starts[1:], len(lines)]
+        scenes = [
+            Scene(
+                scene_number=segment.scene_number,
+                heading=lines[start].strip(),
+                text="\n".join(lines[start + 1 : end]).strip(),
+            )
+            for segment, start, end in zip(answer.segments, starts, ends, strict=True)
+        ]
     return sorted(scenes, key=lambda s: s.scene_number)
 
 
@@ -74,11 +130,30 @@ class OpportunityBatch(BaseModel):
     opportunities: list[SceneOpportunity]
 
 
+def _batch_schema(numbers: Sequence[int]) -> type[OpportunityBatch]:
+    """`OpportunityBatch` that also needs exactly one verdict per scene of the batch, so a
+    scene the model skipped triggers `call_llm`'s retry instead of counting as safe. Same
+    JSON schema, so the same cache key."""
+
+    class OpportunityBatch(_OpportunityBatch):
+        @model_validator(mode="after")
+        def _every_scene_has_a_verdict(self) -> Self:
+            if sorted(v.scene_number for v in self.scenes) != sorted(numbers):
+                raise ValueError("one safety verdict for every scene of the batch, each once")
+            return self
+
+    return OpportunityBatch
+
+
+_OpportunityBatch = OpportunityBatch
+
+
 @dataclass(frozen=True)
 class Detection:
     scenes: list[SceneAnalysis]
     opportunities: list[SceneOpportunity]
     dropped: int
+    failed_scenes: tuple[int, ...] = ()  # scenes of a batch that failed: unsafe, no spots
 
 
 def batches(scenes: Sequence[Scene], size: int = BATCH_SIZE) -> list[list[Scene]]:
@@ -92,37 +167,71 @@ def batch_text(scenes: Sequence[Scene]) -> str:
 
 def _is_valid(spot: SceneOpportunity, scene: Scene | None, categories: Sequence[str]) -> bool:
     """The spot's scene is in its batch, its category is on the shared list and each of its
-    source lines is in the scene, whitespace collapsed on both sides (a wrapped line
-    still matches)."""
+    source lines is in the scene, compared after `normalize_match` on both sides (a wrapped
+    line, ş for ș or a PDF ligature still match)."""
     if scene is None or spot.category not in categories:
         return False
-    haystack = normalize_ws(f"{scene.heading}\n{scene.text}")
-    lines = [normalize_ws(line) for line in spot.source_lines]
+    haystack = normalize_match(f"{scene.heading}\n{scene.text}")
+    lines = [normalize_match(line) for line in spot.source_lines]
     return bool(lines) and all(line and line in haystack for line in lines)
+
+
+FAILED_REASON = "Not checked: the safety check of this scene failed"
+
+
+def _failed(scene: Scene) -> SceneAnalysis:
+    return SceneAnalysis(
+        scene_number=scene.scene_number,
+        heading=scene.heading,
+        text=scene.text,
+        safety_flag=True,
+        safety_reason=FAILED_REASON,
+    )
+
+
+def _call_batch(
+    batch: list[Scene], categories: Sequence[str], client: ModelClient | None
+) -> OpportunityBatch | None:
+    """The model's answer for a batch. A transient `LlmError` (429, timeout) is retried after a
+    short wait; None when the batch still fails (or the answer never validates)."""
+    for attempt in range(1, BATCH_TRIES + 1):
+        try:
+            return call_llm(
+                "scene_opportunities",
+                batch_text(batch),
+                _batch_schema([s.scene_number for s in batch]),
+                client=client,
+                variables={"categories": ", ".join(categories)},
+            )
+        except LlmValidationError:
+            return None  # call_llm already retried the answer once
+        except LlmError:
+            if attempt == BATCH_TRIES:
+                return None
+            time.sleep(RETRY_DELAY_S)
+    return None
 
 
 def _detect_batch(
     batch: list[Scene], categories: Sequence[str], client: ModelClient | None
 ) -> tuple[list[SceneAnalysis], list[SceneOpportunity], int]:
-    answer = call_llm(
-        "scene_opportunities",
-        batch_text(batch),
-        OpportunityBatch,
-        client=client,
-        variables={"categories": ", ".join(categories)},
-    )
+    answer = _call_batch(batch, categories, client)
+    if answer is None:  # the batch failed: fail closed, the scenes are unsafe with no spots
+        return [_failed(scene) for scene in batch], [], 0
     verdicts = {v.scene_number: v for v in answer.scenes}
     analyses: list[SceneAnalysis] = []
     for scene in batch:
-        verdict = verdicts.get(scene.scene_number)  # no verdict: the scene counts as safe
-        unsafe = verdict is not None and verdict.safety_flag
+        verdict = verdicts.get(scene.scene_number)
+        if verdict is None:  # the schema needs a verdict per scene; no verdict is never safe
+            analyses.append(_failed(scene))
+            continue
         analyses.append(
             SceneAnalysis(
                 scene_number=scene.scene_number,
                 heading=scene.heading,
                 text=scene.text,
-                safety_flag=unsafe,
-                safety_reason=verdict.safety_reason if unsafe and verdict else None,
+                safety_flag=verdict.safety_flag,
+                safety_reason=verdict.safety_reason if verdict.safety_flag else None,
             )
         )
     safe = {a.scene_number: s for a, s in zip(analyses, batch, strict=True) if not a.safety_flag}
@@ -134,7 +243,9 @@ def detect_opportunities(scenes: list[Scene], *, client: ModelClient | None = No
     """One Gemini Flash call per batch of up to 4 scenes, the batches in parallel. Unsafe
     scenes get no spot; spots outside their batch, off the category list or quoting lines
     that are not in their scene are dropped and counted. A risky spot in a safe scene is kept
-    with its flag. Spots are sorted by scene, then by fit score, best first."""
+    with their flag. A batch that still fails after a retry makes its scenes unsafe (listed in
+    `failed_scenes`); only when every batch fails does the call raise. Spots are sorted by
+    scene, then by fit score, best first."""
     categories = load_categories()
     groups = batches(scenes)
     with ThreadPoolExecutor(max_workers=BATCH_SIZE) as pool:
@@ -142,11 +253,15 @@ def detect_opportunities(scenes: list[Scene], *, client: ModelClient | None = No
             pool.map(_detect_batch, groups, [categories] * len(groups), [client] * len(groups))
         )
     analyses = [a for scene_list, _, _ in results for a in scene_list]
+    failed = tuple(a.scene_number for a in analyses if a.safety_reason == FAILED_REASON)
+    if groups and len(failed) == len(analyses):
+        raise LlmError("Scene detection failed for every batch: try again in a minute")
     spots = [o for _, kept, _ in results for o in kept]
     return Detection(
         scenes=sorted(analyses, key=lambda a: a.scene_number),
         opportunities=sorted(spots, key=lambda o: (o.scene_number, -o.fit_score)),
         dropped=sum(d for _, _, d in results),
+        failed_scenes=failed,
     )
 
 

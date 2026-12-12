@@ -7,7 +7,7 @@ from app.models.db import TABLES, create_tables
 from scripts import create_db
 
 
-def test_creates_the_eleven_tables(conn: sqlite3.Connection) -> None:
+def test_creates_the_twelve_tables(conn: sqlite3.Connection) -> None:
     names = {r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert set(TABLES) <= names
     assert TABLES == (
@@ -21,12 +21,13 @@ def test_creates_the_eleven_tables(conn: sqlite3.Connection) -> None:
         "productions",
         "placement_slots",
         "campaigns",
+        "opportunities",
         "offers",
     )
 
 
 @pytest.mark.parametrize(
-    "table", ["creators", "sponsor_catalog", "productions", "campaigns", "offers"]
+    "table", ["creators", "sponsor_catalog", "productions", "campaigns", "opportunities", "offers"]
 )
 def test_org_scoped_tables_have_org_id(conn: sqlite3.Connection, table: str) -> None:
     assert "org_id" in {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}

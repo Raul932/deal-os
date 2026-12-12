@@ -21,10 +21,11 @@ from app.models.schemas import (
     CreatorCreate,
     Organization,
     ProductionType,
+    Scene,
     SceneOpportunity,
 )
 from app.services.cache import JsonValue
-from app.services.llm import LlmValidationError
+from app.services.llm import LlmError, LlmValidationError
 from app.services.orgs import add_creator, create_org
 from app.services.scenes import split_by_headings
 
@@ -57,12 +58,16 @@ class FakeClient:
         return self.answer
 
 
-def segments(numbers: list[int]) -> str:
+B_HEADINGS = [line for line in SCRIPT_B.splitlines() if line.startswith("SEGMENT ")]
+
+
+def segments(numbers: list[int], headings: list[str] | None = None) -> str:
+    """The model's answer: heading lines only, the n-th number with the n-th heading."""
+    heads = B_HEADINGS if headings is None else headings
     return json.dumps(
         {
-            "scenes": [
-                {"scene_number": n, "heading": f"SEGMENT {n} — X", "text": f"Body {n}."}
-                for n in numbers
+            "segments": [
+                {"scene_number": n, "heading": h} for n, h in zip(numbers, heads, strict=False)
             ]
         }
     )
@@ -79,9 +84,11 @@ def test_split_scenes_screenplay_makes_no_llm_call() -> None:
 
 
 def test_split_scenes_outline_uses_scene_list() -> None:
-    fake = FakeClient(segments([2, 1, 3, 4, 5, 6]))
+    fake = FakeClient(segments([1, 2, 3, 4, 5, 6]))
     scenes = split_scenes(SCRIPT_B, client=fake)
     assert [s.scene_number for s in scenes] == [1, 2, 3, 4, 5, 6]
+    assert [s.heading for s in scenes] == B_HEADINGS
+    assert scenes[0].text.startswith("Gazda prezintă")  # body cut from the script, not the model's
     assert len(fake.calls) == 1
     system, user = fake.calls[0]
     assert "segment" in system.lower()
@@ -98,9 +105,35 @@ def test_split_scenes_rejects_empty_list() -> None:
         split_scenes(SCRIPT_B, client=FakeClient(segments([])))
 
 
+def test_split_scenes_cuts_bodies_from_the_script() -> None:
+    scenes = split_scenes(SCRIPT_B, client=FakeClient(segments([1, 2, 3, 4, 5, 6])))
+    for scene in scenes:
+        assert scene.text in SCRIPT_B
+        assert "SEGMENT" not in scene.text
+    assert "PRIMA DECIZIE" not in scenes[0].text
+
+
+def test_split_scenes_rejects_heading_not_in_script() -> None:
+    fake = FakeClient(segments([1, 2], ["SEGMENT 1 — INTRO (00:00–02:30)", "SEGMENT 2 — INVENTAT"]))
+    with pytest.raises(LlmValidationError):
+        split_scenes(SCRIPT_B, client=fake)
+    assert len(fake.calls) == 2  # one retry
+
+
+def test_split_scenes_rejects_headings_out_of_order() -> None:
+    swapped = [B_HEADINGS[1], B_HEADINGS[0]]
+    with pytest.raises(LlmValidationError):
+        split_scenes(SCRIPT_B, client=FakeClient(segments([1, 2], swapped)))
+
+
 # --- detect_opportunities -----------------------------------------------------------------
 
 SCENES_A = split_by_headings(SCRIPT_A)
+
+
+@pytest.fixture(autouse=True)
+def no_retry_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("app.graphs.production.RETRY_DELAY_S", 0.0)
 
 
 def spot(scene: int, lines: list[str], **extra: object) -> dict[str, object]:
@@ -129,6 +162,8 @@ class BatchFake:
     ) -> None:
         self.spots = spots
         self.unsafe = unsafe or {}
+        self.skip: set[int] = set()  # scenes the model gives no verdict for
+        self.fail_calls = 0  # raise LlmError on the first n calls
         self.in_batch = in_batch or {}
         self.users: list[str] = []
         self.systems: list[str] = []
@@ -140,6 +175,9 @@ class BatchFake:
     def generate(self, system: str, user: str, schema: dict[str, JsonValue]) -> str:
         self.users.append(user)
         self.systems.append(system)
+        if self.fail_calls > 0:
+            self.fail_calls -= 1
+            raise LlmError("Gemini rate limit: try again in a minute")
         numbers = [int(n) for n in re.findall(r"^SCENE (\d+):", user, re.MULTILINE)]
         verdicts = [
             {
@@ -148,6 +186,7 @@ class BatchFake:
                 "safety_reason": self.unsafe.get(n),
             }
             for n in numbers
+            if n not in self.skip
         ]
         planted = [
             s
@@ -245,6 +284,59 @@ def test_detect_sorts_by_scene_then_fit() -> None:
         (1, 4),
         (4, 9),
     ]
+
+
+def test_detect_missing_verdict_fails_closed() -> None:
+    gas = spot(5, ["Dragoș oprește la o benzinărie."], category="cars")
+    fake = BatchFake([FOOD, gas])
+    fake.skip = {5}  # the model never gives scene 5 a verdict, not even on the retry
+    detection = detect_opportunities(SCENES_A, client=fake)
+    assert detection.scenes[4].safety_flag is True
+    assert [o.scene_number for o in detection.opportunities] == [1]  # scene 5 has no spot
+    assert detection.failed_scenes == (5, 6, 7)  # its whole batch is not trusted
+    assert len(fake.users) == 3  # 2 batches, and the retry of the invalid one
+
+
+def test_detect_accepts_diacritic_and_ligature_variants() -> None:
+    cedilla = spot(1, ["Am comandat mic dejun din aplicaţie."])  # ţ instead of ț
+    assert [
+        o.scene_number
+        for o in detect_opportunities(SCENES_A, client=BatchFake([cedilla])).opportunities
+    ] == [1]
+    scene = Scene(scene_number=1, heading="INT. A", text="Un ﬁlm cu Ştefan.")
+    ligature = spot(1, ["Un film cu Ștefan."])
+    detection = detect_opportunities([scene], client=BatchFake([ligature]))
+    assert len(detection.opportunities) == 1
+
+
+def test_detect_retries_a_rate_limited_batch() -> None:
+    fake = BatchFake([FOOD])
+    fake.fail_calls = 1
+    detection = detect_opportunities(SCENES_A[:3], client=fake)
+    assert len(fake.users) == 2
+    assert [o.scene_number for o in detection.opportunities] == [1]
+    assert detection.failed_scenes == ()
+
+
+def test_detect_one_failed_batch_degrades() -> None:
+    class OneBatchFails(BatchFake):
+        def generate(self, system: str, user: str, schema: dict[str, JsonValue]) -> str:
+            if user.startswith("SCENE 5:"):
+                raise LlmError("Gemini returned 500")
+            return super().generate(system, user, schema)
+
+    detection = detect_opportunities(SCENES_A, client=OneBatchFails([FOOD]))
+    assert detection.failed_scenes == (5, 6, 7)
+    assert all(detection.scenes[i].safety_flag for i in (4, 5, 6))
+    assert not any(detection.scenes[i].safety_flag for i in (0, 1, 2, 3))
+    assert [o.scene_number for o in detection.opportunities] == [1]
+
+
+def test_detect_all_batches_failing_raises() -> None:
+    fake = BatchFake([])
+    fake.fail_calls = 99
+    with pytest.raises(LlmError):
+        detect_opportunities(SCENES_A, client=fake)
 
 
 def test_scene_safety_requires_reason() -> None:

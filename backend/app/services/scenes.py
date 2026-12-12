@@ -3,19 +3,31 @@
 by the production graph through Gemini."""
 
 import re
+import unicodedata
 
 from app.models.schemas import Scene
 from app.services import pdf
 
+# A heading: an optional scene number ("5.", "5A)"), then INT., EXT., INT./EXT., EXT./INT. or
+# I/E. in any case, with or without a space after the dot, then the place.
 HEADING_RE = re.compile(
-    r"^[ \t]*(?:(?P<number>\d+)[.)][ \t]+)?(?P<heading>(?:INT\./EXT\.|INT\.|EXT\.)[ \t].*?)[ \t]*$",
+    r"^[ \t]*(?:(?P<number>\d+)[A-Za-z]?[.)][ \t]+)?"
+    r"(?P<heading>(?i:INT\./EXT\.|EXT\./INT\.|I/E\.|INT\.|EXT\.)[ \t]*\S.*?)[ \t]*$",
     re.MULTILINE,
 )
+
+_CEDILLA = str.maketrans("şţŞŢ", "șțȘȚ")
 
 
 def normalize_ws(text: str) -> str:
     """Collapses every run of whitespace to one space and strips the ends."""
     return " ".join(text.split())
+
+
+def normalize_match(text: str) -> str:
+    """Text for comparing a quote with its source: NFKC (PDF ligatures such as "ﬁ" become
+    "fi"), Romanian cedilla letters (ş ţ) as comma-below (ș ț), whitespace collapsed."""
+    return normalize_ws(unicodedata.normalize("NFKC", text).translate(_CEDILLA))
 
 
 def split_by_headings(text: str) -> list[Scene]:
@@ -35,6 +47,9 @@ def split_by_headings(text: str) -> list[Scene]:
                 text=text[match.end() : end].strip(),
             )
         )
+    numbers = [s.scene_number for s in scenes]
+    if len(set(numbers)) != len(numbers):  # "INT. A" then "1. EXT. B": number by position
+        scenes = [s.model_copy(update={"scene_number": i}) for i, s in enumerate(scenes, 1)]
     return scenes
 
 

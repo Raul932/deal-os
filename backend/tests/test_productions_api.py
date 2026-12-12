@@ -2,6 +2,7 @@ import json
 import sqlite3
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.models.schemas import CreatorCreate, EntityCreate, Organization
@@ -133,4 +134,19 @@ def test_create_production_requires_org(client: TestClient, conn: sqlite3.Connec
         files={"file": ("script_a.txt", SCRIPT_A, "text/plain")},
     )
     assert response.status_code == 400
+    assert count_productions(conn) == 0
+
+
+@pytest.mark.parametrize("budget", ["nan", "inf", "-inf", "0", "-5"])
+def test_create_production_rejects_bad_budget(
+    client: TestClient, conn: sqlite3.Connection, org_headers: dict[str, str], budget: str
+) -> None:
+    data = form(None, []) | {"budget_eur": budget}
+    response = client.post(
+        "/api/productions",
+        data=data,
+        files={"file": ("a.txt", SCRIPT_A, "text/plain")},
+        headers=org_headers,
+    )
+    assert response.status_code == 422
     assert count_productions(conn) == 0
