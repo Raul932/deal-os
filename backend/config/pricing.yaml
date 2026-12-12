@@ -15,6 +15,19 @@ budget_tier_weight: { low: 0.5, mid: 0.75, high: 1.0 }
 counter_budget_steps: [5000, 10000, 25000, 50000, 100000]
 # creator tier by median views of the last 10 posts: micro below mid, mid below top, top from top
 creator_tier_min_views: { mid: 50000, top: 500000 }
-# Watchlist: discovery promotes candidates until this many are watched; YouTube trending chart size
+# Watchlist: discovery promotes paid-post candidates until this many are watched; YouTube trending chart size
 watchlist_auto_promote: 15
 watchlist_trending_results: 50
+# Watchlist: names that are never creators (brands, studios, game publishers, streaming, TV,
+# labels; matched ignoring case, spaces and punctuation), and words that mark a channel as one
+watchlist_non_creator_names:
+  [IGN, Brawl Stars, Clash Royale, Clash of Clans, Supercell, PlayStation, Xbox, Nintendo,
+   Ubisoft, Electronic Arts, EA Sports, EA Sports FC, Riot Games, Epic Games, Rockstar Games,
+   Fortnite, Minecraft, Roblox, The Game Awards, thegameawards, PGL, HBO, HBO Max, Max,
+   Netflix, Disney, Disney Plus, Prime Video, SkyShowtime, Voyo, Paramount Pictures,
+   Paramount Plus, Warner Bros, Sony Pictures, Universal Pictures, Marvel Entertainment,
+   Pro TV, Antena 1, Antena 3, Antena Stars, Kanal D, Prima TV, Digi24, Digi Sport, TVR,
+   Global Records, Cat Music, Roton, Universal Music, Sony Music, Warner Music, Monster Music]
+watchlist_non_creator_words:
+  [music, records, recordings, label, pictures, studios, films, entertainment, tv, topic,
+   productions, production, games, trailers, official trailer, news]

@@ -5843,7 +5843,7 @@
     },
     "/api/watchlist/candidates/{candidate_id}/watch": {
       "post": {
-        "description": "Creates the outside creator (or links one with the same name) and indexes it. 422 when\nthe candidate has no reason, 409 when it is a roster creator.",
+        "description": "Creates the outside creator (or links one with the same name) and indexes it. 422 when\nthe candidate has no paid post (trending alone never promotes), 409 when it is a roster\ncreator.",
         "operationId": "promote_watch_candidate",
         "parameters": [
           {

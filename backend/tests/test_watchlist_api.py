@@ -49,13 +49,13 @@ def test_discover_returns_candidates_and_queues_the_promoted(
     response = client.post("/api/watchlist/discover", headers=org_headers)
     assert response.status_code == 200
     result = WatchDiscovery.model_validate(response.json())
-    assert result.new_candidates == 8  # 7 trending channels (none on this roster) + newface
+    assert result.new_candidates == 3  # Outside One, newface, ghost: trending adds none
     assert result.candidates[0].name == "Outside One"
     watching = [c for c in result.candidates if c.status == "watching"]
-    assert len(watching) == 8 and len(result.promoted_ids) == 8
+    assert len(watching) == 3 and len(result.promoted_ids) == 3
     queued = [i for _, ids in setup for i in ids]
     assert setup and all(o == org.id for o, _ in setup)
-    assert len(queued) == 8  # each has a YouTube channel or a TikTok handle
+    assert len(queued) == 2  # ghost is Instagram-only: nothing to index it with yet
     trending = [r for r in yt.requests if r.url.path.endswith("/videos")]
     assert trending[0].url.params["chart"] == "mostPopular"
     assert trending[0].url.params["regionCode"] == "RO"
@@ -112,7 +112,7 @@ def test_watch_and_dismiss_paths(
     url = "/api/watchlist/candidates/{}/{}"
     missing = client.post(url.format(1, "watch"), headers=org_headers)
     assert missing.status_code == 422
-    assert missing.json()["detail"] == "This candidate has no reason with evidence"
+    assert missing.json()["detail"] == "This candidate has no paid post with evidence"
     clash = client.post(url.format(2, "watch"), headers=org_headers)
     assert (clash.status_code, clash.json()["detail"]) == (409, "Selly is on the roster")
     assert client.post(url.format(99, "watch"), headers=org_headers).status_code == 404

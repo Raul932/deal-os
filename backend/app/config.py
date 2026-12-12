@@ -87,6 +87,8 @@ class PricingConfig(BaseModel):
     counter_budget_steps: list[float]
     watchlist_auto_promote: int
     watchlist_trending_results: int
+    watchlist_non_creator_names: list[str]
+    watchlist_non_creator_words: list[str]
 
 
 def load_pricing(path: Path | None = None) -> PricingConfig:

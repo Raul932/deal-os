@@ -105,14 +105,17 @@ def test_roster_creator_is_never_a_candidate(
     assert watchlist.list_candidates(conn, seeded.id) == []
 
 
+def record_both(conn: sqlite3.Connection, org_id: int) -> None:
+    """Paid posts first, then the trending chart, as `discover` runs them."""
+    found, _ = watchlist.discovery_found(conn, org_id, DISCOVERY)
+    for f in [*found, *watchlist.trending_found(recorded_trending(), DAY)]:
+        watchlist.record_found(conn, org_id, f, DAY)
+
+
 def test_same_person_from_both_sources_is_one_candidate_with_two_reasons(
     conn: sqlite3.Connection, seeded: Organization
 ) -> None:
-    for found in watchlist.trending_found(recorded_trending(), DAY):
-        watchlist.record_found(conn, seeded.id, found, DAY)
-    found, _ = watchlist.discovery_found(conn, seeded.id, DISCOVERY)
-    for f in found:
-        watchlist.record_found(conn, seeded.id, f, DAY)
+    record_both(conn, seeded.id)
     outside = [c for c in watchlist.list_candidates(conn, seeded.id) if c.name == "Outside One"]
     assert len(outside) == 1
     assert {r.source for r in outside[0].reasons} == {"youtube_trending", "paid_post"}
@@ -135,11 +138,10 @@ def test_reason_upsert_keeps_the_newest(conn: sqlite3.Connection, seeded: Organi
     ]
 
 
-def test_discovery_skips_other_brands_bad_rows_and_bad_files(
+def test_discovery_skips_bad_rows_and_bad_files(
     conn: sqlite3.Connection, seeded: Organization
 ) -> None:
     found, notes = watchlist.discovery_found(conn, seeded.id, DISCOVERY)
-    assert "ghost" not in {f.instagram_handle for f in found}
     assert "@nodisclosure" not in {f.tiktok_handle for f in found}
     assert any("broken.json" in n for n in notes)
     assert any("emag.json" in n and "1 invalid row" in n for n in notes)
@@ -158,42 +160,100 @@ def test_missing_discovery_directory_is_a_note(
     assert len(notes) == 1
 
 
-def test_channel_without_handle_is_a_candidate(
+def test_trending_alone_never_makes_a_candidate(
     conn: sqlite3.Connection, seeded: Organization
 ) -> None:
     for found in watchlist.trending_found(recorded_trending(), DAY):
-        watchlist.record_found(conn, seeded.id, found, DAY)
-    nohandle = [
-        c for c in watchlist.list_candidates(conn, seeded.id) if c.name == "No Handle Channel"
+        assert watchlist.record_found(conn, seeded.id, found, DAY) == (None, False)
+    assert watchlist.list_candidates(conn, seeded.id) == []
+
+
+def test_brand_outside_the_catalog_still_makes_a_candidate(
+    conn: sqlite3.Connection, seeded: Organization
+) -> None:
+    found, _ = watchlist.discovery_found(conn, seeded.id, DISCOVERY)
+    ghost = [f for f in found if f.instagram_handle == "ghost"]
+    assert [(f.subject, f.text) for f in ghost] == [
+        ("NotInCatalog", "Paid post for NotInCatalog on 2026-12-09")
     ]
-    assert len(nohandle) == 1
-    assert nohandle[0].handles.youtube_channel_id == "UCnohandle000000000000003"
-    assert nohandle[0].handles.youtube_handle is None
+    candidate_id, created = watchlist.record_found(conn, seeded.id, ghost[0], DAY)
+    assert created and candidate_id is not None
+
+
+def test_catalog_brand_is_named_as_in_the_catalog(
+    conn: sqlite3.Connection, seeded: Organization
+) -> None:
+    found, _ = watchlist.discovery_found(conn, seeded.id, DISCOVERY)
+    subjects = {f.subject for f in found if f.tiktok_handle == "@newface"}
+    assert subjects == {"eMAG", "Glovo"}
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "IGN",
+        "Brawl Stars",
+        "HBO Max",
+        "AmmA Music & Sound",
+        "Paramount Pictures",
+        "PlayStation",
+        "Florin Salam - Topic",
+        "eMAG",  # a catalog brand's own channel
+    ],
+)
+def test_non_creators_are_dropped_from_every_source(
+    conn: sqlite3.Connection, seeded: Organization, name: str
+) -> None:
+    as_paid = Found(
+        name=name,
+        platform="instagram",
+        source="paid_post",
+        subject="Glovo",
+        text="Paid post for Glovo on 2026-12-12",
+        evidence_url="https://www.instagram.com/p/x/",
+        seen_on=DAY,
+        instagram_handle="somechannel",
+    )
+    assert watchlist.is_non_creator(conn, seeded.id, name)
+    assert watchlist.record_found(conn, seeded.id, as_paid, DAY) == (None, False)
+
+
+@pytest.mark.parametrize("name", ["Ionut Florea", "Tzanca Uraganu", "Bogdan DLP", "Klorna"])
+def test_creators_pass_the_filter(
+    conn: sqlite3.Connection, seeded: Organization, name: str
+) -> None:
+    assert not watchlist.is_non_creator(conn, seeded.id, name)
 
 
 def test_candidates_and_order_from_recorded_sources(
     conn: sqlite3.Connection, seeded: Organization
 ) -> None:
-    for found in watchlist.trending_found(recorded_trending(), DAY):
-        watchlist.record_found(conn, seeded.id, found, DAY)
-    found, _ = watchlist.discovery_found(conn, seeded.id, DISCOVERY)
-    for f in found:
-        watchlist.record_found(conn, seeded.id, f, DAY)
+    record_both(conn, seeded.id)
     candidates = watchlist.list_candidates(conn, seeded.id)
-    assert [c.name for c in candidates] == [
-        "Outside One",
-        "newface",
-        "Double Hit",
-        "No Handle Channel",
-        "Sixth Channel",
-        "Seventh Channel",
-        "Eighth Channel",
-    ]
+    # Paid-post candidates only: trending channels with no paid post are not added.
+    assert [c.name for c in candidates] == ["Outside One", "newface", "ghost"]
     assert all(c.status == "candidate" for c in candidates)
-    double = candidates[2]
-    assert [r.text for r in double.reasons] == ["Trending in Romania, position 2 on 2026-12-12"]
-    assert double.reasons[0].evidence_url == "https://www.youtube.com/watch?v=trendvid0002"
+    trending = next(r for r in candidates[0].reasons if r.source == "youtube_trending")
+    assert trending.text == "Trending in Romania, position 4 on 2026-12-12"
+    assert trending.evidence_url == "https://www.youtube.com/watch?v=trendvid0004"
     assert [r.seen_on for r in candidates[1].reasons] == [date(2026, 12, 8), date(2026, 12, 5)]
+
+
+def test_paid_post_candidates_rank_before_others(
+    conn: sqlite3.Connection, seeded: Organization
+) -> None:
+    trend_only = watchlist._insert_candidate(  # pyright: ignore[reportPrivateUsage]
+        conn, seeded.id, paid("trendy", "x", DAY), DAY, name="Trendy"
+    )
+    for subject in ("trending", "trending2"):
+        conn.execute(
+            "INSERT INTO watch_reasons (candidate_id, source, subject, text, evidence_url,"
+            " seen_on) VALUES (?, 'youtube_trending', ?, 'Trending in Romania, position 1 on"
+            " 2026-12-12', 'https://www.youtube.com/watch?v=t', '2026-12-12')",
+            (trend_only, subject),
+        )
+    watchlist.record_found(conn, seeded.id, paid("payer", "eMAG", date(2026, 11, 1)), DAY)
+    assert [c.name for c in watchlist.list_candidates(conn, seeded.id)] == ["payer", "Trendy"]
 
 
 def test_existing_watchlist_creator_is_linked_not_duplicated(
@@ -247,6 +307,13 @@ def test_promotion_fails_without_a_reason(conn: sqlite3.Connection, seeded: Orga
     before = len(_creators(conn, seeded.id))
     with pytest.raises(watchlist.MissingReasonError):
         watchlist.watch_candidate(conn, seeded.id, 1)
+    conn.execute(
+        "INSERT INTO watch_reasons (candidate_id, source, subject, text, evidence_url, seen_on)"
+        " VALUES (1, 'youtube_trending', 'trending', 'Trending in Romania, position 1 on"
+        " 2026-12-12', 'https://www.youtube.com/watch?v=t', '2026-12-12')"
+    )
+    with pytest.raises(watchlist.MissingReasonError):  # trending alone never promotes
+        watchlist.watch_candidate(conn, seeded.id, 1)
     assert len(_creators(conn, seeded.id)) == before
     candidate = watchlist.get_candidate(conn, seeded.id, 1)
     assert candidate is not None and candidate.status == "candidate"
@@ -283,7 +350,7 @@ def test_discover_tops_up_to_n_and_is_idempotent(
 ) -> None:
     yt = FakeTrending()
     first, queue = watchlist.discover(conn, seeded.id, yt, DAY, 2)  # type: ignore[arg-type]
-    assert first.new_candidates == 7
+    assert first.new_candidates == 3  # Outside One, newface, ghost: no trending-only channel
     assert len(first.promoted_ids) == 2 and len(queue) == 2
     assert [c.name for c in first.candidates if c.status == "watching"] == [
         "Outside One",
@@ -292,7 +359,7 @@ def test_discover_tops_up_to_n_and_is_idempotent(
     reasons = conn.execute("SELECT COUNT(*) FROM watch_reasons").fetchone()[0]
     second, queue = watchlist.discover(conn, seeded.id, yt, DAY, 2)  # type: ignore[arg-type]
     assert (second.new_candidates, second.promoted_ids, queue) == (0, [], [])
-    assert len(second.candidates) == 7
+    assert len(second.candidates) == 3
     assert sum(c.status == "watching" for c in second.candidates) == 2
     assert conn.execute("SELECT COUNT(*) FROM watch_reasons").fetchone()[0] == reasons
     assert len(_creators(conn, seeded.id)) == 4  # 2 roster + 2 promoted
@@ -301,8 +368,9 @@ def test_discover_tops_up_to_n_and_is_idempotent(
 def test_dismissed_candidate_is_never_auto_promoted(
     conn: sqlite3.Connection, seeded: Organization, discovery_files: Path
 ) -> None:
-    for found in watchlist.trending_found(recorded_trending(), DAY):
-        watchlist.record_found(conn, seeded.id, found, DAY)
+    found, _ = watchlist.discovery_found(conn, seeded.id, DISCOVERY)
+    for f in found:
+        watchlist.record_found(conn, seeded.id, f, DAY)
     outside = next(c for c in watchlist.list_candidates(conn, seeded.id) if c.name == "Outside One")
     watchlist.dismiss_candidate(conn, seeded.id, outside.id)
     result, _ = watchlist.discover(conn, seeded.id, FakeTrending(), DAY, 15)  # type: ignore[arg-type]
@@ -318,7 +386,7 @@ def test_discover_without_youtube_still_reads_paid_posts(
 ) -> None:
     result, _ = watchlist.discover(conn, seeded.id, None, DAY, 0)
     assert any("YOUTUBE_API_KEY" in n for n in result.notes)
-    assert {c.name for c in result.candidates} == {"Outside One", "newface"}
+    assert {c.name for c in result.candidates} == {"Outside One", "newface", "ghost"}
 
 
 def test_discover_notes_creators_without_a_chrome_export(

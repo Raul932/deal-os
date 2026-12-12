@@ -63,11 +63,12 @@ def promote_watch_candidate(
     candidate_id: int, conn: Db, org: CurrentOrg, background: BackgroundTasks, deps: Deps
 ) -> WatchCandidate:
     """Creates the outside creator (or links one with the same name) and indexes it. 422 when
-    the candidate has no reason, 409 when it is a roster creator."""
+    the candidate has no paid post (trending alone never promotes), 409 when it is a roster
+    creator."""
     try:
         result = watch_candidate(conn, org.id, candidate_id)
     except MissingReasonError:
-        raise HTTPException(422, "This candidate has no reason with evidence") from None
+        raise HTTPException(422, "This candidate has no paid post with evidence") from None
     except RosterClashError as error:
         raise HTTPException(409, f"{error.args[0]} is on the roster") from None
     if result is None:

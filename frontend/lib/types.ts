@@ -689,7 +689,8 @@ export interface paths {
         /**
          * Promote Watch Candidate
          * @description Creates the outside creator (or links one with the same name) and indexes it. 422 when
-         *     the candidate has no reason, 409 when it is a roster creator.
+         *     the candidate has no paid post (trending alone never promotes), 409 when it is a roster
+         *     creator.
          */
         post: operations["promote_watch_candidate"];
         delete?: never;

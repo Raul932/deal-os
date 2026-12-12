@@ -5,16 +5,18 @@ A candidate is one person (`watch_candidates`); each source and subject that fou
 reason (`watch_reasons`: one per trending chart, one per catalog brand they posted for)."""
 
 import json
+import re
 import sqlite3
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
+from functools import cache
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, StringConstraints, ValidationError, field_validator
 
-from app.config import data_dir
+from app.config import data_dir, load_pricing
 from app.models.schemas import (
     CreatorCreate,
     Handles,
@@ -27,7 +29,7 @@ from app.models.schemas import (
 )
 from app.services.cache import CacheMissError
 from app.services.indexing import fail_handleless, needs_index
-from app.services.orgs import add_creator, find_sponsor, fold, normalize_handle
+from app.services.orgs import add_creator, brand_key, find_sponsor, fold, normalize_handle
 from app.services.tiktok_apify import import_path
 from app.services.youtube import TrendingVideo, YouTubeClient, YouTubeError
 
@@ -43,10 +45,13 @@ class ChromeDiscoveryRow(BaseModel):
     platform: Platform
     handle: NonBlank
     display_name: str | None = None
-    brand: NonBlank
+    brand: NonBlank  # free text, as tagged or named in the post
+    brand_handle: str | None = None  # the brand's account, when tagged
+    brand_in_catalog: bool | None = None
     post_url: NonBlank
     posted_at: date
     disclosure: NonBlank
+    found_via: Literal["brand", "hashtag", "artist"] | None = None
 
     @field_validator("posted_at", mode="before")
     @classmethod
@@ -113,6 +118,25 @@ def same_person(a: _Identity, b: _Identity) -> bool:
 
 def _first(rows: Iterable[sqlite3.Row], who: _Identity) -> sqlite3.Row | None:
     return next((row for row in rows if same_person(_row_identity(row), who)), None)
+
+
+@cache
+def _non_creator_lists() -> tuple[frozenset[str], frozenset[str]]:
+    pricing = load_pricing()
+    names = frozenset(k for n in pricing.watchlist_non_creator_names if (k := brand_key(n)))
+    words = frozenset(fold(w) for w in pricing.watchlist_non_creator_words if w.strip())
+    return names, words
+
+
+def is_non_creator(conn: sqlite3.Connection, org_id: int, name: str) -> bool:
+    """A brand, studio, game publisher, streaming service, TV channel or label, not a person:
+    the name is a catalog brand of the org, a name in `watchlist_non_creator_names`, or holds
+    a word (or phrase) of `watchlist_non_creator_words`."""
+    names, words = _non_creator_lists()
+    if brand_key(name) in names or find_sponsor(conn, org_id, name) is not None:
+        return True
+    text = " " + " ".join(re.findall(r"\w+", fold(name))) + " "
+    return any(f" {word} " in text for word in words)
 
 
 def _lastrowid(cur: sqlite3.Cursor) -> int:
@@ -203,8 +227,12 @@ def record_found(
     conn: sqlite3.Connection, org_id: int, found: Found, today: date
 ) -> tuple[int | None, bool]:
     """Stores what a source found. Returns the candidate id (None when the person is on the
-    roster) and whether a candidate was created. A person already a candidate gets the missing
-    handles and the reason; an outside creator not yet a candidate becomes a `watching` one."""
+    roster, not a creator, or found by trending alone) and whether a candidate was created. A
+    person already a candidate gets the missing handles and the reason; an outside creator not
+    yet a candidate becomes a `watching` one. YouTube trending is evidence only: it adds a
+    reason to an existing candidate and never creates one."""
+    if found.source != "manual" and is_non_creator(conn, org_id, found.name):
+        return None, False
     who = _found_identity(found)
     creators = conn.execute(
         "SELECT * FROM creators WHERE org_id = ? ORDER BY id", (org_id,)
@@ -218,6 +246,8 @@ def record_found(
     if match := _first(candidates, who):
         candidate_id: int = match["id"]
         _fill_handles(conn, candidate_id, found, today)
+    elif found.source == "youtube_trending":
+        return None, False
     else:
         linked = {r["creator_id"] for r in candidates if r["creator_id"] is not None}
         outside = _first((r for r in creators if r["id"] not in linked), who)
@@ -280,12 +310,14 @@ def _candidate(conn: sqlite3.Connection, row: sqlite3.Row) -> WatchCandidate:
 def list_candidates(
     conn: sqlite3.Connection, org_id: int, status: WatchStatus | None = None
 ) -> list[WatchCandidate]:
-    """Strongest first: the most reasons, then the newest evidence, then the oldest id."""
+    """Strongest first: a paid post before none, then the most reasons, then the newest
+    evidence, then the oldest id."""
     rows = conn.execute(
         "SELECT c.* FROM watch_candidates c"
         " LEFT JOIN watch_reasons r ON r.candidate_id = c.id"
         " WHERE c.org_id = ? AND (? IS NULL OR c.status = ?)"
-        " GROUP BY c.id ORDER BY COUNT(r.id) DESC, MAX(r.seen_on) DESC, c.id",
+        " GROUP BY c.id ORDER BY MAX(r.source = 'paid_post') DESC, COUNT(r.id) DESC,"
+        " MAX(r.seen_on) DESC, c.id",
         (org_id, status, status),
     ).fetchall()
     return [_candidate(conn, row) for row in rows]
@@ -352,8 +384,9 @@ def _paid_found(row: ChromeDiscoveryRow, brand: str) -> Found:
 def discovery_found(
     conn: sqlite3.Connection, org_id: int, directory: Path
 ) -> tuple[list[Found], list[str]]:
-    """Paid posts for the org's catalog brands from every `*.json` file in `directory`. A file
-    that is not a JSON list, and rows that do not validate, are skipped with a note."""
+    """Paid posts from every `*.json` file in `directory`, whatever the brand: a catalog brand
+    is named as in the catalog, any other as written. A file that is not a JSON list, and rows
+    that do not validate, are skipped with a note."""
     if not directory.is_dir():
         return [], [f"No Chrome discovery files: {directory} does not exist"]
     found: list[Found] = []
@@ -374,8 +407,7 @@ def discovery_found(
                 invalid += 1
                 continue
             sponsor = find_sponsor(conn, org_id, row.brand)
-            if sponsor is not None:
-                found.append(_paid_found(row, sponsor.brand))
+            found.append(_paid_found(row, sponsor.brand if sponsor else row.brand.strip()))
         if invalid:
             notes.append(f"{path.name}: {invalid} invalid row{'s' if invalid > 1 else ''} skipped")
     return found, notes
@@ -385,7 +417,8 @@ def discovery_found(
 
 
 class MissingReasonError(ValueError):
-    """The candidate has no reason with evidence: it cannot be watched."""
+    """The candidate has no paid post (or agency add) with evidence: it cannot be watched.
+    Trending alone never promotes."""
 
 
 class RosterClashError(ValueError):
@@ -419,7 +452,8 @@ def watch_candidate(
     if row["status"] == "watching" and row["creator_id"] is not None:
         return _candidate(conn, row), None
     if not conn.execute(
-        "SELECT 1 FROM watch_reasons WHERE candidate_id = ?", (candidate_id,)
+        "SELECT 1 FROM watch_reasons WHERE candidate_id = ? AND source IN ('paid_post', 'manual')",
+        (candidate_id,),
     ).fetchone():
         raise MissingReasonError(row["name"])
     if row["creator_id"] is not None:  # watched before, then dismissed
@@ -495,26 +529,33 @@ def discover(
     *,
     trending_results: int = 50,
 ) -> tuple[WatchDiscovery, list[int]]:
-    """Runs both sources, records what they found, then promotes candidates strongest first
-    until the org watches `top_n`. Returns the result and the creator ids to index."""
+    """Records the paid posts, then adds YouTube trending as evidence to the candidates they
+    made, then promotes candidates with a paid post, strongest first, until the org watches
+    `top_n`. Returns the result and the creator ids to index."""
     notes: list[str] = []
-    found: list[Found] = []
+    paid, notes = discovery_found(conn, org_id, discovery_dir())
+    new = 0
+    for item in paid:
+        _, created = record_found(conn, org_id, item, today)
+        new += created
+    # Trending only adds evidence to people a paid post already found.
     if youtube is None:
         notes.append("YOUTUBE_API_KEY is not set: YouTube trending skipped")
     else:
         try:
-            found += trending_found(youtube.trending(today, "RO", trending_results), today)
+            trending = trending_found(youtube.trending(today, "RO", trending_results), today)
         except CacheMissError:
             notes.append("YouTube trending is not cached in demo mode: skipped")
         except YouTubeError as error:
             notes.append(f"YouTube trending skipped: {error}")
-    paid, paid_notes = discovery_found(conn, org_id, discovery_dir())
-    found += paid
-    notes += paid_notes
-    new = 0
-    for item in found:
-        _, created = record_found(conn, org_id, item, today)
-        new += created
+        else:
+            matched = sum(
+                record_found(conn, org_id, item, today)[0] is not None for item in trending
+            )
+            notes.append(
+                f"YouTube trending: {matched} of {len(trending)} channels matched a candidate"
+                " (trending alone never adds one)"
+            )
     watching = conn.execute(
         "SELECT COUNT(*) FROM watch_candidates WHERE org_id = ? AND status = 'watching'",
         (org_id,),
@@ -524,6 +565,8 @@ def discover(
     for candidate in list_candidates(conn, org_id, "candidate"):
         if watching >= top_n:
             break
+        if not any(r.source == "paid_post" for r in candidate.reasons):
+            continue
         try:
             result = watch_candidate(conn, org_id, candidate.id)
         except MissingReasonError:

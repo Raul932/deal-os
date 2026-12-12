@@ -161,3 +161,32 @@
 
 ## AC trace
 1 promotion needs a reason → Task 2 (CHECK), Task 5 Step 1 · 2 roster never a candidate → Task 4 · 3 one candidate, two reasons → Task 4 · 4 recorded trending + discovery fixture, order → Task 4 · 5 no search, cached → Task 3 · 6 org isolation → Task 5 Step 3 · 7 real data ≥ 12 → Task 7 · 8 `pnpm check:be` → every task.
+
+---
+
+## Amendment, 2026-12-12 evening (Raul, after the first real-data run)
+
+The first real discover run promoted the top 15 of "Trending in Romania": IGN, Brawl Stars,
+PlayStation, HBO Max, Paramount Pictures, AmmA Music & Sound and so on, which are brand,
+media and label channels, not creators. It ran on the shared `data/deal_os.db`, so the result
+showed in the live app (cleaned up since). Changes, which override the text above:
+
+1. **Only a paid post promotes.** YouTube trending is evidence only: it adds a reason to a
+   candidate a paid post already made, and never creates or promotes one. `discover` reads
+   the paid posts first, then trending. Auto-promotion (`watchlist_auto_promote`) takes only
+   candidates with a paid-post reason; `POST .../watch` answers 422 without a paid-post (or
+   `manual`) reason.
+2. **Non-creators are dropped from every source** (paid posts and trending; agency adds are
+   kept): a name that is a catalog brand of the org (`orgs.find_sponsor`), a name in
+   `watchlist_non_creator_names`, or a name holding a word of `watchlist_non_creator_words`
+   (both in `backend/config/pricing.yaml`: studios, game publishers, streaming services, TV
+   channels, labels, "- Topic" channels).
+3. **Real-data checks run on a copy of the database** (`DATA_DIR` pointed at a scratch copy),
+   never on the shared `data/deal_os.db`.
+4. From the issue's CEO-call revision: a discovery row's brand is free text (a catalog brand is
+   named as in the catalog, any other as written, and still makes a candidate); rows carry
+   `brand_handle`, `brand_in_catalog` and `found_via` (#91's shape); candidates with a paid
+   post rank before the others.
+
+Not in this PR: re-indexing promoted creators when their Instagram files from #91 appear. It
+needs Instagram indexing (#93).

@@ -193,11 +193,11 @@ def test_watchlist_is_org_scoped(
     found_a = client.post("/api/watchlist/discover", headers=head_a).json()
     client.post("/api/watchlist/discover", headers=head_b)
     listed_b = client.get("/api/watchlist/candidates", headers=head_b).json()
-    assert listed_b and all(
-        r["source"] == "youtube_trending" for c in listed_b for r in c["reasons"]
-    )
     ids_a = {c["id"] for c in found_a["candidates"]}
-    assert ids_a.isdisjoint({c["id"] for c in listed_b})
+    assert ids_a and ids_a.isdisjoint({c["id"] for c in listed_b})
+    assert {
+        c["id"] for c in client.get("/api/watchlist/candidates", headers=head_a).json()
+    } == ids_a
     some_a = found_a["candidates"][0]["id"]
     for action in ("watch", "dismiss"):
         response = client.post(f"/api/watchlist/candidates/{some_a}/{action}", headers=head_b)
