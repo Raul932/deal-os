@@ -136,3 +136,63 @@ def test_non_json_body_raises_youtube_error() -> None:
     rec = Recorder(lambda _: httpx2.Response(200, text="<html>"))
     with pytest.raises(YouTubeError, match="not JSON"):
         YouTubeClient("KEY", rec.client()).latest_videos(CHANNEL)
+
+
+def _comments_rec(status: int = 200, body: Any = None) -> Recorder:
+    def serve(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(
+            status, json=_fixture("comment_threads.json") if body is None else body
+        )
+
+    return Recorder(serve)
+
+
+def _error(reason: str) -> dict[str, Any]:
+    return {"error": {"code": 403, "errors": [{"reason": reason}]}}
+
+
+def test_top_comments_parses_fixture() -> None:
+    rec = _comments_rec()
+    comments = YouTubeClient("KEY", rec.client()).top_comments("vid00000000")
+    assert [c.id for c in comments] == ["Ugthread0000", "Ugthread0001", "Ugthread0002"]
+    assert [c.rank for c in comments] == [0, 1, 2]
+    assert [c.like_count for c in comments] == [512, 87, 3]
+    assert comments[0].text == "Cel mai tare vlog, sunt din Iași 🔥"
+    assert {c.video_id for c in comments} == {"vid00000000"}
+    (request,) = rec.requests
+    assert request.url.path.endswith("/commentThreads")
+    assert request.url.params["order"] == "relevance"
+    assert request.url.params["maxResults"] == "100"
+    assert request.url.params["videoId"] == "vid00000000"
+    assert request.url.params["textFormat"] == "plainText"
+
+
+def test_top_comments_cached_second_call_no_request() -> None:
+    rec = _comments_rec()
+    yt = YouTubeClient("KEY", rec.client())
+    first = yt.top_comments("vid00000000")
+    assert yt.top_comments("vid00000000") == first
+    assert len(rec.requests) == 1
+
+
+def test_top_comments_disabled_is_empty_and_cached() -> None:
+    rec = _comments_rec(403, _error("commentsDisabled"))
+    yt = YouTubeClient("KEY", rec.client())
+    assert yt.top_comments("vid00000000") == []
+    assert yt.top_comments("vid00000000") == []
+    assert len(rec.requests) == 1
+
+
+def test_top_comments_404_is_empty() -> None:
+    rec = _comments_rec(404, {"error": {"code": 404, "errors": [{"reason": "videoNotFound"}]}})
+    assert YouTubeClient("KEY", rec.client()).top_comments("gone") == []
+
+
+def test_top_comments_other_403_raises() -> None:
+    rec = _comments_rec(403, _error("quotaExceeded"))
+    yt = YouTubeClient("KEY", rec.client())
+    with pytest.raises(YouTubeError, match="commentThreads returned 403"):
+        yt.top_comments("vid00000000")
+    with pytest.raises(YouTubeError):
+        yt.top_comments("vid00000000")
+    assert len(rec.requests) == 2

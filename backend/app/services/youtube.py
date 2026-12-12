@@ -1,7 +1,9 @@
-"""YouTube Data API v3 through three endpoints only: `channels`, `playlistItems` and
-`videos`. Never the search endpoint (100 units a call). Every request is cached to disk; the API
-key is added at send time, so it is never part of the cache key, a cache file or an error."""
+"""YouTube Data API v3 through four endpoints only: `channels`, `playlistItems`, `videos` and
+`commentThreads`. Never the search endpoint (100 units a call). Every request is cached to
+disk; the API key is added at send time, so it is never part of the cache key, a cache file or
+an error."""
 
+from dataclasses import dataclass
 from typing import Literal
 
 import httpx2
@@ -10,11 +12,23 @@ from app.services.cache import JsonValue, as_dict, as_int, as_list, as_str, cach
 from app.services.content import IngestedPost
 
 BASE_URL = "https://www.googleapis.com/youtube/v3"
-Endpoint = Literal["channels", "playlistItems", "videos"]
+Endpoint = Literal["channels", "playlistItems", "videos", "commentThreads"]
+EMPTY: dict[str, JsonValue] = {"items": []}
 
 
 class YouTubeError(RuntimeError):
     """A Data API request failed. The message names the endpoint and status only."""
+
+
+@dataclass(frozen=True)
+class Comment:
+    """A top-level comment: text and counts only, never who wrote it."""
+
+    id: str  # comment thread id
+    video_id: str
+    text: str
+    like_count: int
+    rank: int  # 0-based position in relevance order
 
 
 class YouTubeClient:
@@ -25,7 +39,11 @@ class YouTubeClient:
         self._http = http or httpx2.Client(timeout=30)
         self._refresh = refresh
 
-    def _get(self, endpoint: Endpoint, params: dict[str, str]) -> dict[str, JsonValue]:
+    def _get(
+        self, endpoint: Endpoint, params: dict[str, str], *, empty_on_missing: bool = False
+    ) -> dict[str, JsonValue]:
+        """With `empty_on_missing`, a 404 or a 403 `commentsDisabled` is an empty, cached answer."""
+
         def fetch() -> JsonValue:
             try:
                 response = self._http.get(
@@ -35,6 +53,8 @@ class YouTubeClient:
                 )
             except httpx2.HTTPError as error:
                 raise YouTubeError(f"{endpoint} request failed: {type(error).__name__}") from None
+            if empty_on_missing and _is_missing(response):
+                return EMPTY
             if response.status_code >= 300:
                 raise YouTubeError(f"{endpoint} returned {response.status_code}")
             try:
@@ -80,6 +100,52 @@ class YouTubeClient:
             if (vid := as_str(as_dict(item).get("id")))
         }
         return [_post(vid, by_id[vid]) for vid in ids if vid in by_id]
+
+    def top_comments(self, video_id: str, limit: int = 100) -> list[Comment]:
+        """The video's `limit` most relevant top-level comments: one page, 1 unit. Empty when
+        comments are disabled or the video is gone. Author fields are never read."""
+        body = self._get(
+            "commentThreads",
+            {
+                "part": "snippet",
+                "videoId": video_id,
+                "order": "relevance",
+                "maxResults": str(limit),
+                "textFormat": "plainText",
+            },
+            empty_on_missing=True,
+        )
+        comments: list[Comment] = []
+        for item in as_list(body.get("items")):
+            thread = as_dict(item)
+            top = as_dict(as_dict(thread.get("snippet")).get("topLevelComment"))
+            snippet = as_dict(top.get("snippet"))
+            thread_id = as_str(thread.get("id"))
+            text = as_str(snippet.get("textOriginal"))
+            if thread_id is None or not text:
+                continue
+            comments.append(
+                Comment(
+                    id=thread_id,
+                    video_id=video_id,
+                    text=text,
+                    like_count=as_int(snippet.get("likeCount")) or 0,
+                    rank=len(comments),
+                )
+            )
+        return comments
+
+
+def _is_missing(response: httpx2.Response) -> bool:
+    if response.status_code == 404:
+        return True
+    if response.status_code != 403:
+        return False
+    try:
+        errors = as_list(as_dict(as_dict(response.json()).get("error")).get("errors"))
+    except ValueError:
+        return False
+    return any(as_str(as_dict(e).get("reason")) == "commentsDisabled" for e in errors)
 
 
 def _post(video_id: str, item: dict[str, JsonValue]) -> IngestedPost:
