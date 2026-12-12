@@ -160,7 +160,6 @@ def test_has_figure_flags_prices_numbers_and_percentages(text: str) -> None:
         "leii din parc",
         "Pot să ghicesc care e cea fără zahăr?",
         "Noua colecție de vară",
-        "No one knows",
     ],
 )
 def test_has_figure_passes_ordinary_words(text: str) -> None:

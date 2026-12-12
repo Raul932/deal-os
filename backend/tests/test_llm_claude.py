@@ -124,7 +124,8 @@ def test_claude_error_message_never_contains_key(status: int, kind: type[LlmErro
     with pytest.raises(kind) as caught:
         ClaudeClient("claude-opus-5-5", sdk(handler)).generate("s", "u", SCHEMA)
     assert SECRET not in str(caught.value)
-    assert str(status) in str(caught.value)
+    if status != 401:  # a rejected key says "not set or invalid", with no status
+        assert str(status) in str(caught.value)
 
 
 def test_claude_missing_credentials_is_config_error(monkeypatch: pytest.MonkeyPatch) -> None:

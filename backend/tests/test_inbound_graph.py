@@ -988,3 +988,27 @@ def test_audience_excluded_rival_listed_once(conn: sqlite3.Connection, org: Orga
     assert len(alphas) == 1
     assert alphas[0].severity == "hard_block"
     assert FORCED in [f.reason for f in alphas[0].findings]
+
+
+def test_run_saves_offer_when_a_concepts_call_is_late(
+    conn: sqlite3.Connection, org: Organization, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ids = seed_run(conn, org)
+    seed_profiles(conn, ids["Alpha"], ids["Bravo"])
+    monkeypatch.setattr(inbound, "RUN_TIMEOUT_S", inbound.CONCEPTS_MARGIN_S + 3.0)
+    release = threading.Event()
+
+    def slow_for_alpha(system: str) -> None:
+        if "Alpha" in system:
+            release.wait(8)
+
+    try:
+        events = collect_with(org.id, run_request(), ConceptClient(before=slow_for_alpha))
+    finally:
+        release.set()
+
+    offer = saved_offer(conn, org, events)
+    by_id = {c.creator_id: c for c in offer.tier1.creators}
+    assert by_id[ids["Alpha"]].concepts == []
+    assert len(by_id[ids["Bravo"]].concepts) == 3
+    assert "concepts unavailable: timed out (Alpha)" in _detail_of(events, "generate_concepts")
