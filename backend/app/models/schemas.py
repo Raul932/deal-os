@@ -576,6 +576,66 @@ class PitchEmail(BaseModel):
     evidence_bullets: list[str]
 
 
+AdRating = Literal["yes", "caution", "no"]
+AdReasonKind = Literal[
+    "safety_risk", "restricted_paid", "content_flag", "not_checked", "paid_brand"
+]
+AdReasonLevel = Literal["no", "caution", "favour"]
+
+
+class AdReason(BaseModel):
+    """One brand-safety reason, with its evidence: a post URL and a quote or ledger row."""
+
+    kind: AdReasonKind
+    level: AdReasonLevel
+    text: str
+    post_url: str | None = None
+    quote: str | None = None
+    exposure_id: int | None = None
+    brand: str | None = None
+
+
+class Momentum(BaseModel):
+    """Deterministic: medians of the newest posts against the five before them."""
+
+    score: float  # in [0, 1]
+    growth_pct: float
+    newest_median_views: int
+    previous_median_views: int
+    posts_per_week: float | None = None
+    comments_to_views: float | None = None
+    # Parts of the score that were unknown (left out, not scored as 0).
+    unknown: list[Literal["cadence", "engagement"]] = []
+
+
+class FutureStar(BaseModel):
+    creator: CreatorSummary
+    platform: Platform
+    momentum: Momentum
+    rating: AdRating
+    reasons: list[AdReason] = []
+    in_favour: list[AdReason] = []
+    model_checked: bool
+
+
+NotEnoughReason = Literal["too_few_posts", "no_baseline_views"]
+
+
+class NotEnoughData(BaseModel):
+    creator: CreatorSummary
+    posts_count: int
+    needed: int
+    # `no_baseline_views`: enough posts, but the window before the newest has a median of 0.
+    reason: NotEnoughReason = "too_few_posts"
+
+
+class FutureStars(BaseModel):
+    ran_at: datetime | None = None
+    recommended: list[FutureStar] = []
+    not_recommended: list[FutureStar] = []
+    not_enough_data: list[NotEnoughData] = []
+
+
 # --- Live URL and proof ------------------------------------------------------------------
 
 

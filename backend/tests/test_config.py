@@ -6,6 +6,7 @@ import pytest
 import yaml
 
 from app.config import PRICING_PATH, data_dir, db_path, load_pricing
+from app.services.severity import EXCLUSION_CATEGORIES
 
 
 def test_pricing_yaml_has_the_fourteen_keys() -> None:
@@ -25,6 +26,7 @@ def test_pricing_yaml_has_the_fourteen_keys() -> None:
         "budget_tier_weight",
         "counter_budget_steps",
         "brand_factor",
+        "future_stars",
     }
 
 
@@ -95,3 +97,11 @@ def test_brand_factor_category_must_exist_in_categories_yaml(tmp_path: Path) -> 
     path.write_text(json.dumps(_pricing_with(by_category={"energy-drinks": 1.15})), "utf-8")
     with pytest.raises(ValueError, match="energy-drinks"):
         load_pricing(path)
+
+
+def test_future_stars_config() -> None:
+    fs = load_pricing().future_stars
+    assert fs.min_posts == 10
+    assert fs.window_posts * 2 <= fs.min_posts
+    assert fs.weights.growth + fs.weights.cadence + fs.weights.engagement == pytest.approx(1.0)
+    assert set(fs.restricted_categories) <= set(EXCLUSION_CATEGORIES)

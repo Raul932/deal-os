@@ -1,6 +1,86 @@
 {
   "components": {
     "schemas": {
+      "AdReason": {
+        "description": "One brand-safety reason, with its evidence: a post URL and a quote or ledger row.",
+        "properties": {
+          "brand": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand"
+          },
+          "exposure_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exposure Id"
+          },
+          "kind": {
+            "enum": [
+              "safety_risk",
+              "restricted_paid",
+              "content_flag",
+              "not_checked",
+              "paid_brand"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "no",
+              "caution",
+              "favour"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "post_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Post Url"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "level",
+          "text"
+        ],
+        "title": "AdReason",
+        "type": "object"
+      },
       "AnalyzeUrlEvent": {
         "description": "A `RunEvent`; the final event of `/api/analyze-url` also carries the result.",
         "properties": {
@@ -1256,6 +1336,105 @@
         "title": "Finding",
         "type": "object"
       },
+      "FutureStar": {
+        "properties": {
+          "creator": {
+            "$ref": "#/components/schemas/CreatorSummary"
+          },
+          "in_favour": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/AdReason"
+            },
+            "title": "In Favour",
+            "type": "array"
+          },
+          "model_checked": {
+            "title": "Model Checked",
+            "type": "boolean"
+          },
+          "momentum": {
+            "$ref": "#/components/schemas/Momentum"
+          },
+          "platform": {
+            "enum": [
+              "youtube",
+              "tiktok",
+              "instagram"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "rating": {
+            "enum": [
+              "yes",
+              "caution",
+              "no"
+            ],
+            "title": "Rating",
+            "type": "string"
+          },
+          "reasons": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/AdReason"
+            },
+            "title": "Reasons",
+            "type": "array"
+          }
+        },
+        "required": [
+          "creator",
+          "platform",
+          "momentum",
+          "rating",
+          "model_checked"
+        ],
+        "title": "FutureStar",
+        "type": "object"
+      },
+      "FutureStars": {
+        "properties": {
+          "not_enough_data": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/NotEnoughData"
+            },
+            "title": "Not Enough Data",
+            "type": "array"
+          },
+          "not_recommended": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/FutureStar"
+            },
+            "title": "Not Recommended",
+            "type": "array"
+          },
+          "ran_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ran At"
+          },
+          "recommended": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/FutureStar"
+            },
+            "title": "Recommended",
+            "type": "array"
+          }
+        },
+        "title": "FutureStars",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1463,6 +1642,100 @@
           "found"
         ],
         "title": "MessageCheck",
+        "type": "object"
+      },
+      "Momentum": {
+        "description": "Deterministic: medians of the newest posts against the five before them.",
+        "properties": {
+          "comments_to_views": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comments To Views"
+          },
+          "growth_pct": {
+            "title": "Growth Pct",
+            "type": "number"
+          },
+          "newest_median_views": {
+            "title": "Newest Median Views",
+            "type": "integer"
+          },
+          "posts_per_week": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posts Per Week"
+          },
+          "previous_median_views": {
+            "title": "Previous Median Views",
+            "type": "integer"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "unknown": {
+            "default": [],
+            "items": {
+              "enum": [
+                "cadence",
+                "engagement"
+              ],
+              "type": "string"
+            },
+            "title": "Unknown",
+            "type": "array"
+          }
+        },
+        "required": [
+          "score",
+          "growth_pct",
+          "newest_median_views",
+          "previous_median_views"
+        ],
+        "title": "Momentum",
+        "type": "object"
+      },
+      "NotEnoughData": {
+        "properties": {
+          "creator": {
+            "$ref": "#/components/schemas/CreatorSummary"
+          },
+          "needed": {
+            "title": "Needed",
+            "type": "integer"
+          },
+          "posts_count": {
+            "title": "Posts Count",
+            "type": "integer"
+          },
+          "reason": {
+            "default": "too_few_posts",
+            "enum": [
+              "too_few_posts",
+              "no_baseline_views"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "creator",
+          "posts_count",
+          "needed"
+        ],
+        "title": "NotEnoughData",
         "type": "object"
       },
       "Offer": {
@@ -4989,6 +5262,106 @@
           }
         },
         "summary": "List Cooldowns",
+        "tags": [
+          "radar"
+        ]
+      }
+    },
+    "/api/radar/future-stars": {
+      "get": {
+        "description": "The org's last Future Stars run; empty lists and `ran_at: null` before the first.",
+        "operationId": "get_future_stars",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FutureStars"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Future Stars",
+        "tags": [
+          "radar"
+        ]
+      }
+    },
+    "/api/radar/future-stars/run": {
+      "post": {
+        "description": "Ranks the org's outside creators by momentum, rates each for brand safety with evidence\nand replaces the stored run. A `no` creator is never in `recommended`. 503 without an LLM\nkey or on a demo-mode cache miss, 502 on another LLM error.",
+        "operationId": "run_future_stars",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FutureStars"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Future Stars",
         "tags": [
           "radar"
         ]
