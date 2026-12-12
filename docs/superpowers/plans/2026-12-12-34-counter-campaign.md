@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-12-34-counter-campaign-design.md` (the text is in the "Design" section below; Task 1 saves it there).
 **Plan file in repo:** `docs/superpowers/plans/2026-12-12-34-counter-campaign.md` (Task 1 copies this plan there).
-**Branch:** `be/34-counter-campaign`, branched from `be/33-radar-campaigns`: #33 has no PR yet. Once the pipeline merges #33, run `git rebase --onto origin/main be/33-radar-campaigns`.
+**Branch:** `be/34-counter-campaign`, branched from `main` after #33 (PR #78) and #18 (PR #83) merged.
 
 ---
 

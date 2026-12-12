@@ -11,5 +11,7 @@ campaign_window_days: 90
 opportunity_active_days: 30
 opportunity_decay_days: 14
 budget_tier_weight: { low: 0.5, mid: 0.75, high: 1.0 }
+# counter-campaign budget ladder in euros: the smallest step at or above the rival's estimated spend
+counter_budget_steps: [5000, 10000, 25000, 50000, 100000]
 # creator tier by median views of the last 10 posts: micro below mid, mid below top, top from top
 creator_tier_min_views: { mid: 50000, top: 500000 }

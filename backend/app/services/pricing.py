@@ -6,6 +6,7 @@ and `offer_total` for the live slider preview (it rounds with its own half-up `t
 float `Math.round(x * 100) / 100` gives 1.00 for 1.005). A change here must update
 `frontend/lib/pricing.ts` and `frontend/lib/pricing.test.ts` too."""
 
+import math
 from collections.abc import Iterable
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -77,3 +78,14 @@ def internal_asset_price(base_price_eur: float) -> float:
 def tier2_cap(budget_eur: float, cfg: PricingConfig | None = None) -> float:
     """The most Tier 2 may cost: tier2_budget_multiplier × the brief's budget, in cents."""
     return cents(budget_eur * (cfg or load_pricing()).tier2_budget_multiplier)
+
+
+def counter_budget(spend_eur: float, cfg: PricingConfig | None = None) -> float:
+    """A counter-campaign's budget: the smallest step of `counter_budget_steps` at or above the
+    rival's estimated spend. Above the top step, the spend rounded up to a multiple of it."""
+    steps = sorted((cfg or load_pricing()).counter_budget_steps)
+    for step in steps:
+        if spend_eur <= step:
+            return cents(step)
+    top = steps[-1]
+    return cents(math.ceil(spend_eur / top) * top)
