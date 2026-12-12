@@ -26,15 +26,17 @@ export function SetupCreators({ initial, entities }: { initial: CreatorSummary[]
     setRows(initial);
   }
   const router = useRouter();
-  const { unreachable } = useCreatorPolling(rows, setRows, { onSettled: () => router.refresh() });
-  const [retrying, setRetrying] = useState<number | null>(null);
+  const { unreachable, stalled, resume, markLocalChange } = useCreatorPolling(rows, setRows, { onSettled: () => router.refresh() });
+  const [retrying, setRetrying] = useState<ReadonlySet<number>>(new Set());
   const [retryErrors, setRetryErrors] = useState<Record<number, string>>({});
-  const inFlight = useRef(false);
+  const inFlight = useRef(new Set<number>());
 
   async function retry(id: number) {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    setRetrying(id);
+    if (inFlight.current.has(id)) return;
+    inFlight.current.add(id);
+    setRetrying(new Set(inFlight.current));
+    // A poll already in flight must not undo the reindex answer.
+    markLocalChange();
     setRetryErrors((current) => {
       const next = { ...current };
       delete next[id];
@@ -44,12 +46,13 @@ export function SetupCreators({ initial, entities }: { initial: CreatorSummary[]
       const next = await unwrap(
         api.POST("/api/creators/{creator_id}/reindex", { params: { path: { creator_id: id } } }),
       );
+      markLocalChange();
       setRows((current) => current.map((r) => (r.id === id ? next : r)));
     } catch (err) {
       setRetryErrors((current) => ({ ...current, [id]: actionErrorMessage(err) }));
     } finally {
-      inFlight.current = false;
-      setRetrying(null);
+      inFlight.current.delete(id);
+      setRetrying(new Set(inFlight.current));
     }
   }
 
@@ -62,7 +65,10 @@ export function SetupCreators({ initial, entities }: { initial: CreatorSummary[]
         <>
           <AddCreatorForm
             entities={entities}
-            onAdded={(c) => setRows((current) => [...current.filter((r) => r.id !== c.id), c])}
+            onAdded={(c) => {
+              markLocalChange();
+              setRows((current) => [...current.filter((r) => r.id !== c.id), c]);
+            }}
           />
           <CsvImport
             path="/api/creators/import"
@@ -72,6 +78,14 @@ export function SetupCreators({ initial, entities }: { initial: CreatorSummary[]
           {unreachable ? (
             <p role="status" className="text-sm text-muted-foreground">
               Can&apos;t check the indexing status. Retrying…
+            </p>
+          ) : null}
+          {stalled ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              Still indexing. We stopped checking automatically.{" "}
+              <button type="button" className="underline" onClick={resume}>
+                Check again
+              </button>
             </p>
           ) : null}
         </>
@@ -105,7 +119,7 @@ export function SetupCreators({ initial, entities }: { initial: CreatorSummary[]
                 </p>
               ) : null}
             </div>
-            <CreatorStatus creator={c} onRetry={() => void retry(c.id)} retrying={retrying === c.id} />
+            <CreatorStatus creator={c} onRetry={() => void retry(c.id)} retrying={retrying.has(c.id)} />
           </li>
         );
       })}

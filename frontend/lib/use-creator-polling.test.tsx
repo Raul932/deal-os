@@ -10,7 +10,13 @@ vi.mock("./api", async (importOriginal) => ({
   api: { GET: (...args: unknown[]) => get(...args) },
 }));
 
-import { FAILURES_BEFORE_NOTICE, POLL_INTERVAL_MS, useCreatorPolling } from "./use-creator-polling";
+import {
+  FAILURES_BEFORE_NOTICE,
+  MAX_BACKOFF_MS,
+  POLL_INTERVAL_MS,
+  STALL_AFTER_MS,
+  useCreatorPolling,
+} from "./use-creator-polling";
 
 function row(id: number, index_status: CreatorSummary["index_status"]): CreatorSummary {
   return { id, name: `C${id}`, is_roster: true, handles: {}, index_status, paid_exposures_count: 0, active_cooldowns_count: 0 };
@@ -20,8 +26,8 @@ const ok = (data: unknown) => Promise.resolve({ data, response: new Response(nul
 function setup(initial: CreatorSummary[], onSettled = vi.fn()) {
   return renderHook(() => {
     const [rows, setRows] = useState(initial);
-    const { unreachable } = useCreatorPolling(rows, setRows, { onSettled });
-    return { rows, unreachable };
+    const polling = useCreatorPolling(rows, setRows, { onSettled });
+    return { rows, ...polling };
   });
 }
 
@@ -86,15 +92,73 @@ describe("useCreatorPolling", () => {
     expect(FAILURES_BEFORE_NOTICE).toBe(3);
     get.mockRejectedValue(new BackendUnreachableError(new TypeError("fetch failed")));
     const { result } = setup([row(1, "indexing")]);
-    await tick();
-    await tick();
+    await tick(); // failure 1 at 2 s, next wait 4 s
+    await tick(4000); // failure 2, next wait 8 s
     expect(result.current.unreachable).toBe(false);
-    await tick();
+    await tick(8000); // failure 3
     expect(result.current.unreachable).toBe(true);
     expect(result.current.rows[0].index_status).toBe("indexing");
     get.mockImplementation(() => ok([row(1, "ready")]));
-    await tick();
+    await tick(16_000);
     expect(result.current.unreachable).toBe(false);
     expect(result.current.rows[0].index_status).toBe("ready");
+  });
+
+  it("drops a poll answer when the rows were changed by hand meanwhile", async () => {
+    let late: (v: unknown) => void = () => {};
+    get.mockReturnValueOnce(new Promise((resolve) => (late = resolve)));
+    const { result } = setup([row(1, "pending")]);
+    await tick();
+    act(() => result.current.markLocalChange());
+    await act(async () => late(await ok([row(1, "ready")])));
+    expect(result.current.rows[0].index_status).toBe("pending");
+  });
+
+  describe("tab visibility, backoff and giving up", () => {
+    function setVisibility(state: "hidden" | "visible") {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }
+    afterEach(() => setVisibility("visible"));
+
+    it("pauses while the tab is hidden and polls at once when it shows again", async () => {
+      get.mockImplementation(() => ok([row(1, "indexing")]));
+      setup([row(1, "pending")]);
+      setVisibility("hidden");
+      await tick(60_000);
+      expect(get).not.toHaveBeenCalled();
+      await act(async () => setVisibility("visible"));
+      await tick(0);
+      expect(get).toHaveBeenCalledOnce();
+    });
+
+    it("backs off after failures, up to 30 s", async () => {
+      expect(MAX_BACKOFF_MS).toBe(30_000);
+      get.mockRejectedValue(new BackendUnreachableError(new TypeError("fetch failed")));
+      setup([row(1, "indexing")]);
+      await tick(2000); // call 1; next wait 4 s
+      await tick(3999);
+      expect(get).toHaveBeenCalledTimes(1);
+      await tick(1); // call 2; next wait 8 s
+      expect(get).toHaveBeenCalledTimes(2);
+      await tick(8000); // call 3; next 16 s
+      await tick(16_000); // call 4; next 30 s (capped, not 32 s)
+      await tick(30_000);
+      expect(get).toHaveBeenCalledTimes(5);
+    });
+
+    it("stops after 5 minutes without progress and resumes on request", async () => {
+      get.mockImplementation(() => ok([row(1, "indexing")]));
+      const { result } = setup([row(1, "pending")]);
+      await tick(STALL_AFTER_MS + POLL_INTERVAL_MS);
+      expect(result.current.stalled).toBe(true);
+      const calls = get.mock.calls.length;
+      await tick(60_000);
+      expect(get.mock.calls.length).toBe(calls);
+      act(() => result.current.resume());
+      expect(result.current.stalled).toBe(false);
+      await tick();
+      expect(get.mock.calls.length).toBe(calls + 1);
+    });
   });
 });

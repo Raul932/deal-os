@@ -129,7 +129,7 @@ describe("SetupCreators live status", () => {
   it("says it can't check after three failed polls and keeps the rows", async () => {
     get.mockRejectedValue(new BackendUnreachableError(new TypeError("fetch failed")));
     render(<SetupCreators initial={[row(1, "indexing", { name: "Ana" })]} entities={[]} />);
-    await tick(6000);
+    await tick(14_000);
     expect(screen.getByText("Can't check the indexing status. Retrying…")).toBeInTheDocument();
     expect(item("Ana")).toHaveTextContent("Indexing…");
   });
@@ -151,6 +151,52 @@ describe("SetupCreators live status", () => {
     expect(item("Dan")).toHaveTextContent("Waiting");
     await tick();
     expect(item("Dan")).toHaveTextContent("Indexing…");
+  });
+
+  it("lets a second creator be retried while the first retry is in flight", async () => {
+    post.mockReturnValue(new Promise(() => {}));
+    render(
+      <SetupCreators
+        initial={[row(1, "failed", { name: "Ana" }), row(2, "failed", { name: "Bob" })]}
+        entities={[]}
+      />,
+    );
+    act(() => within(item("Ana")).getByRole("button", { name: "Retry Ana" }).click());
+    act(() => within(item("Bob")).getByRole("button", { name: "Retry Bob" }).click());
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(post).toHaveBeenLastCalledWith("/api/creators/{creator_id}/reindex", {
+      params: { path: { creator_id: 2 } },
+    });
+  });
+
+  it("keeps a retried row when a poll that started earlier answers late", async () => {
+    vi.useFakeTimers();
+    try {
+      let late: (v: unknown) => void = () => {};
+      get.mockReturnValueOnce(new Promise((resolve) => (late = resolve)));
+      post.mockImplementation(() => ok(row(2, "pending", { name: "Bob" })));
+      render(
+        <SetupCreators
+          initial={[row(1, "indexing", { name: "Ana" }), row(2, "failed", { name: "Bob" })]}
+          entities={[]}
+        />,
+      );
+      await tick(); // the poll starts and hangs
+      await act(async () => within(item("Bob")).getByRole("button", { name: "Retry Bob" }).click());
+      expect(item("Bob")).toHaveTextContent("Waiting");
+      // The old answer still has Bob failed and Ana ready: it must be dropped.
+      await act(async () =>
+        late({
+          data: [row(1, "ready", { name: "Ana" }), row(2, "failed", { name: "Bob" })],
+          response: new Response(null, { status: 200 }),
+        }),
+      );
+      expect(item("Bob")).toHaveTextContent("Waiting");
+      expect(item("Ana")).toHaveTextContent("Indexing…");
+      expect(refresh).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("shows why a retry was refused under the row", async () => {
