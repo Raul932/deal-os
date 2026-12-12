@@ -125,3 +125,17 @@ def test_old_offers_table_gets_the_offer_columns(tmp_path: Path) -> None:
     saved = save_offer(old, org.id, sample_offer())
     assert get_offer(old, org.id, saved.id) == saved
     old.close()
+
+
+def test_create_tables_adds_url_analyses(conn: sqlite3.Connection) -> None:
+    columns = [r["name"] for r in conn.execute("PRAGMA table_info(url_analyses)")]
+    assert columns == [
+        "id",
+        "org_id",
+        "url",
+        "platform",
+        "external_id",
+        "creator_id",
+        "result_json",
+        "created_at",
+    ]

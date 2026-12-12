@@ -223,6 +223,17 @@ CREATE TABLE IF NOT EXISTS offers (
     share_token TEXT UNIQUE,
     created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS url_analyses (
+    id INTEGER PRIMARY KEY,
+    org_id INTEGER NOT NULL REFERENCES organizations(id),
+    url TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    creator_id INTEGER REFERENCES creators(id),
+    result_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 """
 
 

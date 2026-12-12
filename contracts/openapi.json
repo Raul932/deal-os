@@ -3046,6 +3046,35 @@
         "title": "SuggestedBrand",
         "type": "object"
       },
+      "TextDetection": {
+        "description": "A Layer 1 hit in the post's title, description or tags.",
+        "properties": {
+          "brand": {
+            "title": "Brand",
+            "type": "string"
+          },
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "confidence": {
+            "title": "Confidence",
+            "type": "number"
+          },
+          "matched_text": {
+            "title": "Matched Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "brand",
+          "category",
+          "matched_text",
+          "confidence"
+        ],
+        "title": "TextDetection",
+        "type": "object"
+      },
       "TranscriptChunk": {
         "properties": {
           "start_sec": {
@@ -3103,6 +3132,14 @@
             ],
             "title": "Platform",
             "type": "string"
+          },
+          "text_detections": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/TextDetection"
+            },
+            "title": "Text Detections",
+            "type": "array"
           },
           "title": {
             "anyOf": [

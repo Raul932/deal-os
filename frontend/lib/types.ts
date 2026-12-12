@@ -1620,6 +1620,20 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /**
+         * TextDetection
+         * @description A Layer 1 hit in the post's title, description or tags.
+         */
+        TextDetection: {
+            /** Brand */
+            brand: string;
+            /** Category */
+            category: string;
+            /** Confidence */
+            confidence: number;
+            /** Matched Text */
+            matched_text: string;
+        };
         /** TranscriptChunk */
         TranscriptChunk: {
             /** Start Sec */
@@ -1642,6 +1656,11 @@ export interface components {
              * @enum {string}
              */
             platform: "youtube" | "tiktok" | "instagram";
+            /**
+             * Text Detections
+             * @default []
+             */
+            text_detections: components["schemas"]["TextDetection"][];
             /** Title */
             title?: string | null;
             /** Transcript */

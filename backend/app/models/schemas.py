@@ -585,6 +585,15 @@ class VisualDetection(BaseModel):
     confidence: float
 
 
+class TextDetection(BaseModel):
+    """A Layer 1 hit in the post's title, description or tags."""
+
+    brand: str
+    category: str
+    matched_text: str
+    confidence: float
+
+
 class UrlAnalysis(BaseModel):
     id: int
     url: str
@@ -594,6 +603,7 @@ class UrlAnalysis(BaseModel):
     contact_sheet_url: str | None = None
     audio_mentions: list[AudioMention]
     visual_detections: list[VisualDetection]
+    text_detections: list[TextDetection] = []
     exposures: list[Exposure]
 
 
