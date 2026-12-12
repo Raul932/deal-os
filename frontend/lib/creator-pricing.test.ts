@@ -88,7 +88,7 @@ describe("draftError", () => {
     expect(draftError(draft({ mode: "cpm", cpm }))).toBe(CPM_ERROR);
   });
 
-  it.each(["11", "0", "", "5,"])("refuses the multiplier %j", (own) => {
+  it.each(["11", "0", "0.001", "", "5,"])("refuses the multiplier %j", (own) => {
     expect(draftError(draft({ rules: { betting: { kind: "own", own } } }))).toBe(FACTOR_ERROR);
   });
 

@@ -251,7 +251,7 @@ describe("SetupCreators pricing editor", () => {
     pricing,
   } as unknown as CreatorProfile;
   const ok = (data: unknown) => Promise.resolve({ data, response: new Response(null, { status: 200 }) });
-  const innaRow = () => screen.getByRole("button", { name: "Edit INNA" }).closest("li") as HTMLElement;
+  const innaRow = () => screen.getByLabelText("Edit INNA").closest("li") as HTMLElement;
 
   function serveProfile() {
     get.mockImplementation((path: string) =>

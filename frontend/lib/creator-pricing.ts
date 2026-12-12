@@ -24,6 +24,7 @@ export interface PricingDraft {
 
 export const MAX_FEE_EUR = 1_000_000;
 export const MAX_CPM_EUR = 1000;
+export const MIN_FACTOR = 0.01;
 export const MAX_FACTOR = 10;
 
 export const FEE_ERROR = "Enter a base fee above 0.";
@@ -40,9 +41,9 @@ export function readNumber(text: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-function inRange(text: string, max: number): boolean {
+function inRange(text: string, max: number, min = 0): boolean {
   const n = readNumber(text);
-  return n !== null && n > 0 && n <= max;
+  return n !== null && n > 0 && n >= min && n <= max;
 }
 
 export function draftFromCreator(c: CreatorSummary): PricingDraft {
@@ -96,7 +97,7 @@ export function draftError(d: PricingDraft): string | null {
     if (cpm > MAX_CPM_EUR) return CPM_MAX_ERROR;
   }
   for (const rule of Object.values(d.rules)) {
-    if (rule.kind === "own" && !inRange(rule.own, MAX_FACTOR)) return FACTOR_ERROR;
+    if (rule.kind === "own" && !inRange(rule.own, MAX_FACTOR, MIN_FACTOR)) return FACTOR_ERROR;
   }
   return null;
 }

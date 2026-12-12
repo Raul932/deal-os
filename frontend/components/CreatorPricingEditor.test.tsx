@@ -1,3 +1,4 @@
+import { Activity } from "react";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -181,6 +182,7 @@ describe("CreatorPricingEditor", () => {
         refused_categories: [],
         category_factors: { betting: 5 },
       },
+      signal: expect.any(AbortSignal),
     });
     expect(
       await screen.findByText("Saved. The next offer run uses these rules."),
@@ -233,5 +235,91 @@ describe("CreatorPricingEditor", () => {
       "betting",
       "cars",
     ]);
+  });
+
+  it("asks again when an invalid draft is retyped to the same value while a preview is pending", async () => {
+    post.mockImplementation(() => new Promise(() => {}));
+    renderEditor();
+    await user.click(rule("Betting", "Own"));
+    await typeOwn("Betting", "5");
+    await flush();
+    expect(post).toHaveBeenCalledTimes(1);
+    await user.clear(own("Betting"));
+    await user.type(own("Betting"), "5");
+    await flush();
+    expect(post).toHaveBeenCalledTimes(2);
+  });
+
+  it("clears the prices while the draft is invalid", async () => {
+    renderEditor();
+    await user.click(rule("Betting", "Own"));
+    await typeOwn("Betting", "11");
+    expect(within(row("Betting")).queryByText("€45,000.00")).toBeNull();
+  });
+
+  it("keeps edits made while a save is in flight", async () => {
+    post.mockResolvedValue(ok(pricing()));
+    let resolve: (v: unknown) => void = () => {};
+    patch.mockImplementation(() => new Promise((r) => (resolve = r)));
+    renderEditor();
+    await user.click(rule("Betting", "Own"));
+    await typeOwn("Betting", "5");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await typeOwn("Betting", "7");
+    await act(async () => resolve(ok({ ...INNA, category_factors: { betting: 5 } })));
+    expect(own("Betting")).toHaveValue("7");
+    expect(screen.getByText("1 unsaved change")).toBeInTheDocument();
+    expect(screen.queryByText("Saved. The next offer run uses these rules.")).toBeNull();
+  });
+
+  it("shows a stored rule for an unknown category and lets it be removed", async () => {
+    post.mockResolvedValue(ok(pricing()));
+    patch.mockResolvedValue(ok(INNA));
+    const stale = { ...INNA, category_factors: { spirits: 3 } };
+    render(<CreatorPricingEditor creator={stale} initial={pricing()} />);
+    expect(screen.getByText("Unknown category")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Remove rule for Spirits" }));
+    expect(screen.queryByText("Unknown category")).toBeNull();
+    expect(screen.getByText("1 unsaved change")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(patch.mock.calls[0][1].body.category_factors).toEqual({});
+  });
+
+  it("aborts a save in flight when it unmounts", async () => {
+    post.mockResolvedValue(ok(pricing()));
+    patch.mockImplementation(() => new Promise(() => {}));
+    const { unmount } = render(<CreatorPricingEditor creator={INNA} initial={pricing()} />);
+    await user.click(rule("Betting", "Never"));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    const signal = patch.mock.calls[0][1].signal as AbortSignal;
+    expect(signal.aborted).toBe(false);
+    unmount();
+    expect(signal.aborted).toBe(true);
+  });
+
+  it("drops a save error when it is hidden and shown again", async () => {
+    post.mockResolvedValue(ok(pricing()));
+    patch.mockResolvedValue({ error: { detail: "nope" }, response: new Response(null, { status: 422 }) });
+    const tree = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <CreatorPricingEditor creator={INNA} initial={pricing()} />
+      </Activity>
+    );
+    const { rerender } = render(tree("visible"));
+    await user.click(rule("Betting", "Never"));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("nope");
+    rerender(tree("hidden"));
+    rerender(tree("visible"));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("rebuilds from new props after a refresh when there are no unsaved changes", async () => {
+    post.mockResolvedValue(ok(pricing()));
+    const { rerender } = render(<CreatorPricingEditor creator={INNA} initial={pricing()} />);
+    const newer = { ...INNA, category_factors: { betting: 4 } };
+    rerender(<CreatorPricingEditor creator={newer} initial={pricing({ own_factor: 4 })} />);
+    expect(own("Betting")).toHaveValue("4");
+    expect(screen.queryByText(/unsaved change/)).toBeNull();
   });
 });
