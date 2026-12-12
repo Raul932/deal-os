@@ -10,10 +10,12 @@ from dataclasses import dataclass
 from typing import Self
 
 from chromadb import Collection
-from pydantic import ValidationError, model_validator
+from pydantic import model_validator
 
-from app.models.schemas import Audience, AudienceEstimate, AudienceSource
+from app.models.schemas import Audience, AudienceEstimate, ParsedBrief
+from app.services.creators import parse_audience
 from app.services.llm import ModelClient, call_llm
+from app.services.orgs import find_sponsor
 from app.services.vectors import upsert_comments
 from app.services.youtube import Comment, YouTubeClient
 
@@ -108,19 +110,6 @@ def store_estimate(conn: sqlite3.Connection, creator_id: int, audience: Audience
     conn.commit()
 
 
-def parse_audience(raw: str | None, source: AudienceSource) -> Audience | None:
-    """A stored audience column, or None when it is empty or unreadable."""
-    if not raw:
-        return None
-    try:
-        data = json.loads(raw)
-        if not isinstance(data, dict):
-            return None
-        return Audience.model_validate({**data, "source": source})
-    except (ValueError, ValidationError):
-        return None
-
-
 def creator_audience(row: sqlite3.Row) -> Audience | None:
     """The creator's audience: verified first, else the estimate, else None."""
     return parse_audience(row["verified_audience_json"], "verified") or parse_audience(
@@ -208,3 +197,52 @@ def index_audience(
             except Exception as error:  # one creator's failure never stops the run
                 report.error = _error_text(error)
     return reports
+
+
+# --- Audience fit and the under-18 limit in the match score ------------------------------
+
+AUDIENCE_FIT_WEIGHT = 0.40
+MOMENTUM_WEIGHT = 0.25
+UNKNOWN_FIT = 0.5  # no audience data: neither rewarded nor punished
+DEFAULT_UNDER18_MAX_SHARE = 0.10
+ADULT_ONLY_PREFIX = "18+ only"
+
+
+def audience_fit(
+    audience: Audience | None, target_bands: Sequence[str], target_countries: Sequence[str]
+) -> float | None:
+    """(Share of the audience in the target age bands) × (share in the target countries), to
+    4 places. No target bands, no target countries or no country shares make that factor 1.
+    None without an audience."""
+    if audience is None:
+        return None
+    ages = (
+        sum(audience.age_band_shares.get(band, 0.0) for band in dict.fromkeys(target_bands))
+        if target_bands
+        else 1.0
+    )
+    countries = (
+        sum(
+            audience.country_shares.get(code, 0.0)
+            for code in dict.fromkeys(c.upper() for c in target_countries)
+        )
+        if target_countries and audience.country_shares
+        else 1.0
+    )
+    return round(ages * countries, 4)
+
+
+def under18_share(audience: Audience) -> float:
+    return audience.age_band_shares.get("13-17", 0.0)
+
+
+def brief_under18_limit(conn: sqlite3.Connection, org_id: int, brief: ParsedBrief) -> float | None:
+    """The brief's own limit; failing that 10% when the brand's catalog entry is "18+ only"
+    (beer, betting); else no limit. "18+ for credit products" sets none."""
+    if brief.max_under18_share is not None:
+        return brief.max_under18_share
+    sponsor = find_sponsor(conn, org_id, brief.brand) if brief.brand else None
+    restriction = (sponsor.age_restriction or "") if sponsor else ""
+    if restriction.strip().casefold().startswith(ADULT_ONLY_PREFIX):
+        return DEFAULT_UNDER18_MAX_SHARE
+    return None

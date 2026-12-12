@@ -6,21 +6,25 @@ import httpx2
 import pytest
 from chromadb import Collection
 
-from app.models.schemas import Audience, CreatorCreate, Organization
+from app.models.schemas import Audience, CreatorCreate, Organization, ParsedBrief, SponsorCreate
 from app.services import cache
 from app.services.audience import (
     COMMENT_CHARS,
+    DEFAULT_UNDER18_MAX_SHARE,
     SAMPLE_SIZE,
+    audience_fit,
+    brief_under18_limit,
     creator_audience,
     estimate_audience,
     index_audience,
     sample_comments,
     store_estimate,
+    under18_share,
 )
 from app.services.cache import JsonValue
 from app.services.content import IngestedPost, upsert_content_items
 from app.services.llm import LlmValidationError
-from app.services.orgs import add_creator
+from app.services.orgs import add_creator, add_sponsor
 from app.services.vectors import comments_collection
 from app.services.youtube import Comment, YouTubeClient, YouTubeError
 from tests.chroma_fakes import FakeEmbedding
@@ -307,3 +311,70 @@ def test_index_audience_second_run_no_external_calls(
     assert report.estimated is True
     assert cache.stats.misses == 0
     assert fake.users == []
+
+
+# --- audience fit and the under-18 limit -------------------------------------------------
+
+HAND = Audience(
+    source="estimated",
+    age_band_shares={"13-17": 0.2, "18-24": 0.5, "25-34": 0.2, "35+": 0.1},
+    country_shares={"RO": 0.8, "IT": 0.1, "OTHER": 0.1},
+    language_mix={"ro": 1.0},
+)
+
+
+def test_audience_fit_hand_cases() -> None:
+    # (0.5 + 0.2) × 0.8 = 0.56; with IT: 0.7 × (0.8 + 0.1) = 0.63
+    assert audience_fit(HAND, ["18-24", "25-34"], ["RO"]) == pytest.approx(0.56)
+    assert audience_fit(HAND, ["18-24", "25-34"], ["RO", "IT"]) == pytest.approx(0.63)
+    assert audience_fit(None, ["18-24"], ["RO"]) is None
+
+
+def test_audience_fit_no_targets_is_one() -> None:
+    assert audience_fit(HAND, [], []) == 1.0
+
+
+def test_audience_fit_empty_country_shares_ignores_countries() -> None:
+    no_countries = HAND.model_copy(update={"country_shares": {}})
+    assert audience_fit(no_countries, ["18-24"], ["RO"]) == pytest.approx(0.5)
+
+
+def test_under18_share() -> None:
+    assert under18_share(HAND) == 0.2
+    assert under18_share(HAND.model_copy(update={"age_band_shares": {"18-24": 1.0}})) == 0.0
+
+
+def _brief(brand: str | None, limit: float | None = None) -> ParsedBrief:
+    return ParsedBrief(
+        brand=brand,
+        category=None,
+        budget_eur=1000,
+        target_age_bands=[],
+        target_countries=[],
+        objectives=[],
+        mandatory_messages=[],
+        exclusions=[],
+        max_under18_share=limit,
+    )
+
+
+def test_brief_under18_limit(conn: sqlite3.Connection, org: Organization) -> None:
+    add_sponsor(
+        conn,
+        org.id,
+        SponsorCreate(
+            brand="Ursus", category="beer", age_restriction="18+ only; never in unsafe scenes"
+        ),
+    )
+    add_sponsor(
+        conn,
+        org.id,
+        SponsorCreate(
+            brand="Revolut", category="banking", age_restriction="18+ for credit products"
+        ),
+    )
+    assert brief_under18_limit(conn, org.id, _brief("Ursus", 0.05)) == 0.05
+    assert brief_under18_limit(conn, org.id, _brief("Ursus")) == DEFAULT_UNDER18_MAX_SHARE == 0.10
+    assert brief_under18_limit(conn, org.id, _brief("Revolut")) is None
+    assert brief_under18_limit(conn, org.id, _brief("Nobody Knows")) is None
+    assert brief_under18_limit(conn, org.id, _brief(None)) is None

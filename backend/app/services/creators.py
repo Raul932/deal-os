@@ -1,10 +1,15 @@
 """Creators and their ledger as the API serves them, always inside one organization.
 `orgs.py` uses `creator_summary`, so this module must not import `orgs.py`."""
 
+import json
 import sqlite3
 from datetime import date, datetime, timedelta, tzinfo
 
+from pydantic import ValidationError
+
 from app.models.schemas import (
+    Audience,
+    AudienceSource,
     Cooldown,
     CreatorMetrics,
     CreatorProfile,
@@ -12,7 +17,6 @@ from app.models.schemas import (
     Exposure,
     Handles,
 )
-from app.services.audience import parse_audience
 
 DEFAULT_COOLDOWN_DAYS = 60
 RECENT_POSTS = 10
@@ -208,3 +212,16 @@ def get_creator_profile(
         exposures=list_exposures(conn, org_id, creator_id, media_base),
         cooldowns=active_cooldowns(conn, org_id, creator_id, today),
     )
+
+
+def parse_audience(raw: str | None, source: AudienceSource) -> Audience | None:
+    """A stored audience column, or None when it is empty or unreadable."""
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+        if not isinstance(data, dict):
+            return None
+        return Audience.model_validate({**data, "source": source})
+    except (ValueError, ValidationError):
+        return None

@@ -25,6 +25,7 @@ from app.graphs.inbound import (
     select_tier1,
 )
 from app.models.schemas import (
+    Audience,
     BriefRunRequest,
     CompetitorExpansion,
     CreatorCreate,
@@ -35,6 +36,7 @@ from app.models.schemas import (
     ScoreParts,
     SponsorCreate,
 )
+from app.services.audience import store_estimate
 from app.services.llm import LlmError, ModelClient
 from app.services.offers import get_offer
 from app.services.orgs import add_creator, add_sponsor
@@ -498,3 +500,31 @@ def test_run_with_chips_skips_the_suggestion(conn: sqlite3.Connection, org: Orga
     assert expand.detail.startswith("1 competitors from your chips: Philips")
     assert not expand.detail.endswith(SUGGESTED)
     assert events[-1].step == "save_offer" and events[-1].status == "done"
+
+
+# --- The under-18 limit in the offer (#17) -----------------------------------------------
+
+
+def test_offer_lists_audience_exclusion(conn: sqlite3.Connection, org: Organization) -> None:
+    ids = seed_run(conn, org)
+    teen = Audience(
+        source="estimated",
+        age_band_shares={"13-17": 0.34, "18-24": 0.66},
+        country_shares={"RO": 1.0},
+        language_mix={"ro": 1.0},
+        confidence=0.7,
+    )
+    store_estimate(conn, ids["Alpha"], teen)
+    events = collect(org.id, run_request(budget_eur=40000, max_under18_share=0.10))
+    match_done = next(e for e in events if (e.step, e.status) == ("match_creators", "done"))
+    assert "1 over the under-18 limit" in (match_done.detail or "")
+    offer = get_offer(conn, org.id, events[-1].result_id or 0)
+    assert offer is not None
+    assert ids["Alpha"] not in [c.creator_id for c in offer.tier1.creators]
+    [alpha] = [c for c in offer.excluded if c.creator_id == ids["Alpha"]]
+    assert (alpha.severity, alpha.included, alpha.match_score) == ("hard_block", False, 0.0)
+    assert alpha.findings[0].reason == (
+        "Under-18 audience 34% (estimated, confidence 0.70) is above the brief's 10% limit"
+    )
+    assert alpha.findings[0].exposure is None
+    assert alpha.price_eur == creator_price(100_000, 10.0)
