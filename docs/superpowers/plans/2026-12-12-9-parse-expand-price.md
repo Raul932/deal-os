@@ -413,7 +413,8 @@ Needs `GEMINI_API_KEY` in `.env` (see Keys).
   text:
   - Brief 3: Pepsi, `soft_drinks`, 40000, bands `["13-17","18-24"]`, `["RO"]`, exclusions
     including `alcohol`, timeline null or "vară".
-  - Brief 2: Glovo, `food_delivery`, 60000, `["18-24","25-34"]`, `["RO","IT","ES"]`, and the
+  - Brief 2: Glovo, `food_delivery`, 60000, `["18-24","25-34","35+"]` (18–35 overlaps 35+),
+    `["RO","IT","ES"]`, and the
     supermarket message.
   - Brief 5: Revolut in English. Its category is null unless the demo catalog has finance.
     35000, `["18-24"]`, exclusions crypto and gambling.
@@ -436,8 +437,8 @@ Needs `GEMINI_API_KEY` in `.env` (see Keys).
 - [ ] **Step 4:** Push and run `gh pr create` with "Closes #9", the Task 7 results, and a
       note for Marcu: `ParsedBrief` fields are nullable, there are fixed age bands and ISO
       countries, and pricing rounds half-up to cents.
-- [ ] **Step 5:** `gh pr checks --watch`. Merge per CLAUDE.md step 6 only when all three
-      checks are green.
+- [ ] **Step 5:** `gh pr checks --watch`, fix any red check, then stop. Agents never merge:
+      the review pipeline reviews and merges the PR.
 
 ## AC trace
 
