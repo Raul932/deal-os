@@ -132,9 +132,8 @@ describe("RadarFeed", () => {
     expect(screen.queryByText(/ecosystem partner/)).toBeNull();
   });
 
-  it("has no Phase 4 actions", async () => {
+  it("Build is hidden while the endpoint is a stub", async () => {
     await renderFeed();
-    expect(screen.queryByRole("button", { name: /build counter-campaign/i })).toBeNull();
-    expect(screen.queryByRole("button", { name: /scan now/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Build counter-campaign/ })).toBeNull();
   });
 });

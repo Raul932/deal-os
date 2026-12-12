@@ -1,9 +1,16 @@
 import { CircleDot, CircleOff, TriangleAlert } from "lucide-react";
 import { toCents } from "@/lib/pricing";
 import { formatEurWhole } from "@/lib/production";
-import { BUDGET_TIER_LABEL, formatScore, partnerWarning, type Opportunity } from "@/lib/radar";
+import {
+  BUDGET_TIER_LABEL,
+  formatScore,
+  partnerWarning,
+  RADAR_BUILD_LIVE,
+  type Opportunity,
+} from "@/lib/radar";
+import { BuildButton } from "./BuildButton";
 
-/** A competitor to pitch while the rival's campaign runs.  */
+/** A competitor to pitch while the rival's campaign runs. */
 export function OpportunityCard({ opportunity: o }: { opportunity: Opportunity }) {
   const Status = o.is_active ? CircleDot : CircleOff;
   const warning = partnerWarning(o);
@@ -30,6 +37,7 @@ export function OpportunityCard({ opportunity: o }: { opportunity: Opportunity }
           {warning}
         </p>
       )}
+      {RADAR_BUILD_LIVE && <BuildButton opportunityId={o.id} brand={o.brand} />}
     </li>
   );
 }
