@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import campaigns from "../../../contracts/mocks/campaigns.json";
 import opportunities from "../../../contracts/mocks/opportunities.json";
+import leads from "../../../contracts/mocks/radar_leads.json";
 
 const get = vi.fn();
 vi.mock("@/lib/api.server", () => ({ serverApi: { GET: (...args: unknown[]) => get(...args) } }));
@@ -21,8 +22,12 @@ function answer(byPath: Record<string, unknown>) {
   get.mockImplementation(async (path: string) => byPath[path]);
 }
 
-async function renderFeed(c: unknown = campaigns, o: unknown = opportunities) {
-  answer({ "/api/radar/campaigns": ok(c), "/api/radar/opportunities": ok(o) });
+async function renderFeed(c: unknown = campaigns, o: unknown = opportunities, l: unknown = []) {
+  answer({
+    "/api/radar/campaigns": ok(c),
+    "/api/radar/opportunities": ok(o),
+    "/api/radar/leads": ok(l),
+  });
   render(await RadarFeed());
 }
 
@@ -42,11 +47,17 @@ describe("RadarFeed", () => {
     });
     get.mockImplementation(async (path: string) => {
       order.push(path);
-      return ok(path.endsWith("campaigns") ? campaigns : opportunities);
+      return ok(
+        path.endsWith("campaigns") ? campaigns : path.endsWith("leads") ? [] : opportunities,
+      );
     });
     render(await RadarFeed());
     expect(order[0]).toBe("io");
-    expect(order.slice(1).sort()).toEqual(["/api/radar/campaigns", "/api/radar/opportunities"]);
+    expect(order.slice(1).sort()).toEqual([
+      "/api/radar/campaigns",
+      "/api/radar/leads",
+      "/api/radar/opportunities",
+    ]);
   });
 
   it("nests each campaign's opportunities under it, the brand itself first, then competitors by score", async () => {
@@ -160,5 +171,36 @@ describe("RadarFeed", () => {
     const evidence = within(within(card("Wolt")).getByRole("region", { name: "Evidence" }));
     expect(evidence.getAllByText("Story")).toHaveLength(1);
     expect(evidence.getByText(/Instagram/)).toBeInTheDocument();
+  });
+
+  it("lists unconfirmed leads apart from campaigns, with no Build or pitch button", async () => {
+    await renderFeed(campaigns, opportunities, leads);
+    const section = within(screen.getByRole("region", { name: "Unconfirmed leads" }));
+    const brand = leads[0]!.brand;
+    const lead = section.getByRole("heading", { level: 3, name: brand }).closest("article")!;
+    const card = within(lead);
+    expect(card.getByText("Not confirmed: no paid label")).toBeInTheDocument();
+    expect(card.getAllByText(/Story/).length).toBeGreaterThan(0);
+    expect(card.getByText(leads[0]!.evidence[0]!.reason!)).toBeInTheDocument();
+    const shots = card.getAllByRole("link", { name: /screenshot/i });
+    expect(shots[0]).toHaveAttribute("href", leads[0]!.evidence[0]!.screenshot_url);
+    expect(card.queryByRole("button", { name: /build|pitch/i })).toBeNull();
+    expect(card.getByText("No contact found yet")).toBeInTheDocument();
+    const second = within(section.getByRole("heading", { level: 3, name: leads[1]!.brand }).closest("article")!);
+    expect(second.getByText(leads[1]!.contact!.value)).toBeInTheDocument();
+  });
+
+  it("shows leads even when no campaign is found", async () => {
+    await renderFeed([], [], leads);
+    expect(screen.queryByText("No campaigns found yet.")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Unconfirmed leads" })).toBeInTheDocument();
+  });
+
+  it("marks estimated campaign views", async () => {
+    const estimated = [{ ...campaigns[0]!, views_estimated: true }, ...campaigns.slice(1)];
+    await renderFeed(estimated);
+    expect(within(card(campaigns[0]!.brand)).getByText(/^~.* views \(estimate\)$/)).toBeInTheDocument();
+    const creators = within(within(card(campaigns[0]!.brand)).getByRole("list", { name: "Creators" }));
+    expect(creators.getAllByText(/^~.* views/).length).toBe(campaigns[0]!.creators.length);
   });
 });

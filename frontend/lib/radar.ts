@@ -1,9 +1,27 @@
+import { formatViews } from "./creators";
 import type { components } from "./types";
 
 export type Campaign = components["schemas"]["Campaign"];
 export type Opportunity = components["schemas"]["Opportunity"];
 export type BrandContact = components["schemas"]["BrandContact"];
 export type ContactStatus = BrandContact["status"];
+export type RadarLead = components["schemas"]["RadarLead"];
+export type LeadEvidence = components["schemas"]["LeadEvidence"];
+
+export const PLATFORM_LABEL: Record<string, string> = {
+  youtube: "YouTube",
+  tiktok: "TikTok",
+  instagram: "Instagram",
+};
+
+/** What every unconfirmed lead says first: the ad is suspected, never proven (#114). */
+export const LEAD_NOTICE = "Not confirmed: no paid label";
+
+/** A campaign's views; follower-based Instagram estimates are marked as such (#114). */
+export function formatCampaignViews(c: Campaign): string {
+  const views = `${formatViews(c.total_views)} views`;
+  return c.views_estimated ? `~${views} (estimate)` : views;
+}
 
 export interface CampaignGroup {
   campaign: Campaign;

@@ -4,17 +4,16 @@ import { formatViews } from "@/lib/creators";
 import { EXPOSURE_TYPE_LABEL } from "@/lib/exposure";
 import { toCents } from "@/lib/pricing";
 import { formatEurWhole } from "@/lib/production";
-import { formatDateRange, type CampaignGroup } from "@/lib/radar";
+import {
+  formatCampaignViews,
+  formatDateRange,
+  PLATFORM_LABEL,
+  type CampaignGroup,
+} from "@/lib/radar";
 import { OpportunityCard } from "./OpportunityCard";
 import { SpendEstimate } from "./SpendEstimate";
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-
-const PLATFORM_LABEL: Record<string, string> = {
-  youtube: "YouTube",
-  tiktok: "TikTok",
-  instagram: "Instagram",
-};
 
 /** A brand's campaign on outside creators, with the brand itself and its competitors to pitch. */
 export function CampaignCard({ group: { campaign: c, opportunities } }: { group: CampaignGroup }) {
@@ -30,7 +29,7 @@ export function CampaignCard({ group: { campaign: c, opportunities } }: { group:
       <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm tabular-nums">
         <div>
           <dt className="sr-only">Views</dt>
-          <dd>{`${formatViews(c.total_views)} views`}</dd>
+          <dd>{formatCampaignViews(c)}</dd>
         </div>
         <div>
           <dt className="sr-only">Spend</dt>
@@ -59,7 +58,7 @@ export function CampaignCard({ group: { campaign: c, opportunities } }: { group:
             <span className="flex flex-col">
               <span className="font-medium">{cr.name}</span>
               <span className="text-muted-foreground">
-                {`${formatViews(cr.views)} views${cr.is_roster ? " · Roster" : ""}`}
+                {`${c.views_estimated ? "~" : ""}${formatViews(cr.views)} views${cr.is_roster ? " · Roster" : ""}`}
               </span>
             </span>
           </li>

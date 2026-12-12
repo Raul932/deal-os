@@ -7,6 +7,8 @@ import {
   CONTACT_STATUS_LABEL,
   OPPORTUNITY_KIND_LABEL,
   formatDateRange,
+  formatCampaignViews,
+  LEAD_NOTICE,
   formatScore,
   groupOpportunities,
   partnerWarning,
@@ -118,5 +120,20 @@ describe("labels", () => {
       bounced: "Bounced",
       opted_out: "Opted out",
     });
+  });
+});
+
+describe("formatCampaignViews", () => {
+  it("marks follower-based views as an estimate", () => {
+    const c = { ...campaigns[0]!, total_views: 150_000 };
+    expect(formatCampaignViews({ ...c, views_estimated: true })).toBe("~150K views (estimate)");
+    expect(formatCampaignViews({ ...c, views_estimated: false })).toBe("150K views");
+    expect(formatCampaignViews({ ...c, views_estimated: null })).toBe("150K views");
+  });
+});
+
+describe("LEAD_NOTICE", () => {
+  it("says a lead is not a confirmed ad", () => {
+    expect(LEAD_NOTICE).toBe("Not confirmed: no paid label");
   });
 });
