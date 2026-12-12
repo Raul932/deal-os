@@ -252,6 +252,28 @@ def test_claude_auth_error_is_config_error() -> None:
         assert error.value.__cause__ is None
 
 
+def test_claude_timeout_and_other_sdk_errors_are_llm_errors() -> None:
+    request = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+    for error in (
+        anthropic.APITimeoutError(request=request),
+        anthropic.APIResponseValidationError(
+            httpx2.Response(200, request=request), None, message=SECRET
+        ),
+    ):
+        sdk, _ = fake_sdk(error)
+        with pytest.raises(LlmError, match="request failed") as raised:
+            ClaudeClient("m", sdk).generate("s", "u", {})
+        assert SECRET not in str(raised.value)
+
+
+def test_claude_sdk_is_built_with_a_timeout_and_one_retry(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
+    client = ClaudeClient("m")
+    sdk = client._client()  # pyright: ignore[reportPrivateUsage]
+    assert sdk.timeout == llm.CLAUDE_TIMEOUT_S == 60.0
+    assert sdk.max_retries == llm.CLAUDE_MAX_RETRIES == 1
+
+
 def test_client_for_strong_is_claude(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(llm, "load_env", lambda: None)
     monkeypatch.delenv("CLAUDE_STRONG_MODEL", raising=False)
