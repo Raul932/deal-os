@@ -70,7 +70,7 @@ export function PublishToVault({ productionId, approved }: { productionId: numbe
         <Archive aria-hidden />
         Publish to Vault
       </Button>
-      {approved === 0 && <p className="text-sm text-muted-foreground">Approve a slot to publish it</p>}
+      {approved === 0 && published === null && <p className="text-sm text-muted-foreground">Approve a slot to publish it</p>}
       {published !== null && (
         <p role="status" className="flex flex-wrap items-center gap-x-2 text-sm">
           {published === 0 ? "Nothing new to publish" : `Published ${published} ${slotNoun(published)}`}
