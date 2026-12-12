@@ -14,6 +14,16 @@ budget_tier_weight: { low: 0.5, mid: 0.75, high: 1.0 }
 # Instagram reach when an export has no views: share of the creator's followers a feed post or a
 # story reaches (organic-reach rule of thumb; an estimate, shown as one; #114)
 instagram_reach_rate: { post: 0.10, story: 0.05 }
+# Market Radar score (#158): score = sum of weight x part, each part 0..1; weights sum to 1.
+# Placeholder values: tune with the founder
+opportunity_score:
+  weights: { recency: 0.25, paid_posts: 0.20, creators: 0.15, views: 0.15, budget_tier: 0.15, contact: 0.10 }
+  paid_posts_cap: 5        # posts at which the part reaches 1
+  creators_cap: 3          # distinct creators at which the part reaches 1
+  views_reference: 500000  # campaign views at which the part reaches 1 (log scale)
+# Radar spend floor per budget tier (#158): a campaign whose creators have no known views,
+# no followers and no fixed fee gets this estimate instead of "unknown"; shown as a floor
+radar_spend_floor_eur: { low: 1000, mid: 2500, high: 5000 }
 # counter-campaign budget ladder in euros: the smallest step at or above the rival's estimated spend
 counter_budget_steps: [5000, 10000, 25000, 50000, 100000]
 # creator tier by median views of the last 10 posts: micro below mid, mid below top, top from top

@@ -4,7 +4,7 @@ import os
 import subprocess
 from functools import cache
 from pathlib import Path
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 
 import yaml
 from dotenv import load_dotenv
@@ -135,6 +135,43 @@ class FutureStarsConfig(BaseModel):
     discovery: FutureStarsDiscovery
 
 
+# Market Radar score (#158): the six parts of an opportunity's score, in display order
+ScorePartKey = Literal["recency", "paid_posts", "creators", "views", "budget_tier", "contact"]
+SCORE_PART_KEYS: tuple[ScorePartKey, ...] = (
+    "recency",
+    "paid_posts",
+    "creators",
+    "views",
+    "budget_tier",
+    "contact",
+)
+
+
+class OpportunityScoreConfig(BaseModel):
+    """Radar score (#158): score = sum of weight x part, each part 0..1; weights sum to 1."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    weights: dict[ScorePartKey, float]
+    paid_posts_cap: int = Field(gt=0)  # paid posts at which the part reaches 1
+    creators_cap: int = Field(gt=0)  # distinct creators at which the part reaches 1
+    views_reference: int = Field(gt=0)  # campaign views at which the part reaches 1 (log scale)
+
+    @model_validator(mode="after")
+    def _weights_are_complete(self) -> Self:
+        if set(self.weights) != set(SCORE_PART_KEYS):
+            raise ValueError(
+                f"opportunity_score.weights needs exactly: {', '.join(SCORE_PART_KEYS)}"
+            )
+        if any(w < 0 for w in self.weights.values()):
+            raise ValueError("opportunity_score.weights must not be negative")
+        if self.weights["paid_posts"] <= 0:
+            raise ValueError("opportunity_score.weights.paid_posts must be above 0")
+        if abs(sum(self.weights.values()) - 1) > 1e-6:
+            raise ValueError("opportunity_score.weights must sum to 1")
+        return self
+
+
 class PricingConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -158,6 +195,8 @@ class PricingConfig(BaseModel):
     watchlist_non_creator_words: list[str]
     brand_factor: BrandFactorConfig
     future_stars: FutureStarsConfig
+    opportunity_score: OpportunityScoreConfig
+    radar_spend_floor_eur: dict[str, float]
 
     @model_validator(mode="after")
     def _factor_categories_exist(self) -> Self:

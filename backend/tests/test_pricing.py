@@ -1,6 +1,7 @@
 import pytest
+from pydantic import ValidationError
 
-from app.config import load_categories, load_pricing
+from app.config import SCORE_PART_KEYS, OpportunityScoreConfig, load_categories, load_pricing
 from app.services.pricing import (
     brand_factor,
     budget_recovery_totals,
@@ -21,6 +22,7 @@ from app.services.pricing import (
     partner_factor,
     premium_price,
     slot_price,
+    spend_floor,
     tier2_cap,
 )
 
@@ -205,3 +207,48 @@ def test_category_part_sources() -> None:
     assert category_part("betting", {}, cfg) == (1.8, "org")
     assert category_part("soft_drinks", {"betting": 5.0}, cfg) == (1.0, "default")
     assert category_part(None, {"betting": 5.0}, cfg) == (1.0, "default")
+
+
+# R1 (#158): Radar score weights and spend floor
+
+
+def _score_cfg(**weights: float) -> dict[str, object]:
+    base = {
+        "recency": 0.25,
+        "paid_posts": 0.20,
+        "creators": 0.15,
+        "views": 0.15,
+        "budget_tier": 0.15,
+        "contact": 0.10,
+    }
+    base.update(weights)
+    return {"weights": base, "paid_posts_cap": 5, "creators_cap": 3, "views_reference": 500000}
+
+
+def test_spend_floor_per_tier() -> None:
+    assert [spend_floor(t) for t in ("low", "mid", "high")] == [1000.0, 2500.0, 5000.0]
+
+
+def test_score_weights_sum_to_one() -> None:
+    weights = load_pricing().opportunity_score.weights
+    assert set(weights) == set(SCORE_PART_KEYS)
+    assert sum(weights.values()) == pytest.approx(1.0)
+
+
+def test_score_weights_must_sum_to_one() -> None:
+    with pytest.raises(ValidationError):
+        OpportunityScoreConfig.model_validate(_score_cfg(recency=0.5))
+
+
+def test_score_weights_need_every_key() -> None:
+    cfg = _score_cfg(recency=0.35)
+    weights = cfg["weights"]
+    assert isinstance(weights, dict)
+    del weights["contact"]
+    with pytest.raises(ValidationError):
+        OpportunityScoreConfig.model_validate(cfg)
+
+
+def test_paid_posts_weight_must_be_positive() -> None:
+    with pytest.raises(ValidationError):
+        OpportunityScoreConfig.model_validate(_score_cfg(paid_posts=0.0, recency=0.45))
