@@ -1,8 +1,10 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import eventsFixture from "../../contracts/mocks/events_brief_run.json";
 import parsedFixture from "../../contracts/mocks/parsed_brief.json";
-import type { ParsedBrief, Sponsor } from "@/lib/brief-form";
+import type { BriefRunRequest, ParsedBrief, Sponsor } from "@/lib/brief-form";
+import { RunError, type RunEvent } from "@/lib/sse";
 import { BriefIntake } from "./BriefIntake";
 
 const post = vi.fn();
@@ -14,6 +16,12 @@ vi.mock("@/lib/api", async (importOriginal) => {
   return { ...actual, api: { POST: (...args: unknown[]) => post(...args), GET: (...args: unknown[]) => get(...args) } };
 });
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+
+const streamRun = vi.fn();
+vi.mock("@/lib/sse", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/sse")>();
+  return { ...actual, streamRun: (...args: unknown[]) => streamRun(...args) };
+});
 
 const PARSED = parsedFixture as ParsedBrief;
 const PEPSI: Sponsor = {
@@ -121,5 +129,141 @@ describe("BriefIntake: parse and edit", () => {
     expect(await screen.findByDisplayValue("Glovo")).toBeInTheDocument();
     expect(screen.getByText("Glovo is not in your catalog: add competitors")).toBeInTheDocument();
     expect(screen.queryByText("Coca-Cola")).not.toBeInTheDocument();
+  });
+});
+
+const EVENTS = eventsFixture as RunEvent[];
+
+interface RunCall {
+  body: BriefRunRequest;
+  onEvent: (event: RunEvent) => void;
+  signal: AbortSignal;
+}
+
+/** A streamRun the test drives: emit events, then resolve or reject. */
+function deferredRun() {
+  let resolve!: (id: number) => void;
+  let reject!: (error: unknown) => void;
+  streamRun.mockImplementation(
+    () =>
+      new Promise<number>((res, rej) => {
+        resolve = res;
+        reject = rej;
+      }),
+  );
+  const call = () => streamRun.mock.calls.at(-1)![1] as RunCall;
+  return {
+    call,
+    emit: (event: RunEvent) => act(() => call().onEvent(event)),
+    resolve: (id: number) => act(async () => resolve(id)),
+    reject: (error: unknown) => act(async () => reject(error)),
+  };
+}
+
+async function parsed() {
+  render(<BriefIntake />);
+  await parse();
+  await screen.findByRole("textbox", { name: "Brand" });
+}
+
+describe("BriefIntake: run", () => {
+  it("sends the edited values, not the first parse", async () => {
+    streamRun.mockResolvedValue(1);
+    await parsed();
+    const brand = screen.getByRole("textbox", { name: "Brand" });
+    await userEvent.clear(brand);
+    await userEvent.type(brand, "Pepsi Max");
+    await userEvent.click(screen.getByRole("button", { name: "Remove Fanta" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Add to Competitors" }), "Bolt Food{Enter}");
+    await userEvent.click(screen.getByRole("button", { name: "25-34" }));
+    await userEvent.clear(screen.getByRole("spinbutton", { name: "Budget (€)" }));
+    await userEvent.click(screen.getByRole("button", { name: "Run" }));
+
+    expect(streamRun).toHaveBeenCalledTimes(1);
+    const [path, options] = streamRun.mock.calls[0] as [string, RunCall];
+    expect(path).toBe("/api/briefs/run");
+    expect(options.body).toEqual({
+      brief: { ...PARSED, brand: "Pepsi Max", budget_eur: null, target_age_bands: ["13-17", "18-24", "25-34"] },
+      competitors: ["Coca-Cola", "Bolt Food"],
+    });
+    expect(options.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("shows each step as its event arrives, then opens the offer (stub run)", async () => {
+    const run = deferredRun();
+    await parsed();
+    await userEvent.click(screen.getByRole("button", { name: "Run" }));
+
+    run.emit(EVENTS[0]);
+    let rows = within(screen.getByRole("list", { name: "Run progress" })).getAllByRole("listitem");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent("Parse brief");
+    expect(rows[0]).toHaveTextContent("Running");
+
+    run.emit(EVENTS[1]);
+    run.emit(EVENTS[2]);
+    rows = within(screen.getByRole("list", { name: "Run progress" })).getAllByRole("listitem");
+    expect(rows[0]).toHaveTextContent("Done");
+    expect(rows[1]).toHaveTextContent("Expand competitors");
+
+    for (const event of EVENTS.slice(3)) run.emit(event);
+    rows = within(screen.getByRole("list", { name: "Run progress" })).getAllByRole("listitem");
+    expect(rows).toHaveLength(10);
+    expect(push).not.toHaveBeenCalled();
+
+    await run.resolve(1);
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith("/offers/1");
+  });
+
+  it("needs a brand to run", async () => {
+    await parsed();
+    await userEvent.clear(screen.getByRole("textbox", { name: "Brand" }));
+    expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+  });
+
+  it("starts one run and locks the form while it goes", async () => {
+    deferredRun();
+    await parsed();
+    await userEvent.dblClick(screen.getByRole("button", { name: "Run" }));
+    expect(streamRun).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: /Run/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Parse" })).toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "Brief" })).toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "Brand" })).toBeDisabled();
+  });
+
+  it("keeps the steps, shows the failure and unlocks the form when a step fails", async () => {
+    const run = deferredRun();
+    await parsed();
+    await userEvent.click(screen.getByRole("button", { name: "Run" }));
+    run.emit(EVENTS[0]);
+    run.emit(EVENTS[1]);
+    run.emit({ step: "audit_exposures", status: "error", detail: "Database locked", result_id: null });
+    await run.reject(new RunError("audit failed"));
+
+    const rows = within(screen.getByRole("list", { name: "Run progress" })).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).toHaveTextContent("Failed");
+    expect(rows[1]).toHaveTextContent("Database locked");
+    expect(screen.getByRole("alert")).toHaveTextContent("audit failed");
+    expect(screen.getByRole("textbox", { name: "Brand" })).toBeEnabled();
+    expect(push).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Run" }));
+    expect(streamRun).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("list", { name: "Run progress" })).not.toBeInTheDocument();
+  });
+
+  it("aborts the run when the page goes away", async () => {
+    const run = deferredRun();
+    const { unmount } = render(<BriefIntake />);
+    await parse();
+    await screen.findByRole("textbox", { name: "Brand" });
+    await userEvent.click(screen.getByRole("button", { name: "Run" }));
+    const { signal } = run.call();
+    expect(signal.aborted).toBe(false);
+    unmount();
+    expect(signal.aborted).toBe(true);
   });
 });

@@ -28,10 +28,17 @@ export const WORKSPACES: readonly Workspace[] = [
   { href: "/creators", label: "Creators", icon: Users },
 ];
 
+/** Routes outside a workspace's own path that belong to it: an offer is opened from the Deal Room. */
+const BELONGS_TO: readonly { prefix: string; href: WorkspaceHref }[] = [{ prefix: "/offers", href: "/deal-room" }];
+
+function under(pathname: string, prefix: string): boolean {
+  return pathname === prefix || pathname.startsWith(`${prefix}/`);
+}
+
 /** The workspace a pathname belongs to: an exact match or a nested route under it. */
 export function activeWorkspace(pathname: string): WorkspaceHref | null {
-  const match = WORKSPACES.find(
-    (w) => pathname === w.href || pathname.startsWith(`${w.href}/`),
-  );
+  const owner = BELONGS_TO.find((b) => under(pathname, b.prefix));
+  if (owner) return owner.href;
+  const match = WORKSPACES.find((w) => under(pathname, w.href));
   return match ? match.href : null;
 }

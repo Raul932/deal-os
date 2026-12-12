@@ -16,7 +16,7 @@ export function RunProgress({ steps }: { steps: readonly RunEvent[] }) {
   if (steps.length === 0) return null;
   return (
     <div aria-live="polite" className="rounded-xl border border-border bg-card/60 p-2">
-      <ol className="flex flex-col">
+      <ol aria-label="Run progress" className="flex flex-col">
         {steps.map((event) => {
           const { word, icon: Icon, iconClass } = STATUS[event.status];
           return (

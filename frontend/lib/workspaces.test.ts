@@ -33,4 +33,9 @@ describe("activeWorkspace", () => {
   it("does not match a route that only shares a prefix", () => {
     expect(activeWorkspace("/radarx")).toBeNull();
   });
+  it("keeps the Deal Room lit on an offer", () => {
+    expect(activeWorkspace("/offers/12")).toBe("/deal-room");
+    expect(activeWorkspace("/offers")).toBe("/deal-room");
+    expect(activeWorkspace("/offersx")).toBeNull();
+  });
 });

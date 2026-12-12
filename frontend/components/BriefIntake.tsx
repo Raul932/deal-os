@@ -1,15 +1,18 @@
 "use client";
 
-import { BookOpen, CircleAlert, Loader2, Search } from "lucide-react";
-import { useId, useState } from "react";
+import { BookOpen, CircleAlert, Loader2, Play, Search } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { api, unwrap } from "@/lib/api";
 import {
   AGE_BANDS,
   briefErrorMessage,
+  canRun,
   countryCode,
   formFromParse,
+  runRequest,
   withBrand,
   withCompetitors,
   type AgeBand,
@@ -17,17 +20,52 @@ import {
   type ParsedBrief,
   type Sponsor,
 } from "@/lib/brief-form";
+import { streamRun, upsertStep, type RunEvent } from "@/lib/sse";
 import { cn } from "@/lib/utils";
 import { ChipInput } from "./ChipInput";
+import { RunProgress } from "./RunProgress";
 
-/** Deal Room intake: paste a brief, parse it into an editable form. */
+/** Deal Room intake: paste a brief, parse it into an editable form, run it, open the offer. */
 export function BriefIntake() {
   const [text, setText] = useState("");
   const [parsing, setParsing] = useState(false);
   const [parseError, setParseError] = useState<string | null>(null);
   const [form, setForm] = useState<BriefForm | null>(null);
   const [catalog, setCatalog] = useState<Sponsor[] | null>(null);
+  const [steps, setSteps] = useState<RunEvent[]>([]);
+  const [running, setRunning] = useState(false);
+  const [runError, setRunError] = useState<string | null>(null);
+  // A ref, not state: a double click must not start a second run before the re-render.
+  const runningRef = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
+  const router = useRouter();
   const briefId = useId();
+
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  async function run() {
+    if (!form || runningRef.current || !canRun(form)) return;
+    runningRef.current = true;
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setRunning(true);
+    setRunError(null);
+    setSteps([]);
+    try {
+      const offerId = await streamRun("/api/briefs/run", {
+        body: runRequest(form),
+        onEvent: (event) => setSteps((current) => upsertStep(current, event)),
+        signal: controller.signal,
+      });
+      // Stay locked: the console is leaving for the offer.
+      router.push(`/offers/${offerId}`);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      setRunError(briefErrorMessage(error));
+      runningRef.current = false;
+      setRunning(false);
+    }
+  }
 
   async function parse() {
     setParsing(true);
@@ -67,7 +105,7 @@ export function BriefIntake() {
           id={briefId}
           value={text}
           onChange={(event) => setText(event.target.value)}
-          disabled={parsing}
+          disabled={parsing || running}
           rows={8}
           placeholder="Paste the brand's brief: brand, budget, audience, exclusions…"
           className="min-h-40 w-full resize-y rounded-xl border border-input bg-transparent px-4 py-3 text-sm leading-relaxed placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50"
@@ -76,7 +114,7 @@ export function BriefIntake() {
           <Button
             variant={form ? "outline" : "default"}
             className="min-h-11 gap-2 px-5"
-            disabled={!text.trim() || parsing}
+            disabled={!text.trim() || parsing || running}
             onClick={parse}
           >
             {parsing ? <Loader2 aria-hidden className="animate-spin motion-reduce:animate-none" /> : <Search aria-hidden />}
@@ -90,10 +128,25 @@ export function BriefIntake() {
       {form ? (
         <BriefFields
           form={form}
+          disabled={running}
           onBrand={(brand) => setForm((current) => (current ? withBrand(current, brand, catalog) : current))}
           onBrief={editBrief}
           onCompetitors={(values) => setForm((current) => (current ? withCompetitors(current, values) : current))}
         />
+      ) : null}
+
+      {form ? (
+        <section aria-label="Run" className="flex flex-col gap-4">
+          <div className="flex items-center gap-3">
+            <Button className="min-h-11 gap-2 px-6" disabled={running || !canRun(form)} onClick={run}>
+              {running ? <Loader2 aria-hidden className="animate-spin motion-reduce:animate-none" /> : <Play aria-hidden />}
+              {running ? "Running" : "Run"}
+            </Button>
+            {!canRun(form) ? <span className="text-sm text-muted-foreground">Add a brand to run.</span> : null}
+          </div>
+          {runError ? <ErrorNote message={runError} /> : null}
+          <RunProgress steps={steps} />
+        </section>
       ) : null}
     </div>
   );
