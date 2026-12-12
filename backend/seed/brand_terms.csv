@@ -1,0 +1,136 @@
+brand,term,match,notes
+Orange,Orange,case,also an English word and a colour: capitalised only
+Orange,Orange Romania,word,
+Orange,orangeromania,word,handle
+Orange,Orange is the new black,exclude,TV series
+Vodafone,Vodafone,word,
+Vodafone,vodafoneromania,word,handle
+Digi,Digi,case,short; capitalised only
+Digi,Digi Mobil,word,
+Digi,digiromania,word,handle
+Banca Transilvania,Banca Transilvania,word,
+Banca Transilvania,BT,case,initials; capitalised only
+Banca Transilvania,bancatransilvania,word,handle
+BCR,BCR,word,
+BCR,bcr.romania,word,handle
+ING,ING,case,"English suffix ""-ing"": capitalised only"
+ING,ING Bank,word,
+ING,ingromania,word,handle
+Raiffeisen,Raiffeisen,word,
+Raiffeisen,Raiffeisen Bank,word,
+BRD,BRD,case,initials; capitalised only
+BRD,BRD Groupe Societe Generale,word,
+Revolut,Revolut,word,
+Salt Bank,Salt Bank,word,
+Salt Bank,SaltBank,word,
+eMAG,eMAG,word,also matches emag.ro and @emag.ro
+eMAG,emag.ro,word,handle and site
+Altex,Altex,word,
+Flanco,Flanco,word,
+Temu,Temu,word,
+Lidl,Lidl,word,
+Lidl,lidlromania,word,handle
+Kaufland,Kaufland,word,
+Kaufland,kauflandromania,word,handle
+Carrefour,Carrefour,word,
+Carrefour,carrefourromania,word,handle
+Mega Image,Mega Image,word,
+Mega Image,MegaImage,word,
+Auchan,Auchan,word,
+Auchan,auchanromania,word,handle
+Penny,Penny,case,also a first name: capitalised only
+Penny,pennyromania,word,handle
+Penny,Penny Market,word,
+Profi,Profi,case,"""profi"" is a common word: capitalised only"
+Profi,profi.romania,word,handle
+Glovo,Glovo,word,
+Glovo,glovoromania,word,handle
+Bolt Food,Bolt Food,word,
+Bolt Food,BoltFood,word,
+Wolt,Wolt,word,
+Wolt,adorpewolt,word,campaign hashtag
+Uber Eats,Uber Eats,word,
+Uber Eats,UberEats,word,
+KFC,KFC,word,
+KFC,kfcromania,word,handle
+Taco Bell,Taco Bell,word,
+Taco Bell,TacoBell,word,
+McDonald's,McDonald's,word,
+McDonald's,McDonald’s,word,curly apostrophe
+McDonald's,McDonalds,word,
+McDonald's,Mc Donalds,word,misspelling
+McDonald's,Mc Donald's,word,misspelling
+McDonald's,Mekdonalds,word,misspelling
+McDonald's,mcdonaldsromania,word,handle
+Burger King,Burger King,word,
+Burger King,BurgerKing,word,
+Coca-Cola,Coca-Cola,word,
+Coca-Cola,Coca Cola,word,
+Coca-Cola,CocaCola,word,
+Coca-Cola,cocacolaromania,word,handle
+Pepsi,Pepsi,word,
+Red Bull,Red Bull,word,
+Red Bull,RedBull,word,
+Monster,Monster Energy,word,
+Monster,Monster,case,also a common word: capitalised only
+Monster,monsterenergy,word,handle
+Hell,hell,tag,"""what the hell"": only as #hell or @hell"
+Hell,Hell Energy,word,
+Hell,hellenergy,word,handle
+Ursus,Ursus,word,
+Timisoreana,Timisoreana,word,
+Timisoreana,Timișoreana,word,with diacritics
+Heineken,Heineken,word,
+Ciuc,Ciuc,case,also a place name: capitalised only
+Ciuc,Bere Ciuc,word,
+Ciuc,Miercurea Ciuc,exclude,town
+Ciuc,Miercurea-Ciuc,exclude,town
+Bergenbier,Bergenbier,word,
+Tuborg,Tuborg,word,
+Superbet,Superbet,word,
+Betano,Betano,word,
+Fortuna,Fortuna,case,also a word and a name: capitalised only
+Bolt,Bolt,case,also a common word: capitalised only
+Bolt,boltromania,word,handle
+Uber,Uber,case,"""über"" in German: capitalised only"
+Dacia,Dacia,word,
+Renault,Renault,word,
+Hyundai,Hyundai,word,
+Toyota,Toyota,word,
+BMW,BMW,word,
+Mercedes-Benz,Mercedes-Benz,word,
+Mercedes-Benz,Mercedes Benz,word,
+Mercedes-Benz,Mercedes,case,also a first name: capitalised only
+5 to go,5 to go,word,
+5 to go,5togo,word,
+Starbucks,Starbucks,word,
+Tucano Coffee,Tucano Coffee,word,
+Tucano Coffee,Tucano,case,
+Tucano Coffee,tucanocoffee,word,handle
+Ted's Coffee,Ted's Coffee,word,
+Ted's Coffee,Ted’s Coffee,word,curly apostrophe
+Ted's Coffee,Teds Coffee,word,
+Ted's Coffee,tedscoffee,word,handle
+iaBilet,iaBilet,word,also matches iabilet.ro
+Eventim,Eventim,word,
+Samsung,Samsung,word,
+Apple,Apple,case,also a fruit: capitalised only
+Apple,Apple Music,exclude,streaming link in music descriptions
+Apple,Apple TV,exclude,
+Apple,Apple Podcasts,exclude,
+Xiaomi,Xiaomi,word,
+Motorola,Motorola,word,
+Nivea,Nivea,word,
+L'Oreal,L'Oreal,word,
+L'Oreal,L'Oréal,word,
+L'Oreal,L’Oreal,word,curly apostrophe
+L'Oreal,L’Oréal,word,curly apostrophe
+L'Oreal,Loreal,word,
+Gerovital,Gerovital,word,
+Notino,Notino,word,
+Sephora,Sephora,word,
+Meze Audio,Meze Audio,word,
+Meze Audio,mezeaudio,word,handle
+Moxy Bucharest Old Town,Moxy Bucharest Old Town,word,
+Moxy Bucharest Old Town,Moxy Bucharest,word,
+Moxy Bucharest Old Town,Moxy,case,
