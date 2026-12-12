@@ -1,5 +1,5 @@
 import { Activity } from "react";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import eventsFixture from "../../contracts/mocks/events_brief_run.json";
@@ -344,5 +344,44 @@ describe("BriefIntake: exclusions", () => {
     await userEvent.type(screen.getByRole("textbox", { name: "Add to Exclusions" }), "no alcohol, no gambling{Enter}");
     const exclusions = screen.getByRole("group", { name: "Exclusions" });
     expect(within(exclusions).getByText("no alcohol, no gambling")).toBeInTheDocument();
+  });
+});
+
+describe("BriefIntake: PDF briefs", () => {
+  const pdf = () => new File(["%PDF-1.4"], "brief.pdf", { type: "application/pdf" });
+
+  it("parses a chosen PDF into the same form", async () => {
+    render(<BriefIntake />);
+    const file = pdf();
+    await userEvent.upload(screen.getByLabelText("Choose PDF"), file);
+    expect(post).toHaveBeenCalledTimes(1);
+    const [path, init] = post.mock.calls[0] as [string, { bodySerializer: () => FormData }];
+    expect(path).toBe("/api/briefs/parse");
+    expect(init.bodySerializer().get("file")).toBe(file);
+    expect(await screen.findByRole("button", { name: "Run" })).toBeInTheDocument();
+  });
+
+  it("parses a PDF dropped on the brief", async () => {
+    render(<BriefIntake />);
+    const file = pdf();
+    fireEvent.drop(screen.getByRole("textbox", { name: "Brief" }), { dataTransfer: { files: [file] } });
+    expect(await screen.findByRole("button", { name: "Run" })).toBeInTheDocument();
+    const [, init] = post.mock.calls[0] as [string, { bodySerializer: () => FormData }];
+    expect(init.bodySerializer().get("file")).toBe(file);
+  });
+
+  it("rejects a file that is not a PDF without a request", async () => {
+    render(<BriefIntake />);
+    const docx = new File(["x"], "brief.docx", { type: "application/msword" });
+    fireEvent.drop(screen.getByRole("textbox", { name: "Brief" }), { dataTransfer: { files: [docx] } });
+    expect(await screen.findByText("Upload a PDF")).toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("names the file while it is read", async () => {
+    post.mockImplementation(() => new Promise(() => {}));
+    render(<BriefIntake />);
+    await userEvent.upload(screen.getByLabelText("Choose PDF"), pdf());
+    expect(screen.getByText("Reading brief.pdf…")).toBeInTheDocument();
   });
 });

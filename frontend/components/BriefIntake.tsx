@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpen, CircleAlert, Loader2, Play, Search } from "lucide-react";
+import { BookOpen, CircleAlert, FileUp, Loader2, Play, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 
@@ -12,6 +12,8 @@ import {
   canRun,
   countryCode,
   formFromParse,
+  parseBody,
+  pdfProblem,
   runRequest,
   withBrand,
   withCompetitors,
@@ -29,6 +31,10 @@ import { RunProgress } from "./RunProgress";
 export function BriefIntake() {
   const [text, setText] = useState("");
   const [parsing, setParsing] = useState(false);
+  // The PDF being read, shown while it parses.
+  const [fileName, setFileName] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [parseError, setParseError] = useState<string | null>(null);
   const [form, setForm] = useState<BriefForm | null>(null);
   const [catalog, setCatalog] = useState<Sponsor[] | null>(null);
@@ -84,11 +90,18 @@ export function BriefIntake() {
     }
   }
 
-  async function parse() {
+  /** Parses the pasted text, or a PDF (sent with any pasted text) when one is given. */
+  async function parse(file: File | null = null) {
+    if (parsing || running) return;
+    const problem = file ? pdfProblem(file) : null;
+    if (problem) {
+      setParseError(problem);
+      return;
+    }
     setParsing(true);
+    setFileName(file?.name ?? null);
     setParseError(null);
-    const body = new FormData();
-    body.set("text", text);
+    const body = parseBody(text, file);
     const [parsed, sponsors] = await Promise.allSettled([
       unwrap(
         api.POST("/api/briefs/parse", {
@@ -100,6 +113,7 @@ export function BriefIntake() {
       unwrap(api.GET("/api/sponsors")),
     ]);
     setParsing(false);
+    setFileName(null);
     if (parsed.status === "rejected") {
       setParseError(briefErrorMessage(parsed.reason));
       return;
@@ -124,20 +138,60 @@ export function BriefIntake() {
           onChange={(event) => setText(event.target.value)}
           disabled={parsing || running}
           rows={8}
-          placeholder="Paste the brand's brief: brand, budget, audience, exclusions…"
-          className="min-h-40 w-full resize-y rounded-xl border border-input bg-transparent px-4 py-3 text-sm leading-relaxed placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50"
+          placeholder="Paste the brand's brief (brand, budget, audience, exclusions), or drop a PDF here…"
+          onDragOver={(event) => {
+            event.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(event) => {
+            event.preventDefault();
+            setDragging(false);
+            const file = event.dataTransfer.files[0];
+            if (file) void parse(file);
+          }}
+          className={cn(
+            dragging && "ring-2 ring-ring",
+            "min-h-40 w-full resize-y rounded-xl border border-input bg-transparent px-4 py-3 text-sm leading-relaxed placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50",
+          )}
         />
         <div className="flex items-center gap-3">
           <Button
             variant={form ? "outline" : "default"}
             className="min-h-11 gap-2 px-5"
             disabled={!text.trim() || parsing || running}
-            onClick={parse}
+            onClick={() => void parse()}
           >
             {parsing ? <Loader2 aria-hidden className="animate-spin motion-reduce:animate-none" /> : <Search aria-hidden />}
             Parse
           </Button>
-          {parsing ? <span className="text-sm text-muted-foreground">Reading the brief…</span> : null}
+          <Button
+            variant="outline"
+            className="min-h-11 gap-2 px-5"
+            disabled={parsing || running}
+            onClick={() => fileInput.current?.click()}
+          >
+            <FileUp aria-hidden />
+            Choose PDF
+          </Button>
+          <input
+            ref={fileInput}
+            type="file"
+            accept="application/pdf,.pdf"
+            aria-label="Choose PDF"
+            className="hidden"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              // Cleared, so choosing the same file again fires a change.
+              event.target.value = "";
+              if (file) void parse(file);
+            }}
+          />
+          {parsing ? (
+            <span className="text-sm text-muted-foreground">
+              {fileName ? `Reading ${fileName}…` : "Reading the brief…"}
+            </span>
+          ) : null}
         </div>
         {parseError ? <ErrorNote message={parseError} /> : null}
       </section>

@@ -133,3 +133,23 @@ export function briefErrorMessage(error: unknown): string {
   }
   return "Something went wrong.";
 }
+
+/** The backend's limit for a brief PDF (`services/pdf.MAX_PDF_BYTES`). */
+export const MAX_PDF_BYTES = 10 * 1024 * 1024;
+
+/** Why a file cannot be sent as a brief, in the backend's own words; null when it can. */
+export function pdfProblem(file: { name: string; type: string; size: number }): string | null {
+  if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
+    return "Upload a PDF";
+  }
+  if (file.size > MAX_PDF_BYTES) return "The PDF is over 10 MB";
+  return null;
+}
+
+/** The multipart body of `POST /api/briefs/parse`: the text when there is any, the file if given. */
+export function parseBody(text: string, file: File | null): FormData {
+  const body = new FormData();
+  if (text.trim()) body.set("text", text);
+  if (file) body.set("file", file);
+  return body;
+}

@@ -8,6 +8,9 @@ import {
   countryCode,
   findSponsor,
   formFromParse,
+  MAX_PDF_BYTES,
+  parseBody,
+  pdfProblem,
   removeChip,
   runRequest,
   withBrand,
@@ -219,5 +222,46 @@ describe("briefErrorMessage", () => {
   });
   it("falls back to a generic message", () => {
     expect(briefErrorMessage(new Error("boom"))).toBe("Something went wrong.");
+  });
+});
+
+describe("pdfProblem", () => {
+  it("rejects a file that is not a PDF", () => {
+    expect(pdfProblem({ name: "brief.docx", type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", size: 10 })).toBe("Upload a PDF");
+  });
+
+  it("accepts a PDF by its name when the type is missing", () => {
+    expect(pdfProblem({ name: "BRIEF.PDF", type: "", size: 10 })).toBeNull();
+    expect(pdfProblem({ name: "brief", type: "application/pdf", size: 10 })).toBeNull();
+  });
+
+  it("rejects a PDF over 10 MB", () => {
+    expect(pdfProblem({ name: "brief.pdf", type: "application/pdf", size: MAX_PDF_BYTES + 1 })).toBe("The PDF is over 10 MB");
+    expect(pdfProblem({ name: "brief.pdf", type: "application/pdf", size: MAX_PDF_BYTES })).toBeNull();
+  });
+});
+
+describe("parseBody", () => {
+  it("sends the file without blank text", () => {
+    const file = new File(["%PDF-1.4"], "brief.pdf", { type: "application/pdf" });
+    const body = parseBody("  ", file);
+    expect(body.has("text")).toBe(false);
+    expect(body.get("file")).toBe(file);
+  });
+
+  it("sends the text without a file", () => {
+    const body = parseBody("hi", null);
+    expect(body.get("text")).toBe("hi");
+    expect(body.has("file")).toBe(false);
+  });
+});
+
+describe("briefErrorMessage on PDF errors", () => {
+  it.each([
+    [413, "The PDF is over 10 MB"],
+    [415, "Upload a PDF"],
+    [422, "The PDF has no text layer (is it scanned?)"],
+  ])("shows the backend's %i detail", (status, detail) => {
+    expect(briefErrorMessage(new ApiError(status, { detail }))).toBe(detail);
   });
 });
