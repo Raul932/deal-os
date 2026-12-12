@@ -1,6 +1,10 @@
 from pathlib import Path
 
-from app.services.scenes import normalize_ws, split_by_headings
+import pymupdf
+import pytest
+
+from app.services.pdf import MAX_PDF_BYTES
+from app.services.scenes import ScriptFileError, normalize_ws, script_text, split_by_headings
 
 SCRIPTS = Path(__file__).parent / "fixtures" / "scripts"
 SCRIPT_A = (SCRIPTS / "script_a.txt").read_text(encoding="utf-8")
@@ -39,3 +43,32 @@ def test_split_outline_has_no_headings() -> None:
 
 def test_normalize_ws_collapses_runs() -> None:
     assert normalize_ws("  a\n  b\t\tc \r\n") == "a b c"
+
+
+def make_pdf(text: str) -> bytes:
+    doc = pymupdf.open()
+    page = doc.new_page()  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    page.insert_text((72, 72), text)  # pyright: ignore[reportUnknownMemberType]
+    data: bytes = doc.tobytes()  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    doc.close()
+    return data
+
+
+def test_script_text_reads_utf8_and_pdf() -> None:
+    assert script_text(SCRIPT_A.encode("utf-8")) == SCRIPT_A
+    assert "INT. ROOM" in script_text(make_pdf("1. INT. ROOM - DAY\nHello."))
+
+
+@pytest.mark.parametrize(
+    ("data", "status"),
+    [
+        (b"\xff\xfe\x00garbage", 415),
+        (b"%PDF-1.4 broken", 415),
+        (b"  \n\t", 422),
+        (b"x" * (MAX_PDF_BYTES + 1), 413),
+    ],
+)
+def test_script_text_errors(data: bytes, status: int) -> None:
+    with pytest.raises(ScriptFileError) as error:
+        script_text(data)
+    assert error.value.status == status

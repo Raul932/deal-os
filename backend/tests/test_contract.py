@@ -41,15 +41,6 @@ PRODUCTION_FORM = {
 }
 JSON_CASES: list[Case] = [
     Case(
-        "POST",
-        "/api/productions",
-        "/api/productions",
-        201,
-        "production_created",
-        data=PRODUCTION_FORM,
-        files={"file": ("a.pdf", b"%PDF-1.4", "application/pdf")},
-    ),
-    Case(
         "GET",
         "/api/productions/1",
         "/api/productions/{production_id}",
@@ -89,7 +80,8 @@ JSON_CASES: list[Case] = [
 ]
 
 # Real routes: their behaviour is tested in test_creators_api.py, test_briefs_api.py,
-# test_offers.py, test_briefs_run.py, test_entities_api.py and test_sponsors_api.py.
+# test_offers.py, test_briefs_run.py, test_entities_api.py, test_sponsors_api.py and
+# test_productions_api.py.
 # They still need the org.
 REAL_CASES: list[Case] = [
     Case("GET", "/api/creators", "/api/creators", 200, None),
@@ -143,6 +135,17 @@ REAL_CASES: list[Case] = [
         json={"cooldown_days": 90},
     ),
     Case("DELETE", "/api/sponsors/1", "/api/sponsors/{sponsor_id}", 404, None),
+    # The upload saves the production: tested in test_productions_api.py. Creator 1 is not in
+    # the empty test database → 422.
+    Case(
+        "POST",
+        "/api/productions",
+        "/api/productions",
+        422,
+        None,
+        data=PRODUCTION_FORM,
+        files={"file": ("a.txt", b"1. INT. ROOM - DAY\nHello.", "text/plain")},
+    ),
     # The suggestion calls the LLM: tested with a fake in test_sponsors_api.py.
     Case("POST", "/api/sponsors/suggest", "/api/sponsors/suggest", 422, None, json={"brand": " "}),
 ]

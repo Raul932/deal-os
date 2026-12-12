@@ -5,6 +5,7 @@ by the production graph through Gemini."""
 import re
 
 from app.models.schemas import Scene
+from app.services import pdf
 
 HEADING_RE = re.compile(
     r"^[ \t]*(?:(?P<number>\d+)[.)][ \t]+)?(?P<heading>(?:INT\./EXT\.|INT\.|EXT\.)[ \t].*?)[ \t]*$",
@@ -35,3 +36,33 @@ def split_by_headings(text: str) -> list[Scene]:
             )
         )
     return scenes
+
+
+class ScriptFileError(Exception):
+    """An uploaded script that cannot be read; `status` is the HTTP status to answer with."""
+
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+        self.message = message
+
+
+def script_text(data: bytes) -> str:
+    """The text of an uploaded script: a PDF (by its magic bytes) through PyMuPDF, anything
+    else as UTF-8 text. 413 over 10 MB, 415 for a damaged PDF or bytes that are not UTF-8,
+    422 for a file with no text."""
+    if len(data) > pdf.MAX_PDF_BYTES:
+        raise ScriptFileError(413, "The script is over 10 MB")
+    if pdf.is_pdf(data):
+        try:
+            text = pdf.pdf_text(data)
+        except pdf.PdfError:
+            raise ScriptFileError(415, "The PDF cannot be opened") from None
+    else:
+        try:
+            text = data.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            raise ScriptFileError(415, "Upload a PDF or a UTF-8 text file") from None
+    if not text.strip():
+        raise ScriptFileError(422, "The script has no text (is the PDF scanned?)")
+    return text

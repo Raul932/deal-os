@@ -4216,6 +4216,7 @@
     },
     "/api/productions": {
       "post": {
+        "description": "Multipart: the script as a PDF or a UTF-8 text file, saved for the organization with its\nextracted text. Errors: 413 over 10 MB, 415 for a file that is neither a readable PDF nor\nUTF-8 text, 422 for a file with no text, an invalid `cast`, or an entity or cast creator\noutside the organization (then nothing is saved).",
         "operationId": "create_production",
         "parameters": [
           {
