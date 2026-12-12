@@ -539,6 +539,8 @@ class Offer(BaseModel):
     updated_at: datetime | None = None
     archived_at: datetime | None = None
     events: list[OfferEvent] = []
+    # Tier 1 with the saved edits, from `offers.current_total`; set when the offer is read.
+    current_total: float | None = None
 
 
 # --- Production and the Vault ------------------------------------------------------------

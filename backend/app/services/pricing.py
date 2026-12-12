@@ -6,11 +6,12 @@ and `offer_total` for the live slider preview (it rounds with its own half-up `t
 float `Math.round(x * 100) / 100` gives 1.00 for 1.005). A change here must update
 `frontend/lib/pricing.ts` and `frontend/lib/pricing.test.ts` too.
 
-The pricing-rule functions (`category_part`, `offer_price`, `category_factor`,
-`partner_factor`, `brand_factor`, `premium_price`, `effective_cpm`) are not mirrored in
-`frontend/lib/pricing.ts`: every creator's offer price is base × category multiplier ×
-partner discount (`offer_price`), and the frontend shows the price and build-up the backend
-sent without repricing it."""
+The pricing-rule functions (`category_part`, `category_factor`, `partner_factor`,
+`brand_factor`, `premium_price`, `effective_cpm`) are not mirrored in `frontend/lib/pricing.ts`:
+the frontend shows the price and build-up the backend sent. `offer_price` (base x category
+multiplier x partner discount) is mirrored by `offerPriceCents`, for the fee editor preview only:
+the saved total comes from the backend (`current_total`). A change to `offer_price` must update
+`offerPriceCents` and the shared cases in both test files."""
 
 import math
 from collections.abc import Iterable, Mapping

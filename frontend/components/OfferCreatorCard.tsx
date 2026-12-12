@@ -5,6 +5,9 @@ import type { CreatorEdit, OfferCreator } from "@/lib/offer-state";
 import { formatEur } from "@/lib/pricing";
 import { AudienceChips } from "./AudienceChips";
 import { CreatorAvatar } from "./CreatorAvatar";
+import { FeeEditor } from "./FeeEditor";
+import { ConceptList } from "./offer/ConceptList";
+import { MatchParts } from "./offer/MatchParts";
 import { PriceSlider } from "./PriceSlider";
 import { SeverityBadge, SeverityPill } from "./SeverityBadge";
 
@@ -19,10 +22,15 @@ export type OfferCreatorCardProps =
       onToggle(): void;
       onCpmChange(cpmEur: number): void;
       onCpmReset(): void;
+      onFeeChange(feeEur: number): void;
+      onFeeReset(): void;
     }
   | { variant: "blocked"; creator: OfferCreator; priceCents: number };
 
-/** One creator in an offer: badges with their evidence, and on Tier 1 the include switch and CPM. */
+/**
+ * One creator in an offer: badges with their evidence, the in-voice concepts, and on Tier 1 the
+ * match parts, the include switch and the CPM or fee editor.
+ */
 export function OfferCreatorCard(props: OfferCreatorCardProps) {
   const { creator, priceCents, variant } = props;
   const blocked = variant === "blocked";
@@ -54,6 +62,8 @@ export function OfferCreatorCard(props: OfferCreatorCardProps) {
         )}
       </header>
 
+      {!blocked && <MatchParts parts={creator.score_parts} />}
+
       <p className="text-sm text-muted-foreground">
         <span className="font-semibold text-foreground tabular-nums">
           {formatViews(creator.median_views_10)}
@@ -64,6 +74,8 @@ export function OfferCreatorCard(props: OfferCreatorCardProps) {
       <AudienceChips audience={creator.audience} />
 
       <Findings creator={creator} />
+
+      <ConceptList name={creator.name} concepts={creator.concepts} />
 
       {blocked ? (
         <div className="flex flex-col gap-2 border-t border-border pt-4">
@@ -86,7 +98,13 @@ export function OfferCreatorCard(props: OfferCreatorCardProps) {
             </span>
             <IncludeSwitch name={creator.name} checked={included} onToggle={props.onToggle} />
           </div>
-          {props.edit.cpmEur !== creator.cpm_eur ? (
+          {props.edit.feeEur !== null ? (
+            props.edit.feeEur !== creator.price_build?.base_eur ? (
+              <p className="text-sm text-muted-foreground">Price edited with the fee</p>
+            ) : (
+              <PriceBuildUp creator={creator} />
+            )
+          ) : props.edit.cpmEur !== creator.cpm_eur ? (
             <p className="text-sm text-muted-foreground">Price edited with the slider</p>
           ) : (
             <PriceBuildUp creator={creator} />
@@ -94,13 +112,23 @@ export function OfferCreatorCard(props: OfferCreatorCardProps) {
           {props.overBudgetAtRun && (
             <p className="text-sm text-muted-foreground">Over budget at the offer&apos;s run</p>
           )}
-          <PriceSlider
-            label={`CPM for ${creator.name}`}
-            valueEur={props.edit.cpmEur}
-            offerCpmEur={creator.cpm_eur}
-            onChange={props.onCpmChange}
-            onReset={props.onCpmReset}
-          />
+          {props.edit.feeEur !== null && creator.price_build ? (
+            <FeeEditor
+              label={`Base fee for ${creator.name}`}
+              valueEur={props.edit.feeEur}
+              runFeeEur={creator.price_build.base_eur}
+              onChange={props.onFeeChange}
+              onReset={props.onFeeReset}
+            />
+          ) : (
+            <PriceSlider
+              label={`CPM for ${creator.name}`}
+              valueEur={props.edit.cpmEur}
+              offerCpmEur={creator.cpm_eur}
+              onChange={props.onCpmChange}
+              onReset={props.onCpmReset}
+            />
+          )}
         </div>
       )}
     </article>

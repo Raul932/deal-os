@@ -2283,6 +2283,17 @@
             "title": "Created At",
             "type": "string"
           },
+          "current_total": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Total"
+          },
           "edits": {
             "additionalProperties": {
               "$ref": "#/components/schemas/CreatorEdit"
