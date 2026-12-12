@@ -5,6 +5,7 @@ import asyncio
 import sqlite3
 import time
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -32,6 +33,7 @@ from app.models.schemas import (
     BriefRunRequest,
     CompetitorExpansion,
     CreatorCreate,
+    Offer,
     OfferTier,
     Organization,
     ParsedBrief,
@@ -39,6 +41,7 @@ from app.models.schemas import (
     ScoreParts,
     SponsorCreate,
 )
+from app.services import internal_assets
 from app.services.audience import store_estimate
 from app.services.llm import LlmError, ModelClient
 from app.services.offers import get_offer
@@ -46,6 +49,7 @@ from app.services.orgs import add_creator, add_sponsor
 from app.services.pricing import creator_price, offer_total, tier2_cap
 from tests.test_inbound import Unreachable, add_exposure, add_post, owned_event, vault_slot
 from tests.test_sponsors_api import BRAUN, ScriptedClient
+from tests.test_vault import add_production, add_slot
 
 TODAY = date(2026, 12, 12)
 NOW = datetime(2026, 12, 12, 10, 0, tzinfo=UTC)
@@ -574,3 +578,110 @@ def test_offer_lists_audience_exclusion(conn: sqlite3.Connection, org: Organizat
     assert alpha.findings[0].exposure is None
     assert alpha.audience is not None and alpha.audience.source == "estimated"
     assert alpha.price_eur == creator_price(100_000, 10.0)
+
+
+# --- Tier 2 in the run (#18) -------------------------------------------------------------
+
+
+def events_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, slug: str, partners: str = "[]"
+) -> None:
+    """One owned event (€25,000) for `slug`, as the run reads it."""
+    path = tmp_path / "internal_assets.yaml"
+    path.write_text(
+        f"""
+{slug}:
+  - id: owned-event-fest
+    kind: owned_event
+    name: "Fest"
+    description: "Stage branding"
+    base_price_eur: 25000
+    partners: {partners}
+""",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(internal_assets, "INTERNAL_ASSETS_PATH", path)
+
+
+def saved_offer(conn: sqlite3.Connection, org: Organization, events: list[RunEvent]) -> Offer:
+    offer_id = events[-1].result_id
+    assert offer_id is not None, events[-1]
+    offer = get_offer(conn, org.id, offer_id)
+    assert offer is not None
+    return offer
+
+
+def test_run_has_query_vault_step(conn: sqlite3.Connection, org: Organization) -> None:
+    assert STEPS == (
+        "parse_brief",
+        "expand_competitors",
+        "match_creators",
+        "audit_exposures",
+        "query_vault",
+        "select_tiers",
+        "compute_pricing",
+        "assemble_offer",
+        "save_offer",
+    )
+    seed_run(conn, org)
+    events = collect(org.id, run_request())
+    position = {(e.step, e.status): i for i, e in enumerate(events)}
+    assert position["expand_competitors", "done"] < position["query_vault", "running"]
+    assert position["query_vault", "done"] < position["select_tiers", "running"]
+    assert events[-1].step == "save_offer"
+
+
+def test_run_tier2_owned_events_only_until_vault_fills(
+    conn: sqlite3.Connection, org: Organization, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seed_run(conn, org)
+    events_file(tmp_path, monkeypatch, org.slug)
+    events = collect(org.id, run_request())
+    offer = saved_offer(conn, org, events)
+    assert offer.tier2.slots == []
+    assert [a.name for a in offer.tier2.internal_assets] == ["Fest"]
+    assert offer.tier2.total_eur == offer_total([offer.tier1.total_eur, 25000.0])
+    vault = next(e for e in events if e.step == "query_vault" and e.status == "done")
+    assert vault.detail == "0 Vault slots · 1 owned events"
+    pricing = next(e for e in events if e.step == "compute_pricing" and e.status == "done")
+    assert pricing.detail == "Tier 1 €1,500.00 of €40,000.00 · Tier 2 €26,500.00 of €88,000.00"
+
+
+def test_run_tier2_includes_published_slot(
+    conn: sqlite3.Connection, org: Organization, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seed_run(conn, org)
+    events_file(tmp_path, monkeypatch, "another-org")
+    slot = add_slot(conn, add_production(conn, org.id, "Film A"), "soft_drinks", value=7000)
+    conn.commit()
+    events = collect(org.id, run_request())
+    offer = saved_offer(conn, org, events)
+    assert [s.id for s in offer.tier2.slots] == [slot]
+    assert offer.tier2.total_eur == offer_total([offer.tier1.total_eur, 7000.0])
+    select = next(e for e in events if e.step == "select_tiers" and e.status == "done")
+    assert select.detail is not None and select.detail.endswith(" · Tier 2: 1 slots, 0 events")
+
+
+def test_run_tier2_without_events_equals_tier1(
+    conn: sqlite3.Connection, org: Organization, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seed_run(conn, org)
+    events_file(tmp_path, monkeypatch, "another-org")
+    offer = saved_offer(conn, org, collect(org.id, run_request()))
+    assert offer.tier2.creators == offer.tier1.creators
+    assert offer.tier2.slots == [] and offer.tier2.internal_assets == []
+    assert offer.tier2.total_eur == offer.tier1.total_eur
+
+
+def test_run_pepsi_gets_no_coke_festival(
+    conn: sqlite3.Connection, org: Organization, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seed_run(conn, org)
+    events_file(tmp_path, monkeypatch, org.slug, "[Coca-Cola]")
+    events = collect(org.id, run_request())
+    offer = saved_offer(conn, org, events)
+    assert offer.tier2.internal_assets == []
+    vault = next(e for e in events if e.step == "query_vault" and e.status == "done")
+    assert vault.detail == (
+        "0 Vault slots · 0 owned events · 1 left out: a competitor is a partner"
+    )

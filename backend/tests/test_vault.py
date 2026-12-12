@@ -7,7 +7,7 @@ from app.services.orgs import create_org
 from app.services.vault import query_vault, slot_from_row
 
 
-def _production(conn: sqlite3.Connection, org_id: int, title: str, type: str = "film") -> int:
+def add_production(conn: sqlite3.Connection, org_id: int, title: str, type: str = "film") -> int:
     cur = conn.execute(
         "INSERT INTO productions (org_id, title, type, budget_eur, created_at)"
         " VALUES (?, ?, ?, 100000, '2026-12-12T10:00:00')",
@@ -17,7 +17,7 @@ def _production(conn: sqlite3.Connection, org_id: int, title: str, type: str = "
     return cur.lastrowid
 
 
-def _slot(
+def add_slot(
     conn: sqlite3.Connection,
     production_id: int,
     category: str,
@@ -43,13 +43,13 @@ def test_query_vault_returns_only_published_org_slots_in_categories(
     conn: sqlite3.Connection, org: Organization
 ) -> None:
     other = create_org(conn, "Other Org")
-    film = _production(conn, org.id, "Film A")
-    adjacent = _slot(conn, film, "energy_drinks")
-    own = _slot(conn, film, "soft_drinks", fit=2)
-    _slot(conn, film, "soft_drinks", status="draft")
-    _slot(conn, film, "soft_drinks", status="approved")
-    _slot(conn, film, "banking")
-    _slot(conn, _production(conn, other.id, "Film B"), "soft_drinks")
+    film = add_production(conn, org.id, "Film A")
+    adjacent = add_slot(conn, film, "energy_drinks")
+    own = add_slot(conn, film, "soft_drinks", fit=2)
+    add_slot(conn, film, "soft_drinks", status="draft")
+    add_slot(conn, film, "soft_drinks", status="approved")
+    add_slot(conn, film, "banking")
+    add_slot(conn, add_production(conn, other.id, "Film B"), "soft_drinks")
 
     slots = query_vault(conn, org.id, "soft_drinks", ["energy_drinks"], "Pepsi")
 
@@ -57,11 +57,11 @@ def test_query_vault_returns_only_published_org_slots_in_categories(
 
 
 def test_query_vault_orders_by_fit_then_value(conn: sqlite3.Connection, org: Organization) -> None:
-    film = _production(conn, org.id, "Film A")
-    low_fit = _slot(conn, film, "soft_drinks", fit=2, value=9000)
-    cheap = _slot(conn, film, "soft_drinks", fit=3, value=1000)
-    dear = _slot(conn, film, "soft_drinks", fit=3, value=4000)
-    no_fit = _slot(conn, film, "soft_drinks", fit=None, value=99000)
+    film = add_production(conn, org.id, "Film A")
+    low_fit = add_slot(conn, film, "soft_drinks", fit=2, value=9000)
+    cheap = add_slot(conn, film, "soft_drinks", fit=3, value=1000)
+    dear = add_slot(conn, film, "soft_drinks", fit=3, value=4000)
+    no_fit = add_slot(conn, film, "soft_drinks", fit=None, value=99000)
 
     slots = query_vault(conn, org.id, "soft_drinks", [], "Pepsi")
 
@@ -71,27 +71,27 @@ def test_query_vault_orders_by_fit_then_value(conn: sqlite3.Connection, org: Org
 def test_query_vault_leaves_out_unsafe_and_blocked(
     conn: sqlite3.Connection, org: Organization
 ) -> None:
-    film = _production(conn, org.id, "Film A")
-    _slot(conn, film, "soft_drinks", safety=True)
-    blocked = _slot(conn, film, "soft_drinks", blocked=["pepsi"])
+    film = add_production(conn, org.id, "Film A")
+    add_slot(conn, film, "soft_drinks", safety=True)
+    blocked = add_slot(conn, film, "soft_drinks", blocked=["pepsi"])
 
     assert query_vault(conn, org.id, "soft_drinks", [], "Pepsi") == []
     assert [s.id for s in query_vault(conn, org.id, "soft_drinks", [], "Fanta")] == [blocked]
 
 
 def test_query_vault_category_case_insensitive(conn: sqlite3.Connection, org: Organization) -> None:
-    slot = _slot(conn, _production(conn, org.id, "Film A"), "Soft_Drinks")
+    slot = add_slot(conn, add_production(conn, org.id, "Film A"), "Soft_Drinks")
     assert [s.id for s in query_vault(conn, org.id, "soft_drinks", [], "Pepsi")] == [slot]
 
 
 def test_query_vault_no_categories_is_empty(conn: sqlite3.Connection, org: Organization) -> None:
-    _slot(conn, _production(conn, org.id, "Film A"), "soft_drinks")
+    add_slot(conn, add_production(conn, org.id, "Film A"), "soft_drinks")
     assert query_vault(conn, org.id, None, [], "Pepsi") == []
 
 
 def test_slot_from_row_maps_production_fields(conn: sqlite3.Connection, org: Organization) -> None:
-    film = _production(conn, org.id, "Buzz House", "youtube_show")
-    slot_id = _slot(conn, film, "soft_drinks")
+    film = add_production(conn, org.id, "Buzz House", "youtube_show")
+    slot_id = add_slot(conn, film, "soft_drinks")
     conn.execute(
         "UPDATE placement_slots SET source_lines_json = ?, is_internal = 1,"
         " internal_kind = 'owned_event', offer_ids_json = '[4, 7]',"

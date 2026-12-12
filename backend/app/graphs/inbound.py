@@ -1,6 +1,7 @@
 """Inbound Deal Room nodes: a pasted brief becomes a `ParsedBrief`, the brand's competitors
 come from the org's catalog, every candidate's ledger is audited for the brand, creators are
-ranked and Tier 1 is picked within budget, then the offer is assembled and saved. The
+ranked and Tier 1 is picked within budget, Tier 2 adds published Vault slots and the
+org's owned events within the Tier 2 cap, then the offer is assembled and saved. The
 functions stay plain; `build_inbound_graph` wires them into LangGraph as streamed steps."""
 
 import re
@@ -54,8 +55,9 @@ from app.services.creators import (
     EXPOSURE_SELECT,
     exposure_from_row,
 )
+from app.services.internal_assets import OwnedEvents, owned_events
 from app.services.llm import ModelClient, call_llm
-from app.services.orgs import catalog_categories, find_sponsor, fold, suggest_sponsor
+from app.services.orgs import catalog_categories, find_sponsor, fold, get_org, suggest_sponsor
 from app.services.pricing import creator_cpm, creator_price, offer_total, tier2_cap
 from app.services.severity import (
     SAFETY_HARD_CONFIDENCE,
@@ -68,6 +70,7 @@ from app.services.severity import (
     matching_exclusion,
     severity,
 )
+from app.services.vault import query_vault
 
 _NUMBER = re.compile(r"\d[\d.,]*\d|\d")
 _GROUPED = re.compile(r"\d{1,3}(?:[.,]\d{3})+")
@@ -812,6 +815,7 @@ STEPS = (
     "expand_competitors",
     "match_creators",
     "audit_exposures",
+    "query_vault",
     "select_tiers",
     "compute_pricing",
     "assemble_offer",
@@ -834,7 +838,10 @@ class InboundState(TypedDict):
     asking: AskingBrand
     match: MatchResult
     audits: dict[int, CreatorAudit]
+    vault_slots: list[Slot]
+    events: OwnedEvents
     tier1: Tier1Pick
+    tier2: Tier2Pick
     exclusions: list[PricedExclusion]
     audience_exclusions: list[PricedAudienceExclusion]
     offer: Offer
@@ -961,16 +968,47 @@ def _audit_detail(state: InboundState, update: Update) -> str:
     return f"{len(audits)} ledgers audited · {hard} hard blocks · {soft} soft warnings"
 
 
+def _vault_node(state: InboundState) -> Update:
+    """Published Vault slots in the brief's category or an adjacent one, and the org's owned
+    events from config. Runs beside match and audit."""
+    expansion = state["expansion"]
+    asking = state["asking"]
+    with closing(connect()) as conn:
+        slots = query_vault(
+            conn,
+            state["org_id"],
+            state["brief"].category,
+            expansion.adjacent_categories if expansion else [],
+            asking.brand,
+        )
+        org = get_org(conn, state["org_id"])
+    events = owned_events(org.slug, asking) if org else OwnedEvents([], [])
+    return {"vault_slots": slots, "events": events}
+
+
+def _vault_detail(state: InboundState, update: Update) -> str:
+    slots: list[Slot] = update["vault_slots"]
+    events: OwnedEvents = update["events"]
+    detail = f"{len(slots)} Vault slots · {len(events.offered)} owned events"
+    if events.left_out:
+        detail += f" · {len(events.left_out)} left out: a competitor is a partner"
+    return detail
+
+
 def _select_node(state: InboundState) -> Update:
-    tier1 = select_tier1(state["match"].candidates, state["audits"], _budget(state["brief"]))
-    return {"tier1": tier1}
+    budget = _budget(state["brief"])
+    tier1 = select_tier1(state["match"].candidates, state["audits"], budget)
+    tier2 = select_tier2(tier1.total_eur, state["vault_slots"], state["events"].offered, budget)
+    return {"tier1": tier1, "tier2": tier2}
 
 
 def _select_detail(state: InboundState, update: Update) -> str:
     tier1: Tier1Pick = update["tier1"]
+    tier2: Tier2Pick = update["tier2"]
     return (
         f"{len(tier1.picked)} in Tier 1 · {len(tier1.over_budget)} over budget"
         f" · {len(tier1.blocked)} hard-blocked"
+        f" · Tier 2: {len(tier2.slots)} slots, {len(tier2.internal_assets)} events"
     )
 
 
@@ -986,8 +1024,11 @@ def _price_node(state: InboundState) -> Update:
 
 
 def _price_detail(state: InboundState, update: Update) -> str:
-    total = state["tier1"].total_eur
-    return f"Tier 1 {_eur(total)} of {_eur(_budget(state['brief']))}"
+    tier2 = state["tier2"]
+    return (
+        f"Tier 1 {_eur(state['tier1'].total_eur)} of {_eur(_budget(state['brief']))}"
+        f" · Tier 2 {_eur(tier2.total_eur)} of {_eur(tier2.cap_eur)}"
+    )
 
 
 def _assemble_node(state: InboundState) -> Update:
@@ -1005,7 +1046,7 @@ def _assemble_node(state: InboundState) -> Update:
             datetime.now(UTC),
             chips=state["request"].competitors,
             audience_exclusions=state["audience_exclusions"],
-            tier2=select_tier2(state["tier1"].total_eur, [], [], _budget(state["brief"])),
+            tier2=state["tier2"],
         )
     return {"offer": offer}
 
@@ -1030,14 +1071,15 @@ def _save_detail(state: InboundState, update: Update) -> str:
 
 
 def build_inbound_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
-    """parse_brief → expand_competitors → {match_creators, audit_exposures} → select_tiers →
-    compute_pricing → assemble_offer → save_offer. No checkpointer."""
+    """parse_brief → expand_competitors → {match_creators, audit_exposures, query_vault} →
+    select_tiers → compute_pricing → assemble_offer → save_offer. No checkpointer."""
     graph = StateGraph(InboundState)
     nodes = [
         step("parse_brief", _parse_node, _parse_detail),
         step("expand_competitors", _expand_node, _expand_detail),
         step("match_creators", _match_node, _match_detail),
         step("audit_exposures", _audit_node, _audit_detail),
+        step("query_vault", _vault_node, _vault_detail),
         step("select_tiers", _select_node, _select_detail),
         step("compute_pricing", _price_node, _price_detail),
         step("assemble_offer", _assemble_node, _assemble_detail),
@@ -1049,7 +1091,8 @@ def build_inbound_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
     graph.add_edge("parse_brief", "expand_competitors")
     graph.add_edge("expand_competitors", "match_creators")
     graph.add_edge("expand_competitors", "audit_exposures")
-    graph.add_edge(["match_creators", "audit_exposures"], "select_tiers")
+    graph.add_edge("expand_competitors", "query_vault")
+    graph.add_edge(["match_creators", "audit_exposures", "query_vault"], "select_tiers")
     graph.add_edge("select_tiers", "compute_pricing")
     graph.add_edge("compute_pricing", "assemble_offer")
     graph.add_edge("assemble_offer", "save_offer")
