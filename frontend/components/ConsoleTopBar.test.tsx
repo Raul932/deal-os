@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const get = vi.fn();
 vi.mock("@/lib/api.server", () => ({ serverApi: { GET: (...args: unknown[]) => get(...args) } }));
@@ -18,6 +18,10 @@ const orgs = [
 describe("ConsoleTopBar", () => {
   beforeEach(() => {
     get.mockResolvedValue({ data: orgs, response: { ok: true, status: 200 } });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it("shows the name of the organization from the cookie", async () => {
@@ -59,5 +63,28 @@ describe("ConsoleTopBar", () => {
     get.mockResolvedValueOnce({ error: { detail: "boom" }, response: { ok: false, status: 500 } });
     render(await ConsoleTopBar());
     expect(screen.getByText("No organization")).toBeInTheDocument();
+  });
+
+  it("logs the failure it survives", async () => {
+    orgId.mockResolvedValue("1");
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    get.mockRejectedValueOnce(new TypeError("fetch failed"));
+    await ConsoleTopBar();
+    expect(log).toHaveBeenCalled();
+  });
+
+  it("rethrows a 4xx answer from the backend", async () => {
+    orgId.mockResolvedValue("1");
+    get.mockResolvedValueOnce({
+      error: { detail: "forbidden" },
+      response: { ok: false, status: 403 },
+    });
+    await expect(ConsoleTopBar()).rejects.toThrow("Backend error 403");
+  });
+
+  it("rethrows an error that is not an API error", async () => {
+    orgId.mockResolvedValue("1");
+    get.mockRejectedValueOnce(new Error("middleware bug"));
+    await expect(ConsoleTopBar()).rejects.toThrow("middleware bug");
   });
 });
