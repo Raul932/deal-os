@@ -3,6 +3,7 @@ competitor of a campaign brand becomes a ranked opportunity. The step functions 
 `build_radar_graph` wires them into LangGraph as steps."""
 
 import json
+import math
 import re
 import sqlite3
 import statistics
@@ -15,12 +16,12 @@ from typing import Self
 from pydantic import model_validator
 
 from app.config import PricingConfig
-from app.models.schemas import CampaignCreator, CampaignSummary
+from app.models.schemas import BudgetTier, CampaignCreator, CampaignSummary
 from app.services.creators import local_day
 from app.services.llm import LlmValidationError, ModelClient, call_llm
-from app.services.orgs import find_sponsor
+from app.services.orgs import find_sponsor, fold
 from app.services.pricing import creator_cpm, creator_price, offer_total
-from app.services.radar import CampaignDraft
+from app.services.radar import CampaignDraft, OpportunityDraft
 
 
 @dataclass(frozen=True)
@@ -252,3 +253,77 @@ def summarize_campaign(source: str, brand: str, client: ModelClient) -> Campaign
     except LlmValidationError:
         return CampaignSummary(angle="", key_messages=[])
     return CampaignSummary(angle=answer.angle, key_messages=answer.key_messages)
+
+
+def opportunity_score(
+    campaign_views: int,
+    max_views: int,
+    budget_tier: BudgetTier,
+    days_since_last_post: int,
+    cfg: PricingConfig,
+) -> float:
+    """campaign views / max views × budget-tier weight × e^(−days since the last post / decay
+    days), to 4 decimals. 0 when no campaign of the scan has views."""
+    if max_views == 0:
+        return 0.0
+    decay = math.exp(-days_since_last_post / cfg.opportunity_decay_days)
+    return round(campaign_views / max_views * cfg.budget_tier_weight[budget_tier] * decay, 4)
+
+
+def _why_now(draft: CampaignDraft, brand: str, active: bool, cfg: PricingConfig) -> str:
+    seen = (
+        f"{draft.brand} ran paid posts with {len(draft.creators)} creators"
+        f" from {draft.first_seen} to {draft.last_seen}; "
+    )
+    if active:
+        return seen + f"{brand} is also running paid posts"
+    return seen + f"{brand} has no paid post in the last {cfg.opportunity_active_days} days"
+
+
+def score_opportunities(
+    conn: sqlite3.Connection,
+    org_id: int,
+    drafts: Sequence[CampaignDraft],
+    paid: Sequence[PaidPost],
+    today: date,
+    cfg: PricingConfig,
+) -> list[OpportunityDraft]:
+    """One opportunity per catalog competitor of each campaign brand, best score first. A
+    campaign brand outside the catalog gives none. A competitor outside the catalog gets the
+    campaign's category and tier `mid`. Active: a paid post of the competitor within
+    `opportunity_active_days`."""
+    max_views = max((d.total_views for d in drafts), default=0)
+    recent = {
+        fold(p.brand) for p in paid if 0 <= (today - p.day).days <= cfg.opportunity_active_days
+    }
+    found: list[OpportunityDraft] = []
+    for index, draft in enumerate(drafts):
+        sponsor = find_sponsor(conn, org_id, draft.brand)
+        if sponsor is None:
+            continue
+        seen = {fold(sponsor.brand)}
+        for name in sponsor.competitors:
+            if fold(name) in seen:
+                continue
+            seen.add(fold(name))
+            rival = find_sponsor(conn, org_id, name)
+            brand = rival.brand if rival else name.strip()
+            category = rival.category if rival else draft.category
+            tier: BudgetTier = rival.budget_tier if rival else "mid"
+            names = (rival.brand, *rival.name_variants) if rival else (brand,)
+            active = any(fold(n) in recent for n in names)
+            days = (today - draft.last_seen).days
+            found.append(
+                OpportunityDraft(
+                    campaign_index=index,
+                    brand=brand,
+                    category=category,
+                    is_active=active,
+                    budget_tier=tier,
+                    score=opportunity_score(draft.total_views, max_views, tier, days, cfg),
+                    why_now=_why_now(draft, brand, active, cfg),
+                    est_budget_eur=draft.est_spend_eur,
+                    campaign_brand_is_partner=sponsor.is_ecosystem_partner,
+                )
+            )
+    return sorted(found, key=lambda o: (-o.score, o.campaign_index, o.brand))
