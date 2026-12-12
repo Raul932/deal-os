@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import offer from "../../contracts/mocks/offer.json";
-import { cpmRange, creatorPriceCents, formatEur, offerTotalCents, toCents } from "./pricing";
+import {
+  cpmRange,
+  creatorPriceCents,
+  feeRange,
+  formatEur,
+  offerPriceCents,
+  offerTotalCents,
+  toCents,
+} from "./pricing";
 
 describe("pricing, ported from backend/app/services/pricing.py", () => {
   it("prices the three hand-calculated tiers like test_pricing.py", () => {
@@ -43,6 +51,28 @@ describe("pricing, ported from backend/app/services/pricing.py", () => {
   it("formats euros with two decimals", () => {
     expect(formatEur(1_543_209)).toBe("€15,432.09");
     expect(formatEur(0)).toBe("€0.00");
+  });
+});
+
+describe("offerPriceCents, the same cases as test_offer_price_matches_the_frontend", () => {
+  it.each([
+    [25_000, 5, 0.9, 11_250_000],
+    [4000, 1, 1, 400_000],
+    [1250, 1.8, 0.9, 202_500],
+    [33.35, 1.5, 1, 5003], // 50.025 exactly: half-up once
+  ])("offer_price(%s, %s, %s) is %s cents", (base, category, partner, cents) => {
+    expect(offerPriceCents(base, category, partner)).toBe(cents);
+  });
+
+  it("prices a fee edit with the run's multipliers", () => {
+    expect(offerPriceCents(5000, 1.8, 0.9)).toBe(810_000);
+  });
+});
+
+describe("feeRange", () => {
+  it("spans 50%–200% of the fee on a €100 grid, never below €100", () => {
+    expect(feeRange(4000)).toEqual({ min: 2000, max: 8000, step: 100 });
+    expect(feeRange(150)).toEqual({ min: 100, max: 300, step: 100 });
   });
 });
 

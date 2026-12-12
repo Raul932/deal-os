@@ -34,6 +34,32 @@ export function creatorPriceCents(medianViews10: number, cpmEur: number): number
   return toCents((medianViews10 / 1000) * cpmEur);
 }
 
+/** A non-negative number as exact decimal digits and their scale: 1.25 → [125n, 2]. */
+function decimalParts(x: number): [bigint, number] {
+  const [intPart, frac = ""] = plainDecimal(String(x)).split(".");
+  return [BigInt(intPart + frac), frac.length];
+}
+
+/**
+ * `offer_price`: base × category multiplier × partner factor in exact decimals, half-up once.
+ * Each factor is read as written (`String(x)`, Python's `repr`), multiplied as integers and
+ * rounded to cents once, so no float multiplication can shift a cent.
+ */
+export function offerPriceCents(baseEur: number, categoryFactor: number, partnerFactor: number): number {
+  // BigInt(…) rather than `1n` literals: the tsconfig target is ES2017.
+  const ten = BigInt(10);
+  let digits = BigInt(1);
+  let scale = 0;
+  for (const factor of [baseEur, categoryFactor, partnerFactor]) {
+    const [d, s] = decimalParts(factor);
+    digits *= d;
+    scale += s;
+  }
+  if (scale <= 2) return Number(digits * ten ** BigInt(2 - scale));
+  const divisor = ten ** BigInt(scale - 2);
+  return Number((digits + divisor / BigInt(2)) / divisor);
+}
+
 /** `offer_total` over prices the backend already rounded to cents: an exact integer sum. */
 export function offerTotalCents(pricesEur: readonly number[]): number {
   return pricesEur.reduce((sum, p) => sum + toCents(p), 0);
@@ -56,4 +82,11 @@ export function cpmRange(offerCpmEur: number): { min: number; max: number; step:
   const min = Math.max(0.5, Math.ceil(offerCpmEur * 0.5 * 2) / 2);
   const max = Math.max(min, Math.floor(offerCpmEur * 2 * 2) / 2);
   return { min, max, step: 0.5 };
+}
+
+/** The fee slider's bounds: 50%–200% of the fee on a €100 grid, never below €100. */
+export function feeRange(feeEur: number): { min: number; max: number; step: 100 } {
+  const min = Math.max(100, Math.ceil((feeEur * 0.5) / 100) * 100);
+  const max = Math.max(min, Math.floor((feeEur * 2) / 100) * 100);
+  return { min, max, step: 100 };
 }

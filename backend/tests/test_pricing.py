@@ -160,6 +160,22 @@ def test_offer_price_hand_calculations() -> None:
     assert offer_price(19709 / 1000 * 8, 1.8, 1.0) == 283.81
 
 
+@pytest.mark.parametrize(
+    ("base", "category_factor", "partner_factor", "price"),
+    [
+        (25000, 5.0, 0.9, 112500.00),
+        (4000, 1.0, 1.0, 4000.00),
+        (1250, 1.8, 0.9, 2025.00),
+        (33.35, 1.5, 1.0, 50.03),  # 50.025 exactly: half-up once
+    ],
+)
+def test_offer_price_matches_the_frontend(
+    base: float, category_factor: float, partner_factor: float, price: float
+) -> None:
+    """The same cases as `offerPriceCents` in `frontend/lib/pricing.test.ts`."""
+    assert offer_price(base, category_factor, partner_factor) == price
+
+
 @pytest.mark.parametrize("base", [55750 / 1000 * 10, 2.675, 1.005, 19709 / 1000 * 8])
 def test_offer_price_at_one_is_cents(base: float) -> None:
     assert offer_price(base, 1.0, 1.0) == cents(base)
