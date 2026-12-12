@@ -1665,6 +1665,11 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /**
+             * Dismissed Cast
+             * @default []
+             */
+            dismissed_cast: number[];
             /** Entity Id */
             entity_id?: number | null;
             /** Entity Name */

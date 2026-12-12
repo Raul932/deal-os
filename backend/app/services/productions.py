@@ -222,6 +222,7 @@ def _production(conn: sqlite3.Connection, org_id: int, row: sqlite3.Row) -> Prod
         entity_name=row["entity_name"],
         budget_eur=budget if budget > 0 else None,
         cast=cast,
+        dismissed_cast=dismissed_cast(row),
         created_at=datetime.fromisoformat(row["created_at"]),
         run=run_state(row),
     )

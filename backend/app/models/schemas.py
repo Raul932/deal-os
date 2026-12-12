@@ -438,6 +438,7 @@ class Production(BaseModel):
     entity_name: str | None = None
     budget_eur: float | None = None  # None: not set
     cast: list[CastMember]
+    dismissed_cast: list[int] = []  # creators whose "named in the script" suggestion was dismissed
     created_at: datetime
     run: ProductionRun
 

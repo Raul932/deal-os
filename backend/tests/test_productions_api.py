@@ -601,6 +601,19 @@ def test_patch_null_budget_clears_it_and_zero_is_422(
     assert client.patch(url, headers=org_headers, json={"title": "  "}).status_code == 422
 
 
+def test_patch_dismissed_cast_is_read_back(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    pid = make_production(conn, org.id)
+    r = client.patch(
+        f"/api/productions/{pid}", headers=org_headers, json={"dismissed_cast": [9, 4]}
+    )
+    assert r.status_code == 200, r.text
+    assert ProductionAnalysis.model_validate(r.json()).production.dismissed_cast == [4, 9]
+    run = analysis_of(client, org_headers, pid).production.run
+    assert (run.status, run.events) == ("ready", [])
+
+
 def test_delete_and_its_two_refusals(
     client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
 ) -> None:

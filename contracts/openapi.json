@@ -2518,6 +2518,14 @@
             "title": "Created At",
             "type": "string"
           },
+          "dismissed_cast": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Dismissed Cast",
+            "type": "array"
+          },
           "entity_id": {
             "anyOf": [
               {
