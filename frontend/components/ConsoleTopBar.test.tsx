@@ -9,6 +9,7 @@ vi.mock("@/lib/orgs.server", async () => {
 });
 const orgId = vi.fn();
 vi.mock("@/lib/org.server", () => ({ getServerOrgId: () => orgId() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 const io = vi.fn(async () => {});
 vi.mock("next/cache", () => ({ io: () => io() }));
 

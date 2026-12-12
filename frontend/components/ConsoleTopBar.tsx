@@ -2,10 +2,9 @@ import { io } from "next/cache";
 import { ApiError, BackendUnreachableError } from "@/lib/api";
 import { getServerOrgId } from "@/lib/org.server";
 import { getServerOrgs } from "@/lib/orgs.server";
-import { orgNameFor } from "@/lib/org-name";
 import { TopBar } from "./TopBar";
 
-/** The top bar with the selected organization's name from `GET /api/orgs`. */
+/** The top bar with the organizations from `GET /api/orgs` and the selected one. */
 export async function ConsoleTopBar() {
   const orgId = await getServerOrgId();
   // The backend call is request-time IO (and openapi-fetch uses Math.random): keep it out
@@ -23,5 +22,5 @@ export async function ConsoleTopBar() {
     }
     throw error;
   });
-  return <TopBar orgName={orgNameFor(orgs, orgId)} />;
+  return <TopBar orgs={orgs} currentOrgId={orgId} />;
 }
