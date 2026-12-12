@@ -97,8 +97,8 @@ because the demo claims that every euro on screen is computed, not guessed.
   remainingCents }`; `isEdited(state)` (any toggle or CPM differs from the offer).
 - Blocked creators are not in the state: they can never be included. "Blocked" is decided
   by `severity === "hard_block"` or membership in `excluded`, whichever list the creator is
-  in: the real backend puts hard blocks in `excluded`, but `contracts/mocks/offer.json` has
-  one (Anda Ionescu) in `tier1.creators` with `included: false`. Both land in the "Blocked
+  in: the real backend puts hard blocks in `excluded`, and `contracts/mocks/offer.json` has
+  none in `tier1.creators` (its hard block, Anda Ionescu, is in `excluded`); a hard block inside Tier 1 is still handled. Both land in the "Blocked
   and excluded" section.
 
 **Route `app/(console)/offers/[id]/page.tsx`.** Server component like the creator profile:
