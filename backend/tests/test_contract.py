@@ -81,14 +81,6 @@ JSON_CASES: list[Case] = [
     Case("POST", "/api/creators", "/api/creators", 201, "creator", json={"name": "New One"}),
     Case("POST", "/api/creators/import", "/api/creators/import", 200, "import_counts", files=CSV),
     Case("POST", "/api/creators/1/reindex", "/api/creators/{creator_id}/reindex", 200, "creator"),
-    Case(
-        "POST",
-        "/api/briefs/parse",
-        "/api/briefs/parse",
-        200,
-        "parsed_brief",
-        data={"text": "Buget: 40.000 EUR"},
-    ),
     Case("GET", "/api/offers/1", "/api/offers/{offer_id}", 200, "offer"),
     Case(
         "POST",
@@ -142,6 +134,14 @@ JSON_CASES: list[Case] = [
 REAL_CASES: list[Case] = [
     Case("GET", "/api/creators", "/api/creators", 200, None),
     Case("GET", "/api/creators/1", "/api/creators/{creator_id}", 200, None),
+    Case(
+        "POST",
+        "/api/briefs/parse",
+        "/api/briefs/parse",
+        200,
+        None,
+        data={"text": "Buget: 40.000 EUR"},
+    ),
 ]
 
 

@@ -1,4 +1,5 @@
-"""Request dependencies: the database connection and the organization in `X-Org-Id`."""
+"""Request dependencies: the database connection, the organization in `X-Org-Id` and the
+LLM client."""
 
 import sqlite3
 from collections.abc import Iterator
@@ -8,6 +9,7 @@ from fastapi import Depends, Header, HTTPException
 
 from app.models.db import connect
 from app.models.schemas import Organization
+from app.services.llm import ModelClient, client_for
 from app.services.orgs import get_org
 
 
@@ -35,3 +37,8 @@ def current_org(x_org_id: Annotated[int | None, Header()] = None, *, conn: Db) -
 
 
 CurrentOrg = Annotated[Organization, Depends(current_org)]
+
+
+def fast_llm() -> ModelClient:
+    """The fast-tier client. Never raises: a missing key surfaces when it is used."""
+    return client_for("fast")

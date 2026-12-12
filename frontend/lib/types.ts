@@ -35,7 +35,7 @@ export interface paths {
         put?: never;
         /**
          * Parse Brief
-         * @description Multipart: brief text, a file (PDF from Phase 2c), or both.
+         * @description Multipart: brief text, a file (PDF from #18), or both. Text is required for now.
          */
         post: operations["parse_brief"];
         delete?: never;
