@@ -1,7 +1,10 @@
 """Every euro figure in the app comes from here, from `config/pricing.yaml`. Pure functions, no
 I/O beyond reading the config. Results are rounded to cents half-up, here only: the
-backend is the single source of rounded euro figures and the frontend shows them as sent,
-never rounding on its own (float `Math.round(x * 100) / 100` gives 1.00 for 1.005)."""
+backend is the single source of rounded euro figures and the frontend shows them as sent.
+The one exception is `frontend/lib/pricing.ts`, the tested mirror of `creator_price`, `cents`
+and `offer_total` for the live slider preview (it rounds with its own half-up `toCents`, since
+float `Math.round(x * 100) / 100` gives 1.00 for 1.005). A change here must update
+`frontend/lib/pricing.ts` and `frontend/lib/pricing.test.ts` too."""
 
 from collections.abc import Iterable
 from decimal import ROUND_HALF_UP, Decimal

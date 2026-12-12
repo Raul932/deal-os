@@ -1,0 +1,151 @@
+import { cn } from "cn";
+import { formatViews } from "@/lib/creators";
+import type { CreatorEdit, OfferCreator } from "@/lib/offer-state";
+import { formatEur } from "@/lib/pricing";
+import { CreatorAvatar } from "./CreatorAvatar";
+import { PriceSlider } from "./PriceSlider";
+import { SeverityBadge, SeverityPill } from "./SeverityBadge";
+
+export type OfferCreatorCardProps =
+  | {
+      variant: "editable";
+      creator: OfferCreator;
+      priceCents: number;
+      edit: CreatorEdit;
+      /** The backend left this creator out because the budget ran out. */
+      overBudgetAtRun: boolean;
+      onToggle(): void;
+      onCpmChange(cpmEur: number): void;
+      onCpmReset(): void;
+    }
+  | { variant: "blocked"; creator: OfferCreator; priceCents: number };
+
+/** One creator in an offer: badges with their evidence, and on Tier 1 the include switch and CPM. */
+export function OfferCreatorCard(props: OfferCreatorCardProps) {
+  const { creator, priceCents, variant } = props;
+  const blocked = variant === "blocked";
+  const included = !blocked && props.edit.included;
+
+  return (
+    <article
+      aria-label={creator.name}
+      data-included={included}
+      className={cn(
+        "flex flex-col gap-4 rounded-xl border bg-card p-5 transition-colors",
+        included ? "border-border" : "border-dashed border-muted-foreground/50",
+        blocked && "border-severity-hard/30",
+      )}
+    >
+      <header className="flex items-center gap-3">
+        <CreatorAvatar name={creator.name} src={creator.avatar_url ?? null} size="md" />
+        <div className="min-w-0">
+          <p className="truncate font-semibold">{creator.name}</p>
+          {creator.entity_name && (
+            <p className="truncate text-sm text-muted-foreground">{creator.entity_name}</p>
+          )}
+        </div>
+        {!blocked && (
+          <p className="ml-auto text-right text-sm text-muted-foreground tabular-nums">
+            {Math.round(creator.match_score * 100)}
+            <span className="block text-xs">match</span>
+          </p>
+        )}
+      </header>
+
+      <p className="text-sm text-muted-foreground">
+        <span className="font-semibold text-foreground tabular-nums">
+          {formatViews(creator.median_views_10)}
+        </span>{" "}
+        median views, last 10
+      </p>
+
+      <Findings creator={creator} />
+
+      {blocked ? (
+        <p className="flex items-baseline justify-between gap-2 border-t border-border pt-4">
+          <span className="text-lg font-semibold tabular-nums">{formatEur(priceCents)}</span>
+          <span className="text-sm text-muted-foreground">Not in total</span>
+        </p>
+      ) : (
+        <div className="flex flex-col gap-2 border-t border-border pt-4">
+          <div className="flex items-center justify-between gap-3">
+            <span
+              className={cn(
+                "text-lg font-semibold tabular-nums",
+                !included && "text-muted-foreground line-through",
+              )}
+            >
+              {formatEur(priceCents)}
+            </span>
+            <IncludeSwitch name={creator.name} checked={included} onToggle={props.onToggle} />
+          </div>
+          {props.overBudgetAtRun && (
+            <p className="text-sm text-muted-foreground">Over budget at the offer&apos;s run</p>
+          )}
+          <PriceSlider
+            label={`CPM for ${creator.name}`}
+            valueEur={props.edit.cpmEur}
+            offerCpmEur={creator.cpm_eur}
+            onChange={props.onCpmChange}
+            onReset={props.onCpmReset}
+          />
+        </div>
+      )}
+    </article>
+  );
+}
+
+function Findings({ creator }: { creator: OfferCreator }) {
+  if (creator.findings.length === 0) {
+    return (
+      <div className="flex flex-wrap gap-2">
+        <SeverityPill severity="clean" />
+      </div>
+    );
+  }
+  return (
+    <ul className="flex flex-col gap-3">
+      {creator.findings.map((f, i) => (
+        <li key={f.exposure?.id ?? `finding-${i}`} className="flex flex-col items-start gap-1.5">
+          {f.exposure ? (
+            <SeverityBadge exposure={f.exposure} severity={f.severity} />
+          ) : (
+            <SeverityPill severity={f.severity} />
+          )}
+          <p className="text-sm text-muted-foreground">{f.reason}</p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function IncludeSwitch({
+  name,
+  checked,
+  onToggle,
+}: {
+  name: string;
+  checked: boolean;
+  onToggle(): void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={`Include ${name} in offer`}
+      onClick={onToggle}
+      className="group inline-flex min-h-11 items-center gap-2 rounded-md px-1 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+    >
+      <span aria-hidden className="text-muted-foreground group-aria-checked:text-foreground">
+        {checked ? "Included" : "Left out"}
+      </span>
+      <span
+        aria-hidden
+        className="relative h-7 w-12 rounded-full border-2 border-muted-foreground transition-colors motion-reduce:transition-none group-aria-checked:border-primary group-aria-checked:bg-primary"
+      >
+        <span className="absolute top-0.5 left-0.5 size-5 rounded-full bg-muted-foreground transition-transform motion-reduce:transition-none group-aria-checked:translate-x-5 group-aria-checked:bg-background" />
+      </span>
+    </button>
+  );
+}
