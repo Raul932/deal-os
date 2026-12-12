@@ -389,3 +389,11 @@ export function useProductionRuns(): {
 - [ ] **Step 2:** In the app, as Global Records Group, walk the acceptance criteria of the spec that say "in the app": drop `backend/tests/fixtures/scripts/script_a.txt`, go to the Deal Room while it runs, see the spinner and the message, open the results, set Theo Zeciu as ANDA and Selly as TUDOR, check the food delivery slot (Wolt with Affinity; Glovo, Bolt Food and Uber Eats blocked with Evidence), add a budget of 250000, approve a slot, change the type and back, remove one of the four old test uploads. Note what was seen, with a screenshot of each screen, in the PR description. Say plainly which criteria were only covered by tests that the agent did not run.
 - [ ] **Step 3:** `gh pr create` with "Closes #116", the acceptance criteria ticked or marked "for the pipeline", the spec and plan files committed. Report the link and stop.
 
+
+## Changes made during the build
+
+- `Production` gained `dismissed_cast: list[int]` (Task 10): Dismiss sends the whole `dismissed_cast` list, so the page has to read the current one. Commit "Production lists its dismissed cast suggestions".
+- `rowText` (Task 7) has a third form when only some slots are drafts: "Film, 6 slots, 2 to review, €120,000". The ready row's time is `timeAgo` in `lib/script-runs.ts`.
+- `SlotRequestsProvider` takes `locked` (Task 9): while a re-run goes, every slot action and Publish to Vault are disabled from one place.
+- `RunProgress` takes `waiting` and `label` (Task 9), so `RunningAnalysis` shows the steps not started yet, greyed, with the spec's labels.
+- `CastPicker` is a plain listbox popover (Task 10): the base-ui menu's typeahead takes the typing from a search input.
