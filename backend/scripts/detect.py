@@ -27,7 +27,7 @@ def _print_reports(reports: Sequence[DetectReport]) -> None:
     print("\nPAID")
     for r in reports:
         for p in r.paid:
-            cover = "" if p.platform != "tiktok" else f" | cover {'ok' if p.cover else 'missing'}"
+            cover = f" | image {p.cover}" if p.cover else ""
             print(
                 f"  {p.creator} | {p.brand} | {p.platform} | {p.posted_at[:10]} | {p.url}"
                 f" | {p.matched_text}{cover}"

@@ -405,7 +405,7 @@ def match_creators(
         exposure_rows = conn.execute(
             "SELECT b.id, b.creator_id, c.name, b.category, b.posted_at"
             " FROM brand_exposures b JOIN creators c ON c.id = b.creator_id"
-            f" WHERE c.org_id = ? AND LOWER(b.category) IN ({marks})"
+            f" WHERE c.org_id = ? AND b.in_catalog = 1 AND LOWER(b.category) IN ({marks})"
             " AND (b.exposure_type != 'safety_risk' OR COALESCE(b.confidence, 0) >= ?)"
             " ORDER BY b.posted_at DESC, b.id DESC",
             (org_id, *categories, SAFETY_HARD_CONFIDENCE),
