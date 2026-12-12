@@ -13,7 +13,7 @@ export default function ConsoleLayout({ children }: LayoutProps<"/">) {
       </Suspense>
       <div className="flex min-w-0 flex-1 flex-col">
         {/* The org name comes from GET /api/orgs and the request's cookie, so it streams in. */}
-        <Suspense fallback={<TopBar orgs={[]} currentOrgId={null} />}>
+        <Suspense fallback={<TopBar orgs={[]} currentOrgId={null} analyzerDisabled />}>
           <ConsoleTopBar />
         </Suspense>
         <main className="flex-1 overflow-y-auto px-8 py-8">

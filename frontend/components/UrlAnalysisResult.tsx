@@ -1,7 +1,7 @@
 "use client";
 
 import { useId } from "react";
-import { ExternalLink, PlayCircle } from "lucide-react";
+import { ExternalLink, PlayCircle, TriangleAlert } from "lucide-react";
 
 import { EvidenceButton } from "@/components/EvidenceButton";
 import {
@@ -13,6 +13,7 @@ import {
   type UrlAnalysis,
   type VisualDetection,
 } from "@/lib/analyze-url";
+import { SEVERITY_META } from "@/lib/exposure";
 import { cn } from "@/lib/utils";
 
 const PLATFORM_LABEL: Record<UrlAnalysis["platform"], string> = {
@@ -31,6 +32,8 @@ const KIND_LABEL: Record<VisualDetection["kind"], string> = {
 /** Contact sheets are a 3×3 grid; `tile_index` is 0–8, row-major. */
 const TILES = 9;
 
+const HARD_CHIP = "border-severity-hard/30 bg-severity-hard/15 text-severity-hard";
+
 const LINK =
   "inline-flex min-h-11 items-center gap-1.5 rounded-lg text-sm font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50";
 
@@ -38,9 +41,12 @@ const LINK =
 export function UrlAnalysisResult({
   analysis,
   elapsedSec,
+  notes = [],
 }: {
   analysis: UrlAnalysis;
   elapsedSec: number | null;
+  /** Checks that failed or did not run (see `incompleteNotes`). */
+  notes?: string[];
 }) {
   const rows = brandRows(analysis);
   const excerpt = transcriptExcerpt(analysis.transcript, analysis.audio_mentions);
@@ -63,9 +69,27 @@ export function UrlAnalysisResult({
         </a>
       </header>
 
+      {notes.length > 0 && (
+        <div role="status" className="flex flex-col gap-1 rounded-xl border border-severity-soft/40 bg-severity-soft/10 p-3 text-sm">
+          <p className="flex items-center gap-2 font-semibold">
+            <TriangleAlert aria-hidden className="size-4" />
+            Partial result: some checks did not complete
+          </p>
+          <ul className="list-disc pl-6">
+            {notes.map((note) => (
+              <li key={note}>{note}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <Section title="Detected brands">
         {rows.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No brands detected in this video.</p>
+          <p className="text-sm text-muted-foreground">
+            {notes.length > 0
+              ? "No brands found in the checks that ran. The video is not cleared: some checks did not complete."
+              : "No brands detected in this video."}
+          </p>
         ) : (
           <ul aria-label="Detected brands" className="flex flex-col gap-3">
             {rows.map((row) => (
@@ -134,7 +158,7 @@ function BrandCard({ row, url }: { row: BrandRow; url: string }) {
       </div>
 
       <ul aria-label={`${row.brand} sources`} className="flex flex-wrap gap-2 text-xs">
-        {row.mentions.length > 0 && (
+        {(row.mentions.length > 0 || row.sponsored) && (
           <li
             className={cn(
               "rounded-full border px-2.5 py-1 font-medium",
@@ -144,17 +168,36 @@ function BrandCard({ row, url }: { row: BrandRow; url: string }) {
             {row.sponsored ? "Sponsored" : "Mentioned"}
           </li>
         )}
+        {row.textDetections.map((t, i) => (
+          <li key={`t${i}`} className="rounded-full border border-border px-2.5 py-1">
+            {`Paid in the text: ${t.matched_text}`}
+          </li>
+        ))}
         {row.mentions.map((m, i) => (
           <li key={`m${i}`} className="rounded-full border border-border px-2.5 py-1 tabular-nums">
             {`Heard at ${formatSecond(m.timestamp_sec)}`}
           </li>
         ))}
         {row.detections.map((d, i) => (
-          <li key={`d${i}`} className="rounded-full border border-border px-2.5 py-1">
+          <li
+            key={`d${i}`}
+            data-risk={d.kind === "risk" || undefined}
+            className={cn(
+              "rounded-full border px-2.5 py-1",
+              d.kind === "risk" ? `inline-flex items-center gap-1.5 font-medium ${HARD_CHIP}` : "border-border",
+            )}
+          >
+            {d.kind === "risk" && <RiskIcon />}
             {`Tile ${d.tile_index + 1} · ${KIND_LABEL[d.kind]}`}
           </li>
         ))}
       </ul>
+      {row.exposure?.exposure_type === "safety_risk" && (
+        <p className={cn("flex w-fit items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium", HARD_CHIP)}>
+          <RiskIcon />
+          {SEVERITY_META.hard_block.label}
+        </p>
+      )}
 
       {firstMention && <p className="text-sm italic">{`“${firstMention.quote}”`}</p>}
 
@@ -175,6 +218,11 @@ function BrandCard({ row, url }: { row: BrandRow; url: string }) {
       ) : null}
     </li>
   );
+}
+
+function RiskIcon() {
+  const Icon = SEVERITY_META.hard_block.icon;
+  return <Icon aria-hidden className="size-3.5" />;
 }
 
 function ContactSheet({ src, detections }: { src: string; detections: VisualDetection[] }) {
