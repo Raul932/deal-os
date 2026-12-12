@@ -1762,6 +1762,19 @@
             "title": "Mandatory Messages",
             "type": "array"
           },
+          "max_under18_share": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Under18 Share"
+          },
           "objectives": {
             "items": {
               "type": "string"

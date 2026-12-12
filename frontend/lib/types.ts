@@ -1203,6 +1203,8 @@ export interface components {
             exclusions: string[];
             /** Mandatory Messages */
             mandatory_messages: string[];
+            /** Max Under18 Share */
+            max_under18_share?: number | null;
             /** Objectives */
             objectives: string[];
             /** Target Age Bands */

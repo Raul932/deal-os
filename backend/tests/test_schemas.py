@@ -30,6 +30,7 @@ LLM_KEY_FIELDS: dict[type[BaseModel], set[str]] = {  # the implementation plan's
         "mandatory_messages",
         "exclusions",
         "timeline",
+        "max_under18_share",
     },
     CompetitorExpansion: {
         "category",
@@ -127,6 +128,28 @@ def test_parsed_brief_allows_unstated_fields() -> None:
         }
     )
     assert brief.budget_eur is None
+
+
+def _brief(**extra: object) -> dict[str, object]:
+    return {
+        "brand": "Ursus",
+        "category": "beer",
+        "budget_eur": 70000,
+        "target_age_bands": ["18-24", "25-34"],
+        "target_countries": ["RO"],
+        "objectives": [],
+        "mandatory_messages": [],
+        "exclusions": [],
+        **extra,
+    }
+
+
+def test_parsed_brief_under18_share_bounds() -> None:
+    assert ParsedBrief.model_validate(_brief()).max_under18_share is None
+    assert ParsedBrief.model_validate(_brief(max_under18_share=0.1)).max_under18_share == 0.1
+    for bad in (1.5, -0.1):
+        with pytest.raises(ValidationError):
+            ParsedBrief.model_validate(_brief(max_under18_share=bad))
 
 
 def test_parsed_brief_rejects_unknown_age_band() -> None:

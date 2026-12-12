@@ -247,6 +247,8 @@ class ParsedBrief(BaseModel):
     mandatory_messages: list[str]
     exclusions: list[str]
     timeline: str | None = None
+    # the largest audience share under 18 the brief allows, 0-1; only when the brief states it
+    max_under18_share: Annotated[float, Field(ge=0, le=1)] | None = None
 
 
 class BriefRunRequest(BaseModel):
