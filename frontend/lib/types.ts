@@ -759,6 +759,11 @@ export interface components {
             creators: components["schemas"]["CampaignCreator"][];
             /** Est Spend Eur */
             est_spend_eur: number;
+            /**
+             * Est Spend Is Estimate
+             * @default true
+             */
+            est_spend_is_estimate: boolean;
             /** Evidence */
             evidence: components["schemas"]["Exposure"][];
             /**
@@ -1155,6 +1160,8 @@ export interface components {
             budget_tier: "low" | "mid" | "high";
             /** Campaign Brand */
             campaign_brand: string;
+            /** Campaign Brand Is Partner */
+            campaign_brand_is_partner: boolean;
             /** Campaign Id */
             campaign_id: number;
             /** Category */
