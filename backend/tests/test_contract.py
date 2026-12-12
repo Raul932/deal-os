@@ -64,7 +64,6 @@ JSON_CASES: list[Case] = [
         json={"brand": "Pepsi", "variant": "hero"},
     ),
     Case("GET", "/api/vault", "/api/vault", 200, "vault", params={"category": "soft_drinks"}),
-    Case("GET", "/api/radar/cooldowns", "/api/radar/cooldowns", 200, "cooldowns"),
     Case(
         "POST",
         "/api/proof",
@@ -148,6 +147,8 @@ REAL_CASES: list[Case] = [
     Case("POST", "/api/radar/scan", "/api/radar/scan", 200, None),
     Case("GET", "/api/radar/campaigns", "/api/radar/campaigns", 200, None),
     Case("GET", "/api/radar/opportunities", "/api/radar/opportunities", 200, None),
+    # Cooldowns: tested in test_cooldowns.py and test_radar_api.py; empty database → [].
+    Case("GET", "/api/radar/cooldowns", "/api/radar/cooldowns", 200, None),
     # Pitches: tested in test_pitches_api.py. Offer 1 is not in the empty test database → 404.
     Case("POST", "/api/pitches", "/api/pitches", 404, None, json={"offer_id": 1}),
 ]

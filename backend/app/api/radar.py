@@ -1,6 +1,6 @@
 """Market Radar: the scan re-clusters the org's evidence ledger into campaigns and
-opportunities, and the feed reads them. Cooldowns (#35) and the counter-campaign build (#34)
-are still stubs."""
+opportunities, and the feed reads them. Cooldowns list roster creators who are free to pitch
+again soon. The counter-campaign build (#34) is still a stub."""
 
 from collections.abc import AsyncIterator
 from typing import Annotated
@@ -10,10 +10,11 @@ from fastapi.sse import EventSourceResponse
 
 from app.api import creators as creators_api
 from app.api.deps import CurrentOrg, Db, fast_llm, llm_http_errors
-from app.api.mocks import mock_events, mock_list
+from app.api.mocks import mock_events
 from app.graphs import radar
 from app.models.schemas import Campaign, Cooldown, Opportunity, RunEvent, ScanCounts
 from app.services import radar as radar_store
+from app.services.creators import expiring_cooldowns
 from app.services.llm import ModelClient
 
 router = APIRouter(tags=["radar"])
@@ -38,8 +39,10 @@ def list_opportunities(org: CurrentOrg, conn: Db) -> list[Opportunity]:
 
 
 @router.get("/radar/cooldowns", response_model=list[Cooldown])
-def list_cooldowns() -> list[Cooldown]:
-    return mock_list("cooldowns", Cooldown)
+def list_cooldowns(org: CurrentOrg, conn: Db) -> list[Cooldown]:
+    """Roster creators whose last paid exposure plus the brand's cooldown ends in the next
+    30 days (today included), soonest first."""
+    return expiring_cooldowns(conn, org.id, creators_api.today())
 
 
 @router.post("/radar/opportunities/{opportunity_id}/build", response_class=EventSourceResponse)
