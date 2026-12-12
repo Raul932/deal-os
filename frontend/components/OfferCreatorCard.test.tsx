@@ -33,11 +33,13 @@ function editable(creator: OfferCreator, over: { included?: boolean; overBudgetA
       variant="editable"
       creator={creator}
       priceCents={Math.round(creator.price_eur * 100)}
-      edit={{ included: over.included ?? true, cpmEur: creator.cpm_eur }}
+      edit={{ included: over.included ?? true, cpmEur: creator.cpm_eur, feeEur: null }}
       overBudgetAtRun={over.overBudgetAtRun ?? false}
       onToggle={onToggle}
       onCpmChange={vi.fn()}
       onCpmReset={vi.fn()}
+      onFeeChange={vi.fn()}
+      onFeeReset={vi.fn()}
     />,
   );
   return { onToggle };
@@ -165,11 +167,13 @@ describe("OfferCreatorCard", () => {
           variant="editable"
           creator={INNA}
           priceCents={12_000_000}
-          edit={{ included: true, cpmEur: INNA.cpm_eur + 1 }}
+          edit={{ included: true, cpmEur: INNA.cpm_eur + 1, feeEur: null }}
           overBudgetAtRun={false}
           onToggle={vi.fn()}
           onCpmChange={vi.fn()}
           onCpmReset={vi.fn()}
+          onFeeChange={vi.fn()}
+          onFeeReset={vi.fn()}
         />,
       );
       expect(screen.getByText("Price edited with the slider")).toBeInTheDocument();

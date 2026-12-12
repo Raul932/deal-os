@@ -1,4 +1,4 @@
-import { creatorPriceCents, offerTotalCents, toCents } from "./pricing";
+import { creatorPriceCents, offerPriceCents, offerTotalCents, toCents } from "./pricing";
 import type { components } from "./types";
 
 export type Offer = components["schemas"]["Offer"];
@@ -15,6 +15,8 @@ export type Tier = 1 | 2;
 export interface CreatorEdit {
   included: boolean;
   cpmEur: number;
+  /** A base-fee (premium) creator's fee; null for a CPM creator. These are priced by fee, not CPM. */
+  feeEur: number | null;
 }
 
 /** Keyed by `creator_id`; holds the editable (non-blocked) Tier 1 creators only. */
@@ -26,6 +28,15 @@ export type OfferAction =
   | { type: "toggle"; id: number }
   | { type: "setCpm"; id: number; cpmEur: number }
   | { type: "resetCpm"; id: number }
+  | { type: "setFee"; id: number; feeEur: number }
+  | { type: "resetFee"; id: number }
+  /** A new offer came in with nothing unsaved: start from it. */
+  | { type: "load"; offer: Offer }
+  /**
+   * A save of `sent` succeeded and returned `offer`: creators still as they were sent go back
+   * to the saved state; the ones edited while the save was in flight keep their edit, unsaved.
+   */
+  | { type: "saved"; sent: OfferState; offer: Offer }
   /** Back to the last save. */
   | { type: "resetAll" }
   /** Back to the run's offer, edits dropped (saved only with Save). */
@@ -70,11 +81,21 @@ export function splitCreators(offer: Offer): { editable: OfferCreator[]; blocked
   return { editable, blocked };
 }
 
+/** A creator priced by a fixed base fee: edited with a fee, never a CPM. */
+export function isPremium(c: OfferCreator): boolean {
+  return c.price_build?.mode === "premium";
+}
+
+/** The run's base fee of a premium creator; null for a CPM creator. */
+function baseFee(c: OfferCreator): number | null {
+  return isPremium(c) && c.price_build ? c.price_build.base_eur : null;
+}
+
 /** The run's values only, as the backend built the offer. */
 export function runState(offer: Offer): OfferState {
   const creators: Record<number, CreatorEdit> = {};
   for (const c of splitCreators(offer).editable) {
-    creators[c.creator_id] = { included: c.included, cpmEur: c.cpm_eur };
+    creators[c.creator_id] = { included: c.included, cpmEur: c.cpm_eur, feeEur: baseFee(c) };
   }
   return { creators };
 }
@@ -86,14 +107,16 @@ export function initialState(offer: Offer): OfferState {
     const saved = offer.edits[String(c.creator_id)];
     creators[c.creator_id] = {
       included: saved?.included ?? c.included,
-      cpmEur: saved?.cpm_eur ?? c.cpm_eur,
+      // A saved cpm_eur is only ever on a CPM creator, a saved fee_eur only on a premium one.
+      cpmEur: isPremium(c) ? c.cpm_eur : (saved?.cpm_eur ?? c.cpm_eur),
+      feeEur: baseFee(c) === null ? null : (saved?.fee_eur ?? baseFee(c)),
     };
   }
   return { creators };
 }
 
 const sameEdit = (a: CreatorEdit | undefined, b: CreatorEdit | undefined) =>
-  a?.included === b?.included && a?.cpmEur === b?.cpmEur;
+  a?.included === b?.included && a?.cpmEur === b?.cpmEur && a?.feeEur === b?.feeEur;
 
 /** How many creators differ from the last save. */
 export function unsavedCount(offer: Offer, state: OfferState): number {
@@ -107,7 +130,18 @@ export function editsBody(offer: Offer, state: OfferState): SavedEdits {
   const body: SavedEdits = {};
   for (const c of splitCreators(offer).editable) {
     const edit = state.creators[c.creator_id];
-    if (!edit || (edit.included === c.included && edit.cpmEur === c.cpm_eur)) continue;
+    if (!edit) continue;
+    const base = baseFee(c);
+    if (base !== null) {
+      // A base-fee creator: fee_eur only, never cpm_eur (the backend refuses it).
+      if (edit.included === c.included && edit.feeEur === base) continue;
+      body[String(c.creator_id)] =
+        edit.feeEur === null || edit.feeEur === base
+          ? { included: edit.included }
+          : { included: edit.included, fee_eur: edit.feeEur };
+      continue;
+    }
+    if (edit.included === c.included && edit.cpmEur === c.cpm_eur) continue;
     body[String(c.creator_id)] =
       edit.cpmEur === c.cpm_eur ? { included: edit.included } : { included: edit.included, cpm_eur: edit.cpmEur };
   }
@@ -126,6 +160,16 @@ function original(offer: Offer, id: number): OfferCreator | undefined {
 export function offerReducer(offer: Offer) {
   return (state: OfferState, action: OfferAction): OfferState => {
     if (action.type === "resetAll") return initialState(offer);
+    if (action.type === "load") return initialState(action.offer);
+    if (action.type === "saved") {
+      const fresh = initialState(action.offer).creators;
+      const creators: Record<number, CreatorEdit> = {};
+      for (const id of Object.keys(fresh).map(Number)) {
+        const current = state.creators[id];
+        creators[id] = current && !sameEdit(current, action.sent.creators[id]) ? current : fresh[id];
+      }
+      return { creators };
+    }
     if (action.type === "clearEdits") return runState(offer);
     const edit = state.creators[action.id];
     const source = original(offer, action.id);
@@ -138,6 +182,14 @@ export function offerReducer(offer: Offer) {
       case "setCpm":
         if (edit.cpmEur === action.cpmEur) return state;
         next = { ...edit, cpmEur: action.cpmEur };
+        break;
+      case "setFee":
+        if (edit.feeEur === null || edit.feeEur === action.feeEur) return state;
+        next = { ...edit, feeEur: action.feeEur };
+        break;
+      case "resetFee":
+        if (edit.feeEur === null || edit.feeEur === baseFee(source)) return state;
+        next = { ...edit, feeEur: baseFee(source) };
         break;
       case "resetCpm":
         if (edit.cpmEur === source.cpm_eur) return state;
@@ -152,7 +204,15 @@ export function offerReducer(offer: Offer) {
 export function priceCents(offer: Offer, state: OfferState, id: number): number {
   const source = original(offer, id) ?? offer.excluded.find((c) => c.creator_id === id);
   if (!source) return 0;
-  const cpm = state.creators[id]?.cpmEur ?? source.cpm_eur;
+  const edit = state.creators[id];
+  const base = baseFee(source);
+  if (base !== null && source.price_build) {
+    const fee = edit?.feeEur ?? base;
+    return fee === base
+      ? toCents(source.price_eur)
+      : offerPriceCents(fee, source.price_build.category_factor, source.price_build.partner_factor);
+  }
+  const cpm = edit?.cpmEur ?? source.cpm_eur;
   return cpm === source.cpm_eur
     ? toCents(source.price_eur)
     : creatorPriceCents(source.median_views_10, cpm);
