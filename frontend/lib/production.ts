@@ -40,10 +40,15 @@ export const STATUS_LABEL: Record<Slot["status"], string> = {
 
 export type BudgetRecovery = components["schemas"]["BudgetRecovery"];
 
-/** The bar's sentence, exactly the backend's `budget_recovery` values: no money arithmetic here. */
+/**
+ * The bar's sentence, exactly the backend's `budget_recovery` values: no money arithmetic here.
+ * Without a budget (#116) it names only what the approved slots cover.
+ */
 export function budgetSentence(r: BudgetRecovery): string {
   const noun = r.approved_slots === 1 ? "approved slot" : "approved slots";
-  return `Budget ${formatEurWhole(toCents(r.budget_eur))} → ${formatEurWhole(toCents(r.covered_eur))} covered by ${r.approved_slots} ${noun} (${r.percent}%)`;
+  const covered = `${formatEurWhole(toCents(r.covered_eur))} covered by ${r.approved_slots} ${noun}`;
+  if (r.budget_eur == null || r.percent == null) return covered;
+  return `Budget ${formatEurWhole(toCents(r.budget_eur))} → ${covered} (${r.percent}%)`;
 }
 
 export function slotsByScene(slots: readonly Slot[]): Map<number, Slot[]> {

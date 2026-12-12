@@ -1,6 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import entities from "../../../contracts/mocks/entities.json";
 import raw from "../../../contracts/mocks/production_analysis.json";
 import type { ProductionAnalysis } from "@/lib/production";
 
@@ -17,8 +18,19 @@ const fixture = raw as ProductionAnalysis;
 const ok = (data: unknown) => ({ data, response: { ok: true, status: 200 } });
 
 async function renderResults(data: unknown = fixture) {
-  get.mockResolvedValueOnce(ok(data));
+  get.mockImplementation(async (path: string) => ok(path === "/api/entities" ? entities : data));
   render(await ProductionResults({ productionId: 1 }));
+}
+
+/** The fixture with its run in another state, and with or without its saved scenes. */
+function withRun(run: Partial<ProductionAnalysis["production"]["run"]>, scenes = true): ProductionAnalysis {
+  const data = structuredClone(fixture);
+  data.production.run = { ...data.production.run, ...run };
+  if (!scenes) {
+    data.scenes = [];
+    data.slots = [];
+  }
+  return data;
 }
 
 function sceneSection(n: number): HTMLElement {
@@ -36,12 +48,13 @@ describe("ProductionResults", () => {
     io.mockImplementationOnce(async () => {
       order.push("io");
     });
-    get.mockImplementationOnce(async () => {
+    get.mockImplementation(async (path: string) => {
       order.push("get");
-      return ok(fixture);
+      return ok(path === "/api/entities" ? entities : fixture);
     });
     render(await ProductionResults({ productionId: 1 }));
-    expect(order).toEqual(["io", "get"]);
+    expect(order).toEqual(["io", "get", "get"]);
+    expect(get).toHaveBeenCalledWith("/api/entities");
     expect(get).toHaveBeenCalledWith("/api/productions/{production_id}", {
       params: { path: { production_id: 1 } },
     });
@@ -118,8 +131,65 @@ describe("ProductionResults", () => {
   });
 
   it("shows the load error when the backend fails", async () => {
-    get.mockResolvedValueOnce({ error: { detail: "boom" }, response: { ok: false, status: 500 } });
+    get.mockResolvedValue({ error: { detail: "boom" }, response: { ok: false, status: 500 } });
     render(await ProductionResults({ productionId: 1 }));
     expect(screen.getByRole("alert")).toBeInTheDocument();
+  });
+
+  it("shows the eight steps, not the results, while the first analysis runs", async () => {
+    const data = withRun(
+      {
+        status: "analyzing",
+        events: [
+          { step: "split_scenes", status: "done", detail: "7 scenes" },
+          { step: "detect_opportunities", status: "running", detail: "Batch 1 of 2" },
+        ],
+      },
+      false,
+    );
+    await renderResults(data);
+    expect(screen.getByText("Analyzing. You can leave this page: the results open here when it is done.")).toBeInTheDocument();
+    const steps = within(screen.getByRole("list", { name: "Run progress" })).getAllByRole("listitem");
+    expect(steps).toHaveLength(8);
+    expect(steps[0]).toHaveTextContent("Splitting the script into scenes");
+    expect(steps[7]).toHaveTextContent("Saving the slotsWaiting");
+    expect(screen.queryByRole("progressbar")).toBeNull();
+  });
+
+  it("shows the failed step and Run again when the first analysis failed", async () => {
+    const data = withRun(
+      {
+        status: "failed",
+        error: "Gemini rate limit: try again in a minute",
+        events: [{ step: "split_scenes", status: "error", detail: "Gemini rate limit: try again in a minute" }],
+      },
+      false,
+    );
+    await renderResults(data);
+    expect(screen.getByText("Gemini rate limit: try again in a minute")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run again" })).toBeInTheDocument();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+  });
+
+  it("keeps the results, locked, while a change re-runs the analysis", async () => {
+    await renderResults(withRun({ status: "analyzing" }));
+    expect(screen.getByText("Updating prices and sponsors…")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Publish to Vault" })).toBeDisabled();
+    for (const approve of screen.getAllByRole("button", { name: "Approve" })) expect(approve).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Film" })).toBeDisabled();
+  });
+
+  it("shows a run's warning above the results with Run again", async () => {
+    await renderResults(withRun({ status: "ready", error: "Saved, but the safety check failed for scenes 3" }));
+    expect(screen.getByText("Saved, but the safety check failed for scenes 3")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run again" })).toBeInTheDocument();
+    expect(screen.getByRole("progressbar")).toBeInTheDocument();
+  });
+
+  it("shows the results with the failure when a re-run failed", async () => {
+    await renderResults(withRun({ status: "failed", error: "Gemini returned 500" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("The last analysis failed: Gemini returned 500");
+    expect(screen.getByRole("progressbar")).toBeInTheDocument();
   });
 });

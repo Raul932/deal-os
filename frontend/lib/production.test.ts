@@ -24,6 +24,15 @@ describe("budgetSentence", () => {
     ).toMatch(/covered by 1 approved slot \(6%\)$/);
   });
 
+  it("names only what is covered when no budget is set", () => {
+    expect(budgetSentence({ budget_eur: null, covered_eur: 24000, approved_slots: 1, percent: null })).toBe(
+      "€24,000 covered by 1 approved slot",
+    );
+    expect(budgetSentence({ budget_eur: null, covered_eur: 0, approved_slots: 0, percent: null })).toBe(
+      "€0 covered by 0 approved slots",
+    );
+  });
+
   it("does not re-round the backend percent", () => {
     expect(
       budgetSentence({ budget_eur: 3, covered_eur: 1, approved_slots: 1, percent: 33.3 }),
