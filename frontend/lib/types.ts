@@ -780,6 +780,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/vault/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Vault Overview Route
+         * @description The Vault screen in one response: the published, reserved and sold slots, each with
+         *     the live deals that list it in Tier 2 and the hold each deal has, and the count and value
+         *     of the slots in review, available, reserved and sold.
+         */
+        get: operations["vault_overview_route"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vault/slots/{slot_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Vault Slot
+         * @description Reprices an available slot or, with `published: false`, takes it out of the Vault: it
+         *     is approved again in its production's review. A price is rounded to cents; saved deals
+         *     keep the price they were built with. Errors: 422 for an empty body or a price that is not
+         *     above 0, 409 for a reserved or sold slot (release it first) and while its production is
+         *     being analyzed, 404 for another organization's slot.
+         */
+        patch: operations["update_vault_slot"];
+        trace?: never;
+    };
+    "/api/vault/slots/{slot_id}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Release Slot
+         * @description Ends one deal's hold on the slot, for a client who took Tier 1 only: the deal keeps
+         *     its status, and the slot is available again unless another deal holds it. Errors: 404 for
+         *     another organization's slot, 409 when that deal does not hold the slot.
+         */
+        post: operations["release_slot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/watchlist/candidates": {
         parameters: {
             query?: never;
@@ -1397,6 +1465,34 @@ export interface components {
             name?: string | null;
             /** Refused Categories */
             refused_categories?: string[] | null;
+        };
+        /**
+         * DealRef
+         * @description A live deal that lists a slot in Tier 2. `hold` is what the deal does to the slot now;
+         *     `released` marks a Sent or Won deal whose hold was ended by hand in the Vault.
+         */
+        DealRef: {
+            /** Brand */
+            brand: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Hold
+             * @enum {string}
+             */
+            hold: "none" | "reserved" | "sold";
+            /** Offer Id */
+            offer_id: number;
+            /** Released */
+            released: boolean;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "sent" | "won" | "lost";
         };
         /** Entity */
         Entity: {
@@ -2317,6 +2413,11 @@ export interface components {
              */
             variant: "subtle" | "hero";
         };
+        /** SlotRelease */
+        SlotRelease: {
+            /** Offer Id */
+            offer_id: number;
+        };
         /** SlotUpdate */
         SlotUpdate: {
             /** Status */
@@ -2425,6 +2526,13 @@ export interface components {
             /** Notes */
             notes?: string | null;
         };
+        /** StatusTotal */
+        StatusTotal: {
+            /** Count */
+            count: number;
+            /** Value Eur */
+            value_eur: number;
+        };
         /** SuggestedBrand */
         SuggestedBrand: {
             /** Brand */
@@ -2496,6 +2604,96 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** VaultOverview */
+        VaultOverview: {
+            /** Slots */
+            slots: components["schemas"]["VaultSlot"][];
+            totals: components["schemas"]["VaultTotals"];
+        };
+        /**
+         * VaultSlot
+         * @description A slot with the deals that list it, newest offer first. Archived deals are left out.
+         */
+        VaultSlot: {
+            /** Available From */
+            available_from?: string | null;
+            /** Available To */
+            available_to?: string | null;
+            /** Blocked Brands */
+            blocked_brands: components["schemas"]["BlockedBrand"][];
+            /** Category */
+            category: string;
+            /** Character */
+            character?: string | null;
+            /** Deals */
+            deals: components["schemas"]["DealRef"][];
+            /** Fit Reason */
+            fit_reason?: string | null;
+            /** Fit Score */
+            fit_score?: number | null;
+            /** Id */
+            id: number;
+            /** Integration Level */
+            integration_level?: ("subtle" | "prop" | "hero") | null;
+            /** Internal Kind */
+            internal_kind?: ("music_sync" | "owned_event" | "cameo") | null;
+            /** Is Internal */
+            is_internal: boolean;
+            /** Offer Ids */
+            offer_ids: number[];
+            /** Previews */
+            previews: components["schemas"]["SlotPreview"][];
+            /** Production Id */
+            production_id: number;
+            /** Production Title */
+            production_title: string;
+            /**
+             * Production Type
+             * @enum {string}
+             */
+            production_type: "film" | "youtube_show" | "music_video";
+            rewrite?: components["schemas"]["SceneRewrite"] | null;
+            /** Safety Flag */
+            safety_flag: boolean;
+            /** Safety Reason */
+            safety_reason?: string | null;
+            /** Scene Heading */
+            scene_heading: string;
+            /** Scene Number */
+            scene_number: number;
+            /** Source Lines */
+            source_lines: string[];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "approved" | "rejected" | "published" | "reserved" | "sold";
+            /** Suggested Brands */
+            suggested_brands: components["schemas"]["SuggestedBrand"][];
+            /** Value Eur */
+            value_eur: number;
+        };
+        /**
+         * VaultSlotUpdate
+         * @description A change to an available slot: a new price, `published: false` to take it out of the
+         *     Vault (back to approved), or both.
+         */
+        VaultSlotUpdate: {
+            /** Published */
+            published?: false | null;
+            /** Value Eur */
+            value_eur?: number | null;
+        };
+        /**
+         * VaultTotals
+         * @description `in_review`: sponsor slots still draft or approved and not flagged unsafe.
+         */
+        VaultTotals: {
+            available: components["schemas"]["StatusTotal"];
+            in_review: components["schemas"]["StatusTotal"];
+            reserved: components["schemas"]["StatusTotal"];
+            sold: components["schemas"]["StatusTotal"];
         };
         /**
          * VisualDetection
@@ -4175,6 +4373,111 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Slot"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    vault_overview_route: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultOverview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_vault_slot: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path: {
+                slot_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VaultSlotUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultSlot"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    release_slot: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path: {
+                slot_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SlotRelease"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultSlot"];
                 };
             };
             /** @description Validation Error */
