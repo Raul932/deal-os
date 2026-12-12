@@ -38,6 +38,7 @@ REVIEWED = ("approved", "published", "reserved", "sold")
 COVERED = REVIEWED
 # Statuses the review (approve, reject, reprice) can change.
 REVIEWABLE = ("draft", "approved", "rejected")
+SPOT_GONE = "The cast or type changed and this spot was not found again: review it before approving"
 
 
 def save_analysis(
@@ -67,7 +68,9 @@ def save_analysis(
 
     With `refresh_approved` (a cast or type change, #116) an approved sponsor slot is updated
     in place like a draft, and goes back to draft when its price, its sponsors, its blocked
-    brands or its safety changed. Published, reserved and sold slots are never touched."""
+    brands or its safety changed; one whose spot no longer comes back goes back to draft with a
+    note in `fit_reason` and keeps its price set by hand.
+    Published, reserved and sold slots are never touched."""
     failed = set(failed_scenes)
     headings = {s.scene_number: s.heading for s in scenes}
     with conn:
@@ -209,6 +212,17 @@ def save_analysis(
                     draft.asset.kind,
                 ),
             )
+        # An approved slot whose spot did not come back (refresh_approved) can't stay
+        # approved at its old price: back to draft with a note. A price set by hand and the
+        # rejections stay; draft slots whose spot is gone are deleted below.
+        conn.executemany(
+            "UPDATE placement_slots SET status = 'draft', fit_reason = ? WHERE id = ?",
+            [
+                (SPOT_GONE, row["id"])
+                for row in open_rows.values()
+                if row["status"] == "approved" and row["id"] not in used
+            ],
+        )
         conn.executemany(
             "DELETE FROM placement_slots WHERE id = ?",
             [(i,) for i in sorted(candidates - used)],
@@ -302,6 +316,16 @@ def _slot_row(conn: sqlite3.Connection, org_id: int, slot_id: int) -> sqlite3.Ro
         f"{SLOT_SELECT} WHERE s.id = ? AND p.org_id = ?", (slot_id, org_id)
     ).fetchone()
     return row
+
+
+def slot_production_id(conn: sqlite3.Connection, org_id: int, slot_id: int) -> int | None:
+    """The production of the organization's slot; None when it is not the organization's."""
+    row = conn.execute(
+        "SELECT s.production_id FROM placement_slots s JOIN productions p"
+        " ON p.id = s.production_id WHERE s.id = ? AND p.org_id = ?",
+        (slot_id, org_id),
+    ).fetchone()
+    return int(row["production_id"]) if row else None
 
 
 def get_slot(conn: sqlite3.Connection, org_id: int, slot_id: int, media_base: str) -> Slot | None:

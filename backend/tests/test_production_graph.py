@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from app.graphs.production import (
     CastReach,
     SceneSafety,
+    SegmentHeadings,
     batches,
     detect_opportunities,
     load_cast_reach,
@@ -25,7 +26,7 @@ from app.models.schemas import (
     SceneOpportunity,
 )
 from app.services.cache import JsonValue
-from app.services.llm import LlmError, LlmValidationError
+from app.services.llm import LlmError, LlmValidationError, load_prompt
 from app.services.orgs import add_creator, create_org
 from app.services.scenes import split_by_headings
 
@@ -61,18 +62,14 @@ class FakeClient:
 B_HEADINGS = [line for line in SCRIPT_B.splitlines() if line.startswith("SEGMENT ")]
 
 
-def segments(
-    numbers: list[int], headings: list[str] | None = None, production_type: str = "youtube_show"
-) -> str:
-    """The model's answer: heading lines only, the n-th number with the n-th heading, and the
-    production type it reads (#116)."""
+def segments(numbers: list[int], headings: list[str] | None = None) -> str:
+    """The model's answer: heading lines only, the n-th number with the n-th heading."""
     heads = B_HEADINGS if headings is None else headings
     return json.dumps(
         {
             "segments": [
                 {"scene_number": n, "heading": h} for n, h in zip(numbers, heads, strict=False)
-            ],
-            "production_type": production_type,
+            ]
         }
     )
 
@@ -428,3 +425,15 @@ def test_load_cast_reach_is_org_scoped(conn: sqlite3.Connection, org: Organizati
     stranger, _ = add_creator(conn, other.id, CreatorCreate(name="Stranger"))
     with pytest.raises(ValueError, match="Unknown creator"):
         load_cast_reach(conn, org.id, [CastMemberInput(creator_id=stranger.id, character="ANDA")])
+
+
+def test_the_split_request_is_unchanged_so_cached_outlines_still_hit() -> None:
+    """The split's schema and prompt are part of its cache key: the production type is asked
+    in a call of its own, so an outline split cached before #116 is still found."""
+    schema = SegmentHeadings.model_json_schema()
+    assert set(schema["properties"]) == {"segments"}
+    assert schema["required"] == ["segments"]
+    assert "production_type" not in load_prompt("split_scenes")
+    fake = FakeClient(segments([1, 2, 3, 4, 5, 6]))
+    split_scenes(SCRIPT_B, client=fake)
+    assert [c[0] for c in fake.calls] == [load_prompt("split_scenes")]

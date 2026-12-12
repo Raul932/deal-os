@@ -1,8 +1,12 @@
+import asyncio
 import json
 import sqlite3
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
+from fastapi import BackgroundTasks
 from fastapi.testclient import TestClient
 
 from app.graphs.production import STEPS
@@ -651,3 +655,146 @@ def test_another_organizations_production_is_404_on_every_route(
     assert client.delete(url, headers=headers).status_code == 404
     production = productions.get_production(conn, org.id, pid)
     assert production is not None and production.title == "Weekend la mare"
+
+
+# --- A run that never finishes, Retry, and what a run locks (#120 review) ----------------
+
+
+def age_the_run(conn: sqlite3.Connection, pid: int) -> None:
+    old = (datetime.now(UTC) - timedelta(seconds=analysis_runs.STALL_AFTER_S + 5)).isoformat()
+    conn.execute("UPDATE productions SET analysis_started_at = ? WHERE id = ?", (old, pid))
+    conn.commit()
+
+
+def test_a_run_that_never_finished_is_failed_and_frees_its_claim(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    org_headers: dict[str, str],
+    batch: BatchFake,
+) -> None:
+    pid = make_production(conn, org.id)
+    analysis_runs.begin(conn, pid)
+    assert analysis_runs.claim(pid)  # held, and its task will never run
+    assert client.delete(f"/api/productions/{pid}", headers=org_headers).status_code == 409
+    age_the_run(conn, pid)
+    [row] = summaries(client, org_headers)
+    assert (row.status, row.error) == ("failed", analysis_runs.STALLED)
+    assert client.post(f"/api/productions/{pid}/analyze", headers=org_headers).status_code == 202
+    assert analysis_of(client, org_headers, pid).production.run.status == "ready"
+
+
+def test_a_stalled_run_does_not_block_remove(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    pid = make_production(conn, org.id)
+    analysis_runs.begin(conn, pid)
+    assert analysis_runs.claim(pid)
+    age_the_run(conn, pid)
+    assert client.delete(f"/api/productions/{pid}", headers=org_headers).status_code == 204
+
+
+def test_a_run_that_cannot_be_scheduled_is_failed(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    org_headers: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("no task queue")
+
+    monkeypatch.setattr(BackgroundTasks, "add_task", refuse)
+    with pytest.raises(RuntimeError):
+        client.post(
+            "/api/productions",
+            headers=org_headers,
+            files={"file": ("script_a.txt", SCRIPT_A, "text/plain")},
+        )
+    [row] = summaries(client, org_headers)
+    assert row.status == "failed"
+    assert analysis_runs.claim(row.id)  # the claim was released
+    analysis_runs.release(row.id)
+    assert client.delete(f"/api/productions/{row.id}", headers=org_headers).status_code == 204
+
+
+def test_retry_after_a_failed_rerun_refreshes_approved_slots(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    org_headers: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[bool] = []
+
+    async def spy(org_id: int, production_id: int, **kwargs: Any) -> None:
+        seen.append(kwargs["refresh_approved"])
+        analysis_runs.release(production_id)
+
+    monkeypatch.setattr(analysis_runs, "run_production", spy)
+    pid = make_production(conn, org.id)
+    analysis_runs.begin(conn, pid, refresh_approved=True)  # a cast or type change started it
+    analysis_runs.sweep_interrupted_runs(conn)  # ... and a restart cut it off
+    assert client.post(f"/api/productions/{pid}/analyze", headers=org_headers).status_code == 202
+    assert seen == [True]
+    # A run that ended `ready` has done its refresh: the next one does not repeat it.
+    conn.execute(
+        "UPDATE productions SET analysis_status = 'ready', analysis_refresh = 0 WHERE id = ?",
+        (pid,),
+    )
+    conn.commit()
+    assert client.post(f"/api/productions/{pid}/analyze", headers=org_headers).status_code == 202
+    assert seen == [True, False]
+
+
+def test_a_finished_rerun_clears_the_refresh_flag(
+    conn: sqlite3.Connection, org: Organization, batch: BatchFake
+) -> None:
+    pid = make_production(conn, org.id)
+    analysis_runs.begin(conn, pid, refresh_approved=True)
+    assert analysis_runs.refresh_pending(conn, pid)
+    assert analysis_runs.claim(pid)
+    asyncio.run(
+        analysis_runs.run_production(
+            org.id, pid, client=batch, strong=None, today=TODAY, media_base="http://testserver/"
+        )
+    )
+    assert not analysis_runs.refresh_pending(conn, pid)
+
+
+def test_publish_and_slot_edits_are_409_while_a_run_is_going(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    pid = make_production(conn, org.id)
+    slot = put_slot(conn, pid, "approved", 6000)
+    draft = put_slot(conn, pid, "draft", 6000, category="drinks")
+    analysis_runs.begin(conn, pid)
+    assert client.post(f"/api/productions/{pid}/publish", headers=org_headers).status_code == 409
+    for body in ({"status": "approved"}, {"value_eur": 100}, {"status": "rejected"}):
+        r = client.patch(f"/api/slots/{draft}", headers=org_headers, json=body)
+        assert r.status_code == 409, body
+    status = conn.execute("SELECT status FROM placement_slots WHERE id = ?", (slot,)).fetchone()[0]
+    assert status == "approved"
+
+    conn.execute("UPDATE productions SET analysis_status = 'ready' WHERE id = ?", (pid,))
+    conn.commit()
+    r = client.patch(f"/api/slots/{draft}", headers=org_headers, json={"status": "approved"})
+    assert r.status_code == 200, r.text
+    published = client.post(f"/api/productions/{pid}/publish", headers=org_headers)
+    assert published.status_code == 200
+    assert published.json()["published_slot_ids"] == [slot, draft]
+
+
+def test_publish_is_409_while_the_run_lock_is_held(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    pid = make_production(conn, org.id)
+    put_slot(conn, pid, "approved", 6000)
+    assert analysis_runs.claim(pid)
+    try:
+        assert (
+            client.post(f"/api/productions/{pid}/publish", headers=org_headers).status_code == 409
+        )
+    finally:
+        analysis_runs.release(pid)
+    assert client.post(f"/api/productions/{pid}/publish", headers=org_headers).status_code == 200

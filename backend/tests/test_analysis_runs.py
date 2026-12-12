@@ -82,7 +82,9 @@ class OutlineFake(BatchFake):
 
     def generate(self, system: str, user: str, schema: dict[str, JsonValue]) -> str:
         if user == SCRIPT_B:
-            return segments([1, 2, 3, 4, 5, 6], production_type=self.production_type)
+            if "production_type" in str(schema):  # the type call
+                return json.dumps({"production_type": self.production_type})
+            return segments([1, 2, 3, 4, 5, 6])
         return super().generate(system, user, schema)
 
 
@@ -252,3 +254,23 @@ def test_begin_clears_the_last_run(conn: sqlite3.Connection, org: Organization) 
     state = run_state(row(conn, pid))
     assert (state.status, state.events, state.error) == ("analyzing", [], None)
     assert state.started_at is not None
+
+
+class FailingTypeFake(OutlineFake):
+    """Splits the outline but the type call fails."""
+
+    def generate(self, system: str, user: str, schema: dict[str, JsonValue]) -> str:
+        if user == SCRIPT_B and "production_type" in str(schema):
+            raise LlmError("Gemini returned 500")
+        return super().generate(system, user, schema)
+
+
+def test_an_outline_keeps_its_guess_when_the_type_call_fails(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    pid = add(conn, org, SCRIPT_B, type="youtube_show", type_source="pending")
+    run(org, pid, FailingTypeFake("music_video"))
+    production = get_production(conn, org.id, pid)
+    assert production is not None
+    assert (production.type, production.type_source) == ("youtube_show", "pending")
+    assert production.run.status == "ready"

@@ -30,7 +30,14 @@ from app.services.llm import LlmError, ModelClient
 from app.services.orgs import add_creator, create_org
 from app.services.pricing import slot_price
 from app.services.productions import create_production, update_production
-from app.services.slots import production_slots, update_slot
+from app.services.slots import (
+    SPOT_GONE,
+    load_scenes,
+    production_slots,
+    publish_production,
+    save_analysis,
+    update_slot,
+)
 from tests.production_fixtures import TODAY, add_paid_exposure, seed_food_and_drinks
 from tests.test_production_graph import FOOD, SCRIPT_A, BatchFake
 from tests.test_rewrites import FakeClaude
@@ -505,3 +512,27 @@ def test_a_type_change_reprices(conn: sqlite3.Connection, org: Organization) -> 
     [show] = production_slots(conn, pid, "http://testserver/")
     assert show.id == film.id
     assert show.value_eur == slot_price("youtube_show", "prop", 129937)
+
+
+def test_an_approved_slot_whose_spot_is_gone_goes_back_to_draft(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    pid, _ = uncast(conn, org)
+    [slot] = production_slots(conn, pid, "http://testserver/")
+    update_slot(conn, org.id, slot.id, SlotUpdate(value_eur=5000), "http://testserver/")
+    # The re-run no longer finds the spot.
+    save_analysis(conn, pid, load_scenes(conn, pid), [], refresh_approved=True)
+    [after] = production_slots(conn, pid, "http://testserver/")
+    assert after.id == slot.id
+    assert (after.status, after.value_eur) == ("draft", 5000)
+    assert after.fit_reason == SPOT_GONE
+    assert publish_production(conn, org.id, pid) == []
+
+
+def test_without_refresh_an_approved_slot_whose_spot_is_gone_is_kept(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    pid, _ = uncast(conn, org)
+    save_analysis(conn, pid, load_scenes(conn, pid), [], refresh_approved=False)
+    [after] = production_slots(conn, pid, "http://testserver/")
+    assert after.status == "approved"

@@ -68,11 +68,17 @@ class SegmentHeading(BaseModel):
 
 
 class SegmentHeadings(BaseModel):
-    """LLM schema (backend only): the heading lines of an outline's segments, in order, and
-    what kind of production the outline is (#116). The bodies are cut from the script by
-    `split_scenes`, so the model copies nothing else."""
+    """LLM schema (backend only): the heading lines of an outline's segments, in order. The
+    bodies are cut from the script by `split_scenes`, so the model copies nothing else."""
 
     segments: list[SegmentHeading]
+
+
+class OutlineType(BaseModel):
+    """LLM schema (backend only): what kind of production an outline is (#116). Asked in a
+    call of its own, so the split's schema and prompt, and their cached answers, are
+    unchanged."""
+
     production_type: ProductionType
 
 
@@ -122,15 +128,6 @@ def split_scenes(text: str, *, client: ModelClient | None = None) -> list[Scene]
     """Screenplay headings split by regex with no LLM call; text with no heading (an outline
     or a treatment) is split by Gemini Flash, which names the segment headings and the code
     cuts the bodies from the script. Scenes are sorted by number."""
-    return split_scenes_typed(text, client=client)[0]
-
-
-def split_scenes_typed(
-    text: str, *, client: ModelClient | None = None
-) -> tuple[list[Scene], ProductionType | None]:
-    """`split_scenes`, and the production type the model named when it split an outline
-    (None for a screenplay: no call was made)."""
-    detected: ProductionType | None = None
     scenes = split_by_headings(text)
     if not scenes:
         answer = call_llm("split_scenes", text, _segment_schema(text), client=client)
@@ -145,8 +142,16 @@ def split_scenes_typed(
             )
             for segment, start, end in zip(answer.segments, starts, ends, strict=True)
         ]
-        detected = answer.production_type
-    return sorted(scenes, key=lambda s: s.scene_number), detected
+    return sorted(scenes, key=lambda s: s.scene_number)
+
+
+def detect_outline_type(text: str, *, client: ModelClient | None = None) -> ProductionType | None:
+    """The production type the model reads in an outline or treatment (#116); None when the
+    call fails or is not cached (DEMO_MODE), so the guess is kept as it was."""
+    try:
+        return call_llm("detect_production_type", text, OutlineType, client=client).production_type
+    except (LlmError, CacheMissError):
+        return None
 
 
 class SceneSafety(BaseModel):
@@ -714,9 +719,12 @@ def _split_node(state: ProductionState) -> Update:
     if found is None:
         raise ValueError(f"Unknown production: {state['production_id']}")
     production, text, cast = found
-    scenes, detected = split_scenes_typed(text, client=state["client"])
+    scenes = split_scenes(text, client=state["client"])
     production_type = production.type
-    if detected is not None and production.type_source == "pending":
+    detected: ProductionType | None = None
+    if production.type_source == "pending" and not split_by_headings(text):
+        detected = detect_outline_type(text, client=state["client"])
+    if detected is not None:
         # The outline's type is the model's guess until the user sets one (#116).
         with closing(connect()) as conn:
             changed = conn.execute(

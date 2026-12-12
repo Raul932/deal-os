@@ -51,6 +51,7 @@ def _claim_idle(conn: Db, org_id: int, production_id: int) -> None:
     """Claims the production for a change that must not overlap a run: 409 while one runs
     (in this process, or saved as `analyzing`). The caller releases the claim or hands it to
     `_start`."""
+    analysis_runs.fail_stalled(conn, production_id)
     if not analysis_runs.claim(production_id):
         raise HTTPException(409, ALREADY_RUNNING)
     row = productions.production_row(conn, org_id, production_id)
@@ -73,18 +74,25 @@ def _start(
 ) -> None:
     """The caller holds the claim. Marks the run started (unless the insert already did) and
     runs it after the response; the runner releases the claim."""
-    if not begun:
-        analysis_runs.begin(conn, production_id)
-    background.add_task(
-        analysis_runs.run_production,
-        org_id,
-        production_id,
-        client=llm,
-        strong=strong,
-        today=creators_api.today(),
-        media_base=str(request.base_url),
-        refresh_approved=refresh_approved,
-    )
+    try:
+        if not begun:
+            analysis_runs.begin(conn, production_id, refresh_approved)
+        elif refresh_approved:
+            analysis_runs.begin(conn, production_id, True)
+        background.add_task(
+            analysis_runs.run_production,
+            org_id,
+            production_id,
+            client=llm,
+            strong=strong,
+            today=creators_api.today(),
+            media_base=str(request.base_url),
+            refresh_approved=refresh_approved,
+        )
+    except BaseException:
+        # The run will never start: don't leave the row `analyzing` with its claim held.
+        analysis_runs.fail(conn, production_id, "The analysis could not be started")
+        raise
 
 
 @router.post("/productions", status_code=201, response_model=ProductionCreated)
@@ -138,24 +146,30 @@ def create_production(
     except ValueError as error:
         raise HTTPException(422, str(error)) from None
     analysis_runs.claim(production_id)  # a new ID: never held
-    _start(
-        conn,
-        background,
-        request,
-        org.id,
-        production_id,
-        llm=llm,
-        strong=strong,
-        refresh_approved=False,
-        begun=True,
-    )
+    try:
+        _start(
+            conn,
+            background,
+            request,
+            org.id,
+            production_id,
+            llm=llm,
+            strong=strong,
+            refresh_approved=False,
+            begun=True,
+        )
+    except BaseException:
+        analysis_runs.release(production_id)
+        raise
     return ProductionCreated(production_id=production_id)
 
 
 @router.get("/productions", response_model=list[ProductionSummary])
 def list_productions(org: CurrentOrg, conn: Db) -> list[ProductionSummary]:
     """The organization's scripts, newest first, each with its run state and slot totals.
-    Pages poll it every 2 s while any row is `analyzing`."""
+    Pages poll it every 2 s while any row is `analyzing`; a row stuck past a run's longest
+    time is failed here."""
+    analysis_runs.fail_stalled(conn)
     return productions.list_productions(conn, org.id)
 
 
@@ -166,6 +180,7 @@ def get_production(
     """The production with its run state, saved scenes, slots, characters, cast suggestions
     and budget recovery. Before the first analysis `scenes` and `slots` are empty. 404 for
     another organization's production."""
+    analysis_runs.fail_stalled(conn, production_id)
     analysis = slots.get_analysis(conn, org.id, production_id, str(request.base_url))
     if analysis is None:
         raise HTTPException(404, f"Unknown production: {production_id}")
@@ -242,7 +257,8 @@ def analyze_production(
             production_id,
             llm=llm,
             strong=strong,
-            refresh_approved=False,
+            # A Retry after a failed type or cast re-run still refreshes approved slots.
+            refresh_approved=analysis_runs.refresh_pending(conn, production_id),
         )
     except BaseException:
         analysis_runs.release(production_id)
@@ -271,7 +287,10 @@ def delete_production(production_id: int, org: CurrentOrg, conn: Db) -> Response
 def publish_production(production_id: int, org: CurrentOrg, conn: Db) -> PublishResult:
     """Publishes the approved slots to the Vault and returns their IDs. Draft, rejected and
     unsafe slots stay where they are; a second call returns no IDs. 404 for another
-    organization's production."""
+    organization's production, 409 while it is being analyzed."""
+    _known(conn, org.id, production_id)
+    if analysis_runs.is_busy(conn, production_id):
+        raise HTTPException(409, ALREADY_RUNNING)
     published = slots.publish_production(conn, org.id, production_id)
     if published is None:
         raise HTTPException(404, f"Unknown production: {production_id}")

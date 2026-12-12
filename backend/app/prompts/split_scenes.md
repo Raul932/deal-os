@@ -12,5 +12,3 @@ Rules:
   text. Return the heading lines only, never the body of a segment.
 - Every segment appears once, in the order of the text. Do not invent segments that are not
   in the text.
-- production_type: `film` for a film or series treatment, `youtube_show` for an episode
-  outline of a show, challenge or vlog, `music_video` for a music video treatment.
