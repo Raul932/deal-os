@@ -27,8 +27,8 @@ class UnsupportedUrlError(ValueError):
 @dataclass(frozen=True)
 class PostUrl:
     """`url` is canonical: `https://www.youtube.com/watch?v=ID` for YouTube, the pasted link
-    (stripped) for TikTok. A TikTok short link has no `video_id` or `handle` until Apify
-    resolves it."""
+    (stripped, `https://` added when pasted without a scheme) for TikTok. A TikTok short link
+    has no `video_id` or `handle` until Apify resolves it."""
 
     platform: Platform
     url: str
@@ -72,10 +72,10 @@ def parse_post_url(raw: str) -> PostUrl:
             and segments[1] == "video"
             and _TIKTOK_ID.fullmatch(segments[2])
         ):
-            return PostUrl("tiktok", raw.strip(), segments[2], segments[0][1:].casefold())
+            return PostUrl("tiktok", text, segments[2], segments[0][1:].casefold())
         raise UnsupportedUrlError()
     if host in TIKTOK_SHORT_HOSTS:
         if len(segments) != 1:
             raise UnsupportedUrlError()
-        return PostUrl("tiktok", raw.strip(), None, None)
+        return PostUrl("tiktok", text, None, None)
     raise UnsupportedUrlError()

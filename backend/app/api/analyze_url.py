@@ -1,6 +1,7 @@
 """Live analysis of one post URL: a YouTube or TikTok video, streamed step by step."""
 
 import logging
+import threading
 import time
 from collections.abc import AsyncIterator
 from contextlib import closing
@@ -10,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.sse import EventSourceResponse
 
 from app.api.deps import CurrentOrg, analyze_deps
-from app.graphs.url_analysis import AnalyzeDeps, run_url_analysis
+from app.graphs.url_analysis import TIKTOK_RUN_TIMEOUT_S, AnalyzeDeps, run_url_analysis
 from app.models.db import connect
 from app.models.schemas import AnalyzeUrlEvent, AnalyzeUrlRequest
 from app.services.post_url import PostUrl, UnsupportedUrlError, parse_post_url
@@ -29,12 +30,32 @@ def post_url(body: AnalyzeUrlRequest) -> PostUrl:
         raise HTTPException(422, str(error)) from None
 
 
+BUSY_MESSAGE = "An analysis is already running for this organization. Wait for it to finish."
+running: dict[int, float] = {}
+_running_lock = threading.Lock()
+
+
+def analysis_slot(org: CurrentOrg, _valid: Annotated[PostUrl, Depends(post_url)]) -> int:
+    """One live analysis at a time per organization: each one is a paid Apify run, yt-dlp,
+    ffmpeg and model calls. A second one is a 429 before any stream starts. A slot older than
+    the longest run is stale (its stream never started) and is taken over. It depends on the
+    parsed link, so a rejected link never takes a slot."""
+    now = time.monotonic()
+    with _running_lock:
+        started = running.get(org.id)
+        if started is not None and now - started < TIKTOK_RUN_TIMEOUT_S + 30:
+            raise HTTPException(429, BUSY_MESSAGE)
+        running[org.id] = now
+    return org.id
+
+
 @router.post("/analyze-url", response_class=EventSourceResponse)
 async def analyze_url(
     org: CurrentOrg,
     target: Annotated[PostUrl, Depends(post_url)],
     request: Request,
     deps: Annotated[AnalyzeDeps, Depends(analyze_deps)],
+    slot: Annotated[int, Depends(analysis_slot)],
 ) -> AsyncIterator[AnalyzeUrlEvent]:
     """SSE: one event per step. There is no GET for the result, so the `save_analysis` `done`
     event carries it in `result` (and its id in `result_id`). An `error` event ends the run."""
@@ -47,6 +68,8 @@ async def analyze_url(
                     out.result = load_analysis(conn, event.result_id)
             yield out
     finally:
+        with _running_lock:
+            running.pop(slot, None)
         seconds = time.perf_counter() - started
         log.info(
             "analyze-url %s %s %.2f s", target.platform, target.video_id or target.url, seconds

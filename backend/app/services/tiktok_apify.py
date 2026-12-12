@@ -20,6 +20,7 @@ APIFY_URL = "https://api.apify.com/v2/acts/{actor}/run-sync-get-dataset-items"
 # 13 covers up to 3 pinned posts on top of the 10 newest.
 RESULTS_PER_PAGE = 13
 TIMEOUT_S = 300
+ANALYZER_TIMEOUT_S = 100  # the Live URL Analyzer waits less: its whole run has a limit
 
 
 class ApifyError(RuntimeError):

@@ -1,14 +1,22 @@
 import asyncio
 import sqlite3
 from collections.abc import AsyncIterator
+from dataclasses import replace
 
 import pytest
 
+from app.config import data_dir
+from app.graphs import url_analysis
 from app.graphs.url_analysis import AnalyzeDeps, run_url_analysis
 from app.models.schemas import CreatorCreate, Organization, RunEvent
 from app.services import contact_sheet
+from app.services.cache import JsonValue
+from app.services.llm import LlmError
+from app.services.media import video_rel_path
 from app.services.orgs import add_creator
 from app.services.post_url import parse_post_url
+from app.services.tiktok_apify import TikTokPost
+from app.services.tiktok_apify import fetch_post as real_fetch_post
 from app.services.url_analysis import load_analysis
 from tests.analyze_fakes import (
     TIKTOK_URL,
@@ -136,3 +144,103 @@ def test_roster_tiktok_writes_visual_rows(conn: sqlite3.Connection, org: Organiz
         ("Coca-Cola", "organic_visual"),
     }
     assert all(e.creator_id == cid for e in analysis.exposures)
+
+
+class FailingModel:
+    @property
+    def model_id(self) -> str:
+        return "failing"
+
+    def generate(self, system: str, user: str, schema: dict[str, JsonValue]) -> str:
+        raise LlmError("quota used up")
+
+
+def test_failed_audio_step_keeps_the_earlier_results(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    deps = analyze_deps()
+    deps = replace(deps, audio=replace(deps.audio, client=FailingModel()))
+    events = run(org.id, YOUTUBE_URL, deps)
+    audio = next(e for e in events if e.step == "detect_audio_mentions" and e.status == "done")
+    assert "quota used up" in audio.detail
+    assert events[-1].step == "save_analysis" and events[-1].status == "done"
+    assert events[-1].result_id is not None
+    analysis = load_analysis(conn, events[-1].result_id)
+    assert analysis is not None and analysis.audio_mentions == []
+    assert [t.brand for t in analysis.text_detections] == ["Red Bull"]
+
+
+def test_failed_sheet_keeps_the_earlier_results(
+    conn: sqlite3.Connection, org: Organization, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def slideshow(*args: object, **kwargs: object) -> str:
+        return "photo slideshow, no video"
+
+    monkeypatch.setattr(url_analysis, "sheet_for", slideshow)
+    events = run(org.id, TIKTOK_URL, analyze_deps())
+    sheet = next(e for e in events if e.step == "build_contact_sheet" and e.status == "done")
+    assert "photo slideshow" in sheet.detail
+    assert events[-1].step == "save_analysis" and events[-1].status == "done"
+    assert events[-1].result_id is not None
+    analysis = load_analysis(conn, events[-1].result_id)
+    assert analysis is not None and analysis.contact_sheet_url is None
+    assert [t.brand for t in analysis.text_detections] == ["Red Bull"]
+    assert analysis.visual_detections == []
+
+
+def test_failed_vision_keeps_the_earlier_results(
+    conn: sqlite3.Connection, org: Organization, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*args: object, **kwargs: object) -> object:
+        raise LlmError("vision down")
+
+    monkeypatch.setattr(url_analysis, "find_visual", broken)
+    events = run(org.id, TIKTOK_URL, analyze_deps())
+    visual = next(e for e in events if e.step == "detect_visual_brands" and e.status == "done")
+    assert "vision down" in visual.detail
+    assert events[-1].step == "save_analysis" and events[-1].status == "done"
+    assert events[-1].result_id is not None
+    analysis = load_analysis(conn, events[-1].result_id)
+    assert analysis is not None and analysis.contact_sheet_url is not None
+    assert analysis.visual_detections == []
+
+
+def test_video_from_another_host_is_not_downloaded(
+    org: Organization, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def never(*args: object, **kwargs: object) -> object:
+        raise AssertionError("yt-dlp must not run for a foreign host")
+
+    monkeypatch.setattr(url_analysis, "sheet_for", never)
+    monkeypatch.setattr(url_analysis, "fetch_post", _foreign_post)
+    events = run(org.id, TIKTOK_URL, analyze_deps())
+    sheet = next(e for e in events if e.step == "build_contact_sheet" and e.status == "done")
+    assert "not a TikTok host" in sheet.detail
+    assert events[-1].step == "save_analysis"
+
+
+def _foreign_post(url: str, token: str | None, http: object) -> TikTokPost:
+    found = real_fetch_post(url, token, http)  # pyright: ignore[reportArgumentType]
+    assert found is not None
+    return replace(
+        found, post=found.post.model_copy(update={"url": "http://169.254.169.254/x.mp4"})
+    )
+
+
+def test_the_mp4_is_deleted_after_the_sheet(
+    org: Organization, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = data_dir() / video_rel_path("7312345678901234567")
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    def make(*args: object, **kwargs: object) -> str:
+        path.write_bytes(b"mp4")
+        return "no sheet"
+
+    monkeypatch.setattr(url_analysis, "sheet_for", make)
+    run(org.id, TIKTOK_URL, analyze_deps())
+    assert not path.exists()
+
+
+def test_run_limit_is_above_the_calls_budget() -> None:
+    assert url_analysis.TIKTOK_RUN_TIMEOUT_S > url_analysis.TOOL_CALLS_BUDGET_S

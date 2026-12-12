@@ -27,8 +27,9 @@ from app.services.llm import (
     client_for,
     vision_client_for,
 )
-from app.services.media import run_tool
+from app.services.media import run_analyzer_tool
 from app.services.orgs import YouTubeKeyMissingError, get_org
+from app.services.tiktok_apify import ANALYZER_TIMEOUT_S
 from app.services.youtube import YouTubeClient, YouTubeError
 
 
@@ -89,6 +90,9 @@ def index_deps() -> IndexDeps:
     )
 
 
+_analyze_http = httpx2.Client(timeout=ANALYZER_TIMEOUT_S)
+
+
 def analyze_deps() -> AnalyzeDeps:
     """The Live URL Analyzer's clients from `.env`: YouTube (None without `YOUTUBE_API_KEY`),
     the Apify token, captions (no Whisper), the fast-tier model for Layer 2 and the vision
@@ -100,8 +104,8 @@ def analyze_deps() -> AnalyzeDeps:
         tiktok_token=os.environ.get("APIFY_TOKEN") or None,
         audio=replace(default_audio_deps(), client=client_for("fast")),
         vision=vision_client_for("fast"),
-        run=run_tool,
-        http=None,
+        run=run_analyzer_tool,
+        http=_analyze_http,
     )
 
 

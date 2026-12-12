@@ -155,3 +155,14 @@ def test_download_video_over_limit_is_not_downloaded_and_is_cached(
     again = FakeYtDlp(info=info)
     assert download_video("123", "https://x", run=again) is None
     assert again.calls == []
+
+
+def test_download_video_restricts_extractors_and_ends_options_before_the_url(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    fake = FakeYtDlp(info='{"duration": 30}')
+    assert download_video("123", "https://www.tiktok.com/@a/video/123", run=fake) is not None
+    for args in fake.calls:
+        assert args[args.index("--use-extractors") + 1] == "TikTok"
+        assert args[-2] == "--"

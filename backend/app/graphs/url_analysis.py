@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator
 from contextlib import closing
 from dataclasses import dataclass
 from typing import Any, TypedDict
+from urllib.parse import urlsplit
 
 import httpx2
 from langgraph.graph import END, START, StateGraph  # pyright: ignore[reportMissingTypeStubs]
@@ -15,10 +16,12 @@ from langgraph.graph.state import (  # pyright: ignore[reportMissingTypeStubs]
     CompiledStateGraph,
 )
 
+from app.config import data_dir
 from app.graphs.events import Update, step, stream_events
 from app.models.db import connect
 from app.models.schemas import RunEvent
-from app.services.contact_sheet import ContactSheet
+from app.services.cache import CacheMissError
+from app.services.contact_sheet import TILES, ContactSheet
 from app.services.content import IngestedPost
 from app.services.detection import (
     AudioHit,
@@ -37,10 +40,15 @@ from app.services.detection import (
     shown_visual,
 )
 from app.services.ledger import AudioDeps, find_visual, sheet_for
-from app.services.llm import VisionClient
-from app.services.media import Runner
-from app.services.post_url import PostUrl
-from app.services.tiktok_apify import fetch_post
+from app.services.llm import LlmError, VisionClient
+from app.services.media import (
+    FFMPEG_TIMEOUT_S,
+    YT_DLP_TIMEOUT_S,
+    Runner,
+    video_rel_path,
+)
+from app.services.post_url import TIKTOK_HOSTS, TIKTOK_SHORT_HOSTS, PostUrl
+from app.services.tiktok_apify import ANALYZER_TIMEOUT_S, fetch_post
 from app.services.transcripts import Chunk, Transcript, chunk_transcript, get_transcript
 from app.services.url_analysis import (
     Findings,
@@ -51,7 +59,12 @@ from app.services.url_analysis import (
 from app.services.youtube import YouTubeClient
 
 YOUTUBE_RUN_TIMEOUT_S = 30
-TIKTOK_RUN_TIMEOUT_S = 360
+# The TikTok run's own call timeouts, added up (worst case): the Apify actor, then yt-dlp's
+# metadata probe and download, then ffprobe and one ffmpeg per tile. The run limit is above
+# their sum plus room for the text, vision and save steps, so a timeout cannot hide a run
+# that was still inside its own limits.
+TOOL_CALLS_BUDGET_S = ANALYZER_TIMEOUT_S + 2 * YT_DLP_TIMEOUT_S + (1 + TILES) * FFMPEG_TIMEOUT_S
+TIKTOK_RUN_TIMEOUT_S = 600
 
 
 @dataclass(frozen=True)
@@ -83,6 +96,7 @@ class AnalyzeState(TypedDict):
     disclosures: list[DisclosureTerm]
     text: list[Detection]
     audio: list[AudioHit]
+    notes: list[str]
     sheet: ContactSheet
     visual: VisualResult
     visual_findings: list[VisualFinding]
@@ -159,48 +173,82 @@ def _text_detail(state: AnalyzeState, update: Update) -> str:
     return "Paid in the text: " + ", ".join(d.brand for d in found)
 
 
+def _note(state: AnalyzeState, text: str) -> list[str]:
+    return [*state.get("notes", []), text]
+
+
 def _audio(state: AnalyzeState) -> Update:
-    hits, _ = audio_hits(
-        state["post"].title,
-        state.get("chunks", []),
-        state["brands"],
-        client=state["deps"].audio.client,
-    )
+    """A failed Layer 2 call is a note, not the end of the run: what was found so far is
+    still saved."""
+    try:
+        hits, _ = audio_hits(
+            state["post"].title,
+            state.get("chunks", []),
+            state["brands"],
+            client=state["deps"].audio.client,
+        )
+    except (LlmError, CacheMissError) as error:
+        why = str(error) or type(error).__name__
+        return {"audio": [], "notes": _note(state, f"Audio check failed: {why}")}
     return {"audio": hits}
 
 
 def _audio_detail(state: AnalyzeState, update: Update) -> str:
     hits: list[AudioHit] = update["audio"]
+    if update.get("notes"):
+        return update["notes"][-1]
     if not hits:
         return "No brand said in the video"
     return "Said: " + ", ".join(f"{h.brand} at {h.timestamp_sec} s" for h in hits)
 
 
 def _sheet(state: AnalyzeState) -> Update:
+    """No sheet (slideshow, refused or failed download, an unexpected host) is a note, not the
+    end of the run. The MP4 is deleted once the sheet exists: the sheet is its own cache."""
     post = state["post"]
-    sheet = sheet_for(post.external_id, post.url, state["deps"].run)
+    host = (urlsplit(post.url).hostname or "").lower()
+    if urlsplit(post.url).scheme != "https" or host not in TIKTOK_HOSTS | TIKTOK_SHORT_HOSTS:
+        return {"notes": _note(state, "No contact sheet: the video URL is not a TikTok host")}
+    try:
+        sheet = sheet_for(post.external_id, post.url, state["deps"].run)
+    finally:
+        (data_dir() / video_rel_path(post.external_id)).unlink(missing_ok=True)
     if isinstance(sheet, str):
-        raise RuntimeError(f"No contact sheet: {sheet}")
+        return {"notes": _note(state, f"No contact sheet: {sheet}")}
     return {"sheet": sheet}
 
 
+def _sheet_detail(state: AnalyzeState, update: Update) -> str:
+    if "sheet" not in update:
+        return update["notes"][-1]
+    return "Contact sheet ready (9 frames)"
+
+
 def _visual(state: AnalyzeState) -> Update:
+    if "sheet" not in state:
+        return {"visual_findings": [], "notes": _note(state, "No visual check: no contact sheet")}
     post = state["post"]
     overrides = load_visual_overrides()
-    findings, result = find_visual(
-        state["sheet"],
-        post.external_id,
-        state["brands"],
-        paid_brands=[d.brand for d in state["text"]],
-        overrides=overrides,
-        client=state["deps"].vision,
-    )
+    try:
+        findings, result = find_visual(
+            state["sheet"],
+            post.external_id,
+            state["brands"],
+            paid_brands=[d.brand for d in state["text"]],
+            overrides=overrides,
+            client=state["deps"].vision,
+        )
+    except (LlmError, CacheMissError, OSError) as error:
+        why = str(error) or type(error).__name__
+        return {"visual_findings": [], "notes": _note(state, f"Visual check failed: {why}")}
     shown = shown_visual(findings.items, post.external_id, overrides)
     return {"visual": result, "visual_findings": shown}
 
 
 def _visual_detail(state: AnalyzeState, update: Update) -> str:
     shown: list[VisualFinding] = update["visual_findings"]
+    if update.get("notes"):
+        return update["notes"][-1]
     if not shown:
         return "No brand seen on the contact sheet"
     return "Seen: " + ", ".join(f"{f.brand} (tile {f.tile_index})" for f in shown)
@@ -295,7 +343,7 @@ def build_tiktok_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
         ("detect_text", step("detect_text", _text, _text_detail)),
         (
             "build_contact_sheet",
-            step("build_contact_sheet", _sheet, lambda s, u: "Contact sheet ready (9 frames)"),
+            step("build_contact_sheet", _sheet, _sheet_detail),
         ),
         ("detect_visual_brands", step("detect_visual_brands", _visual, _visual_detail)),
         ("save_analysis", _save_step()),

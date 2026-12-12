@@ -1,11 +1,13 @@
 import logging
 import sqlite3
+import time
 from collections.abc import Iterator
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.api import analyze_url
 from app.api.deps import analyze_deps
 from app.main import app
 from app.models.schemas import AnalyzeUrlEvent, Organization
@@ -118,3 +120,29 @@ def test_duration_line_reaches_the_console() -> None:
     app_log = logging.getLogger("app")
     assert app_log.handlers, "the app logger prints nowhere under uvicorn"
     assert logging.getLogger("app.analyze_url").isEnabledFor(logging.INFO)
+
+
+def test_second_run_for_the_same_org_gets_429(
+    client: TestClient, org_headers: dict[str, str], fakes: None
+) -> None:
+    analyze_url.running[org_headers_org_id(org_headers)] = time.monotonic()
+    try:
+        r = client.post("/api/analyze-url", headers=org_headers, json={"url": YOUTUBE_URL})
+    finally:
+        analyze_url.running.clear()
+    assert r.status_code == 429
+    assert r.json()["detail"] == analyze_url.BUSY_MESSAGE
+
+
+def test_slot_is_freed_after_a_run_and_not_taken_by_a_rejected_link(
+    client: TestClient, org_headers: dict[str, str], fakes: None
+) -> None:
+    bad = client.post("/api/analyze-url", headers=org_headers, json={"url": "nope"})
+    assert bad.status_code == 422 and analyze_url.running == {}
+    _stream(client, org_headers, YOUTUBE_URL)
+    assert analyze_url.running == {}
+    assert _stream(client, org_headers, YOUTUBE_URL)[-1].status == "done"
+
+
+def org_headers_org_id(headers: dict[str, str]) -> int:
+    return int(headers["X-Org-Id"])

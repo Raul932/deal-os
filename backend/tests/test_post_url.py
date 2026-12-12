@@ -66,3 +66,10 @@ def test_rejects_non_video_links(raw: str) -> None:
     with pytest.raises(UnsupportedUrlError) as error:
         parse_post_url(raw)
     assert str(error.value) == MESSAGE
+
+
+def test_tiktok_url_without_a_scheme_gets_https() -> None:
+    full = parse_post_url("tiktok.com/@mara/video/123")
+    assert full.url == "https://tiktok.com/@mara/video/123"
+    short = parse_post_url(" vm.tiktok.com/ZMabc/ ")
+    assert short.url == "https://vm.tiktok.com/ZMabc/"
