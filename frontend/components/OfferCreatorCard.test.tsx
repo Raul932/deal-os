@@ -26,7 +26,7 @@ const INNA: OfferCreator = {
   },
 };
 
-function editable(creator: OfferCreator, over: { included?: boolean; overBudgetAtRun?: boolean } = {}) {
+function editable(creator: OfferCreator, over: { included?: boolean; benchedAtRun?: boolean } = {}) {
   const onToggle = vi.fn();
   render(
     <OfferCreatorCard
@@ -34,7 +34,7 @@ function editable(creator: OfferCreator, over: { included?: boolean; overBudgetA
       creator={creator}
       priceCents={Math.round(creator.price_eur * 100)}
       edit={{ included: over.included ?? true, cpmEur: creator.cpm_eur, feeEur: null }}
-      overBudgetAtRun={over.overBudgetAtRun ?? false}
+      benchedAtRun={over.benchedAtRun ?? false}
       onToggle={onToggle}
       onCpmChange={vi.fn()}
       onCpmReset={vi.fn()}
@@ -83,9 +83,35 @@ describe("OfferCreatorCard", () => {
   });
 
   it("marks a creator that was over budget at the run", () => {
-    editable(TUDOR, { included: false, overBudgetAtRun: true });
+    editable({ ...TUDOR, bench_reason: "over_budget" }, { included: false, benchedAtRun: true });
     expect(screen.getByText("Over budget at the offer's run")).toBeInTheDocument();
     expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("says why the run benched a creator", () => {
+    editable({ ...TUDOR, bench_reason: "weak_fit" }, { included: false, benchedAtRun: true });
+    expect(screen.getByText("Weak fit for this brief")).toBeInTheDocument();
+  });
+
+  it("an offer saved before bench reasons reads over budget", () => {
+    editable({ ...TUDOR, bench_reason: null }, { included: false, benchedAtRun: true });
+    expect(screen.getByText("Over budget at the offer's run")).toBeInTheDocument();
+  });
+
+  it("an included creator shows no bench reason", () => {
+    editable({ ...TUDOR, bench_reason: "weak_fit" });
+    expect(screen.queryByText("Weak fit for this brief")).toBeNull();
+  });
+
+  it("shows the brand fit and the model's reason", () => {
+    editable({ ...TUDOR, brand_fit: 8, brand_fit_reason: "Tudor's fans are the Gen Z drinkers Pepsi wants." });
+    expect(screen.getByText("Brand fit 8 / 10")).toBeInTheDocument();
+    expect(screen.getByText("Tudor's fans are the Gen Z drinkers Pepsi wants.")).toBeInTheDocument();
+  });
+
+  it("shows no brand fit when the run had none", () => {
+    editable({ ...TUDOR, brand_fit: null, brand_fit_reason: null });
+    expect(screen.queryByText(/^Brand fit \d+ \/ 10$/)).toBeNull();
   });
 
   it("a left-out card keeps its text at full contrast", () => {
@@ -128,9 +154,15 @@ describe("OfferCreatorCard", () => {
     expect(screen.getByText("RO 82%")).toBeInTheDocument();
   });
 
-  it("shows no audience chips without an audience", () => {
+  it("shows no audience chips without an audience, and says so", () => {
     editable({ ...TUDOR, audience: null });
     expect(screen.queryByRole("list", { name: "Audience" })).toBeNull();
+    expect(screen.getByText("No audience data")).toBeInTheDocument();
+  });
+
+  it("says nothing about missing audience data when there is an audience", () => {
+    editable(TUDOR);
+    expect(screen.queryByText("No audience data")).toBeNull();
   });
 
   describe("match parts", () => {
@@ -141,8 +173,16 @@ describe("OfferCreatorCard", () => {
       expect(parts.getByRole("meter", { name: "Momentum match" })).toHaveAttribute("aria-valuenow", "33");
       expect(parts.getByText("79")).toBeInTheDocument();
       expect(parts.getByText("33")).toBeInTheDocument();
-      expect(parts.getAllByText("no data")).toHaveLength(2);
+      expect(parts.getAllByText("no data")).toHaveLength(3);
       expect(parts.getAllByRole("meter")).toHaveLength(2);
+    });
+
+    it("lists brand fit first, then audience, momentum, category and tone", () => {
+      editable({ ...TUDOR, score_parts: { ...TUDOR.score_parts, brand_fit: 0.8 } });
+      const parts = within(screen.getByRole("list", { name: "Match parts" }));
+      const labels = parts.getAllByRole("listitem").map((li) => li.firstElementChild?.textContent);
+      expect(labels).toEqual(["Brand fit", "Audience", "Momentum", "Category", "Tone"]);
+      expect(parts.getByRole("meter", { name: "Brand fit match" })).toHaveAttribute("aria-valuenow", "80");
     });
   });
 
@@ -212,7 +252,7 @@ describe("OfferCreatorCard", () => {
           creator={INNA}
           priceCents={12_000_000}
           edit={{ included: true, cpmEur: INNA.cpm_eur + 1, feeEur: null }}
-          overBudgetAtRun={false}
+          benchedAtRun={false}
           onToggle={vi.fn()}
           onCpmChange={vi.fn()}
           onCpmReset={vi.fn()}

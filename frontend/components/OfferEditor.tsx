@@ -226,6 +226,7 @@ export function OfferEditor({ offer: loaded }: { offer: Offer }) {
             <h2 id="in-offer" className="text-lg font-semibold">
               In the offer · {inOffer.length} {inOffer.length === 1 ? "creator" : "creators"}
             </h2>
+            {offer.selection_note ? <p className="text-sm text-muted-foreground">{offer.selection_note}</p> : null}
             {editable.length === 0 ? (
               <p className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">
                 No creators fit this brief
@@ -247,7 +248,7 @@ export function OfferEditor({ offer: loaded }: { offer: Offer }) {
                       creator={c}
                       priceCents={priceCents(offer, state, id)}
                       edit={edit}
-                      overBudgetAtRun={!c.included}
+                      benchedAtRun={!c.included}
                       onToggle={() => dispatch({ type: "toggle", id })}
                       onCpmChange={(cpmEur) => dispatch({ type: "setCpm", id, cpmEur })}
                       onCpmReset={() => dispatch({ type: "resetCpm", id })}

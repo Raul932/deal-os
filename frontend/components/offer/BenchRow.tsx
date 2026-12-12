@@ -2,7 +2,7 @@ import { Plus } from "lucide-react";
 
 import { CreatorAvatar } from "@/components/CreatorAvatar";
 import { formatViews } from "@/lib/creators";
-import type { OfferCreator } from "@/lib/offer-state";
+import { benchReasonLabel, type OfferCreator } from "@/lib/offer-state";
 import { formatEur } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
 
@@ -14,7 +14,7 @@ export interface BenchRowProps {
   onAdd(): void;
 }
 
-/** A creator who fits the brief but is not in the offer: one line, and Add. */
+/** A creator who fits the brief but is not in the offer: one line, why the run left them out, and Add. */
 export function BenchRow({ creator, priceCents, effectCents, onAdd }: BenchRowProps) {
   const over = effectCents !== null && effectCents < 0;
   return (
@@ -25,6 +25,8 @@ export function BenchRow({ creator, priceCents, effectCents, onAdd }: BenchRowPr
         <p className="truncate text-xs text-muted-foreground">
           {Math.round(creator.match_score * 100)} match · {formatViews(creator.median_views_10)} median views
         </p>
+        {/* Why the run left them out; a creator the rep took out of the offer has no such reason. */}
+        {!creator.included && <p className="truncate text-xs text-muted-foreground">{benchReasonLabel(creator)}</p>}
       </div>
       <div className="flex flex-col items-end text-right">
         <span className="font-medium tabular-nums">{formatEur(priceCents)}</span>

@@ -219,6 +219,30 @@ describe("BriefIntake: run", () => {
     expect(options.signal).toBeInstanceOf(AbortSignal);
   });
 
+  it("shows the creators wanted, empty for best fits, and sends the edit with Run", async () => {
+    streamRun.mockResolvedValue(1);
+    await parsed();
+    const wanted = screen.getByRole("spinbutton", { name: "Creators wanted" });
+    expect(wanted).toHaveValue(null);
+    expect(wanted).toHaveAttribute("placeholder", "Best fits");
+    await userEvent.type(wanted, "5");
+    await userEvent.click(screen.getByRole("button", { name: "Run" }));
+    const [, options] = streamRun.mock.calls[0] as [string, RunCall];
+    expect(options.body.brief.creators_wanted).toBe(5);
+  });
+
+  it("fills the creators wanted from the parse, and clearing it sends best fits", async () => {
+    post.mockImplementation(() => ok({ ...PARSED, creators_wanted: 4 }));
+    streamRun.mockResolvedValue(1);
+    await parsed();
+    const wanted = screen.getByRole("spinbutton", { name: "Creators wanted" });
+    expect(wanted).toHaveValue(4);
+    await userEvent.clear(wanted);
+    await userEvent.click(screen.getByRole("button", { name: "Run" }));
+    const [, options] = streamRun.mock.calls[0] as [string, RunCall];
+    expect(options.body.brief.creators_wanted).toBeNull();
+  });
+
   it("shows each step as its event arrives, then opens the offer (stub run)", async () => {
     const run = deferredRun();
     await parsed();

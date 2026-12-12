@@ -66,6 +66,14 @@ describe("OfferEditor: layout", () => {
     expect(blocked.queryByRole("switch")).toBeNull();
   });
 
+  it("shows the run's selection note under In the offer", () => {
+    const { unmount } = render(<OfferEditor offer={{ ...runOffer, selection_note: "No strong fit: these are the closest" }} />);
+    expect(region(/In the offer/).getByText("No strong fit: these are the closest")).toBeInTheDocument();
+    unmount();
+    render(<OfferEditor offer={{ ...runOffer, selection_note: null }} />);
+    expect(screen.queryByText(/No strong fit/)).toBeNull();
+  });
+
   it("starts at the saved offer, its total equal to the backend's saved total", () => {
     render(<OfferEditor offer={saved} />);
     expect(total().getByText("€29,500.00")).toBeInTheDocument();

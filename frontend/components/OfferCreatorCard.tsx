@@ -1,7 +1,7 @@
 import { cn } from "cn";
 import { formatViews } from "@/lib/creators";
 import { buildLines } from "@/lib/offer-build";
-import type { CreatorEdit, OfferCreator } from "@/lib/offer-state";
+import { benchReasonLabel, type CreatorEdit, type OfferCreator } from "@/lib/offer-state";
 import { formatEur } from "@/lib/pricing";
 import { AudienceChips } from "./AudienceChips";
 import { CreatorAvatar } from "./CreatorAvatar";
@@ -17,8 +17,8 @@ export type OfferCreatorCardProps =
       creator: OfferCreator;
       priceCents: number;
       edit: CreatorEdit;
-      /** The backend left this creator out because the budget ran out. */
-      overBudgetAtRun: boolean;
+      /** The run left this creator out: the card says why (`benchReasonLabel`). */
+      benchedAtRun: boolean;
       onToggle(): void;
       onCpmChange(cpmEur: number): void;
       onCpmReset(): void;
@@ -28,8 +28,8 @@ export type OfferCreatorCardProps =
   | { variant: "blocked"; creator: OfferCreator; priceCents: number };
 
 /**
- * One creator in an offer: badges with their evidence, the in-voice concepts, and on Tier 1 the
- * match parts, the include switch and the CPM or fee editor.
+ * One creator in an offer: the model's brand fit and its reason, badges with their evidence, the
+ * in-voice concepts, and on Tier 1 the match parts, the include switch and the CPM or fee editor.
  */
 export function OfferCreatorCard(props: OfferCreatorCardProps) {
   const { creator, priceCents, variant } = props;
@@ -62,6 +62,8 @@ export function OfferCreatorCard(props: OfferCreatorCardProps) {
         )}
       </header>
 
+      <BrandFit creator={creator} />
+
       {!blocked && <MatchParts parts={creator.score_parts} />}
 
       <p className="text-sm text-muted-foreground">
@@ -71,7 +73,11 @@ export function OfferCreatorCard(props: OfferCreatorCardProps) {
         median views, last 10
       </p>
 
-      <AudienceChips audience={creator.audience} />
+      {creator.audience ? (
+        <AudienceChips audience={creator.audience} />
+      ) : (
+        <p className="text-sm text-muted-foreground">No audience data</p>
+      )}
 
       <Findings creator={creator} />
 
@@ -109,9 +115,7 @@ export function OfferCreatorCard(props: OfferCreatorCardProps) {
           ) : (
             <PriceBuildUp creator={creator} />
           )}
-          {props.overBudgetAtRun && (
-            <p className="text-sm text-muted-foreground">Over budget at the offer&apos;s run</p>
-          )}
+          {props.benchedAtRun && <p className="text-sm text-muted-foreground">{benchReasonLabel(creator)}</p>}
           {props.edit.feeEur !== null && creator.price_build ? (
             <FeeEditor
               label={`Base fee for ${creator.name}`}
@@ -132,6 +136,19 @@ export function OfferCreatorCard(props: OfferCreatorCardProps) {
         </div>
       )}
     </article>
+  );
+}
+
+/** "Brand fit 8 / 10" and the model's one-line reason; nothing when the run had none. */
+function BrandFit({ creator }: { creator: OfferCreator }) {
+  if (creator.brand_fit == null) return null;
+  return (
+    <div className="flex flex-col gap-1">
+      <p className="text-sm font-medium tabular-nums">Brand fit {creator.brand_fit} / 10</p>
+      {creator.brand_fit_reason && (
+        <p className="text-sm text-pretty text-muted-foreground">{creator.brand_fit_reason}</p>
+      )}
+    </div>
   );
 }
 
