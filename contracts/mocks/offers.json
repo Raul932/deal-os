@@ -19,7 +19,9 @@
         "total_eur": 31900.0,
         "status": "sent"
       }
-    ]
+    ],
+    "projected_views": 2470000,
+    "cpm_eur": 11.94
   },
   {
     "id": 6,
@@ -34,7 +36,9 @@
     "budget_eur": null,
     "included_count": 2,
     "blocked_count": 0,
-    "earlier_runs": []
+    "earlier_runs": [],
+    "projected_views": 1050000,
+    "cpm_eur": 12.0
   },
   {
     "id": 5,
@@ -49,6 +53,8 @@
     "budget_eur": 20000.0,
     "included_count": 3,
     "blocked_count": 1,
-    "earlier_runs": []
+    "earlier_runs": [],
+    "projected_views": 1600000,
+    "cpm_eur": 11.5
   }
 ]

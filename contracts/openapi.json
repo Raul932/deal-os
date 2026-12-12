@@ -2682,6 +2682,16 @@
           "parsed_brief": {
             "$ref": "#/components/schemas/ParsedBrief"
           },
+          "reach": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfferReach"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "selection_note": {
             "anyOf": [
               {
@@ -3095,6 +3105,37 @@
         "title": "OfferPatch",
         "type": "object"
       },
+      "OfferReach": {
+        "description": "The offer's reach (#131), from the included creators with the saved edits and terms: the\nprojected views (the sum of their median views over the last 10 posts) and the offer's CPM\n(their total over those views; None without views). `high_cpm_ratio` is the configured\nmultiple of the offer CPM at which a card says \"High price for the reach\". Creators only:\nTier 2 slots and owned events change neither figure. Shown only, never used to pick.",
+        "properties": {
+          "cpm_eur": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpm Eur"
+          },
+          "high_cpm_ratio": {
+            "title": "High Cpm Ratio",
+            "type": "number"
+          },
+          "projected_views": {
+            "title": "Projected Views",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "projected_views",
+          "cpm_eur",
+          "high_cpm_ratio"
+        ],
+        "title": "OfferReach",
+        "type": "object"
+      },
       "OfferRun": {
         "properties": {
           "created_at": {
@@ -3167,6 +3208,17 @@
             "title": "Category",
             "type": "string"
           },
+          "cpm_eur": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpm Eur"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -3185,6 +3237,11 @@
           },
           "included_count": {
             "title": "Included Count",
+            "type": "integer"
+          },
+          "projected_views": {
+            "default": 0,
+            "title": "Projected Views",
             "type": "integer"
           },
           "source": {
@@ -5386,6 +5443,17 @@
             "title": "Cooldown Days",
             "type": "integer"
           },
+          "cpm_eur": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpm Eur"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -5415,6 +5483,11 @@
           "organization": {
             "title": "Organization",
             "type": "string"
+          },
+          "projected_views": {
+            "default": 0,
+            "title": "Projected Views",
+            "type": "integer"
           },
           "slots": {
             "items": {

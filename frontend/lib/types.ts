@@ -2207,6 +2207,7 @@ export interface components {
             /** Id */
             id: number;
             parsed_brief: components["schemas"]["ParsedBrief"];
+            reach?: components["schemas"]["OfferReach"] | null;
             /** Selection Note */
             selection_note?: string | null;
             /** Share Token */
@@ -2334,6 +2335,22 @@ export interface components {
             status?: ("draft" | "sent" | "won" | "lost") | null;
             terms?: components["schemas"]["DealTerms"] | null;
         };
+        /**
+         * OfferReach
+         * @description The offer's reach (#131), from the included creators with the saved edits and terms: the
+         *     projected views (the sum of their median views over the last 10 posts) and the offer's CPM
+         *     (their total over those views; None without views). `high_cpm_ratio` is the configured
+         *     multiple of the offer CPM at which a card says "High price for the reach". Creators only:
+         *     Tier 2 slots and owned events change neither figure. Shown only, never used to pick.
+         */
+        OfferReach: {
+            /** Cpm Eur */
+            cpm_eur: number | null;
+            /** High Cpm Ratio */
+            high_cpm_ratio: number;
+            /** Projected Views */
+            projected_views: number;
+        };
         /** OfferRun */
         OfferRun: {
             /**
@@ -2363,6 +2380,8 @@ export interface components {
             budget_eur: number | null;
             /** Category */
             category: string;
+            /** Cpm Eur */
+            cpm_eur?: number | null;
             /**
              * Created At
              * Format: date-time
@@ -2374,6 +2393,11 @@ export interface components {
             id: number;
             /** Included Count */
             included_count: number;
+            /**
+             * Projected Views
+             * @default 0
+             */
+            projected_views: number;
             /**
              * Source
              * @enum {string}
@@ -3153,6 +3177,8 @@ export interface components {
             competitors: string[];
             /** Cooldown Days */
             cooldown_days: number;
+            /** Cpm Eur */
+            cpm_eur?: number | null;
             /**
              * Created At
              * Format: date-time
@@ -3166,6 +3192,11 @@ export interface components {
             objectives: string[];
             /** Organization */
             organization: string;
+            /**
+             * Projected Views
+             * @default 0
+             */
+            projected_views: number;
             /** Slots */
             slots: components["schemas"]["SharedSlot"][];
             /** Target Age Bands */
