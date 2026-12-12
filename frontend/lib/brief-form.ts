@@ -1,0 +1,135 @@
+/**
+ * Rules of the Deal Room brief form: the parsed brief, the competitor chips and the run
+ * request. No React here, so every rule is unit-tested on its own.
+ *
+ * `POST /api/briefs/parse` returns no competitors, so the chips come from the org's
+ * catalog (`GET /api/sponsors`), matched the way the backend matches brands
+ * (`find_sponsor` in `backend/app/services/orgs.py`).
+ */
+import { ApiError, BackendUnreachableError } from "./api";
+import { isUnknownOrgError, loadErrorMessage } from "./creators";
+import { RunError } from "./sse";
+import type { components } from "./types";
+
+export type ParsedBrief = components["schemas"]["ParsedBrief"];
+export type BriefRunRequest = components["schemas"]["BriefRunRequest"];
+export type Sponsor = components["schemas"]["Sponsor"];
+export type AgeBand = ParsedBrief["target_age_bands"][number];
+
+export const AGE_BANDS: readonly AgeBand[] = ["13-17", "18-24", "25-34", "35+"];
+
+/** Where the competitor chips came from, shown under them. */
+export type CompetitorSource = "catalog" | "not-in-catalog" | "catalog-unavailable";
+
+export interface BriefForm {
+  /** The brief as parsed, then edited; fields the form does not show pass through. */
+  brief: ParsedBrief;
+  competitors: string[];
+  competitorSource: CompetitorSource;
+  /** The catalog entry the brand matched, when it matched one. */
+  catalogBrand: string | null;
+  /** The user added or removed a competitor chip. */
+  competitorsEdited: boolean;
+}
+
+/** Case- and diacritic-insensitive form of a name, as `fold` in `services/orgs.py`. */
+export function foldName(name: string): string {
+  // Python casefold(): upper-then-lower maps ß to ss and final sigma to sigma, which
+  // toLowerCase() alone does not. Only nonspacing marks go, like `combining()`.
+  return name.trim().normalize("NFKD").replace(/\p{Mn}/gu, "").toUpperCase().toLowerCase();
+}
+
+/**
+ * The catalog entry whose brand or a name variant matches `brand`. Failing an exact match,
+ * the longest catalog name that opens `brand` at a word boundary ("Red Bull Zero" finds
+ * "Red Bull").
+ */
+export function findSponsor(sponsors: readonly Sponsor[], brand: string): Sponsor | null {
+  const wanted = foldName(brand);
+  if (!wanted) return null;
+  let best: { length: number; sponsor: Sponsor } | null = null;
+  for (const sponsor of sponsors) {
+    for (const name of [sponsor.brand, ...sponsor.name_variants]) {
+      const folded = foldName(name);
+      if (folded === wanted) return sponsor;
+      if (folded && wanted.startsWith(`${folded} `) && (best === null || folded.length > best.length)) {
+        best = { length: folded.length, sponsor };
+      }
+    }
+  }
+  return best ? best.sponsor : null;
+}
+
+function competitorsFor(
+  brand: string | null | undefined,
+  catalog: readonly Sponsor[] | null,
+): Pick<BriefForm, "competitors" | "competitorSource" | "catalogBrand"> {
+  if (catalog === null) {
+    return { competitors: [], competitorSource: "catalog-unavailable", catalogBrand: null };
+  }
+  const match = brand ? findSponsor(catalog, brand) : null;
+  if (!match) return { competitors: [], competitorSource: "not-in-catalog", catalogBrand: null };
+  return { competitors: [...match.competitors], competitorSource: "catalog", catalogBrand: match.brand };
+}
+
+/** A fresh form from a parse; `catalog` is `null` when reading the catalog failed. */
+export function formFromParse(parsed: ParsedBrief, catalog: readonly Sponsor[] | null): BriefForm {
+  return { brief: parsed, ...competitorsFor(parsed.brand, catalog), competitorsEdited: false };
+}
+
+/** A new brand; untouched competitor chips follow the catalog for it. */
+export function withBrand(form: BriefForm, brand: string, catalog: readonly Sponsor[] | null): BriefForm {
+  const brief = { ...form.brief, brand };
+  if (form.competitorsEdited) return { ...form, brief };
+  return { ...form, brief, ...competitorsFor(brand, catalog) };
+}
+
+export function withCompetitors(form: BriefForm, competitors: string[]): BriefForm {
+  return { ...form, competitors, competitorsEdited: true };
+}
+
+/** `raw` trimmed and appended, unless blank or already there (ignoring case and spaces). */
+export function addChip(list: readonly string[], raw: string): string[] {
+  const value = raw.trim();
+  if (!value) return [...list];
+  const key = foldName(value);
+  if (list.some((item) => foldName(item) === key)) return [...list];
+  return [...list, value];
+}
+
+export function removeChip(list: readonly string[], value: string): string[] {
+  return list.filter((item) => item !== value);
+}
+
+/** A two-letter country code, upper-cased, or `null`. */
+export function countryCode(raw: string): string | null {
+  const value = raw.trim();
+  return /^[A-Za-z]{2}$/.test(value) ? value.toUpperCase() : null;
+}
+
+export function canRun(form: BriefForm): boolean {
+  return Boolean(form.brief.brand?.trim());
+}
+
+/**
+ * The body of `POST /api/briefs/run`. `competitors: null` lets the backend use its catalog:
+ * whenever the chips did not come from the catalog here and the user never touched them, so
+ * a brand match this form misses never overrides the backend with an empty list.
+ */
+export function runRequest(form: BriefForm): BriefRunRequest {
+  const useBackendCatalog = form.competitorSource !== "catalog" && !form.competitorsEdited;
+  return { brief: form.brief, competitors: useBackendCatalog ? null : [...form.competitors] };
+}
+
+/** What to tell the user when parsing or running fails. */
+export function briefErrorMessage(error: unknown): string {
+  if (error instanceof RunError) return error.message;
+  if (error instanceof BackendUnreachableError) return loadErrorMessage(error);
+  if (error instanceof ApiError) {
+    if (error.status === 400 || isUnknownOrgError(error)) return loadErrorMessage(error);
+    const { body } = error;
+    const detail = body && typeof body === "object" && "detail" in body ? (body as { detail: unknown }).detail : body;
+    return typeof detail === "string" && detail ? detail : loadErrorMessage(error);
+  }
+  return "Something went wrong.";
+}
