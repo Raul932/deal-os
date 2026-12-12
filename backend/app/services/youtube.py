@@ -46,6 +46,8 @@ class TrendingVideo:
     channel_title: str
     channel_handle: str | None  # '@x', from the channel's customUrl
     avatar_url: str | None
+    title: str = ""  # the video's own title
+    description: str = ""  # the video's description
 
     @property
     def url(self) -> str:
@@ -188,15 +190,23 @@ class YouTubeClient:
             },
             tag=tag,
         )
-        rows: list[tuple[str, str, str]] = []
+        rows: list[tuple[str, str, str, str, str]] = []
         for item in as_list(chart.get("items")):
             video = as_dict(item)
             snippet = as_dict(video.get("snippet"))
             video_id = as_str(video.get("id"))
             channel_id = as_str(snippet.get("channelId"))
             if video_id and channel_id:
-                rows.append((video_id, channel_id, as_str(snippet.get("channelTitle")) or ""))
-        channel_ids = list(dict.fromkeys(channel_id for _, channel_id, _ in rows))
+                rows.append(
+                    (
+                        video_id,
+                        channel_id,
+                        as_str(snippet.get("channelTitle")) or "",
+                        as_str(snippet.get("title")) or "",
+                        as_str(snippet.get("description")) or "",
+                    )
+                )
+        channel_ids = list(dict.fromkeys(channel_id for _, channel_id, *_ in rows))
         channels: dict[str, dict[str, JsonValue]] = {}
         if channel_ids:
             body = self._get(
@@ -208,7 +218,9 @@ class YouTubeClient:
                 if (cid := as_str(as_dict(item).get("id")))
             }
         videos: list[TrendingVideo] = []
-        for position, (video_id, channel_id, title) in enumerate(rows, start=1):
+        for position, (video_id, channel_id, channel_name, title, description) in enumerate(
+            rows, start=1
+        ):
             snippet = channels.get(channel_id, {})
             handle = as_str(snippet.get("customUrl"))
             thumbs = as_dict(snippet.get("thumbnails"))
@@ -217,9 +229,11 @@ class YouTubeClient:
                     position=position,
                     video_id=video_id,
                     channel_id=channel_id,
-                    channel_title=as_str(snippet.get("title")) or title,
+                    channel_title=as_str(snippet.get("title")) or channel_name,
                     channel_handle=f"@{handle.lstrip('@')}" if handle else None,
                     avatar_url=as_str(as_dict(thumbs.get("default")).get("url")),
+                    title=title,
+                    description=description,
                 )
             )
         return videos
@@ -262,13 +276,18 @@ class YouTubeClient:
                 )
         return hits
 
-    def channel_stats(self, ids: Sequence[str]) -> dict[str, ChannelStats]:
-        """Snippet and statistics of each channel, 50 a call (1 unit each)."""
+    def channel_stats(self, ids: Sequence[str], day: date) -> dict[str, ChannelStats]:
+        """Snippet and statistics of each channel, 50 a call (1 unit each). Cached per day:
+        subscriber counts change."""
         unique = list(dict.fromkeys(ids))
         stats: dict[str, ChannelStats] = {}
         for start in range(0, len(unique), PAGE_MAX):
             chunk = unique[start : start + PAGE_MAX]
-            body = self._get("channels", {"part": "snippet,statistics", "id": ",".join(chunk)})
+            body = self._get(
+                "channels",
+                {"part": "snippet,statistics", "id": ",".join(chunk)},
+                tag={"day": day.isoformat()},
+            )
             for item in as_list(body.get("items")):
                 entry = as_dict(item)
                 channel_id = as_str(entry.get("id"))

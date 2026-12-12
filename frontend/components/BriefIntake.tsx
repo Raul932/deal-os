@@ -35,6 +35,9 @@ function hasFiles(event: React.DragEvent): boolean {
 /** Deal Room intake: paste a brief, parse it into an editable form, run it, open the offer. */
 export function BriefIntake() {
   const [text, setText] = useState("");
+  // Two rows above the deal history until the user writes in it.
+  const [focused, setFocused] = useState(false);
+  const expanded = focused || text !== "";
   const [parsing, setParsing] = useState(false);
   // The PDF being read, shown while it parses.
   const [fileName, setFileName] = useState<string | null>(null);
@@ -175,12 +178,15 @@ export function BriefIntake() {
           id={briefId}
           value={text}
           onChange={(event) => setText(event.target.value)}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
           disabled={parsing || running}
-          rows={8}
+          rows={expanded ? 8 : 2}
           placeholder="Paste the brand's brief (brand, budget, audience, exclusions), or drop a PDF here…"
           className={cn(
             dragging && "ring-2 ring-ring",
-            "min-h-40 w-full resize-y rounded-xl border border-input bg-transparent px-4 py-3 text-sm leading-relaxed placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50",
+            expanded && "min-h-40",
+            "w-full resize-y rounded-xl border border-input bg-transparent px-4 py-3 text-sm leading-relaxed placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50",
           )}
         />
         <div className="flex items-center gap-3">

@@ -61,6 +61,20 @@ describe("BriefIntake: parse and edit", () => {
     expect(screen.getByRole("button", { name: "Parse" })).toBeDisabled();
   });
 
+  it("keeps the brief box at 2 rows until it is focused or filled", async () => {
+    render(<BriefIntake />);
+    const box = screen.getByRole("textbox", { name: "Brief" });
+    expect(box).toHaveAttribute("rows", "2");
+    await userEvent.click(box);
+    expect(box).toHaveAttribute("rows", "8");
+    await userEvent.type(box, "Pepsi");
+    await userEvent.tab();
+    expect(box).toHaveAttribute("rows", "8");
+    await userEvent.clear(box);
+    await userEvent.tab();
+    expect(box).toHaveAttribute("rows", "2");
+  });
+
   it("parses the pasted text and reads the catalog", async () => {
     render(<BriefIntake />);
     await parse("Pepsi brief");
