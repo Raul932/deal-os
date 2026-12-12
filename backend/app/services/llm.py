@@ -7,9 +7,11 @@ import os
 from collections.abc import Mapping
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal, Protocol, TypeVar, cast
+from typing import Any, Literal, Protocol, TypeVar, cast
 
+import anthropic
 import httpx2
+from anthropic.types.beta import BetaOutputConfigParam
 from pydantic import BaseModel, ValidationError
 
 from app.config import load_env
@@ -21,6 +23,9 @@ M = TypeVar("M", bound=BaseModel)
 PROMPTS_DIR = Path(__file__).resolve().parents[1] / "prompts"
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta"
 DEFAULT_FAST_MODEL = "gemini-3.8-flash"
+DEFAULT_STRONG_MODEL = "claude-opus-5-5"
+CLAUDE_FALLBACK_BETA = "server-side-fallback-2026-07-01"
+CLAUDE_TIMEOUT_S = 50
 
 
 class LlmError(RuntimeError):
@@ -96,6 +101,100 @@ class GeminiClient:
         return text
 
 
+# Constraints Claude's structured output does not accept. Pydantic still enforces them when the
+# answer is validated, so a breach costs the one retry, as with any invalid answer.
+_UNSUPPORTED = (
+    "minimum",
+    "maximum",
+    "exclusiveMinimum",
+    "exclusiveMaximum",
+    "multipleOf",
+    "minLength",
+    "maxLength",
+    "maxItems",
+)
+
+
+def claude_schema(schema: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    """A copy of a Pydantic JSON schema that Claude's structured output accepts: every object
+    closed with `additionalProperties: false`, numeric and length limits dropped, and
+    `minItems` kept only when it is 0 or 1."""
+
+    def walk(node: JsonValue) -> JsonValue:
+        if isinstance(node, list):
+            return [walk(item) for item in node]
+        if not isinstance(node, dict):
+            return node
+        out: dict[str, JsonValue] = {}
+        for key, value in node.items():
+            if key in _UNSUPPORTED:
+                continue
+            if key == "minItems" and isinstance(value, int) and value > 1:
+                continue
+            out[key] = value if key in ("enum", "const", "required") else walk(value)
+        if out.get("type") == "object" or "properties" in out:
+            out["additionalProperties"] = False
+        return out
+
+    return cast(dict[str, JsonValue], walk(schema))
+
+
+class ClaudeClient:
+    """The strong tier: Claude through the Anthropic SDK, with structured JSON output and the
+    server-side refusal fallback. Credentials come from `ANTHROPIC_API_KEY` (or an
+    `ant auth login` profile); error messages carry the status only, never a key."""
+
+    def __init__(self, model_id: str, sdk: anthropic.Anthropic | None = None) -> None:
+        self._model = model_id
+        self._sdk = sdk
+
+    @property
+    def model_id(self) -> str:
+        return self._model
+
+    def _client(self) -> anthropic.Anthropic:
+        if self._sdk is None:
+            self._sdk = anthropic.Anthropic(timeout=CLAUDE_TIMEOUT_S, max_retries=1)
+        return self._sdk
+
+    def generate(self, system: str, user: str, schema: dict[str, JsonValue]) -> str:
+        try:
+            output_config = cast(
+                BetaOutputConfigParam,
+                {
+                    "effort": "medium",
+                    "format": {"type": "json_schema", "schema": claude_schema(schema)},
+                },
+            )
+            response: Any = self._client().beta.messages.create(
+                model=self._model,
+                max_tokens=16000,
+                system=system,
+                messages=[{"role": "user", "content": user}],
+                output_config=output_config,
+                betas=[CLAUDE_FALLBACK_BETA],
+                fallbacks="default",
+            )
+        except TypeError as error:  # the SDK found no credentials at all
+            if "authentication" in str(error):
+                raise LlmConfigError("ANTHROPIC_API_KEY is not set") from None
+            raise
+        except (anthropic.AuthenticationError, anthropic.PermissionDeniedError) as error:
+            raise LlmConfigError(f"Claude rejected the credentials ({error.status_code})") from None
+        except anthropic.RateLimitError:
+            raise LlmError("Claude rate limit: try again in a minute") from None
+        except anthropic.APIStatusError as error:
+            raise LlmError(f"Claude returned {error.status_code}") from None
+        except anthropic.APIConnectionError as error:
+            raise LlmError(f"Claude request failed: {type(error).__name__}") from None
+        if response.stop_reason == "refusal":
+            raise LlmError("Claude declined the request")
+        text = next((b.text for b in response.content if b.type == "text" and b.text), "")
+        if not text:
+            raise LlmError(f"Claude returned no answer ({response.stop_reason})")
+        return text
+
+
 @lru_cache(maxsize=1)
 def _shared_http() -> httpx2.Client:
     """One connection pool for every Gemini client in the process."""
@@ -104,9 +203,9 @@ def _shared_http() -> httpx2.Client:
 
 def client_for(tier: Tier) -> ModelClient:
     """The client for a tier. A missing key surfaces at `generate`, not here."""
-    if tier == "strong":
-        raise LlmError("strong tier: no client yet")
     load_env()
+    if tier == "strong":
+        return ClaudeClient(os.environ.get("CLAUDE_STRONG_MODEL") or DEFAULT_STRONG_MODEL)
     model = os.environ.get("GEMINI_FAST_MODEL") or DEFAULT_FAST_MODEL
     return GeminiClient(model, os.environ.get("GEMINI_API_KEY") or None, _shared_http())
 
