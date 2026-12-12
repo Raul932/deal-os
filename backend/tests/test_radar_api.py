@@ -229,3 +229,12 @@ def test_cooldowns_route_org_scoped(
     assert (found["creator_name"], found["brand"], found["days_left"]) == ("Ana", "Wolt", 20)
     other = {"X-Org-Id": str(create_org(conn, "Other Org").id)}
     assert client.get("/api/radar/cooldowns", headers=other).json() == []
+
+
+# --- Future Stars (#96) -----------------------------------------------------------------
+
+
+def test_future_stars_stub_matches_mock(client: TestClient, org_headers: dict[str, str]) -> None:
+    expected = json.loads((MOCKS_DIR / "future_stars.json").read_text(encoding="utf-8"))
+    assert client.get("/api/radar/future-stars", headers=org_headers).json() == expected
+    assert client.post("/api/radar/future-stars/run", headers=org_headers).json() == expected

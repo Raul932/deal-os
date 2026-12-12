@@ -56,6 +56,14 @@ JSON_CASES: list[Case] = [
         "proof_report",
         json={"offer_id": 1, "creator_id": 2, "url": "https://example.com/mock/post/9"},
     ),
+    Case("GET", "/api/radar/future-stars", "/api/radar/future-stars", 200, "future_stars"),
+    Case(
+        "POST",
+        "/api/radar/future-stars/run",
+        "/api/radar/future-stars/run",
+        200,
+        "future_stars",
+    ),
 ]
 
 # Real routes: their behaviour is tested in test_creators_api.py, test_briefs_api.py,
@@ -227,13 +235,13 @@ def declared_operations() -> set[tuple[str, str]]:
     }
 
 
-def test_the_contract_has_37_operations_and_each_one_has_a_test() -> None:  # AC 1
+def test_the_contract_has_39_operations_and_each_one_has_a_test() -> None:  # AC 1
     covered = (
         {(c.method, c.template) for c in JSON_CASES + REAL_CASES}
         | {("POST", template) for _, template, _, _ in SSE_CASES}
         | UNSCOPED
     )
-    assert declared_operations() == covered and len(covered) == 37
+    assert declared_operations() == covered and len(covered) == 39
 
 
 def test_operation_ids_are_unique_function_names() -> None:  # Decision 9

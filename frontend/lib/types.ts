@@ -444,6 +444,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/radar/future-stars": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Future Stars
+         * @description The org's last Future Stars run (stub: the contract mock).
+         */
+        get: operations["get_future_stars"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/radar/future-stars/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Future Stars
+         * @description Ranks the org's outside creators and checks them for brand safety (stub: the mock).
+         */
+        post: operations["run_future_stars"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/radar/opportunities": {
         parameters: {
             query?: never;
@@ -658,6 +698,32 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AdReason
+         * @description One brand-safety reason, with its evidence: a post URL and a quote or ledger row.
+         */
+        AdReason: {
+            /** Brand */
+            brand?: string | null;
+            /** Exposure Id */
+            exposure_id?: number | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "safety_risk" | "restricted_paid" | "content_flag" | "not_checked" | "paid_brand";
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "no" | "caution" | "favour";
+            /** Post Url */
+            post_url?: string | null;
+            /** Quote */
+            quote?: string | null;
+            /** Text */
+            text: string;
+        };
         /**
          * AnalyzeUrlEvent
          * @description A `RunEvent`; the final event of `/api/analyze-url` also carries the result.
@@ -1057,6 +1123,53 @@ export interface components {
              */
             severity: "hard_block" | "soft_warning" | "clean" | "prior_partner";
         };
+        /** FutureStar */
+        FutureStar: {
+            creator: components["schemas"]["CreatorSummary"];
+            /**
+             * In Favour
+             * @default []
+             */
+            in_favour: components["schemas"]["AdReason"][];
+            /** Model Checked */
+            model_checked: boolean;
+            momentum: components["schemas"]["Momentum"];
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "youtube" | "tiktok" | "instagram";
+            /**
+             * Rating
+             * @enum {string}
+             */
+            rating: "yes" | "caution" | "no";
+            /**
+             * Reasons
+             * @default []
+             */
+            reasons: components["schemas"]["AdReason"][];
+        };
+        /** FutureStars */
+        FutureStars: {
+            /**
+             * Not Enough Data
+             * @default []
+             */
+            not_enough_data: components["schemas"]["NotEnoughData"][];
+            /**
+             * Not Recommended
+             * @default []
+             */
+            not_recommended: components["schemas"]["FutureStar"][];
+            /** Ran At */
+            ran_at?: string | null;
+            /**
+             * Recommended
+             * @default []
+             */
+            recommended: components["schemas"]["FutureStar"][];
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1126,6 +1239,32 @@ export interface components {
             quote?: string | null;
             /** Timestamp Sec */
             timestamp_sec?: number | null;
+        };
+        /**
+         * Momentum
+         * @description Deterministic: medians of the newest posts against the five before them.
+         */
+        Momentum: {
+            /** Comments To Views */
+            comments_to_views?: number | null;
+            /** Growth Pct */
+            growth_pct: number;
+            /** Newest Median Views */
+            newest_median_views: number;
+            /** Posts Per Week */
+            posts_per_week?: number | null;
+            /** Previous Median Views */
+            previous_median_views: number;
+            /** Score */
+            score: number;
+        };
+        /** NotEnoughData */
+        NotEnoughData: {
+            creator: components["schemas"]["CreatorSummary"];
+            /** Needed */
+            needed: number;
+            /** Posts Count */
+            posts_count: number;
         };
         /** Offer */
         Offer: {
@@ -2549,6 +2688,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Cooldown"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_future_stars: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FutureStars"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_future_stars: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FutureStars"];
                 };
             };
             /** @description Validation Error */

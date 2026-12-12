@@ -1,0 +1,176 @@
+{
+  "ran_at": "2026-12-12T09:30:00Z",
+  "recommended": [
+    {
+      "creator": {
+        "id": 11,
+        "name": "Ioana Pop (mock)",
+        "entity_id": null,
+        "entity_name": null,
+        "is_roster": false,
+        "handles": {
+          "youtube_channel_id": null,
+          "youtube_handle": null,
+          "tiktok_handle": "@ioana.pop.mock",
+          "instagram_handle": null
+        },
+        "avatar_url": null,
+        "median_views_10": 152000,
+        "comments_to_views": 0.014,
+        "default_cpm_eur": null,
+        "audience_source": null,
+        "index_status": "ready",
+        "index_error": null,
+        "paid_exposures_count": 0,
+        "active_cooldowns_count": 0
+      },
+      "platform": "tiktok",
+      "momentum": {
+        "score": 1.6,
+        "growth_pct": 166.7,
+        "newest_median_views": 240000,
+        "previous_median_views": 90000,
+        "posts_per_week": 4.5,
+        "comments_to_views": 0.014
+      },
+      "rating": "yes",
+      "reasons": [],
+      "in_favour": [],
+      "model_checked": true
+    },
+    {
+      "creator": {
+        "id": 12,
+        "name": "Vlad Rusu (mock)",
+        "entity_id": null,
+        "entity_name": null,
+        "is_roster": false,
+        "handles": {
+          "youtube_channel_id": "UCmockvladrusu",
+          "youtube_handle": "@vlad.rusu.mock",
+          "tiktok_handle": null,
+          "instagram_handle": null
+        },
+        "avatar_url": null,
+        "median_views_10": 61000,
+        "comments_to_views": 0.008,
+        "default_cpm_eur": null,
+        "audience_source": null,
+        "index_status": "ready",
+        "index_error": null,
+        "paid_exposures_count": 2,
+        "active_cooldowns_count": 1
+      },
+      "platform": "youtube",
+      "momentum": {
+        "score": 0.71,
+        "growth_pct": 55.0,
+        "newest_median_views": 77500,
+        "previous_median_views": 50000,
+        "posts_per_week": 2.0,
+        "comments_to_views": 0.008
+      },
+      "rating": "caution",
+      "reasons": [
+        {
+          "kind": "restricted_paid",
+          "level": "caution",
+          "text": "Paid Superbet post (betting) 34 days ago",
+          "post_url": "https://example.com/youtube/mockVladBet01",
+          "quote": null,
+          "exposure_id": 41,
+          "brand": "Superbet"
+        }
+      ],
+      "in_favour": [
+        {
+          "kind": "paid_brand",
+          "level": "favour",
+          "text": "Already paid by Vodafone",
+          "post_url": "https://example.com/youtube/mockVladVdf01",
+          "quote": null,
+          "exposure_id": 42,
+          "brand": "Vodafone"
+        }
+      ],
+      "model_checked": true
+    }
+  ],
+  "not_recommended": [
+    {
+      "creator": {
+        "id": 13,
+        "name": "Bogdan Stoica (mock)",
+        "entity_id": null,
+        "entity_name": null,
+        "is_roster": false,
+        "handles": {
+          "youtube_channel_id": null,
+          "youtube_handle": null,
+          "tiktok_handle": "@bogdan.stoica.mock",
+          "instagram_handle": null
+        },
+        "avatar_url": null,
+        "median_views_10": 310000,
+        "comments_to_views": 0.021,
+        "default_cpm_eur": null,
+        "audience_source": null,
+        "index_status": "ready",
+        "index_error": null,
+        "paid_exposures_count": 0,
+        "active_cooldowns_count": 0
+      },
+      "platform": "tiktok",
+      "momentum": {
+        "score": 2.2,
+        "growth_pct": 300.0,
+        "newest_median_views": 480000,
+        "previous_median_views": 120000,
+        "posts_per_week": 6.0,
+        "comments_to_views": 0.021
+      },
+      "rating": "no",
+      "reasons": [
+        {
+          "kind": "content_flag",
+          "level": "no",
+          "text": "Hard drugs in a post",
+          "post_url": "https://example.com/tiktok/@bogdan.stoica.mock/video/7700000000000000013",
+          "quote": "cine vrea sa incerce ce am adus de la petrecere",
+          "exposure_id": null,
+          "brand": null
+        }
+      ],
+      "in_favour": [],
+      "model_checked": true
+    }
+  ],
+  "not_enough_data": [
+    {
+      "creator": {
+        "id": 14,
+        "name": "Elena Dinu (mock)",
+        "entity_id": null,
+        "entity_name": null,
+        "is_roster": false,
+        "handles": {
+          "youtube_channel_id": null,
+          "youtube_handle": null,
+          "tiktok_handle": null,
+          "instagram_handle": "@elena.dinu.mock"
+        },
+        "avatar_url": null,
+        "median_views_10": null,
+        "comments_to_views": null,
+        "default_cpm_eur": null,
+        "audience_source": null,
+        "index_status": "ready",
+        "index_error": null,
+        "paid_exposures_count": 0,
+        "active_cooldowns_count": 0
+      },
+      "posts_count": 6,
+      "needed": 10
+    }
+  ]
+}

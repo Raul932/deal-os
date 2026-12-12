@@ -10,8 +10,9 @@ from fastapi.sse import EventSourceResponse
 
 from app.api import creators as creators_api
 from app.api.deps import CurrentOrg, Db, fast_llm, llm_http_errors
+from app.api.mocks import mock
 from app.graphs import radar
-from app.models.schemas import Campaign, Cooldown, Opportunity, RunEvent, ScanCounts
+from app.models.schemas import Campaign, Cooldown, FutureStars, Opportunity, RunEvent, ScanCounts
 from app.services import radar as radar_store
 from app.services.creators import expiring_cooldowns
 from app.services.llm import ModelClient
@@ -67,3 +68,15 @@ async def build_counter_campaign(
     )
     async for event in events:
         yield event
+
+
+@router.get("/radar/future-stars", response_model=FutureStars)
+def get_future_stars(org: CurrentOrg) -> FutureStars:
+    """The org's last Future Stars run (stub: the contract mock)."""
+    return mock("future_stars", FutureStars)
+
+
+@router.post("/radar/future-stars/run", response_model=FutureStars)
+def run_future_stars(org: CurrentOrg) -> FutureStars:
+    """Ranks the org's outside creators and checks them for brand safety (stub: the mock)."""
+    return mock("future_stars", FutureStars)
