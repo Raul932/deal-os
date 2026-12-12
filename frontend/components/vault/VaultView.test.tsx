@@ -35,12 +35,15 @@ describe("VaultView", () => {
     expect(screen.getByRole("button", { name: /^Reserved/ })).toBeInTheDocument();
   });
 
-  it("shows the empty state with a link to Script-to-Sponsors", async () => {
-    get.mockResolvedValueOnce(ok({ ...fixture, slots: [] }));
+  it("shows the empty state with a link to Script-to-Sponsors, and Add an asset", async () => {
+    get.mockResolvedValueOnce(ok({ ...fixture, slots: [], assets: [] }));
     render(await VaultView());
     expect(screen.getByText("No published slots yet")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Script-to-Sponsors/ })).toHaveAttribute("href", "/script-to-sponsors");
-    expect(screen.queryByRole("button", { name: /^Reserved/ })).toBeNull();
+    expect(screen.getByRole("link", { name: "Go to Script-to-Sponsors" })).toHaveAttribute(
+      "href",
+      "/script-to-sponsors",
+    );
+    expect(screen.getByRole("button", { name: "Add an asset" })).toBeInTheDocument();
   });
 
   it("shows LoadError when the backend fails", async () => {

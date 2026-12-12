@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import raw from "../../contracts/mocks/vault_overview.json";
 import {
   NO_FILTERS,
+  assetCount,
+  assetDealsLine,
+  assetsOf,
   categoriesOf,
   dealsHeading,
   filterSlots,
@@ -9,9 +12,13 @@ import {
   holdLine,
   holders,
   isFiltered,
+  narrowsPlacements,
   parseLayout,
   productionsOf,
+  showsAsset,
   slotCount,
+  tabCounts,
+  viewsLabel,
   type VaultOverview,
 } from "./vault";
 
@@ -129,5 +136,57 @@ describe("small helpers", () => {
   it("counts slots", () => {
     expect(slotCount(1)).toBe("1 slot");
     expect(slotCount(3)).toBe("3 slots");
+  });
+});
+
+// The fixture's assets: 1 "Beach, Please!" (event, one Draft deal, one fit);
+// 3 "Slabiciuni" by DJ Project (track, no deal, no fit).
+describe("own assets", () => {
+  const { assets } = overview;
+  const event = assets.find((a) => a.kind === "owned_event")!;
+  const track = assets.find((a) => a.kind === "music_sync")!;
+
+  it("labels views in millions and thousands", () => {
+    expect(viewsLabel(99985842)).toBe("100.0M views");
+    expect(viewsLabel(52300)).toBe("52.3K views");
+    expect(viewsLabel(999)).toBe("999 views");
+    expect(viewsLabel(1)).toBe("1 view");
+  });
+
+  it("filters assets by kind and by a folded name or artist", () => {
+    expect(ids(assetsOf(assets, "owned_event", ""))).toEqual([event.id]);
+    expect(ids(assetsOf(assets, "music_sync", ""))).toEqual([track.id]);
+    expect(ids(assetsOf(assets, "owned_event", "BEACH"))).toEqual([event.id]);
+    expect(ids(assetsOf(assets, "music_sync", "slăbiciuni"))).toEqual([track.id]);
+    expect(ids(assetsOf(assets, "music_sync", "dj project"))).toEqual([track.id]);
+    expect(assetsOf(assets, "owned_event", "slabiciuni")).toEqual([]);
+  });
+
+  it("counts every tab over the whole overview", () => {
+    expect(tabCounts(overview)).toEqual({ all: 6, placements: 4, events: 1, tracks: 1 });
+  });
+
+  it("says whether the board shows an asset", () => {
+    expect(showsAsset("all", NO_FILTERS, track)).toBe(true);
+    expect(showsAsset("tracks", NO_FILTERS, track)).toBe(true);
+    expect(showsAsset("events", NO_FILTERS, track)).toBe(false);
+    expect(showsAsset("placements", NO_FILTERS, track)).toBe(false);
+    expect(showsAsset("all", { ...NO_FILTERS, category: "coffee" }, track)).toBe(false);
+    expect(showsAsset("all", { ...NO_FILTERS, query: "beach" }, track)).toBe(false);
+  });
+
+  it("knows which filters describe placements only", () => {
+    expect(narrowsPlacements(NO_FILTERS)).toBe(false);
+    expect(narrowsPlacements({ ...NO_FILTERS, query: "beach" })).toBe(false);
+    expect(narrowsPlacements({ ...NO_FILTERS, state: "sold" })).toBe(true);
+    expect(narrowsPlacements({ ...NO_FILTERS, level: "hero" })).toBe(true);
+  });
+
+  it("words deal and asset counts", () => {
+    expect(assetDealsLine(0)).toBe("Not in a deal yet");
+    expect(assetDealsLine(1)).toBe("In 1 deal");
+    expect(assetDealsLine(3)).toBe("In 3 deals");
+    expect(assetCount("owned_event", 1)).toBe("1 event");
+    expect(assetCount("music_sync", 2)).toBe("2 tracks");
   });
 });

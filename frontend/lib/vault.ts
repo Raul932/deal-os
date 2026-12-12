@@ -3,6 +3,7 @@
  * production and the lines that say who holds a slot. No React and no euro arithmetic here:
  * every count and value comes from the backend.
  */
+import type { ApiError } from "./api";
 import { foldName } from "./brief-form";
 import { categoryLabel } from "./creator-pricing";
 import { LEVEL_LABEL } from "./production";
@@ -165,4 +166,123 @@ export const PRODUCTION_TYPE_LABEL: Record<VaultSlot["production_type"], string>
 /** "1 slot", "3 slots". */
 export function slotCount(n: number): string {
   return n === 1 ? "1 slot" : `${n} slots`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Own assets (#139): the organization's events and catalog tracks, beside the placements.
+
+export type OwnAsset = components["schemas"]["OwnAsset"];
+export type OwnAssetKind = OwnAsset["kind"];
+export type TrackCandidate = components["schemas"]["TrackCandidate"];
+
+export type VaultTab = "all" | "placements" | "events" | "tracks";
+export const VAULT_TABS: readonly { key: VaultTab; label: string }[] = [
+  { key: "all", label: "All" },
+  { key: "placements", label: "Placements" },
+  { key: "events", label: "Events" },
+  { key: "tracks", label: "Catalog tracks" },
+];
+
+export const KIND_LABEL: Record<OwnAssetKind, string> = {
+  owned_event: "Event",
+  music_sync: "Catalog track",
+};
+
+/** The tab that lists only assets of this kind. */
+export const KIND_TAB: Record<OwnAssetKind, VaultTab> = { owned_event: "events", music_sync: "tracks" };
+
+/** What the panel shows: a slot, an asset, or nothing. Ids of slots and assets can collide. */
+export type Selection = { type: "slot"; id: number } | { type: "asset"; id: number } | null;
+
+/** Every tab's count over the whole overview (filters do not change them). */
+export function tabCounts(overview: Pick<VaultOverview, "slots" | "assets">): Record<VaultTab, number> {
+  const events = overview.assets.filter((a) => a.kind === "owned_event").length;
+  const tracks = overview.assets.filter((a) => a.kind === "music_sync").length;
+  return {
+    all: overview.slots.length + events + tracks,
+    placements: overview.slots.length,
+    events,
+    tracks,
+  };
+}
+
+/** True when a status, production, category or level filter is on: those only describe placements. */
+export function narrowsPlacements(f: VaultFilters): boolean {
+  return f.state !== null || f.productionId !== null || f.category !== null || f.level !== null;
+}
+
+/** The filters with only the search kept: what the Events and Catalog tracks tabs use. */
+export function queryOnly(f: VaultFilters): VaultFilters {
+  return { ...NO_FILTERS, query: f.query };
+}
+
+/** The assets of one kind whose name (or a track's artist) holds the query, case and diacritics ignored. */
+export function assetsOf(assets: readonly OwnAsset[], kind: OwnAssetKind, query: string): OwnAsset[] {
+  const q = foldName(query);
+  return assets.filter(
+    (a) => a.kind === kind && (q === "" || foldName(`${a.name}\n${a.artist ?? ""}`).includes(q)),
+  );
+}
+
+/** Whether the board shows this asset with these tab and filters. */
+export function showsAsset(tab: VaultTab, f: VaultFilters, asset: OwnAsset): boolean {
+  if (tab === "placements" || (tab !== "all" && tab !== KIND_TAB[asset.kind])) return false;
+  if (tab === "all" && narrowsPlacements(f)) return false;
+  return assetsOf([asset], asset.kind, f.query).length === 1;
+}
+
+const oneDecimal = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+/** 99985842 → "100.0M views", 52300 → "52.3K views", 1 → "1 view". */
+export function viewsLabel(views: number): string {
+  if (views >= 999_950) return `${oneDecimal(views / 1_000_000)}M views`;
+  if (views >= 1_000) return `${oneDecimal(views / 1_000)}K views`;
+  return views === 1 ? "1 view" : `${views} views`;
+}
+
+/** "In 1 deal", "In 3 deals", "Not in a deal yet". */
+export function assetDealsLine(n: number): string {
+  if (n === 0) return "Not in a deal yet";
+  return n === 1 ? "In 1 deal" : `In ${n} deals`;
+}
+
+/** "Fits 1 scene", "Fits 2 scenes". */
+export function fitsLine(n: number): string {
+  return n === 1 ? "Fits 1 scene" : `Fits ${n} scenes`;
+}
+
+/** "1 event", "2 events", "1 track", "2 tracks". */
+export function assetCount(kind: OwnAssetKind, n: number): string {
+  const noun = kind === "owned_event" ? "event" : "track";
+  return `${n} ${noun}${n === 1 ? "" : "s"}`;
+}
+
+/** The highest price the Vault accepts, as the backend does. */
+export const MAX_PRICE_EUR = 1_000_000;
+
+export const PRICE_BOUNDS = "The price must be above €0 and at most €1,000,000.";
+
+function detailOfError(err: ApiError): unknown {
+  return err.body && typeof err.body === "object" && "detail" in err.body ? (err.body as { detail: unknown }).detail : null;
+}
+
+/** Why the backend refused a price (422): its own sentence, or a readable one for FastAPI's list of reasons. */
+export function refusedPriceMessage(err: ApiError): string {
+  const detail = detailOfError(err);
+  if (typeof detail === "string" && detail) return detail;
+  return PRICE_BOUNDS;
+}
+
+/** Whether a 422 is about the price field: a sentence naming the price, or a FastAPI reason located at `price_eur`. */
+export function isPriceRefusal(err: ApiError): boolean {
+  if (err.status !== 422) return false;
+  const detail = detailOfError(err);
+  if (typeof detail === "string") return /price/i.test(detail);
+  return (
+    Array.isArray(detail) &&
+    detail.some((d) => {
+      const loc = d && typeof d === "object" ? (d as { loc?: unknown }).loc : null;
+      return Array.isArray(loc) && loc.includes("price_eur");
+    })
+  );
 }
