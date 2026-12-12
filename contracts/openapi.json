@@ -449,6 +449,70 @@
         "title": "Body_upload_packshot",
         "type": "object"
       },
+      "BrandContact": {
+        "description": "One public business contact for a brand, scraped and unverified until a rep says so.",
+        "properties": {
+          "brand": {
+            "title": "Brand",
+            "type": "string"
+          },
+          "found_at": {
+            "format": "date",
+            "title": "Found At",
+            "type": "string"
+          },
+          "handles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Handles",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "generic",
+              "person",
+              "agency"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "source_url": {
+            "title": "Source Url",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "unverified",
+              "verified",
+              "bounced",
+              "opted_out"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "brand",
+          "handles",
+          "value",
+          "kind",
+          "source_url",
+          "found_at",
+          "status"
+        ],
+        "title": "BrandContact",
+        "type": "object"
+      },
       "BriefRunRequest": {
         "properties": {
           "brief": {
@@ -537,8 +601,15 @@
             "type": "array"
           },
           "est_spend_eur": {
-            "title": "Est Spend Eur",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Est Spend Eur"
           },
           "est_spend_is_estimate": {
             "default": true,
@@ -574,8 +645,26 @@
             "type": "string"
           },
           "total_views": {
-            "title": "Total Views",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Views"
+          },
+          "views_estimated": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Views Estimated"
           }
         },
         "required": [
@@ -620,8 +709,15 @@
             "type": "string"
           },
           "views": {
-            "title": "Views",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Views"
           }
         },
         "required": [
@@ -836,6 +932,26 @@
           "name_variants"
         ],
         "title": "CompetitorExpansion",
+        "type": "object"
+      },
+      "ContactStatusUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "enum": [
+              "unverified",
+              "verified",
+              "bounced",
+              "opted_out"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "ContactStatusUpdate",
         "type": "object"
       },
       "Cooldown": {
@@ -1773,6 +1889,17 @@
             ],
             "title": "In Catalog"
           },
+          "is_story": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Story"
+          },
           "matched_text": {
             "anyOf": [
               {
@@ -2129,6 +2256,80 @@
           "price_eur"
         ],
         "title": "InternalAsset",
+        "type": "object"
+      },
+      "LeadEvidence": {
+        "description": "One suspected ad behind an unconfirmed lead: no paid label, so never in the ledger.",
+        "properties": {
+          "content_item_id": {
+            "title": "Content Item Id",
+            "type": "integer"
+          },
+          "creator_id": {
+            "title": "Creator Id",
+            "type": "integer"
+          },
+          "creator_name": {
+            "title": "Creator Name",
+            "type": "string"
+          },
+          "is_story": {
+            "title": "Is Story",
+            "type": "boolean"
+          },
+          "platform": {
+            "enum": [
+              "youtube",
+              "tiktok",
+              "instagram"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "posted_at": {
+            "format": "date-time",
+            "title": "Posted At",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "screenshot_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Screenshot Url"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content_item_id",
+          "creator_id",
+          "creator_name",
+          "platform",
+          "is_story",
+          "url",
+          "posted_at",
+          "reason",
+          "screenshot_url"
+        ],
+        "title": "LeadEvidence",
         "type": "object"
       },
       "MessageCheck": {
@@ -2834,9 +3035,26 @@
             "title": "Category",
             "type": "string"
           },
+          "contact": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BrandContact"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "est_budget_eur": {
-            "title": "Est Budget Eur",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Est Budget Eur"
           },
           "id": {
             "title": "Id",
@@ -2845,6 +3063,15 @@
           "is_active": {
             "title": "Is Active",
             "type": "boolean"
+          },
+          "kind": {
+            "default": "competitor",
+            "enum": [
+              "same_brand",
+              "competitor"
+            ],
+            "title": "Kind",
+            "type": "string"
           },
           "score": {
             "title": "Score",
@@ -3199,7 +3426,7 @@
         "type": "object"
       },
       "PackshotCheck": {
-        "description": "Whether a brand has a product image (`data/packshots/<slug>.png`) to make previews.",
+        "description": "A brand's product image check: the organization's own image or a shared seed one.",
         "properties": {
           "brand": {
             "title": "Brand",
@@ -4291,6 +4518,70 @@
         "title": "PublishResult",
         "type": "object"
       },
+      "RadarLead": {
+        "description": "A brand that watchlist creators seem to promote without a paid label (#114). Read only:\nnever a campaign, never in the conflict audit, Build or a pitch.",
+        "properties": {
+          "brand": {
+            "title": "Brand",
+            "type": "string"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "contact": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BrandContact"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "creators": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Creators",
+            "type": "array"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/LeadEvidence"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "first_seen": {
+            "format": "date",
+            "title": "First Seen",
+            "type": "string"
+          },
+          "last_seen": {
+            "format": "date",
+            "title": "Last Seen",
+            "type": "string"
+          }
+        },
+        "required": [
+          "brand",
+          "category",
+          "creators",
+          "first_seen",
+          "last_seen",
+          "evidence"
+        ],
+        "title": "RadarLead",
+        "type": "object"
+      },
       "RunEvent": {
         "properties": {
           "detail": {
@@ -4574,6 +4865,348 @@
           "creators_indexing"
         ],
         "title": "SetupStatus",
+        "type": "object"
+      },
+      "SharedAudience": {
+        "description": "A creator audience as the client sees it: no sentiment, confidence or verified_via.",
+        "properties": {
+          "age_band_shares": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Age Band Shares",
+            "type": "object"
+          },
+          "country_shares": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Country Shares",
+            "type": "object"
+          },
+          "gender_shares": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gender Shares"
+          },
+          "language_mix": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Language Mix",
+            "type": "object"
+          },
+          "source": {
+            "enum": [
+              "verified",
+              "estimated"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "age_band_shares",
+          "country_shares",
+          "language_mix"
+        ],
+        "title": "SharedAudience",
+        "type": "object"
+      },
+      "SharedConcept": {
+        "description": "An integration idea as the client sees it: no quoted_snippet_id.",
+        "properties": {
+          "beats": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Beats",
+            "type": "array"
+          },
+          "format": {
+            "title": "Format",
+            "type": "string"
+          },
+          "hook": {
+            "title": "Hook",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "hook",
+          "format",
+          "beats"
+        ],
+        "title": "SharedConcept",
+        "type": "object"
+      },
+      "SharedCreator": {
+        "description": "A creator as the client sees it: no id, score, findings or price build.",
+        "properties": {
+          "audience": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SharedAudience"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Url"
+          },
+          "concepts": {
+            "items": {
+              "$ref": "#/components/schemas/SharedConcept"
+            },
+            "title": "Concepts",
+            "type": "array"
+          },
+          "entity_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Name"
+          },
+          "median_views_10": {
+            "title": "Median Views 10",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "price_eur": {
+            "title": "Price Eur",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "entity_name",
+          "avatar_url",
+          "median_views_10",
+          "audience",
+          "concepts",
+          "price_eur"
+        ],
+        "title": "SharedCreator",
+        "type": "object"
+      },
+      "SharedOffer": {
+        "description": "The client view of an offer (`GET /api/share/{token}`): the creators included after the\nsaved edits, at their saved prices. No blocked or excluded creator, findings or scores.",
+        "properties": {
+          "brand": {
+            "title": "Brand",
+            "type": "string"
+          },
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "competitors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Competitors",
+            "type": "array"
+          },
+          "cooldown_days": {
+            "title": "Cooldown Days",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "creators": {
+            "items": {
+              "$ref": "#/components/schemas/SharedCreator"
+            },
+            "title": "Creators",
+            "type": "array"
+          },
+          "internal_assets": {
+            "items": {
+              "$ref": "#/components/schemas/InternalAsset"
+            },
+            "title": "Internal Assets",
+            "type": "array"
+          },
+          "objectives": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Objectives",
+            "type": "array"
+          },
+          "organization": {
+            "title": "Organization",
+            "type": "string"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/SharedSlot"
+            },
+            "title": "Slots",
+            "type": "array"
+          },
+          "target_age_bands": {
+            "items": {
+              "enum": [
+                "13-17",
+                "18-24",
+                "25-34",
+                "35+"
+              ],
+              "type": "string"
+            },
+            "title": "Target Age Bands",
+            "type": "array"
+          },
+          "target_countries": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Target Countries",
+            "type": "array"
+          },
+          "tier1_total_eur": {
+            "title": "Tier1 Total Eur",
+            "type": "number"
+          },
+          "tier2_total_eur": {
+            "title": "Tier2 Total Eur",
+            "type": "number"
+          },
+          "timeline": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeline"
+          }
+        },
+        "required": [
+          "organization",
+          "brand",
+          "category",
+          "created_at",
+          "target_age_bands",
+          "target_countries",
+          "timeline",
+          "objectives",
+          "competitors",
+          "cooldown_days",
+          "creators",
+          "tier1_total_eur",
+          "slots",
+          "internal_assets",
+          "tier2_total_eur"
+        ],
+        "title": "SharedOffer",
+        "type": "object"
+      },
+      "SharedSlot": {
+        "description": "A Tier 2 Vault slot as the client sees it, with the offer brand's preview.",
+        "properties": {
+          "integration_level": {
+            "anyOf": [
+              {
+                "enum": [
+                  "subtle",
+                  "prop",
+                  "hero"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Integration Level"
+          },
+          "preview_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Url"
+          },
+          "production_title": {
+            "title": "Production Title",
+            "type": "string"
+          },
+          "production_type": {
+            "enum": [
+              "film",
+              "youtube_show",
+              "music_video"
+            ],
+            "title": "Production Type",
+            "type": "string"
+          },
+          "scene_heading": {
+            "title": "Scene Heading",
+            "type": "string"
+          },
+          "scene_number": {
+            "title": "Scene Number",
+            "type": "integer"
+          },
+          "value_eur": {
+            "title": "Value Eur",
+            "type": "number"
+          }
+        },
+        "required": [
+          "production_title",
+          "production_type",
+          "scene_number",
+          "scene_heading",
+          "integration_level",
+          "value_eur",
+          "preview_url"
+        ],
+        "title": "SharedSlot",
         "type": "object"
       },
       "ShortlistRequest": {
@@ -5306,8 +5939,15 @@
             "type": "string"
           },
           "views": {
-            "title": "Views",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Views"
           }
         },
         "required": [
@@ -6077,6 +6717,74 @@
         ]
       }
     },
+    "/api/brand-contacts/{contact_id}": {
+      "patch": {
+        "operationId": "update_contact_status",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "contact_id",
+            "required": true,
+            "schema": {
+              "title": "Contact Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContactStatusUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandContact"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Contact Status",
+        "tags": [
+          "radar"
+        ]
+      }
+    },
     "/api/briefs/parse": {
       "post": {
         "description": "Multipart: brief text, a PDF file, or both (then the text comes first). Errors: 400 with\nneither, 415 for a file that is not a PDF, 413 over 10 MB, 422 for a PDF without text.",
@@ -6215,6 +6923,60 @@
         "summary": "Run Brief",
         "tags": [
           "briefs"
+        ]
+      }
+    },
+    "/api/categories": {
+      "get": {
+        "description": "The names of `categories.yaml`, in file order.",
+        "operationId": "list_categories",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Response List Categories",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Categories",
+        "tags": [
+          "categories"
         ]
       }
     },
@@ -7504,7 +8266,7 @@
     },
     "/api/packshots": {
       "post": {
-        "description": "Multipart: the brand's product image (PNG or JPEG), saved as `data/packshots/<slug>.png`\nand replacing an earlier one. Errors: 413 over 5 MB, 422 for a file that is not an image or\na brand with no letter or digit; nothing is written then.",
+        "description": "Multipart: the brand's product image (PNG or JPEG), saved for this organization as\n`data/packshots/<org_id>/<slug>.png` and replacing its earlier one; other organizations\nand the shared seed images are untouched. Errors: 413 over 5 MB, 422 for a file that is\nnot a PNG or JPEG, an image over 40 megapixels or a brand with no letter or digit;\nnothing is written then.",
         "operationId": "upload_packshot",
         "parameters": [
           {
@@ -7564,7 +8326,7 @@
     },
     "/api/packshots/check": {
       "get": {
-        "description": "Whether each brand asked has a product image, one answer per `brand`, in order.",
+        "description": "Whether each brand asked has a product image for this organization (its own, or a\nshared seed image), one answer per `brand`, in order.",
         "operationId": "check_packshots",
         "parameters": [
           {
@@ -8720,6 +9482,60 @@
         ]
       }
     },
+    "/api/radar/leads": {
+      "get": {
+        "description": "Unconfirmed leads: watchlist creators' suspected ads with no paid label, per brand,\nnewest first (#114). Read only: they never reach the audit, Build or a pitch.",
+        "operationId": "list_radar_leads",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RadarLead"
+                  },
+                  "title": "Response List Radar Leads",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Radar Leads",
+        "tags": [
+          "radar"
+        ]
+      }
+    },
     "/api/radar/opportunities": {
       "get": {
         "operationId": "list_opportunities",
@@ -8901,6 +9717,49 @@
         "summary": "Scan Radar",
         "tags": [
           "radar"
+        ]
+      }
+    },
+    "/api/share/{token}": {
+      "get": {
+        "description": "The offer's client view: only the creators included after the saved edits, at their\nsaved prices, with no blocked creator, findings or scores.",
+        "operationId": "get_shared_offer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedOffer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Shared Offer",
+        "tags": [
+          "share"
         ]
       }
     },

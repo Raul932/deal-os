@@ -82,7 +82,7 @@ export function TrackPicker({
         <input
           type="search"
           aria-label="Search the label's videos"
-          placeholder="Search a track or artist"
+          placeholder="Search by video title"
           value={query}
           disabled={disabled}
           onChange={(e) => {
@@ -113,7 +113,7 @@ export function TrackPicker({
                       <span className="block truncate font-medium">{c.title}</span>
                       <span className="block truncate text-xs text-muted-foreground">{c.artist}</span>
                     </span>
-                    <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{viewsLabel(c.views)}</span>
+                    <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{c.views != null ? viewsLabel(c.views) : "views unknown"}</span>
                     {on && <Check aria-hidden className="size-4 shrink-0 text-primary" />}
                   </button>
                 </li>

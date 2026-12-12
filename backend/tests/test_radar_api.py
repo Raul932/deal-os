@@ -45,13 +45,13 @@ def test_scan_then_feed(
     use_llm.append(FakeClient([ANSWER]))
     scan = client.post("/api/radar/scan", headers=org_headers)
     assert scan.status_code == 200
-    assert scan.json() == {"exposures_scanned": 2, "campaigns": 1, "opportunities": 2}
+    assert scan.json() == {"exposures_scanned": 2, "campaigns": 1, "opportunities": 3}
     [found] = client.get("/api/radar/campaigns", headers=org_headers).json()
     assert found["brand"] == "Wolt" and found["est_spend_is_estimate"] is True
     assert len(found["evidence"]) == 2
     opps = client.get("/api/radar/opportunities", headers=org_headers).json()
     scores = [o["score"] for o in opps]
-    assert len(opps) == 2 and scores == sorted(scores, reverse=True)
+    assert len(opps) == 3 and scores == sorted(scores, reverse=True)
     assert all(o["campaign_id"] == found["id"] for o in opps)
 
 
@@ -234,7 +234,9 @@ def test_build_twice_returns_the_same_offer(
 def test_cooldowns_route_org_scoped(
     client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
 ) -> None:
-    paid(conn, creator(conn, org, "Ana", 100_000), 40, 1000)
+    ana = creator(conn, org, "Ana", 100_000)
+    conn.execute("UPDATE creators SET is_roster = 1 WHERE id = ?", (ana,))  # cooldowns: roster
+    paid(conn, ana, 40, 1000)
     [found] = client.get("/api/radar/cooldowns", headers=org_headers).json()
     assert (found["creator_name"], found["brand"], found["days_left"]) == ("Ana", "Wolt", 20)
     other = {"X-Org-Id": str(create_org(conn, "Other Org").id)}
@@ -307,6 +309,36 @@ def test_future_stars_run_without_key_is_503(
     seed_rising_star(conn, org)
     use_llm.append(NoKey())
     assert client.post("/api/radar/future-stars/run", headers=org_headers).status_code == 503
+
+
+def test_build_same_brand_streams_a_pitch_for_the_campaign_brand(  # #114
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    org_headers: dict[str, str],
+    use_llm: list[ModelClient],
+) -> None:
+    seed_wolt_campaign(conn, org)
+    use_llm.append(FakeClient([ANSWER]))
+    assert client.post("/api/radar/scan", headers=org_headers).status_code == 200
+    use_llm.append(Unreachable())
+    opps = client.get("/api/radar/opportunities", headers=org_headers).json()
+    [own] = [o for o in opps if o["kind"] == "same_brand"]
+    with build(client, org_headers, own["id"]) as r:
+        assert r.status_code == 200
+        events = read_events(r)
+    assert events[1]["detail"] == (
+        "Wolt's next wave · budget €5,000.00 (campaign spend est. €2,600.00)"
+    )
+    last = events[-1]
+    assert (last["step"], last["status"]) == ("save_offer", "done")
+    offer = Offer.model_validate(
+        client.get(f"/api/offers/{last['result_id']}", headers=org_headers).json()
+    )
+    assert (offer.brand, offer.source) == ("Wolt", "radar")
+    assert not any(
+        c.findings and c.findings[0].reason.startswith("Ran Wolt") for c in offer.excluded
+    )
 
 
 # --- Future Stars discovery ------------------------------------------------------------------

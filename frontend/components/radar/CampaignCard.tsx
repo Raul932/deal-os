@@ -4,19 +4,18 @@ import { formatViews } from "@/lib/creators";
 import { EXPOSURE_TYPE_LABEL } from "@/lib/exposure";
 import { toCents } from "@/lib/pricing";
 import { formatEurWhole } from "@/lib/production";
-import { formatDateRange, type CampaignGroup } from "@/lib/radar";
+import {
+  formatCampaignViews,
+  formatDateRange,
+  PLATFORM_LABEL,
+  type CampaignGroup,
+} from "@/lib/radar";
 import { OpportunityCard } from "./OpportunityCard";
 import { SpendEstimate } from "./SpendEstimate";
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-const PLATFORM_LABEL: Record<string, string> = {
-  youtube: "YouTube",
-  tiktok: "TikTok",
-  instagram: "Instagram",
-};
-
-/** A rival's campaign on outside creators, with the competitors to pitch against it. */
+/** A brand's campaign on outside creators, with the brand itself and its competitors to pitch. */
 export function CampaignCard({ group: { campaign: c, opportunities } }: { group: CampaignGroup }) {
   return (
     <article className="flex flex-col gap-5 rounded-xl border border-border bg-card p-5">
@@ -30,12 +29,18 @@ export function CampaignCard({ group: { campaign: c, opportunities } }: { group:
       <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm tabular-nums">
         <div>
           <dt className="sr-only">Views</dt>
-          <dd>{`${formatViews(c.total_views)} views`}</dd>
+          <dd>{formatCampaignViews(c)}</dd>
         </div>
         <div>
           <dt className="sr-only">Spend</dt>
           <dd>
-            <SpendEstimate label={`~${formatEurWhole(toCents(c.est_spend_eur))} spend (estimate)`} />
+            {c.est_spend_eur == null ? (
+              "Spend unknown"
+            ) : (
+              <SpendEstimate
+                label={`~${formatEurWhole(toCents(c.est_spend_eur))} spend (estimate)`}
+              />
+            )}
           </dd>
         </div>
       </dl>
@@ -59,7 +64,7 @@ export function CampaignCard({ group: { campaign: c, opportunities } }: { group:
             <span className="flex flex-col">
               <span className="font-medium">{cr.name}</span>
               <span className="text-muted-foreground">
-                {`${formatViews(cr.views)} views${cr.is_roster ? " · Roster" : ""}`}
+                {`${cr.views == null ? "Views unknown" : `${c.views_estimated ? "~" : ""}${formatViews(cr.views)} views`}${cr.is_roster ? " · Roster" : ""}`}
               </span>
             </span>
           </li>
@@ -72,7 +77,14 @@ export function CampaignCard({ group: { campaign: c, opportunities } }: { group:
           <ul className="flex flex-col gap-2">
             {c.evidence.map((e) => (
               <li key={e.id} className="flex flex-wrap items-center justify-between gap-3 text-sm">
-                <span>{`${e.creator_name} · ${PLATFORM_LABEL[e.platform] ?? e.platform}`}</span>
+                <span className="inline-flex flex-wrap items-center gap-2">
+                  {`${e.creator_name} · ${PLATFORM_LABEL[e.platform] ?? e.platform}`}
+                  {e.is_story ? (
+                    <span className="rounded-full border border-border px-2.5 py-0.5 text-sm font-medium text-muted-foreground">
+                      Story
+                    </span>
+                  ) : null}
+                </span>
                 <EvidenceButton exposure={e} label={EXPOSURE_TYPE_LABEL[e.exposure_type]} />
               </li>
             ))}
@@ -81,7 +93,7 @@ export function CampaignCard({ group: { campaign: c, opportunities } }: { group:
       )}
 
       {opportunities.length > 0 && (
-        <section aria-label={`Who to pitch against ${c.brand}`} className="flex flex-col gap-3">
+        <section aria-label={`Who to pitch after ${c.brand}'s campaign`} className="flex flex-col gap-3">
           <p className="text-sm font-semibold">Who to pitch</p>
           <ul className="flex flex-col gap-3">
             {opportunities.map((o) => (

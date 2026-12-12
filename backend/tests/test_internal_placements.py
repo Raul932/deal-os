@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from app.services.cache import JsonValue
-from app.services.internal_assets import place_internal_assets
+from app.services.cache import CacheMissError, JsonValue
+from app.services.internal_assets import LEGACY_PLACEHOLDERS, ask_placements, place_internal_assets
 from app.services.llm import LlmError
 from app.services.pricing import internal_asset_price
 from app.services.scenes import split_by_headings
@@ -41,7 +41,7 @@ class FakePlacer:
         return json.dumps(
             {
                 "placements": [
-                    {"asset_id": a, "scene_number": n, "reason": f"{a} fits the scene."}
+                    {"asset_id": a, "scene_number": n, "reason": "It fits the scene."}
                     for a, n in self.placements
                 ]
             }
@@ -59,7 +59,7 @@ def test_place_maps_model_answer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     drafts = place_internal_assets(ASSETS, SAFE, client=fake)
     assert [(d.asset.key, d.scene_number) for d in drafts] == [(FESTIVAL, 3), (TRACK, 6)]
     assert drafts[0].scene_heading == SAFE[2].heading
-    assert drafts[0].reason == f"{FESTIVAL} fits the scene."
+    assert drafts[0].reason == "It fits the scene."
     assert drafts[0].value_eur == _price(FESTIVAL)
     assert drafts[1].value_eur == _price(TRACK)
     (user,) = fake.users
@@ -141,3 +141,22 @@ def test_reason_with_number_twice_fails(tmp_path: Path, monkeypatch: pytest.Monk
     fake = ReasonPlacer(["Worth 15000."])
     with pytest.raises(LlmError):
         place_internal_assets(ASSETS, SAFE, client=fake)
+
+
+def test_demo_mode_replays_a_placement_cached_before_the_database(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Before #138 the prompt listed the two yaml events and the two placeholders."""
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    events = [a for a in ASSETS if a.kind == "owned_event"]
+    old_assets = [
+        {"id": a.key, "kind": a.kind, "name": a.name, "description": a.description} for a in events
+    ] + LEGACY_PLACEHOLDERS
+    warm = FakePlacer([(FESTIVAL, 3), ("music-sync-placeholder-track", 6)])
+    ask_placements(old_assets, SAFE, warm)
+    monkeypatch.setenv("DEMO_MODE", "1")
+    drafts = place_internal_assets(events, SAFE, client=FakePlacer([]))
+    assert [(d.asset.key, d.scene_number) for d in drafts] == [(FESTIVAL, 3)]
+    # With a track in the set the old answer is not replayed: it is a miss, as before.
+    with pytest.raises(CacheMissError):
+        place_internal_assets(ASSETS, SAFE, client=FakePlacer([]))

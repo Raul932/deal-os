@@ -67,9 +67,9 @@ def test_packshot_path_found_and_missing(tmp_path: Path, monkeypatch: pytest.Mon
     (tmp_path / "packshots").mkdir()
     pepsi = tmp_path / "packshots" / "pepsi.png"
     pepsi.write_bytes(_white_png(8, 8))
-    assert packshot_path("Pepsi") == pepsi
-    assert packshot_path("Fanta") is None
-    assert packshot_path("") is None
+    assert packshot_path(1, "Pepsi") == pepsi
+    assert packshot_path(1, "Fanta") is None
+    assert packshot_path(1, "") is None
 
 
 def _scene_6() -> Scene:

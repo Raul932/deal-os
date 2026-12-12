@@ -1,4 +1,5 @@
 import sqlite3
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -26,7 +27,7 @@ from app.services.creator_pricing import BrandPricing, price_creator
 from app.services.creators import CreatorTerms
 from app.services.orgs import add_sponsor, create_org
 from app.services.pricing import creator_price, offer_total, premium_price
-from app.services.radar import CampaignDraft
+from app.services.radar import CampaignDraft, OpportunityDraft
 from tests.test_inbound import (
     _creator,  # pyright: ignore[reportPrivateUsage]
     add_exposure,
@@ -37,6 +38,8 @@ from tests.test_llm import FakeClient
 
 TODAY = date(2026, 12, 12)
 CFG = load_pricing()
+# The pre-#114 minimum, for tests about the gap, the window and brands, not the minimum.
+CFG_TWO = CFG.model_copy(update={"campaign_min_creators": 2})
 _items = 0
 
 
@@ -46,6 +49,7 @@ def post(
     brand: str = "Wolt",
     views: int = 1000,
     item: int | None = None,
+    is_roster: bool = False,
 ) -> PaidPost:
     """A paid post `day_offset` days from TODAY (negative = in the past)."""
     global _items
@@ -59,6 +63,7 @@ def post(
         category="food_delivery",
         day=TODAY + timedelta(days=day_offset),
         views=views,
+        is_roster=is_roster,
     )
 
 
@@ -80,31 +85,55 @@ def test_gap_over_21_days_splits() -> None:
 
 
 def test_gap_of_exactly_21_days_stays_one_campaign() -> None:
-    assert len(cluster_campaigns([post(1, -30), post(2, -9)], TODAY, CFG)) == 1
-    assert cluster_campaigns([post(1, -31), post(2, -9)], TODAY, CFG) == []
+    assert len(cluster_campaigns([post(1, -30), post(2, -9)], TODAY, CFG_TWO)) == 1
+    assert cluster_campaigns([post(1, -31), post(2, -9)], TODAY, CFG_TWO) == []
 
 
-def test_single_creator_is_not_a_campaign() -> None:
-    assert cluster_campaigns([post(1, -10), post(1, -8), post(1, -3)], TODAY, CFG) == []
+def test_config_minimum_is_one() -> None:
+    assert load_pricing().campaign_min_creators == 1
+
+
+def test_single_outside_creator_is_a_campaign() -> None:
+    clusters = cluster_campaigns([post(1, -2)], TODAY, CFG)
+    assert len(clusters) == 1
+    assert clusters[0].creator_ids == frozenset({1})
+
+
+def test_single_creator_is_not_a_campaign_when_the_minimum_is_two() -> None:
+    assert cluster_campaigns([post(1, -10), post(1, -8), post(1, -3)], TODAY, CFG_TWO) == []
+
+
+def test_roster_only_cluster_is_dropped() -> None:
+    posts = [post(1, -5, is_roster=True), post(2, -3, is_roster=True)]
+    assert cluster_campaigns(posts, TODAY, CFG) == []
+
+
+def test_mixed_cluster_is_a_campaign() -> None:
+    posts = [post(1, -5, is_roster=True), post(2, -2)]
+    clusters = cluster_campaigns(posts, TODAY, CFG)
+    assert len(clusters) == 1
+    assert clusters[0].creator_ids == frozenset({1, 2})
 
 
 def test_posts_older_than_window_are_ignored() -> None:
     posts = [post(1, -91), post(2, -80)]
-    assert cluster_campaigns(posts, TODAY, CFG) == []
-    wide = CFG.model_copy(update={"campaign_window_days": 180})
+    assert cluster_campaigns(posts, TODAY, CFG_TWO) == []
+    wide = CFG_TWO.model_copy(update={"campaign_window_days": 180})
     assert len(cluster_campaigns(posts, TODAY, wide)) == 1
 
 
 def test_gap_and_minimum_come_from_config() -> None:
     posts = [post(1, -10), post(2, -3)]
-    assert cluster_campaigns(posts, TODAY, CFG.model_copy(update={"campaign_gap_days": 5})) == []
+    assert (
+        cluster_campaigns(posts, TODAY, CFG_TWO.model_copy(update={"campaign_gap_days": 5})) == []
+    )
     three = CFG.model_copy(update={"campaign_min_creators": 3})
     assert cluster_campaigns(posts, TODAY, three) == []
 
 
 def test_brands_cluster_separately() -> None:
     posts = [post(1, -10), post(2, -3, brand="Glovo"), post(3, -4, brand="Glovo")]
-    clusters = cluster_campaigns(posts, TODAY, CFG)
+    clusters = cluster_campaigns(posts, TODAY, CFG_TWO)
     assert [c.brand for c in clusters] == ["Glovo"]
 
 
@@ -150,7 +179,7 @@ def test_load_paid_posts_reads_only_the_org_and_paid_rows(
     posts = load_paid_posts(conn, org.id)
     assert {p.creator_id for p in posts} == {selly}
     assert len(posts) == 2
-    assert all(p.views == 0 for p in posts)
+    assert all(p.views is None for p in posts)  # unknown stays unknown
     assert sorted(p.day.month for p in posts) == [11, 12]
 
 
@@ -176,8 +205,11 @@ def paid(
 
 
 def creator(conn: sqlite3.Connection, org: Organization, name: str, median: int | None) -> int:
+    """A watchlist (outside) creator: a campaign needs at least one (#114)."""
     creator_id = _creator(conn, org.id, name)
-    conn.execute("UPDATE creators SET median_views_10 = ? WHERE id = ?", (median, creator_id))
+    conn.execute(
+        "UPDATE creators SET median_views_10 = ?, is_roster = 0 WHERE id = ?", (median, creator_id)
+    )
     conn.commit()
     return creator_id
 
@@ -204,11 +236,11 @@ def test_campaign_facts(conn: sqlite3.Connection, org: Organization) -> None:
     assert draft.exposure_ids == sorted(ids)
 
 
-def test_spend_falls_back_to_post_median_and_null_views_count_zero(
+def test_spend_falls_back_to_post_median_and_unknown_views_are_left_out(
     conn: sqlite3.Connection, org: Organization
 ) -> None:
     assert creator_spend(None, None, [10_000, 0], CFG) == creator_price(5_000, 8)
-    assert creator_spend(None, None, [], CFG) == 0.0
+    assert creator_spend(None, None, [], CFG) is None  # unknown, never 0
     c = creator(conn, org, "Cezar", None)
     d = creator(conn, org, "Dana", 50_000)
     paid(conn, c, 9, 10_000)
@@ -216,7 +248,7 @@ def test_spend_falls_back_to_post_median_and_null_views_count_zero(
     paid(conn, d, 4, None)
     draft = describe_campaign(conn, org.id, only_cluster(conn, org), CFG)
     assert draft.total_views == 10_000
-    assert draft.est_spend_eur == offer_total([creator_price(5_000, 8), creator_price(50_000, 10)])
+    assert draft.est_spend_eur == offer_total([creator_price(10_000, 8), creator_price(50_000, 10)])
 
 
 def test_category_comes_from_catalog(conn: sqlite3.Connection, org: Organization) -> None:
@@ -331,6 +363,11 @@ def wolt_catalog(conn: sqlite3.Connection, org: Organization) -> None:
     )
 
 
+def rivals(opps: list[OpportunityDraft]) -> list[OpportunityDraft]:
+    """Only the competitor opportunities: each campaign also has a `same_brand` one (#114)."""
+    return [o for o in opps if o.kind == "competitor"]
+
+
 def test_score_matches_hand_calculation() -> None:
     # 1.5M / 2M × 0.75 (mid) × e^(−7/14) = 0.75 × 0.75 × 0.60653 = 0.341173…
     assert opportunity_score(1_500_000, 2_000_000, "mid", 7, CFG) == 0.3412
@@ -339,7 +376,7 @@ def test_score_matches_hand_calculation() -> None:
 
 def test_one_opportunity_per_competitor(conn: sqlite3.Connection, org: Organization) -> None:
     wolt_catalog(conn, org)
-    opps = score_opportunities(conn, org.id, [draft()], [], TODAY, CFG)
+    opps = rivals(score_opportunities(conn, org.id, [draft()], [], TODAY, CFG))
     by_brand = {o.brand: o for o in opps}
     assert sorted(by_brand) == ["Bolt Food", "Glovo", "Uber Eats"]
     assert (by_brand["Glovo"].category, by_brand["Glovo"].budget_tier) == ("food_delivery", "high")
@@ -359,7 +396,7 @@ def test_competitor_with_recent_paid_post_is_active(
 ) -> None:
     wolt_catalog(conn, org)
     paid_posts = [post(5, -12, brand="glovo"), post(6, -31, brand="Bolt Food")]
-    opps = score_opportunities(conn, org.id, [draft()], paid_posts, TODAY, CFG)
+    opps = rivals(score_opportunities(conn, org.id, [draft()], paid_posts, TODAY, CFG))
     active = {o.brand: o.is_active for o in opps}
     assert active == {"Glovo": True, "Bolt Food": False, "Uber Eats": False}
 
@@ -373,8 +410,10 @@ def test_partner_campaign_brand_is_flagged(conn: sqlite3.Connection, org: Organi
             brand="eMAG", category="ecommerce", competitors=["Altex"], is_ecosystem_partner=True
         ),
     )
-    opps = score_opportunities(
-        conn, org.id, [draft(), draft("eMAG", category="ecommerce")], [], TODAY, CFG
+    opps = rivals(
+        score_opportunities(
+            conn, org.id, [draft(), draft("eMAG", category="ecommerce")], [], TODAY, CFG
+        )
     )
     assert {o.brand: o.campaign_brand_is_partner for o in opps} == {
         "Glovo": False,
@@ -396,13 +435,6 @@ def test_opportunities_sorted_by_score(conn: sqlite3.Connection, org: Organizati
     assert scores == sorted(scores, reverse=True)
     glovo = next(o for o in opps if o.brand == "Glovo")
     assert glovo.score == opportunity_score(2_000_000, 2_000_000, "high", 3, CFG)
-
-
-def test_brand_outside_catalog_has_no_opportunities(
-    conn: sqlite3.Connection, org: Organization
-) -> None:
-    wolt_catalog(conn, org)
-    assert score_opportunities(conn, org.id, [draft("Notino")], [], TODAY, CFG) == []
 
 
 def test_zero_max_views_scores_zero(conn: sqlite3.Connection, org: Organization) -> None:
@@ -464,7 +496,7 @@ def test_competitor_variants_list_one_opportunity(
         org.id,
         SponsorCreate(brand="Bolt Food", category="food_delivery", name_variants=["Bolt"]),
     )
-    opps = score_opportunities(conn, org.id, [draft()], [], TODAY, CFG)
+    opps = rivals(score_opportunities(conn, org.id, [draft()], [], TODAY, CFG))
     assert [o.brand for o in opps] == ["Bolt Food"]
 
 
@@ -497,6 +529,198 @@ def test_premium_creator_spend_is_the_offer_price(
         [premium_price(15000, "food_delivery", False, CFG), creator_price(200_000, 10)]
     )
     assert draft.est_spend_eur == 17000.0
+
+
+def test_load_paid_posts_carries_is_roster(conn: sqlite3.Connection, org: Organization) -> None:
+    ours = creator(conn, org, "Ours", 1000)
+    theirs = creator(conn, org, "Theirs", 1000)
+    conn.execute("UPDATE creators SET is_roster = 1 WHERE id = ?", (ours,))
+    conn.commit()
+    paid(conn, ours, 3, 100)
+    paid(conn, theirs, 2, 100)
+    by_creator = {p.creator_id: p.is_roster for p in load_paid_posts(conn, org.id)}
+    assert by_creator == {ours: True, theirs: False}
+
+
+def test_why_now_says_one_creator(conn: sqlite3.Connection, org: Organization) -> None:
+    wolt_catalog(conn, org)
+    one = draft()
+    one.creators = one.creators[:1]
+    opps = score_opportunities(conn, org.id, [one], [], TODAY, CFG)
+    text = next(o.why_now for o in opps if o.brand == "Glovo")
+    assert "with 1 creator " in text
+    assert "1 creators" not in text
+
+
+# --- "Pitch this brand" (#114) -------------------------------------------------------------
+
+
+def test_each_campaign_has_one_same_brand_opportunity(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    wolt_catalog(conn, org)
+    opps = score_opportunities(conn, org.id, [draft()], [], TODAY, CFG)
+    same = [o for o in opps if o.kind == "same_brand"]
+    assert len(same) == 1
+    assert (same[0].brand, same[0].is_active, same[0].category) == ("Wolt", True, "food_delivery")
+    assert sorted(o.brand for o in opps if o.kind == "competitor") == [
+        "Bolt Food",
+        "Glovo",
+        "Uber Eats",
+    ]
+
+
+def test_brand_outside_catalog_gets_only_same_brand(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    wolt_catalog(conn, org)
+    [only] = score_opportunities(
+        conn, org.id, [draft("lidlromania", category="uncategorized")], [], TODAY, CFG
+    )
+    assert (only.kind, only.brand, only.budget_tier, only.category) == (
+        "same_brand",
+        "lidlromania",
+        "mid",
+        "uncategorized",
+    )
+
+
+def test_same_brand_score_uses_the_campaign(conn: sqlite3.Connection, org: Organization) -> None:
+    wolt_catalog(conn, org)
+    add_sponsor(
+        conn, org.id, SponsorCreate(brand="Wolt", category="food_delivery", budget_tier="high")
+    )
+    drafts = [draft(views=500_000), draft("Notino", views=2_000_000, category="beauty")]
+    opps = score_opportunities(conn, org.id, drafts, [], TODAY, CFG)
+    wolt = next(o for o in opps if o.kind == "same_brand" and o.brand == "Wolt")
+    assert wolt.score == opportunity_score(500_000, 2_000_000, "high", 3, CFG)
+    assert wolt.est_budget_eur == 2600.0
+
+
+def test_same_brand_why_now(conn: sqlite3.Connection, org: Organization) -> None:
+    wolt_catalog(conn, org)
+    opps = score_opportunities(conn, org.id, [draft()], [], TODAY, CFG)
+    same = next(o for o in opps if o.kind == "same_brand")
+    assert same.why_now == (
+        "Wolt paid Ana, Bogdan for paid posts from 2026-12-02 to 2026-12-09;"
+        " offer them our roster next."
+    )
+
+
+def test_same_brand_of_partner_has_no_partner_flag(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    add_sponsor(
+        conn,
+        org.id,
+        SponsorCreate(
+            brand="eMAG", category="ecommerce", competitors=["Altex"], is_ecosystem_partner=True
+        ),
+    )
+    opps = score_opportunities(conn, org.id, [draft("eMAG", category="ecommerce")], [], TODAY, CFG)
+    flags = {o.kind: o.campaign_brand_is_partner for o in opps}
+    assert flags == {"same_brand": False, "competitor": True}
+
+
+def test_rescan_keeps_same_brand_id(conn: sqlite3.Connection, org: Organization) -> None:
+    from app.services.radar import list_opportunities, save_scan
+
+    wolt_catalog(conn, org)
+    drafts = [draft()]
+    save_scan(conn, org.id, drafts, score_opportunities(conn, org.id, drafts, [], TODAY, CFG))
+    first = {o.kind: o.id for o in list_opportunities(conn, org.id) if o.kind == "same_brand"}
+    save_scan(conn, org.id, drafts, score_opportunities(conn, org.id, drafts, [], TODAY, CFG))
+    second = {o.kind: o.id for o in list_opportunities(conn, org.id) if o.kind == "same_brand"}
+    assert first == second and len(first) == 1
+
+
+# --- Instagram reach estimate (#114) ----------------------------------------------------
+
+
+def instagram_paid(
+    conn: sqlite3.Connection, creator_id: int, days_ago: int, views: int | None, story: bool
+) -> int:
+    exposure = paid(conn, creator_id, days_ago, views)
+    conn.execute(
+        "UPDATE content_items SET platform = 'instagram', is_story = ? WHERE id ="
+        " (SELECT content_item_id FROM brand_exposures WHERE id = ?)",
+        (int(story), exposure),
+    )
+    conn.commit()
+    return exposure
+
+
+def test_instagram_post_without_views_uses_follower_estimate(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    gina = creator(conn, org, "Gina", None)
+    conn.execute("UPDATE creators SET instagram_followers = 1000000 WHERE id = ?", (gina,))
+    conn.commit()
+    instagram_paid(conn, gina, 3, None, story=False)
+    instagram_paid(conn, gina, 2, None, story=True)
+    [p1, p2] = sorted(load_paid_posts(conn, org.id), key=lambda p: p.day)
+    assert (p1.views, p1.views_estimated) == (100_000, True)
+    assert (p2.views, p2.views_estimated) == (50_000, True)
+    draft = describe_campaign(conn, org.id, only_cluster(conn, org), CFG)
+    assert draft.total_views == 150_000 and draft.views_estimated
+    assert draft.est_spend_eur is not None and draft.est_spend_eur > 0
+
+
+def test_real_views_and_unknown_followers_are_not_estimated(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    gina = creator(conn, org, "Gina", None)
+    conn.execute("UPDATE creators SET instagram_followers = 1000000 WHERE id = ?", (gina,))
+    ana = creator(conn, org, "Ana", None)
+    conn.commit()
+    instagram_paid(conn, gina, 3, 42_000, story=False)
+    instagram_paid(conn, ana, 2, None, story=False)
+    by_creator = {p.creator_id: p for p in load_paid_posts(conn, org.id)}
+    assert (by_creator[gina].views, by_creator[gina].views_estimated) == (42_000, False)
+    assert (by_creator[ana].views, by_creator[ana].views_estimated) == (None, False)
+    assert not describe_campaign(conn, org.id, only_cluster(conn, org), CFG).views_estimated
+
+
+def test_instagram_campaign_with_no_views_shows_spend_unknown(
+    conn: sqlite3.Connection, org: Organization
+) -> None:  # review I3
+    wolt_catalog(conn, org)
+    gina = creator(conn, org, "Gina", None)  # no follower count: nothing to estimate from
+    ana = creator(conn, org, "Ana", None)
+    instagram_paid(conn, gina, 3, None, story=False)
+    instagram_paid(conn, ana, 2, None, story=True)
+    draft = describe_campaign(conn, org.id, only_cluster(conn, org), CFG)
+    assert (draft.total_views, draft.est_spend_eur, draft.views_estimated) == (None, None, False)
+    assert [c.views for c in draft.creators] == [None, None]
+    opps = score_opportunities(conn, org.id, [draft], [], TODAY, CFG)
+    assert {o.kind: o.est_budget_eur for o in opps}["same_brand"] is None
+    from app.services.radar import list_campaigns, list_opportunities, save_scan
+
+    save_scan(conn, org.id, [draft], opps)
+    [saved] = list_campaigns(conn, org.id, "http://test/")
+    assert (saved.total_views, saved.est_spend_eur) == (None, None)
+    assert all(o.est_budget_eur is None for o in list_opportunities(conn, org.id))
+
+
+def test_a_fixed_fee_creator_keeps_a_price_without_views(
+    conn: sqlite3.Connection, org: Organization
+) -> None:  # review I3
+    from app.services.creators import CreatorTerms
+
+    assert creator_spend(None, None, [], CFG, CreatorTerms(15000.0, (), {})) == 15000.0
+
+
+def test_same_brand_why_now_on_one_day(conn: sqlite3.Connection, org: Organization) -> None:
+    wolt_catalog(conn, org)
+    one_day = replace(draft(), first_seen=TODAY, last_seen=TODAY)
+    opps = score_opportunities(conn, org.id, [one_day], [], TODAY, CFG)
+    same = next(o for o in opps if o.kind == "same_brand")
+    assert (
+        same.why_now
+        == "Wolt paid Ana, Bogdan for paid posts on 2026-12-12; offer them our roster next."
+    )
+    rival = next(o for o in opps if o.kind == "competitor")
+    assert "ran paid posts with 2 creators on 2026-12-12;" in rival.why_now
 
 
 def test_radar_spend_uses_the_creators_own_rule(

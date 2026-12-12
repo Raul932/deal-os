@@ -56,6 +56,8 @@ JSON_CASES: list[Case] = [
 # test_slots_api.py, test_vault_api.py, test_pitches_api.py and test_watchlist_api.py.
 # They still need the org.
 REAL_CASES: list[Case] = [
+    # The brief form's Category select: tested in test_categories_api.py.
+    Case("GET", "/api/categories", "/api/categories", 200, None),
     Case("GET", "/api/creators", "/api/creators", 200, None),
     Case("GET", "/api/creators/1", "/api/creators/{creator_id}", 200, None),
     # Adding a creator: tested in test_creators_api.py. A name alone has no handle → 422.
@@ -210,6 +212,24 @@ REAL_CASES: list[Case] = [
         None,
         json={"brand": "Pepsi", "variant": "hero"},
     ),
+    # Product images for previews: tested in test_packshots.py. A file that is not an image → 422.
+    Case(
+        "POST",
+        "/api/packshots",
+        "/api/packshots",
+        422,
+        None,
+        data={"brand": "Pepsi"},
+        files={"file": ("p.png", b"not an image", "image/png")},
+    ),
+    Case(
+        "GET",
+        "/api/packshots/check",
+        "/api/packshots/check",
+        200,
+        None,
+        params={"brand": "Pepsi"},
+    ),
     # The Vault: tested in test_vault_api.py. Empty on the empty database.
     Case("GET", "/api/vault", "/api/vault", 200, None, params={"category": "soft_drinks"}),
     # The Vault overview, price change and release: tested in test_vault_overview.py.
@@ -230,12 +250,42 @@ REAL_CASES: list[Case] = [
         None,
         json={"offer_id": 1},
     ),
+    # Own assets (events and catalog tracks): tested in test_own_assets_api.py.
+    Case("GET", "/api/own-assets/track-candidates", "/api/own-assets/track-candidates", 200, None),
+    Case(
+        "POST",
+        "/api/own-assets",
+        "/api/own-assets",
+        201,
+        None,
+        json={"kind": "owned_event", "name": "Beach, Please!", "price_eur": 25000},
+    ),
+    Case(
+        "PATCH",
+        "/api/own-assets/1",
+        "/api/own-assets/{asset_id}",
+        404,
+        None,
+        json={"name": "New name"},
+    ),
+    Case("DELETE", "/api/own-assets/1", "/api/own-assets/{asset_id}", 404, None),
     # The suggestion calls the LLM: tested with a fake in test_sponsors_api.py.
     Case("POST", "/api/sponsors/suggest", "/api/sponsors/suggest", 422, None, json={"brand": " "}),
     # Market Radar: an empty database scans to zero counts and an empty feed.
     Case("POST", "/api/radar/scan", "/api/radar/scan", 200, None),
     Case("GET", "/api/radar/campaigns", "/api/radar/campaigns", 200, None),
     Case("GET", "/api/radar/opportunities", "/api/radar/opportunities", 200, None),
+    # Unconfirmed leads and the contact status: tested in test_radar_leads.py and
+    # test_brand_contacts_api.py.
+    Case("GET", "/api/radar/leads", "/api/radar/leads", 200, None),
+    Case(
+        "PATCH",
+        "/api/brand-contacts/999",
+        "/api/brand-contacts/{contact_id}",
+        404,
+        None,
+        json={"status": "verified"},
+    ),
     # Cooldowns: tested in test_cooldowns.py and test_radar_api.py; empty database → [].
     Case("GET", "/api/radar/cooldowns", "/api/radar/cooldowns", 200, None),
     # Future Stars: tested in test_future_stars.py and test_radar_api.py; an empty database
@@ -321,6 +371,7 @@ UNSCOPED = {
     ("POST", "/api/orgs"),
     ("GET", "/api/connect/youtube/start"),
     ("GET", "/api/connect/youtube/callback"),
+    ("GET", "/api/share/{token}"),  # public: the token is the key (test_share_api.py)
 }
 
 
@@ -336,9 +387,9 @@ def declared_operations() -> set[tuple[str, str]]:
     }
 
 
-def test_the_contract_has_59_operations_and_each_one_has_a_test() -> None:  # AC 1
+def test_the_contract_has_69_operations_and_each_one_has_a_test() -> None:  # AC 1
     covered = {(c.method, c.template) for c in JSON_CASES + REAL_CASES} | UNSCOPED
-    assert declared_operations() == covered and len(covered) == 59
+    assert declared_operations() == covered and len(covered) == 69
 
 
 def test_operation_ids_are_unique_function_names() -> None:  # Decision 9

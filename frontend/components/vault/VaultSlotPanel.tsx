@@ -26,20 +26,10 @@ import { formatEurWhole, LEVEL_LABEL } from "@/lib/production";
 import { actionErrorMessage } from "@/lib/setup";
 import { parsePriceInput } from "@/lib/slot-review";
 import { cn } from "@/lib/utils";
-import { PRODUCTION_TYPE_LABEL, dealsHeading, slotState, type DealRef, type VaultSlot } from "@/lib/vault";
+import { PRICE_BOUNDS, PRODUCTION_TYPE_LABEL, dealsHeading, refusedPriceMessage, slotState, type DealRef, type VaultSlot } from "@/lib/vault";
 import { SafetyFlag, StatePill } from "./VaultSlots";
 
 const MAX_PRICE_EUR = 1_000_000;
-const PRICE_BOUNDS = "The price must be above €0 and at most €1,000,000.";
-
-/** Why the backend refused a price (422): its own sentence, or a readable one for FastAPI's list of reasons. */
-function refusedPriceMessage(err: ApiError): string {
-  const detail =
-    err.body && typeof err.body === "object" && "detail" in err.body ? (err.body as { detail: unknown }).detail : null;
-  if (typeof detail === "string" && detail) return detail;
-  return PRICE_BOUNDS;
-}
-
 const label = "mb-2 text-xs font-medium text-muted-foreground";
 const textLink =
   "inline-flex items-center text-sm font-medium text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring";

@@ -123,6 +123,54 @@
   --severity-clean: #4ade80;
 }
 
+/* The client view (`/share/[token]`): a light sheet inside the dark app. It re-declares the
+   :root (light) tokens, so every token utility inside it reads light. */
+.light-sheet {
+  color-scheme: light;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.708 0 0);
+  --severity-hard: oklch(0.577 0.245 27.325);
+  color: var(--foreground);
+}
+
+@media print {
+  @page {
+    margin: 16mm 14mm;
+  }
+  html,
+  body {
+    background: #fff !important;
+    color: #000;
+  }
+  .no-print {
+    display: none !important;
+  }
+  /* A creator row, a Tier 2 line or a total never splits across two pages. */
+  .keep-together {
+    break-inside: avoid;
+  }
+  /* A total prints once, after the last row, not at the foot of every page. */
+  .light-sheet tfoot {
+    display: table-row-group;
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

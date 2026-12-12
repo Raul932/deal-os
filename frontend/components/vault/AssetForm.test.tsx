@@ -1,4 +1,5 @@
-import { render, screen, within } from "@testing-library/react";
+import { Activity, useState } from "react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import raw from "../../../contracts/mocks/vault_overview.json";
@@ -26,6 +27,9 @@ const event = assets.find((a) => a.kind === "owned_event")!;
 const ok = (data: unknown, status = 200) => Promise.resolve({ data, response: new Response(null, { status }) });
 const conflict = (detail: string) =>
   Promise.resolve({ error: { detail }, response: new Response(null, { status: 409 }) });
+
+const refused = (detail: unknown) =>
+  Promise.resolve({ error: { detail }, response: new Response(null, { status: 422 }) });
 
 const candidates: TrackCandidate[] = [
   {
@@ -155,9 +159,9 @@ describe("AssetForm", () => {
     patch.mockImplementation(() => ok({ ...event, price_eur: 26000 }));
     const onClose = vi.fn();
     render(<AssetForm open asset={event} onClose={onClose} />);
-    expect(screen.getByRole("heading", { name: "Edit Beach, Please!" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Edit Beach, Please! (mock)" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Catalog track" })).toBeNull();
-    expect(nameField()).toHaveValue("Beach, Please!");
+    expect(nameField()).toHaveValue("Beach, Please! (mock)");
     await userEvent.clear(priceField());
     await userEvent.type(priceField(), "26000");
     await userEvent.click(screen.getByRole("button", { name: "Remove Lidl" }));
@@ -191,13 +195,97 @@ describe("AssetForm", () => {
     expect(save()).toBeEnabled();
   });
 
+  it("names the deals an asset is in and what it drops out of when asking to delete", async () => {
+    const inThree = { ...event, deals: [...event.deals, ...event.deals, ...event.deals] };
+    const { unmount } = render(<AssetForm open asset={inThree} onClose={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Delete asset" }));
+    expect(screen.getByText(/It is in 3 deals: they keep it\. It will no longer be offered or shown under the scenes it fits\./)).toBeInTheDocument();
+    unmount();
+    render(<AssetForm open asset={{ ...event, deals: [] }} onClose={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Delete asset" }));
+    expect(screen.getByText(/It is in no deal yet\. It will no longer be offered/)).toBeInTheDocument();
+  });
+
+  it("shows a price 422 at the Price field, with readable reasons for a list of details", async () => {
+    post.mockImplementationOnce(() =>
+      refused([{ loc: ["body", "price_eur"], msg: "Input should be greater than 0", type: "greater_than" }]),
+    );
+    render(<AssetForm open asset={null} onClose={vi.fn()} />);
+    await userEvent.type(nameField(), "NIBIRU");
+    await userEvent.type(priceField(), "20000");
+    await userEvent.click(save());
+    const message = await screen.findByText("The price must be above €0 and at most €1,000,000.");
+    expect(priceField()).toHaveAttribute("aria-invalid", "true");
+    expect(priceField()).toHaveAccessibleDescription(message.textContent!);
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    post.mockImplementationOnce(() => refused("price_eur must be at least 0.01"));
+    await userEvent.click(save());
+    expect(await screen.findByText("price_eur must be at least 0.01")).toBeInTheDocument();
+    await userEvent.type(priceField(), "1");
+    expect(priceField()).not.toHaveAttribute("aria-invalid");
+  });
+
+  it("keeps a 422 about another field in the general alert", async () => {
+    post.mockImplementation(() => refused("Name must not be empty"));
+    render(<AssetForm open asset={null} onClose={vi.fn()} />);
+    await userEvent.type(nameField(), "NIBIRU");
+    await userEvent.type(priceField(), "20000");
+    await userEvent.click(save());
+    expect(await screen.findByRole("alert")).toHaveTextContent("Name must not be empty");
+    expect(priceField()).not.toHaveAttribute("aria-invalid");
+  });
+
+  it("lists a video with unknown views as 'views unknown', never null or 0", async () => {
+    get.mockImplementation(() => ok([{ ...candidates[0]!, views: null }]));
+    render(<AssetForm open asset={null} onClose={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Catalog track" }));
+    const row = await screen.findByRole("button", { name: /Slabiciuni/ });
+    expect(row).toHaveTextContent("views unknown");
+    expect(row).not.toHaveTextContent(/null|\b0 views/);
+    expect(screen.getByRole("searchbox", { name: "Search the label's videos" })).toHaveAttribute(
+      "placeholder",
+      "Search by video title",
+    );
+  });
+
+  it("is not stuck on Saving when the screen is hidden during a save", async () => {
+    let release: (v: unknown) => void = () => {};
+    post.mockImplementation(
+      () => new Promise((resolve) => {
+        release = resolve;
+      }),
+    );
+    function Harness() {
+      const [show, setShow] = useState(true);
+      return (
+        <>
+          <button onClick={() => setShow((v) => !v)}>toggle</button>
+          <Activity mode={show ? "visible" : "hidden"}>
+            <AssetForm open asset={null} onClose={vi.fn()} />
+          </Activity>
+        </>
+      );
+    }
+    render(<Harness />);
+    await userEvent.type(nameField(), "NIBIRU");
+    await userEvent.type(priceField(), "20000");
+    await userEvent.click(save());
+    expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "toggle", hidden: true }));
+    await act(async () => release(ok({ ...event, id: 9 }, 201)));
+    await userEvent.click(screen.getByRole("button", { name: "toggle", hidden: true }));
+    expect(save()).toBeEnabled();
+    expect(nameField()).toBeEnabled();
+  });
+
   it("deletes only after the confirmation", async () => {
     del.mockImplementation(() => ok(undefined, 204));
     const onClose = vi.fn();
     render(<AssetForm open asset={event} onClose={onClose} />);
     await userEvent.click(screen.getByRole("button", { name: "Delete asset" }));
     expect(del).not.toHaveBeenCalled();
-    const confirm = screen.getByText("Delete Beach, Please!? Saved deals keep it.").parentElement!;
+    const confirm = screen.getByText("Delete Beach, Please! (mock)? It is in 1 deal: they keep it. It will no longer be offered or shown under the scenes it fits.").parentElement!;
     await userEvent.click(within(confirm).getByRole("button", { name: "Keep it" }));
     expect(del).not.toHaveBeenCalled();
 
@@ -207,6 +295,6 @@ describe("AssetForm", () => {
       params: { path: { asset_id: event.id } },
       signal: expect.any(AbortSignal),
     });
-    expect(onClose).toHaveBeenCalledWith({ type: "deleted", name: "Beach, Please!" });
+    expect(onClose).toHaveBeenCalledWith({ type: "deleted", name: "Beach, Please! (mock)" });
   });
 });

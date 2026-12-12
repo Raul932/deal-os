@@ -5,9 +5,12 @@ from app.models.schemas import (
     AnalyzeUrlEvent,
     AudienceEstimate,
     AudioMention,
+    BrandContact,
     Campaign,
     CampaignSummary,
     CompetitorExpansion,
+    ContactStatusUpdate,
+    Exposure,
     InVoiceConcept,
     Opportunity,
     ParsedBrief,
@@ -173,3 +176,56 @@ def test_parsed_brief_rejects_unknown_age_band() -> None:
 def test_campaign_spend_is_marked_estimate_and_opportunity_has_partner_flag() -> None:
     assert Campaign.model_fields["est_spend_is_estimate"].default is True
     assert Opportunity.model_fields["campaign_brand_is_partner"].is_required()
+
+
+_OPPORTUNITY = {
+    "id": 1,
+    "campaign_id": 1,
+    "campaign_brand": "Lidl",
+    "campaign_brand_is_partner": False,
+    "brand": "Kaufland",
+    "category": "grocery_retail",
+    "is_active": False,
+    "budget_tier": "mid",
+    "score": 0.5,
+    "why_now": "x",
+    "est_budget_eur": 1000.0,
+}
+
+_CONTACT = {
+    "id": 1,
+    "brand": "Lidl",
+    "handles": ["lidlromania"],
+    "value": "presa@lidl.ro",
+    "kind": "generic",
+    "source_url": "https://corporate.lidl.ro/presa",
+    "found_at": "2026-12-12",
+    "status": "unverified",
+}
+
+
+def test_opportunity_defaults_to_competitor_without_contact() -> None:
+    o = Opportunity.model_validate(_OPPORTUNITY)
+    assert o.kind == "competitor"
+    assert o.contact is None
+
+
+def test_opportunity_carries_kind_and_contact() -> None:
+    o = Opportunity.model_validate({**_OPPORTUNITY, "kind": "same_brand", "contact": _CONTACT})
+    assert o.kind == "same_brand"
+    assert o.contact == BrandContact.model_validate(_CONTACT)
+
+
+def test_brand_contact_rejects_unknown_status() -> None:
+    with pytest.raises(ValidationError):
+        BrandContact.model_validate({**_CONTACT, "status": "maybe"})
+
+
+def test_contact_status_update_rejects_unknown_status() -> None:
+    assert ContactStatusUpdate(status="opted_out").status == "opted_out"
+    with pytest.raises(ValidationError):
+        ContactStatusUpdate.model_validate({"status": "maybe"})
+
+
+def test_exposure_is_story_is_optional() -> None:
+    assert Exposure.model_fields["is_story"].default is None

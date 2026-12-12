@@ -9,7 +9,7 @@ from app.config import PRICING_PATH, data_dir, db_path, load_pricing
 from app.services.severity import EXCLUSION_CATEGORIES
 
 
-def test_pricing_yaml_has_the_nineteen_keys() -> None:
+def test_pricing_yaml_has_the_twenty_keys() -> None:
     raw = cast(dict[str, Any], yaml.safe_load(PRICING_PATH.read_text(encoding="utf-8")))
     assert set(raw) == {
         "creator_cpm_eur",
@@ -30,6 +30,7 @@ def test_pricing_yaml_has_the_nineteen_keys() -> None:
         "watchlist_non_creator_names",
         "watchlist_non_creator_words",
         "brand_factor",
+        "instagram_reach_rate",
         "future_stars",
     }
 
@@ -44,7 +45,7 @@ def test_load_pricing_values() -> None:
     assert (p.tier2_budget_multiplier, p.campaign_gap_days, p.campaign_min_creators) == (
         2.2,
         21,
-        2,
+        1,
     )
     assert p.creator_tier_min_views == {"mid": 50000, "top": 500000}
     assert (p.campaign_window_days, p.opportunity_active_days, p.opportunity_decay_days) == (

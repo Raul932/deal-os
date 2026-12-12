@@ -164,6 +164,14 @@ def tier2_cap(budget_eur: float, cfg: PricingConfig | None = None) -> float:
     return cents(budget_eur * (cfg or load_pricing()).tier2_budget_multiplier)
 
 
+def estimated_post_views(followers: int, is_story: bool, cfg: PricingConfig | None = None) -> int:
+    """An Instagram item's estimated views when the export has none: followers × the post or
+    story reach rate (`instagram_reach_rate`), rounded half up (#114)."""
+    rate = (cfg or load_pricing()).instagram_reach_rate["story" if is_story else "post"]
+    exact = Decimal(followers) * Decimal(repr(rate))
+    return int(exact.quantize(Decimal(1), ROUND_HALF_UP))
+
+
 def counter_budget(spend_eur: float, cfg: PricingConfig | None = None) -> float:
     """A counter-campaign's budget: the smallest step of `counter_budget_steps` at or above the
     rival's estimated spend. Above the top step, the spend rounded up to a multiple of it."""

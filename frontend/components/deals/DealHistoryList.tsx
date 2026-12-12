@@ -1,6 +1,6 @@
 "use client";
 
-import { Archive, ChevronDown, ExternalLink, MoreHorizontal, Search, Undo2 } from "lucide-react";
+import { Archive, ChevronDown, ExternalLink, MoreHorizontal, RotateCcw, Search, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
@@ -222,6 +222,7 @@ export function DealHistoryList({ deals }: { deals: OfferSummary[] }) {
                   archivedView={chip === "archived"}
                   busy={busy === deal.id}
                   onOpen={() => router.push(`/offers/${deal.id}`)}
+                  onRunAgain={() => router.push(`/deal-room?from=${deal.id}`)}
                   onArchive={(flag) => void setArchivedFlag(deal, flag)}
                 />
               ))}
@@ -239,10 +240,11 @@ interface DealRowProps {
   archivedView: boolean;
   busy: boolean;
   onOpen: () => void;
+  onRunAgain: () => void;
   onArchive: (archived: boolean) => void;
 }
 
-function DealRow({ deal, now, archivedView, busy, onOpen, onArchive }: DealRowProps) {
+function DealRow({ deal, now, archivedView, busy, onOpen, onRunAgain, onArchive }: DealRowProps) {
   const [open, setOpen] = useState(false);
   const runsId = useId();
   const runs = deal.earlier_runs;
@@ -300,7 +302,10 @@ function DealRow({ deal, now, archivedView, busy, onOpen, onArchive }: DealRowPr
                 <ExternalLink aria-hidden />
                 Open
               </DropdownMenuItem>
-              {/* TODO(#127): add "Edit brief and run again" (/deal-room?from=<id>) once #127 reads ?from=. */}
+              <DropdownMenuItem className="min-h-10" onClick={onRunAgain}>
+                <RotateCcw aria-hidden />
+                Edit brief and run again
+              </DropdownMenuItem>
               {archivedView ? (
                 <DropdownMenuItem className="min-h-10" onClick={() => onArchive(false)}>
                   <Undo2 aria-hidden />

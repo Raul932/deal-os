@@ -135,12 +135,16 @@ function PreviewBlock({
     };
   }, [brand, choice, hasImage]);
 
-  // Leaving the page stops the request in flight.
+  // Leaving the page (or hiding it in Activity) stops the request in flight and drops the
+  // transient state, so coming back never shows a panel stuck busy.
   useEffect(
     () => () => {
       abort.current?.abort();
       abort.current = null;
       lock.current = false;
+      setPending(null);
+      setError(null);
+      setNotice(null);
     },
     [],
   );

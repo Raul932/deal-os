@@ -5,13 +5,15 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { ChipInput } from "@/components/ChipInput";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { api, unwrap } from "@/lib/api";
+import { ApiError, api, unwrap } from "@/lib/api";
 import { actionErrorMessage } from "@/lib/setup";
 import { parsePriceInput } from "@/lib/slot-review";
 import { cn } from "@/lib/utils";
 import {
   KIND_LABEL,
   MAX_PRICE_EUR,
+  isPriceRefusal,
+  refusedPriceMessage,
   viewsLabel,
   type OwnAsset,
   type OwnAssetKind,
@@ -92,6 +94,7 @@ function AssetFormBody({
   const [track, setTrack] = useState<TrackCandidate | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [priceRefusal, setPriceRefusal] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   // Closing the dialog stops a request still running.
@@ -101,6 +104,11 @@ function AssetFormBody({
       abort.current = null;
       lock.current = false;
       setBusy(false);
+      // Hidden (Activity) or closed: the aborted request never resets these itself.
+      setPending(false);
+      setError(null);
+      setPriceRefusal(null);
+      setConfirmingDelete(false);
     },
     [setBusy],
   );
@@ -118,6 +126,7 @@ function AssetFormBody({
     abort.current = controller;
     setPending(true);
     setError(null);
+    setPriceRefusal(null);
     try {
       const value = await request(controller.signal);
       if (controller.signal.aborted) return;
@@ -125,7 +134,8 @@ function AssetFormBody({
       onClose(done(value));
     } catch (err) {
       if (controller.signal.aborted) return;
-      setError(actionErrorMessage(err));
+      if (err instanceof ApiError && isPriceRefusal(err)) setPriceRefusal(refusedPriceMessage(err));
+      else setError(actionErrorMessage(err));
     } finally {
       if (abort.current === controller) {
         abort.current = null;
@@ -192,7 +202,11 @@ function AssetFormBody({
     if (c) setName(c.title);
   }
 
-  const showPriceError = priceText.trim() !== "" && !price.ok;
+  const localPriceError = priceText.trim() !== "" && !price.ok ? price.error : null;
+  const priceError = localPriceError ?? priceRefusal;
+  const showPriceError = priceError !== null;
+  const dealCount = asset?.deals.length ?? 0;
+  const dealsPhrase = dealCount === 0 ? "It is in no deal yet." : `It is in ${dealCount === 1 ? "1 deal" : `${dealCount} deals`}: they keep it.`;
 
   return (
     <form onSubmit={save} className="flex flex-col gap-4">
@@ -296,15 +310,18 @@ function AssetFormBody({
             autoComplete="off"
             value={priceText}
             disabled={pending}
-            onChange={(e) => setPriceText(e.target.value)}
+            onChange={(e) => {
+              setPriceText(e.target.value);
+              setPriceRefusal(null);
+            }}
             aria-invalid={showPriceError || undefined}
             aria-describedby={showPriceError ? ids.priceError : undefined}
             className={cn(inputClass, "h-10 w-40 pl-7 tabular-nums", showPriceError && "border-destructive")}
           />
         </div>
-        {showPriceError && !price.ok && (
+        {priceError && (
           <p id={ids.priceError} className="text-sm text-destructive">
-            {price.error}
+            {priceError}
           </p>
         )}
       </div>
@@ -330,7 +347,7 @@ function AssetFormBody({
 
       {confirmingDelete && asset ? (
         <div className="flex flex-col gap-3 rounded-lg border border-destructive/40 bg-destructive/5 p-3">
-          <p className="text-sm font-medium">{`Delete ${asset.name}? Saved deals keep it.`}</p>
+          <p className="text-sm font-medium">{`Delete ${asset.name}? ${dealsPhrase} It will no longer be offered or shown under the scenes it fits.`}</p>
           <div className="flex flex-wrap justify-end gap-2">
             <Button
               type="button"

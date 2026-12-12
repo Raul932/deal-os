@@ -5,12 +5,15 @@ integration_multiplier: { subtle: 1.0, prop: 2.0, hero: 4.0 }
 cast_reach_factor: { per_million_median_views: 0.25, max: 2.0 }
 tier2_budget_multiplier: 2.2
 campaign_gap_days: 21
-campaign_min_creators: 2
+campaign_min_creators: 1
 # Market Radar: campaign window, active window and score decay in days; opportunity weight per budget tier
 campaign_window_days: 90
 opportunity_active_days: 30
 opportunity_decay_days: 14
 budget_tier_weight: { low: 0.5, mid: 0.75, high: 1.0 }
+# Instagram reach when an export has no views: share of the creator's followers a feed post or a
+# story reaches (organic-reach rule of thumb; an estimate, shown as one; #114)
+instagram_reach_rate: { post: 0.10, story: 0.05 }
 # counter-campaign budget ladder in euros: the smallest step at or above the rival's estimated spend
 counter_budget_steps: [5000, 10000, 25000, 50000, 100000]
 # creator tier by median views of the last 10 posts: micro below mid, mid below top, top from top

@@ -123,11 +123,13 @@ def _partners(names: Sequence[str]) -> list[str]:
 def _track_video(
     conn: sqlite3.Connection, org_id: int, content_item_id: int, asset_id: int | None = None
 ) -> int:
-    """The creator of a YouTube video of one of the organization's creators; refuses a video
-    that is already a track of the organization."""
+    """The creator of a YouTube video of one of the organization's roster artists signed to a
+    label (the videos `track_candidates` lists); refuses a video that is already a track."""
     row = conn.execute(
         "SELECT c.id FROM content_items ci JOIN creators c ON c.id = ci.creator_id"
-        " WHERE ci.id = ? AND c.org_id = ? AND ci.platform = 'youtube'",
+        " JOIN entities e ON e.id = c.entity_id"
+        " WHERE ci.id = ? AND c.org_id = ? AND ci.platform = 'youtube'"
+        " AND c.is_roster = 1 AND e.kind = 'label'",
         (content_item_id, org_id),
     ).fetchone()
     if row is None:
@@ -156,27 +158,32 @@ def create_asset(
     if data.content_item_id is not None and data.kind != "music_sync":
         raise AssetInvalid("Only a catalog track links a video")
     with conn:
+        if not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")  # the video check and the insert are one step
         creator_id = (
             _track_video(conn, org_id, data.content_item_id)
             if data.content_item_id is not None
             else None
         )
-        cursor = conn.execute(
-            "INSERT INTO own_assets (org_id, key, kind, name, description, price_eur,"
-            " partners_json, content_item_id, creator_id, created_at)"
-            " VALUES (?, '', ?, ?, ?, ?, ?, ?, ?, ?)",
-            (
-                org_id,
-                data.kind,
-                name,
-                data.description.strip(),
-                price,
-                json.dumps(partners, ensure_ascii=False),
-                data.content_item_id,
-                creator_id,
-                now.isoformat(),
-            ),
-        )
+        try:
+            cursor = conn.execute(
+                "INSERT INTO own_assets (org_id, key, kind, name, description, price_eur,"
+                " partners_json, content_item_id, creator_id, created_at)"
+                " VALUES (?, '', ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    org_id,
+                    data.kind,
+                    name,
+                    data.description.strip(),
+                    price,
+                    json.dumps(partners, ensure_ascii=False),
+                    data.content_item_id,
+                    creator_id,
+                    now.isoformat(),
+                ),
+            )
+        except sqlite3.IntegrityError:
+            raise AssetConflict("That track is already in the Vault") from None
         asset_id = cursor.lastrowid
         assert asset_id is not None
         conn.execute("UPDATE own_assets SET key = ? WHERE id = ?", (f"asset-{asset_id}", asset_id))
@@ -309,7 +316,7 @@ def track_candidates(
                 content_item_id=row["id"],
                 title=row["title"],
                 artist=row["name"],
-                views=row["views"] or 0,
+                views=row["views"],
                 url=row["url"],
             )
         )

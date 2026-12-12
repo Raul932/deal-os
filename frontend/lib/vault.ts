@@ -3,6 +3,7 @@
  * production and the lines that say who holds a slot. No React and no euro arithmetic here:
  * every count and value comes from the backend.
  */
+import type { ApiError } from "./api";
 import { brandKey, foldName } from "./brief-form";
 import { categoryLabel } from "./creator-pricing";
 import { LEVEL_LABEL } from "./production";
@@ -258,6 +259,33 @@ export function assetCount(kind: OwnAssetKind, n: number): string {
 
 /** The highest price the Vault accepts, as the backend does. */
 export const MAX_PRICE_EUR = 1_000_000;
+
+export const PRICE_BOUNDS = "The price must be above €0 and at most €1,000,000.";
+
+function detailOfError(err: ApiError): unknown {
+  return err.body && typeof err.body === "object" && "detail" in err.body ? (err.body as { detail: unknown }).detail : null;
+}
+
+/** Why the backend refused a price (422): its own sentence, or a readable one for FastAPI's list of reasons. */
+export function refusedPriceMessage(err: ApiError): string {
+  const detail = detailOfError(err);
+  if (typeof detail === "string" && detail) return detail;
+  return PRICE_BOUNDS;
+}
+
+/** Whether a 422 is about the price field: a sentence naming the price, or a FastAPI reason located at `price_eur`. */
+export function isPriceRefusal(err: ApiError): boolean {
+  if (err.status !== 422) return false;
+  const detail = detailOfError(err);
+  if (typeof detail === "string") return /price/i.test(detail);
+  return (
+    Array.isArray(detail) &&
+    detail.some((d) => {
+      const loc = d && typeof d === "object" ? (d as { loc?: unknown }).loc : null;
+      return Array.isArray(loc) && loc.includes("price_eur");
+    })
+  );
+}
 
 export type Sponsor = components["schemas"]["Sponsor"];
 

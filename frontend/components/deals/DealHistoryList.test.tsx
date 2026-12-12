@@ -152,12 +152,12 @@ describe("DealHistoryList", () => {
     expect(screen.getByRole("link", { name: "Pepsi" })).toBeInTheDocument();
   });
 
-  it("has no \"Edit brief and run again\" item until the Deal Room reads ?from=", async () => {
+  it("\"Edit brief and run again\" opens the Deal Room filled from that deal", async () => {
     const user = userEvent.setup();
     render(<DealHistoryList deals={DEALS} />);
     await user.click(screen.getByRole("button", { name: "Actions for Pepsi #7" }));
-    expect(await screen.findByRole("menuitem", { name: "Open" })).toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: /run again/i })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole("menuitem", { name: "Edit brief and run again" }));
+    expect(push).toHaveBeenCalledWith("/deal-room?from=7");
   });
 
   it("keeps the Archived chip when there are no live deals", async () => {

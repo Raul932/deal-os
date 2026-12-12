@@ -1,3 +1,4 @@
+import { Activity } from "react";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -189,5 +190,29 @@ describe("PreviewPanel", () => {
     expect(container).toBeEmptyDOMElement();
     rerender(<PreviewPanel slot={{ ...bare, status: "rejected" }} brands={["Pepsi"]} />);
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("is not left busy when the page is hidden mid-generate and shown again (Activity)", async () => {
+    let signal: AbortSignal | undefined;
+    post.mockImplementationOnce((_path: string, init: { signal: AbortSignal }) => {
+      signal = init.signal;
+      return new Promise(() => {});
+    });
+    const view = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <PreviewPanel slot={bare} brands={["Pepsi"]} />
+      </Activity>
+    );
+    const { rerender } = render(view("visible"));
+    await userEvent.click(screen.getByRole("button", { name: "Generate preview" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Making the image…");
+    expect(screen.getByRole("button", { name: "Subtle" })).toBeDisabled();
+
+    rerender(view("hidden"));
+    expect(signal?.aborted).toBe(true);
+    rerender(view("visible"));
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Generate preview" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Subtle" })).toBeEnabled();
   });
 });

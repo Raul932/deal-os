@@ -60,7 +60,8 @@
         "evidence_url": "https://example.com/mock/tiktok/post/10",
         "evidence_frame_url": "https://placehold.co/640x360?text=Wolt+frame",
         "matched_text": "#adorpeWolt",
-        "confidence": 0.94
+        "confidence": 0.94,
+        "is_story": false
       },
       {
         "id": 11,
@@ -78,7 +79,8 @@
         "evidence_url": "https://example.com/mock/tiktok/post/11",
         "evidence_frame_url": "https://placehold.co/640x360?text=Wolt+frame",
         "matched_text": "#adorpeWolt",
-        "confidence": 0.94
+        "confidence": 0.94,
+        "is_story": false
       },
       {
         "id": 12,
@@ -96,7 +98,8 @@
         "evidence_url": "https://example.com/mock/tiktok/post/12",
         "evidence_frame_url": "https://placehold.co/640x360?text=Wolt+frame",
         "matched_text": "#adorpeWolt",
-        "confidence": 0.94
+        "confidence": 0.94,
+        "is_story": false
       },
       {
         "id": 13,
@@ -114,7 +117,8 @@
         "evidence_url": "https://example.com/mock/tiktok/post/13",
         "evidence_frame_url": "https://placehold.co/640x360?text=Wolt+frame",
         "matched_text": "#adorpeWolt",
-        "confidence": 0.94
+        "confidence": 0.94,
+        "is_story": false
       }
     ]
   },
@@ -165,7 +169,8 @@
         "evidence_url": "https://example.com/mock/youtube/post/20",
         "evidence_frame_url": "https://placehold.co/640x360?text=Vodafone+frame",
         "matched_text": "Videoclip susținut de Vodafone",
-        "confidence": 0.9
+        "confidence": 0.9,
+        "is_story": false
       }
     ]
   }

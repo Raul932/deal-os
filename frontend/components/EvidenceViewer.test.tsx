@@ -131,4 +131,18 @@ describe("EvidenceViewer", () => {
     );
     expect(screen.getByRole("dialog")).toHaveTextContent("unknown");
   });
+
+  it("a story shows its saved screenshot and says the original has expired", () => {
+    const story: Exposure = { ...image, platform: "instagram", is_story: true };
+    render(<EvidenceViewer exposure={story} label="Paid ad" open onOpenChange={noop} />);
+    expect(screen.getByAltText("Evidence from the Northwind Cola post")).toHaveAttribute("src", "/mock/cover.svg");
+    expect(
+      screen.getByText(`Story, captured ${formatPostedAt(story.posted_at)}; the original has expired.`),
+    ).toBeInTheDocument();
+  });
+
+  it("says nothing about expiry for a post that is not a story", () => {
+    render(<EvidenceViewer exposure={{ ...image, is_story: null }} label="Paid ad" open onOpenChange={noop} />);
+    expect(screen.queryByText(/the original has expired/)).toBeNull();
+  });
 });

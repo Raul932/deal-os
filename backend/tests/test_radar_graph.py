@@ -51,14 +51,18 @@ def test_graph_has_the_four_steps() -> None:
 def test_run_scan_end_to_end(conn: sqlite3.Connection, org: Organization) -> None:
     seed_wolt_campaign(conn, org)
     counts = run_scan(org.id, TODAY, FakeClient([ANSWER]))
-    assert counts == ScanCounts(exposures_scanned=2, campaigns=1, opportunities=2)
+    assert counts == ScanCounts(exposures_scanned=2, campaigns=1, opportunities=3)
     [found] = list_campaigns(conn, org.id, "http://test/")
     assert (found.brand, found.angle_summary, found.key_messages) == (
         "Wolt",
         "Late-night food",
         ["#adorpeWolt"],
     )
-    assert [o.brand for o in list_opportunities(conn, org.id)] == ["Glovo", "Bolt Food"]
+    assert sorted((o.kind, o.brand) for o in list_opportunities(conn, org.id)) == [
+        ("competitor", "Bolt Food"),
+        ("competitor", "Glovo"),
+        ("same_brand", "Wolt"),
+    ]
 
 
 def test_run_scan_twice_keeps_ids(conn: sqlite3.Connection, org: Organization) -> None:

@@ -173,3 +173,15 @@ def test_opportunity_ids_are_never_reused(conn: sqlite3.Connection, org: Organiz
     save_scan(conn, org.id, [campaign(ids)], [opportunity("Glovo", 0.9)])
     save_scan(conn, org.id, [campaign(ids)], [opportunity("Glovo", 0.9), opportunity("Uber", 0.1)])
     assert [o.id for o in list_opportunities(conn, org.id) if o.brand == "Uber"] > [last]
+
+
+def test_views_estimated_round_trip(conn: sqlite3.Connection, org: Organization) -> None:  # #114
+    from dataclasses import replace
+
+    estimated = replace(campaign(exposures(conn, org.id, 1)), views_estimated=True)
+    save_scan(conn, org.id, [estimated], [])
+    [saved] = list_campaigns(conn, org.id, "/")
+    assert saved.views_estimated is True
+    save_scan(conn, org.id, [replace(estimated, views_estimated=False)], [])
+    [saved] = list_campaigns(conn, org.id, "/")
+    assert saved.views_estimated is False

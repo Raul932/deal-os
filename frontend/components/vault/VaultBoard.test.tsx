@@ -141,7 +141,7 @@ describe("VaultBoard tabs and own assets", () => {
     expect(screen.getByRole("button", { name: /Beach, Please!/ })).toHaveAttribute("aria-current", "true");
     expect(screen.getByText("A competitor of a partner is never offered this event.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Edit" }));
-    expect(await screen.findByRole("heading", { name: "Edit Beach, Please!" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Edit Beach, Please! (mock)" })).toBeInTheDocument();
   });
 
   it("opens an empty form from Add an asset", async () => {

@@ -10,8 +10,16 @@ import { briefErrorMessage } from "@/lib/brief-form";
 import { streamRun, upsertStep, type RunEvent } from "@/lib/sse";
 import { useBuildLock } from "./BuildLock";
 
-/** Builds a Deal Room offer for the competitor, shows the run, then opens the offer. */
-export function BuildButton({ opportunityId, brand }: { opportunityId: number; brand: string }) {
+/** Builds a Deal Room offer for the brand, shows the run, then opens the offer. */
+export function BuildButton({
+  opportunityId,
+  brand,
+  label = "Build counter-campaign",
+}: {
+  opportunityId: number;
+  brand: string;
+  label?: string;
+}) {
   const [steps, setSteps] = useState<RunEvent[]>([]);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -74,10 +82,10 @@ export function BuildButton({ opportunityId, brand }: { opportunityId: number; b
         className="min-h-11 w-fit gap-2 px-4"
         disabled={running || lock.busy}
         onClick={build}
-        aria-label={`Build counter-campaign for ${brand}`}
+        aria-label={`${label} for ${brand}`}
       >
         <Swords aria-hidden />
-        {running ? "Building…" : "Build counter-campaign"}
+        {running ? "Building…" : label}
       </Button>
       <RunProgress steps={steps} />
       {error ? <ErrorNote message={error} /> : null}
