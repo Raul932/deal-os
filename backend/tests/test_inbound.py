@@ -1,10 +1,35 @@
 import json
 import sqlite3
+from datetime import date, datetime, timedelta
 
-from app.graphs.inbound import expand_competitors, parse_brief
-from app.models.schemas import Organization, SponsorCreate
+import pytest
+
+from app.graphs.inbound import (
+    Candidate,
+    CreatorAudit,
+    PricedCandidate,
+    asking_brand,
+    audit_exposures,
+    expand_competitors,
+    match_creators,
+    parse_brief,
+    select_tier1,
+)
+from app.models.schemas import (
+    CompetitorExpansion,
+    CreatorCreate,
+    ExposureType,
+    Finding,
+    Organization,
+    ParsedBrief,
+    ScoreParts,
+    Severity,
+    SponsorCreate,
+)
 from app.services.cache import JsonValue
-from app.services.orgs import add_sponsor, create_org
+from app.services.creators import active_cooldowns
+from app.services.orgs import add_creator, add_sponsor, create_org
+from app.services.severity import AskingBrand
 
 
 class FakeClient:
@@ -157,3 +182,363 @@ def test_parse_rejects_country_names(conn: sqlite3.Connection, org: Organization
 
     with pytest.raises(LlmValidationError):
         parse_brief(conn, org.id, "brief", client=FakeClient(_brief(target_countries=["Romania"])))
+
+
+# --- audit_exposures ---------------------------------------------------------------------
+
+TODAY = date(2026, 12, 12)
+PEPSI = AskingBrand("Pepsi", ("Pepsi Max",), ("Coca-Cola",), 60, ("alcohol",))
+_posts = 0
+
+
+def _creator(conn: sqlite3.Connection, org_id: int, name: str) -> int:
+    return add_creator(conn, org_id, CreatorCreate(name=name))[0].id
+
+
+def add_post(conn: sqlite3.Connection, creator_id: int, posted_at: datetime) -> int:
+    global _posts
+    _posts += 1
+    cur = conn.execute(
+        "INSERT INTO content_items (creator_id, platform, external_id, url, posted_at)"
+        " VALUES (?, 'tiktok', ?, ?, ?)",
+        (
+            creator_id,
+            f"v{_posts}",
+            f"https://www.tiktok.com/@c/video/{_posts}",
+            posted_at.isoformat(),
+        ),
+    )
+    assert cur.lastrowid is not None
+    return cur.lastrowid
+
+
+def add_exposure(
+    conn: sqlite3.Connection,
+    creator_id: int,
+    brand: str,
+    category: str,
+    type_: ExposureType,
+    posted_at: datetime,
+    confidence: float = 0.95,
+) -> int:
+    item = add_post(conn, creator_id, posted_at)
+    cur = conn.execute(
+        "INSERT INTO brand_exposures (creator_id, content_item_id, brand, category,"
+        " exposure_type, confidence, posted_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (creator_id, item, brand, category, type_, confidence, posted_at.isoformat()),
+    )
+    conn.commit()
+    assert cur.lastrowid is not None
+    return cur.lastrowid
+
+
+def _days_ago(days: int) -> datetime:
+    return datetime(2026, 12, 12, 12, 0) - timedelta(days=days)
+
+
+def test_audit_marks_competitor_paid_post_as_hard_block(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    selly = _creator(conn, org.id, "Selly")
+    exposure_id = add_exposure(conn, selly, "Coca-Cola", "soft_drinks", "paid_ad", _days_ago(4))
+    audits = audit_exposures(conn, org.id, [selly], PEPSI, TODAY, "")
+    assert audits[selly].severity == "hard_block"
+    first = audits[selly].findings[0].exposure
+    assert first is not None
+    assert first.id == exposure_id
+    assert first.evidence_url.startswith("https://www.tiktok.com/")
+
+
+def test_audit_returns_every_creator(conn: sqlite3.Connection, org: Organization) -> None:
+    quiet = _creator(conn, org.id, "Quiet")
+    audits = audit_exposures(conn, org.id, [quiet], PEPSI, TODAY, "")
+    assert audits[quiet].severity == "clean"
+    assert audits[quiet].findings == []
+    assert audit_exposures(conn, org.id, [], PEPSI, TODAY, "") == {}
+
+
+def test_audit_sorts_findings_worst_first(conn: sqlite3.Connection, org: Organization) -> None:
+    c = _creator(conn, org.id, "Mixed")
+    add_exposure(conn, c, "Pepsi", "soft_drinks", "paid_ad", _days_ago(1))
+    add_exposure(conn, c, "Coca-Cola", "soft_drinks", "organic_visual", _days_ago(2))
+    add_exposure(conn, c, "Coca-Cola", "soft_drinks", "paid_ad", _days_ago(30))
+    add_exposure(conn, c, "Coca-Cola", "soft_drinks", "paid_ad", _days_ago(10))
+    add_exposure(conn, c, "Glovo", "food_delivery", "paid_ad", _days_ago(3))
+    audit = audit_exposures(conn, org.id, [c], PEPSI, TODAY, "")[c]
+    assert [f.severity for f in audit.findings] == [
+        "hard_block",
+        "hard_block",
+        "soft_warning",
+        "prior_partner",
+    ]
+    assert "10 days ago" in audit.findings[0].reason
+
+
+def test_audit_is_one_query(conn: sqlite3.Connection, org: Organization) -> None:
+    ids = [_creator(conn, org.id, n) for n in ("A", "B", "C")]
+    for i in ids:
+        add_exposure(conn, i, "Coca-Cola", "soft_drinks", "paid_ad", _days_ago(4))
+    statements: list[str] = []
+    conn.set_trace_callback(statements.append)
+    try:
+        audits = audit_exposures(conn, org.id, ids, PEPSI, TODAY, "")
+    finally:
+        conn.set_trace_callback(None)
+    assert len(audits) == 3
+    reads = [s for s in statements if s.lstrip().upper().startswith("SELECT")]
+    assert len([s for s in reads if "brand_exposures" in s]) == 1
+
+
+def test_audit_is_org_scoped(conn: sqlite3.Connection, org: Organization) -> None:
+    other = create_org(conn, "Other Org")
+    theirs = _creator(conn, other.id, "Theirs")
+    add_exposure(conn, theirs, "Coca-Cola", "soft_drinks", "paid_ad", _days_ago(4))
+    audits = audit_exposures(conn, org.id, [theirs], PEPSI, TODAY, "")
+    assert audits[theirs].severity == "clean"
+    assert audits[theirs].findings == []
+
+
+def test_asking_brand_from_expansion_override_and_unknown(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    brief = ParsedBrief.model_validate(_brief())
+    expansion = CompetitorExpansion(
+        category="soft_drinks",
+        competitors=["Coca-Cola", "Fanta"],
+        adjacent_categories=[],
+        cooldown_days=45,
+        name_variants=["Pepsi Max"],
+    )
+    asking = asking_brand(conn, org.id, brief, expansion)
+    assert asking == AskingBrand("Pepsi", ("Pepsi Max",), ("Coca-Cola", "Fanta"), 45, ("alcohol",))
+    assert asking_brand(conn, org.id, brief, expansion, ["Wolt"]).competitors == ("Wolt",)
+    unknown = asking_brand(conn, org.id, brief, None)
+    assert unknown.competitors == ()
+    assert unknown.name_variants == ()
+    assert unknown.cooldown_days == 60
+    with pytest.raises(ValueError, match="the brief needs a brand"):
+        asking_brand(conn, org.id, ParsedBrief.model_validate(_brief(brand=None)), expansion)
+
+
+def _coke(conn: sqlite3.Connection, org: Organization, cooldown: int = 90) -> None:
+    add_sponsor(
+        conn,
+        org.id,
+        SponsorCreate(
+            brand="Coca-Cola",
+            category="soft_drinks",
+            competitors=["Pepsi"],
+            cooldown_days=cooldown,
+            name_variants=["Coke", "Coca Cola"],
+        ),
+    )
+
+
+def test_asking_brand_resolves_the_canonical_brand(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    _pepsi(conn, org)
+    brief = ParsedBrief.model_validate(_brief(brand="Pepsi Max Zero"))
+    asking = asking_brand(conn, org.id, brief, expand_competitors(conn, org.id, brief.brand))
+    assert asking.brand == "Pepsi"
+    assert "Pepsi Max" in asking.name_variants
+    selly = _creator(conn, org.id, "Selly")
+    add_exposure(conn, selly, "Pepsi", "soft_drinks", "paid_ad", _days_ago(4))
+    audits = audit_exposures(conn, org.id, [selly], asking, TODAY, "")
+    assert audits[selly].severity == "prior_partner"
+
+
+def test_competitor_variant_spelling_still_hard_blocks(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    _pepsi(conn, org)
+    _coke(conn, org)
+    selly = _creator(conn, org.id, "Selly")
+    add_exposure(conn, selly, "Coca-Cola", "soft_drinks", "paid_ad", _days_ago(4))
+    brief = ParsedBrief.model_validate(_brief())
+    asking = asking_brand(conn, org.id, brief, expand_competitors(conn, org.id, "Pepsi"), ["Coke"])
+    assert audit_exposures(conn, org.id, [selly], asking, TODAY, "")[selly].severity == "hard_block"
+
+
+def test_audit_uses_the_stricter_cooldown(conn: sqlite3.Connection, org: Organization) -> None:
+    _pepsi(conn, org)  # Pepsi cooldown 60
+    _coke(conn, org, 90)
+    selly = _creator(conn, org.id, "Selly")
+    add_exposure(conn, selly, "Coca-Cola", "soft_drinks", "paid_ad", _days_ago(70))
+    brief = ParsedBrief.model_validate(_brief())
+    asking = asking_brand(conn, org.id, brief, expand_competitors(conn, org.id, "Pepsi"))
+    assert asking.cooldown_days == 60
+    # The profile shows Coca-Cola's 90-day cooldown as active at 70 days: the audit agrees.
+    assert active_cooldowns(conn, org.id, selly, TODAY)
+    assert audit_exposures(conn, org.id, [selly], asking, TODAY, "")[selly].severity == "hard_block"
+    add_exposure(conn, selly, "Coca-Cola", "soft_drinks", "paid_ad", _days_ago(91))
+    other = _creator(conn, org.id, "Other")
+    add_exposure(conn, other, "Coca-Cola", "soft_drinks", "paid_ad", _days_ago(91))
+    assert audit_exposures(conn, org.id, [other], asking, TODAY, "")[other].severity == "clean"
+
+
+# --- match_creators ----------------------------------------------------------------------
+
+
+def _indexed(
+    conn: sqlite3.Connection,
+    org_id: int,
+    name: str,
+    er: float,
+    posts: int,
+    views: int = 50_000,
+) -> int:
+    """An indexed creator with `posts` posts spread evenly over the 7 days before TODAY."""
+    cid = _creator(conn, org_id, name)
+    conn.execute(
+        "UPDATE creators SET median_views_10 = ?, comments_to_views = ? WHERE id = ?",
+        (views, er, cid),
+    )
+    for i in range(posts):
+        add_post(conn, cid, _days_ago(1) - timedelta(days=7 * i / (posts - 1)))
+    conn.commit()
+    return cid
+
+
+def test_match_scores_engagement_and_activity(conn: sqlite3.Connection, org: Organization) -> None:
+    _indexed(conn, org.id, "Bravo", 0.002, 3)  # 3 posts in the 28-day window
+    _indexed(conn, org.id, "Alpha", 0.001, 5)  # 5 posts
+    _indexed(conn, org.id, "Charlie", 0.002, 5)
+    result = match_creators(conn, org.id, [], TODAY)
+    assert [(c.name, c.match_score) for c in result.candidates] == [
+        ("Charlie", 1.0),
+        ("Bravo", 0.8),
+        ("Alpha", 0.75),
+    ]
+    for c in result.candidates:
+        assert c.score_parts == ScoreParts(engagement_momentum=c.match_score)
+
+
+def test_match_is_deterministic(conn: sqlite3.Connection, org: Organization) -> None:
+    for name in ("B", "A", "C"):
+        _indexed(conn, org.id, name, 0.001, 3)
+    first = match_creators(conn, org.id, [], TODAY)
+    assert first.candidates == match_creators(conn, org.id, [], TODAY).candidates
+    assert [c.name for c in first.candidates] == ["A", "B", "C"]
+
+
+def test_match_skips_unindexed_creators(conn: sqlite3.Connection, org: Organization) -> None:
+    _indexed(conn, org.id, "Indexed", 0.001, 3)
+    _creator(conn, org.id, "Fresh")
+    result = match_creators(conn, org.id, [], TODAY)
+    assert [c.name for c in result.candidates] == ["Indexed"]
+    assert result.not_indexed == ["Fresh"]
+
+
+def test_match_missing_metrics_count_as_zero(conn: sqlite3.Connection, org: Organization) -> None:
+    cid = _indexed(conn, org.id, "Bare", 0.0, 0)
+    conn.execute("UPDATE creators SET comments_to_views = NULL WHERE id = ?", (cid,))
+    conn.commit()
+    assert match_creators(conn, org.id, [], TODAY).candidates[0].match_score == 0.0
+
+
+def test_exclusion_hit_is_not_a_candidate(conn: sqlite3.Connection, org: Organization) -> None:
+    cid = _indexed(conn, org.id, "Drinker", 0.001, 3)
+    exposure_id = add_exposure(conn, cid, "Ursus", "Beer", "paid_ad", _days_ago(10))
+    result = match_creators(conn, org.id, ["alcohol"], TODAY)
+    assert result.candidates == []
+    assert [(e.creator_id, e.exclusion, e.exposure_id) for e in result.excluded] == [
+        (cid, "alcohol", exposure_id)
+    ]
+    assert [c.name for c in match_creators(conn, org.id, [], TODAY).candidates] == ["Drinker"]
+
+
+def test_low_confidence_safety_risk_stays_a_candidate(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    soft = _indexed(conn, org.id, "Soft", 0.001, 3)
+    hard = _indexed(conn, org.id, "Hard", 0.001, 3)
+    add_exposure(conn, soft, "Ursus", "beer", "safety_risk", _days_ago(10), confidence=0.79)
+    add_exposure(conn, hard, "Ursus", "beer", "safety_risk", _days_ago(10), confidence=0.8)
+    result = match_creators(conn, org.id, ["alcohol"], TODAY)
+    assert [c.name for c in result.candidates] == ["Soft"]
+    assert [e.name for e in result.excluded] == ["Hard"]
+    asking = AskingBrand("Pepsi", (), (), 60, ("alcohol",))
+    audits = audit_exposures(conn, org.id, [soft], asking, TODAY, "")
+    assert audits[soft].severity == "soft_warning"
+
+
+def test_stale_creator_has_no_activity_share(conn: sqlite3.Connection, org: Organization) -> None:
+    steady = _indexed(conn, org.id, "Steady", 0.001, 3)
+    stale = _indexed(conn, org.id, "Stale", 0.001, 0)
+    for i in range(10):  # ten posts in one week, a year ago
+        add_post(conn, stale, datetime(2025, 12, 12) - timedelta(days=i % 7))
+    conn.commit()
+    result = match_creators(conn, org.id, [], TODAY)
+    assert [(c.name, c.match_score) for c in result.candidates] == [("Steady", 1.0), ("Stale", 0.5)]
+    assert steady
+
+
+def test_old_exclusion_hit_is_a_candidate(conn: sqlite3.Connection, org: Organization) -> None:
+    cid = _indexed(conn, org.id, "Former", 0.001, 3)
+    add_exposure(conn, cid, "Ursus", "beer", "paid_ad", _days_ago(181))
+    result = match_creators(conn, org.id, ["alcohol"], TODAY)
+    assert [c.name for c in result.candidates] == ["Former"]
+    assert result.excluded == []
+
+
+def test_exclusion_is_org_scoped(conn: sqlite3.Connection, org: Organization) -> None:
+    _indexed(conn, org.id, "Ours", 0.001, 3)
+    other = create_org(conn, "Other Org")
+    theirs = _indexed(conn, other.id, "Theirs", 0.001, 3)
+    add_exposure(conn, theirs, "Ursus", "beer", "paid_ad", _days_ago(10))
+    result = match_creators(conn, org.id, ["alcohol"], TODAY)
+    assert [c.name for c in result.candidates] == ["Ours"]
+    assert result.excluded == []
+
+
+# --- select_tier1 ------------------------------------------------------------------------
+
+
+def _candidate(cid: int, views: int) -> Candidate:
+    """Priced at `views` / 1000 × €10."""
+    return Candidate(cid, f"C{cid}", views, 10.0, 1.0 - cid / 100, ScoreParts())
+
+
+def _audit(cid: int, level: Severity = "clean") -> CreatorAudit:
+    findings = [] if level == "clean" else [Finding(severity=level, reason=level)]
+    return CreatorAudit(cid, level, findings)
+
+
+def _ids(items: list[PricedCandidate]) -> list[int]:
+    return [p.candidate.creator_id for p in items]
+
+
+def test_tier1_adds_in_score_order_within_budget() -> None:
+    cands = [_candidate(1, 30_000), _candidate(2, 50_000), _candidate(3, 40_000)]
+    pick = select_tier1(cands, {i: _audit(i) for i in (1, 2, 3)}, 800)
+    assert _ids(pick.picked) == [1, 2]
+    assert _ids(pick.over_budget) == [3]
+    assert [p.price_eur for p in pick.picked] == [300.0, 500.0]
+    assert pick.total_eur == 800.0
+
+
+def test_tier1_skips_and_continues() -> None:
+    cands = [_candidate(1, 70_000), _candidate(2, 50_000), _candidate(3, 10_000)]
+    pick = select_tier1(cands, {i: _audit(i) for i in (1, 2, 3)}, 850)
+    assert _ids(pick.picked) == [1, 3]
+    assert _ids(pick.over_budget) == [2]
+    assert pick.total_eur == 800.0
+
+
+def test_tier1_never_picks_hard_block() -> None:
+    cands = [_candidate(1, 10_000), _candidate(2, 10_000)]
+    audits = {1: _audit(1, "hard_block"), 2: _audit(2, "soft_warning")}
+    pick = select_tier1(cands, audits, 10_000)
+    assert _ids(pick.blocked) == [1]
+    assert _ids(pick.picked) == [2]
+    assert pick.total_eur == 100.0
+    assert pick.blocked[0].audit.findings[0].severity == "hard_block"
+
+
+def test_tier1_zero_budget_and_missing_audit() -> None:
+    pick = select_tier1([_candidate(1, 10_000)], {1: _audit(1)}, 0)
+    assert pick.picked == []
+    assert pick.total_eur == 0.0
+    with pytest.raises(KeyError):
+        select_tier1([_candidate(1, 10_000)], {}, 1000)
