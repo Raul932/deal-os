@@ -453,7 +453,7 @@ export interface paths {
         };
         /**
          * Get Future Stars
-         * @description The org's last Future Stars run (stub: the contract mock).
+         * @description The org's last Future Stars run; empty lists and `ran_at: null` before the first.
          */
         get: operations["get_future_stars"];
         put?: never;
@@ -475,7 +475,9 @@ export interface paths {
         put?: never;
         /**
          * Run Future Stars
-         * @description Ranks the org's outside creators and checks them for brand safety (stub: the mock).
+         * @description Ranks the org's outside creators by momentum, rates each for brand safety with evidence
+         *     and replaces the stored run. A `no` creator is never in `recommended`. 503 without an LLM
+         *     key or on a demo-mode cache miss, 502 on another LLM error.
          */
         post: operations["run_future_stars"];
         delete?: never;

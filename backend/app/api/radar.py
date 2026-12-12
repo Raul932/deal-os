@@ -1,8 +1,10 @@
 """Market Radar: the scan re-clusters the org's evidence ledger into campaigns and
 opportunities, and the feed reads them. An opportunity builds a counter-campaign offer (#34).
-Cooldowns list roster creators who are free to pitch again soon (#35)."""
+Cooldowns list roster creators who are free to pitch again soon (#35). Future Stars ranks
+outside creators by momentum and brand safety (#96)."""
 
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -10,11 +12,12 @@ from fastapi.sse import EventSourceResponse
 
 from app.api import creators as creators_api
 from app.api.deps import CurrentOrg, Db, fast_llm, llm_http_errors
-from app.api.mocks import mock
 from app.graphs import radar
 from app.models.schemas import Campaign, Cooldown, FutureStars, Opportunity, RunEvent, ScanCounts
+from app.services import future_stars
 from app.services import radar as radar_store
 from app.services.creators import expiring_cooldowns
+from app.services.future_stars import load_future_stars
 from app.services.llm import ModelClient
 
 router = APIRouter(tags=["radar"])
@@ -71,12 +74,19 @@ async def build_counter_campaign(
 
 
 @router.get("/radar/future-stars", response_model=FutureStars)
-def get_future_stars(org: CurrentOrg) -> FutureStars:
-    """The org's last Future Stars run (stub: the contract mock)."""
-    return mock("future_stars", FutureStars)
+def get_future_stars(org: CurrentOrg, conn: Db) -> FutureStars:
+    """The org's last Future Stars run; empty lists and `ran_at: null` before the first."""
+    return load_future_stars(conn, org.id)
 
 
 @router.post("/radar/future-stars/run", response_model=FutureStars)
-def run_future_stars(org: CurrentOrg) -> FutureStars:
-    """Ranks the org's outside creators and checks them for brand safety (stub: the mock)."""
-    return mock("future_stars", FutureStars)
+def run_future_stars(
+    org: CurrentOrg, conn: Db, llm: Annotated[ModelClient, Depends(fast_llm)]
+) -> FutureStars:
+    """Ranks the org's outside creators by momentum, rates each for brand safety with evidence
+    and replaces the stored run. A `no` creator is never in `recommended`. 503 without an LLM
+    key or on a demo-mode cache miss, 502 on another LLM error."""
+    with llm_http_errors():
+        return future_stars.run_future_stars(
+            conn, org.id, creators_api.today(), datetime.now(UTC), llm
+        )

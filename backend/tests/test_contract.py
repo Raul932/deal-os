@@ -56,14 +56,6 @@ JSON_CASES: list[Case] = [
         "proof_report",
         json={"offer_id": 1, "creator_id": 2, "url": "https://example.com/mock/post/9"},
     ),
-    Case("GET", "/api/radar/future-stars", "/api/radar/future-stars", 200, "future_stars"),
-    Case(
-        "POST",
-        "/api/radar/future-stars/run",
-        "/api/radar/future-stars/run",
-        200,
-        "future_stars",
-    ),
 ]
 
 # Real routes: their behaviour is tested in test_creators_api.py, test_briefs_api.py,
@@ -171,6 +163,10 @@ REAL_CASES: list[Case] = [
     Case("GET", "/api/radar/opportunities", "/api/radar/opportunities", 200, None),
     # Cooldowns: tested in test_cooldowns.py and test_radar_api.py; empty database → [].
     Case("GET", "/api/radar/cooldowns", "/api/radar/cooldowns", 200, None),
+    # Future Stars: tested in test_future_stars.py and test_radar_api.py; an empty database
+    # has no outside creators, so the run makes no LLM call and both answer empty lists.
+    Case("GET", "/api/radar/future-stars", "/api/radar/future-stars", 200, None),
+    Case("POST", "/api/radar/future-stars/run", "/api/radar/future-stars/run", 200, None),
     # Pitches: tested in test_pitches_api.py. Offer 1 is not in the empty test database → 404.
     Case("POST", "/api/pitches", "/api/pitches", 404, None, json={"offer_id": 1}),
 ]
