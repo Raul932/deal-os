@@ -56,7 +56,7 @@ def solid_jpeg(path: Path, colour: tuple[int, int, int]) -> None:
 class FakeTools:
     """Answers ffprobe with a duration and writes a solid JPEG for every ffmpeg frame call."""
 
-    def __init__(self, duration: bytes = b"90\n") -> None:
+    def __init__(self, duration: bytes = b"video\naudio\n90\n") -> None:
         self.duration = duration
         self.calls: list[list[str]] = []
 
@@ -87,14 +87,16 @@ def test_probe_duration_parses_ffprobe(tmp_path: Path) -> None:
 
     def fake(args: Sequence[str]) -> subprocess.CompletedProcess[bytes]:
         calls.append(list(args))
-        return done(args, out=b"90.120000\n")
+        return done(args, out=b"video\naudio\n90.120000\n")
 
     assert probe_duration(tmp_path / "v.mp4", run=fake) == pytest.approx(90.12)
     assert calls[0][0] == tool_path("ffprobe")
     assert calls[0][-1] == str(tmp_path / "v.mp4")
 
 
-@pytest.mark.parametrize(("code", "out"), [(1, b"90\n"), (0, b"N/A\n"), (0, b"0\n")])
+@pytest.mark.parametrize(
+    ("code", "out"), [(1, b"video\naudio\n90\n"), (0, b"video\nN/A\n"), (0, b"video\n0\n")]
+)
 def test_probe_duration_bad_output_raises(tmp_path: Path, code: int, out: bytes) -> None:
     with pytest.raises(MediaToolError):
         probe_duration(tmp_path / "v.mp4", run=lambda args: done(args, code, out))
@@ -170,9 +172,14 @@ def test_make_contact_sheet_failure_leaves_no_sheet(
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
 
     def no_frames(args: Sequence[str]) -> subprocess.CompletedProcess[bytes]:
-        return done(args, 1) if "-frames:v" in args else done(args, out=b"90\n")
+        return done(args, 1) if "-frames:v" in args else done(args, out=b"video\naudio\n90\n")
 
     with pytest.raises(MediaToolError):
         make_contact_sheet(tmp_path / "v.mp4", "123", run=no_frames)
     assert load_contact_sheet("123") is None
     assert not (data_dir() / "media/sheets/tiktok-123.png").exists()
+
+
+def test_probe_duration_audio_only_is_a_slideshow(tmp_path: Path) -> None:
+    with pytest.raises(MediaToolError, match="slideshow"):
+        probe_duration(tmp_path / "v.mp4", run=lambda args: done(args, out=b"audio\n7.340408\n"))

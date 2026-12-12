@@ -339,7 +339,7 @@ class FakeTools:
         elif "-frames:v" in args:
             Image.new("RGB", (72, 128), (200, 30, 30)).save(args[-1], "JPEG")
         else:
-            return subprocess.CompletedProcess(list(args), 0, b"90\n", b"")
+            return subprocess.CompletedProcess(list(args), 0, b"video\naudio\n90\n", b"")
         return subprocess.CompletedProcess(list(args), 0, b"", b"")
 
 
