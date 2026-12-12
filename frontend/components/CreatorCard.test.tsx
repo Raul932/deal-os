@@ -1,0 +1,75 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import type { CreatorSummary } from "@/lib/creators";
+import { CreatorCard } from "./CreatorCard";
+
+const anda: CreatorSummary = {
+  id: 1,
+  name: "Anda Ionescu",
+  entity_id: 1,
+  entity_name: "Global Records",
+  is_roster: true,
+  handles: { youtube_handle: "@anda", tiktok_handle: "@anda" },
+  avatar_url: null,
+  median_views_10: 950000,
+  comments_to_views: 0.021,
+  index_status: "ready",
+  paid_exposures_count: 1,
+  active_cooldowns_count: 1,
+};
+
+describe("CreatorCard", () => {
+  it("links to the creator's profile", () => {
+    render(<CreatorCard creator={anda} />);
+    const link = screen.getByRole("link", { name: /Anda Ionescu/ });
+    expect(link).toHaveAttribute("href", "/creators/1");
+  });
+
+  it("shows median views and engagement with their captions", () => {
+    render(<CreatorCard creator={anda} />);
+    expect(screen.getByText("950K")).toBeInTheDocument();
+    expect(screen.getByText("median views, last 10")).toBeInTheDocument();
+    expect(screen.getByText("2.1%")).toBeInTheDocument();
+    expect(screen.getByText("comments per view")).toBeInTheDocument();
+  });
+
+  it("shows ledger badges for cooldowns and paid posts", () => {
+    render(<CreatorCard creator={anda} />);
+    expect(screen.getByText("1 active cooldown")).toBeInTheDocument();
+    expect(screen.getByText("1 paid post")).toBeInTheDocument();
+  });
+
+  it("says No paid posts for a clean ledger", () => {
+    render(<CreatorCard creator={{ ...anda, paid_exposures_count: 0, active_cooldowns_count: 0 }} />);
+    expect(screen.getByText("No paid posts")).toBeInTheDocument();
+  });
+
+  it("tags watchlist creators only", () => {
+    const { rerender } = render(<CreatorCard creator={anda} />);
+    expect(screen.queryByText("Watchlist")).toBeNull();
+    rerender(<CreatorCard creator={{ ...anda, is_roster: false }} />);
+    expect(screen.getByText("Watchlist")).toBeInTheDocument();
+  });
+
+  it("shows a dash for metrics a creator does not have yet", () => {
+    render(<CreatorCard creator={{ ...anda, median_views_10: null, comments_to_views: null }} />);
+    expect(screen.getAllByText("—")).toHaveLength(2);
+  });
+
+  it("shows initials without an avatar", () => {
+    render(<CreatorCard creator={anda} />);
+    expect(screen.getByText("AI")).toBeInTheDocument();
+  });
+
+  it("falls back to initials when the avatar fails to load", () => {
+    const { container } = render(
+      <CreatorCard creator={{ ...anda, avatar_url: "https://example.test/a.jpg" }} />,
+    );
+    const img = container.querySelector("img");
+    expect(img).toHaveAttribute("alt", "");
+    expect(screen.queryByText("AI")).toBeNull();
+    fireEvent.error(img!);
+    expect(container.querySelector("img")).toBeNull();
+    expect(screen.getByText("AI")).toBeInTheDocument();
+  });
+});
