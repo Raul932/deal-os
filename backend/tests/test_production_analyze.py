@@ -320,3 +320,41 @@ def test_analyze_failed_batch_ends_in_error_and_keeps_drafts(
     assert (last["step"], last["status"]) == ("save_slots", "error")
     assert "scenes 1, 2, 3, 4" in last["detail"]
     assert {(s.scene_number, s.category): s.id for s in production_slots(conn, pid)} == before
+
+
+def test_reanalysis_updates_conflicts_and_rewrite_in_place(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    use_llm: list[ModelClient],
+    use_strong_llm: list[ModelClient],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#26 on #25's in-place update: a draft slot that comes back keeps its ID and gets the new
+    blocked brands, sponsors and rewrite."""
+    monkeypatch.setattr("app.api.creators.today", lambda: TODAY)
+    seed_food_and_drinks(conn, org.id)
+    pid = script_a(conn, org)
+    use_strong_llm.append(FakeClaude({}, failing={"Bolt Food", "Glovo", "Wolt", "Uber Eats"}))
+    analyze(client, org.id, pid, use_llm, fake())
+    [first] = production_slots(conn, pid)
+    assert first.blocked_brands == [] and first.rewrite is None
+    assert (
+        first.suggested_brands[0].brand == "Bolt Food" and not first.suggested_brands[0].is_affinity
+    )
+
+    [tudor] = [r["id"] for r in conn.execute("SELECT id FROM creators WHERE name = 'Tudor Pavel'")]
+    add_paid_exposure(conn, tudor, "Wolt", "food_delivery", "2026-12-09T18:00:00")
+    answer = SceneRewrite(
+        original_lines=["TUDOR", "Am comandat mic dejun din aplicație."],
+        subtle_lines=["TUDOR", "Am comandat mic dejun."],
+        hero_lines=["TUDOR", "Am comandat mic dejun din Wolt."],
+    )
+    use_strong_llm.append(FakeClaude({"Wolt": answer}))
+    analyze(client, org.id, pid, use_llm, fake())
+
+    [second] = production_slots(conn, pid)
+    assert second.id == first.id
+    assert {b.brand for b in second.blocked_brands} == {"Glovo", "Bolt Food", "Uber Eats"}
+    assert second.suggested_brands[0].brand == "Wolt"
+    assert second.rewrite == answer

@@ -45,7 +45,8 @@ def save_analysis(
     priced: "list[PricedOpportunity]",
     failed_scenes: Collection[int] = (),
 ) -> None:
-    """Saves the scenes and the priced spots as slots, in one transaction.
+    """Saves the scenes and the priced spots as slots, with their blocked and suggested
+    brands and their rewrite (#26), in one transaction.
 
     A draft or rejected slot whose spot (scene and category) comes back is updated in place:
     it keeps its ID and status, and a rejection and a price set by hand survive. A draft or

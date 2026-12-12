@@ -651,9 +651,9 @@ def generate_rewrites(
 
 
 # --- The analyze graph (#25) -------------------------------------------------------------
+
 # A full-length script is ~25 detection batches: far more than the 60 s a brief run gets.
 ANALYZE_TIMEOUT_S: float = 300
-
 
 STEPS = (
     "split_scenes",
