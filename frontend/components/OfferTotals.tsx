@@ -3,6 +3,7 @@ import { cn } from "cn";
 import { budgetShare } from "@/lib/deals";
 import type { Totals } from "@/lib/offer-state";
 import { formatEur } from "@/lib/pricing";
+import { ReachFigures } from "./offer/ReachFigures";
 
 export interface OfferTotalsProps {
   totals: Totals;
@@ -99,6 +100,8 @@ export function OfferTotals({
         {`${includedCount} of ${editableCount} in the offer`}
         {blockedCount > 0 ? ` · ${blockedCount} blocked` : ""}
       </p>
+
+      <ReachFigures projectedViews={totals.projectedViews} cpmCents={totals.cpmCents} />
 
       <div className="flex flex-col gap-3 border-t border-border pt-3">
         {unsaved === 0 ? (

@@ -10,9 +10,13 @@ import { NO_TERMS, sameTerms, savedTerms, termFactors, type DealTerms } from "./
 import {
   applyTermsCents,
   creatorPriceCents,
+  effectiveCpmCents,
+  isHighCpm,
   offerPriceCents,
   offerTotalCents,
+  packagePosts,
   packageTotalCents,
+  packageViews,
   toCents,
 } from "./pricing";
 import type { components } from "./types";
@@ -79,6 +83,10 @@ export interface Totals {
   /** Both null when the brief states no budget. `remainingCents` < 0 means over budget. */
   budgetCents: number | null;
   remainingCents: number | null;
+  /** Projected views (#131): the included creators' median views summed. Creators only. */
+  projectedViews: number;
+  /** The offer CPM: the included creators' total over `projectedViews`; null without views. */
+  cpmCents: number | null;
 }
 
 /** Hard-blocked, or ruled out by the brief: never toggleable, never in the total. */
@@ -319,21 +327,32 @@ export function tier2ExtrasCents(offer: Offer): number {
 
 /**
  * The edited creators' total; on Tier 2 plus its slots and events, as the backend sums them.
- * Tier 1 with no unsaved edit shows the backend's `current_total`.
+ * Tier 1 with no unsaved edit shows the backend's `current_total`. The projected views and the
+ * offer CPM (#131) count the included creators only, on either tier: with no unsaved edit the
+ * backend's `offer.reach`, else the same formulas on the screen (`effectiveCpmCents`).
  */
 export function totals(offer: Offer, state: OfferState, tier: Tier = 1): Totals {
-  let totalCents = tier === 2 ? tier2ExtrasCents(offer) : 0;
+  let creatorsCents = 0;
   let includedCount = 0;
+  let projectedViews = 0;
   const ids = Object.keys(state.creators).map(Number);
   for (const id of ids) {
     if (state.creators[id]?.included) {
-      totalCents += priceCents(offer, state, id);
+      creatorsCents += priceCents(offer, state, id);
       includedCount += 1;
+      projectedViews += creatorViews(offer, state, id);
     }
   }
-  // With nothing unsaved, Tier 1 shows the backend's saved total, not the mirror's.
-  if (tier === 1 && offer.current_total != null && unsavedCount(offer, state) === 0) {
-    totalCents = toCents(offer.current_total);
+  let totalCents = tier === 2 ? creatorsCents + tier2ExtrasCents(offer) : creatorsCents;
+  let cpmCents = effectiveCpmCents(creatorsCents, projectedViews);
+  // With nothing unsaved, Tier 1 shows the backend's saved total, and both tiers the backend's
+  // reach, not the mirror's.
+  if (offer.current_total != null && unsavedCount(offer, state) === 0) {
+    if (tier === 1) totalCents = toCents(offer.current_total);
+    if (offer.reach) {
+      projectedViews = offer.reach.projected_views;
+      cpmCents = offer.reach.cpm_eur == null ? null : toCents(offer.reach.cpm_eur);
+    }
   }
   const budget = offer.parsed_brief.budget_eur;
   const budgetCents = budget === null || budget === undefined ? null : toCents(budget);
@@ -344,7 +363,43 @@ export function totals(offer: Offer, state: OfferState, tier: Tier = 1): Totals 
     editableCount: ids.length,
     budgetCents,
     remainingCents: budgetCents === null ? null : budgetCents - totalCents,
+    projectedViews,
+    cpmCents,
   };
+}
+
+/**
+ * A creator's projected views (#131): the median views per post × the posts in the package on
+ * screen (the sum of its quantities, 1 for the standard package). 0 without views or for a
+ * creator not in the offer's editable creators.
+ */
+export function creatorViews(offer: Offer, state: OfferState, id: number): number {
+  const source = original(offer, id);
+  if (!source) return 0;
+  const quantities = state.creators[id]?.deliverables ?? runPackage(source);
+  const posts = packagePosts(packageLines(source, quantities).map((line) => line.quantity));
+  return packageViews(source.median_views_10, posts);
+}
+
+/**
+ * The CPM a creator's price on screen works out to over its package's projected views (#131):
+ * "€35.00 CPM at this price". Null for a creator with no views or not in the offer's editable
+ * creators.
+ */
+export function creatorCpmCents(offer: Offer, state: OfferState, id: number): number | null {
+  if (!original(offer, id)) return null;
+  return effectiveCpmCents(priceCents(offer, state, id), creatorViews(offer, state, id));
+}
+
+/**
+ * "High price for the reach" (#131): the creator's CPM at `reach.high_cpm_ratio` × the offer CPM
+ * or more (`isHighCpm`, the mirror of `is_high_cpm`). Shown only: it never picks, prices or
+ * orders a creator. False without the backend's ratio, a creator CPM or an offer CPM.
+ */
+export function highCpm(offer: Offer, creatorCpm: number | null, offerCpm: number | null): boolean {
+  const ratio = offer.reach?.high_cpm_ratio;
+  if (ratio == null || creatorCpm === null) return false;
+  return isHighCpm(creatorCpm, offerCpm, ratio);
 }
 
 /**

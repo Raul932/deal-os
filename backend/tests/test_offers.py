@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from app.api.mocks import mock
 from app.config import load_pricing
 from app.models.db import create_tables
 from app.models.schemas import (
@@ -18,9 +19,11 @@ from app.models.schemas import (
     Exposure,
     Finding,
     FormatOption,
+    InternalAsset,
     Offer,
     OfferCreator,
     OfferPatch,
+    OfferReach,
     OfferTier,
     Organization,
     ParsedBrief,
@@ -29,6 +32,7 @@ from app.models.schemas import (
     ScoreParts,
     Severity,
     SharedDeliverable,
+    Slot,
     TermLine,
 )
 from app.services.offers import (
@@ -40,6 +44,7 @@ from app.services.offers import (
     get_offer,
     list_offers,
     normalize_edits,
+    reach_of,
     save_offer,
     shared_offer,
     update_offer,
@@ -951,6 +956,96 @@ def test_default_package_is_not_saved_as_an_edit() -> None:
     assert normalize_edits(offer, {1: CreatorEdit(included=True, deliverables=more)}) == {
         1: CreatorEdit(included=True, deliverables={"youtube_integration": 1, "youtube_short": 2})
     }
+
+
+def reach_offer() -> Offer:
+    """Alpha (100,000 median views at €3,500) and Bravo (40,000 at €400), both included; Selly
+    excluded."""
+    base = sample_offer()
+    alpha = _creator(1, "Alpha", 3500.0, included=True)
+    bravo = _creator(2, "Bravo", 400.0, included=True).model_copy(
+        update={"median_views_10": 40_000, "cpm_eur": 10.0}
+    )
+    tier1 = OfferTier(creators=[alpha, bravo], slots=[], internal_assets=[], total_eur=3900.0)
+    return base.model_copy(update={"tier1": tier1})
+
+
+def test_reach_by_hand_on_the_offer_and_the_list(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    """F1: 100,000 + 40,000 views priced €3,500 + €400 give 140,000 views and €27.86."""
+    saved = save_offer(conn, org.id, reach_offer())
+    assert saved.reach == OfferReach(projected_views=140_000, cpm_eur=27.86, high_cpm_ratio=3.0)
+    offer = get_offer(conn, org.id, saved.id)
+    assert offer is not None and offer.reach == saved.reach
+    assert reach_of(offer) == saved.reach
+    [row] = list_offers(conn, org.id)
+    assert (row.projected_views, row.cpm_eur) == (140_000, 27.86)
+    shared = shared_offer(offer, "Test Org")
+    assert (shared.projected_views, shared.cpm_eur) == (140_000, 27.86)
+
+
+def test_reach_counts_the_posts_in_the_package(conn: sqlite3.Connection, org: Organization) -> None:
+    """I2: 3 integrations at the same unit price cost 3x and project 3x the views, so the offer
+    CPM does not move (€35.00): a package's price is not divided by one post's views."""
+    saved = save_offer(conn, org.id, packaged_offer())
+    assert saved.reach is not None and saved.reach.cpm_eur == 35.0
+    patch = OfferPatch(
+        edits={1: CreatorEdit(included=True, deliverables={"youtube_integration": 3})}
+    )
+    offer = update_offer(conn, org.id, saved.id, patch, NOW)
+    assert offer is not None and offer.reach is not None
+    assert offer.current_total == 14_000.0  # 3 x 3,500 + 3,500
+    assert (offer.reach.projected_views, offer.reach.cpm_eur) == (400_000, 35.0)
+    assert reach_of(offer) == offer.reach
+
+
+def test_no_included_creator_gives_no_reach(conn: sqlite3.Connection, org: Organization) -> None:
+    saved = save_offer(conn, org.id, reach_offer())
+    patch = OfferPatch(edits={1: CreatorEdit(included=False), 2: CreatorEdit(included=False)})
+    offer = update_offer(conn, org.id, saved.id, patch, NOW)
+    assert offer is not None and offer.reach is not None
+    assert (offer.reach.projected_views, offer.reach.cpm_eur) == (0, None)
+    [row] = list_offers(conn, org.id)
+    assert (row.projected_views, row.cpm_eur) == (0, None)
+    shared = shared_offer(offer, "Test Org")
+    assert (shared.projected_views, shared.cpm_eur) == (0, None)
+
+
+def test_switching_a_creator_off_moves_the_reach(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    saved = save_offer(conn, org.id, reach_offer())
+    offer = update_offer(
+        conn, org.id, saved.id, OfferPatch(edits={2: CreatorEdit(included=False)}), NOW
+    )
+    assert offer is not None and offer.reach is not None
+    assert (offer.reach.projected_views, offer.reach.cpm_eur) == (100_000, 35.0)
+    # A term raises the price, not the views: the CPM follows the price.
+    termed = update_offer(
+        conn, org.id, saved.id, OfferPatch(terms=DealTerms(exclusivity="3_months")), NOW
+    )
+    assert termed is not None and termed.reach is not None
+    assert (termed.reach.projected_views, termed.reach.cpm_eur) == (100_000, 45.5)
+
+
+def test_tier2_changes_no_reach() -> None:
+    """F5: a Tier 2 slot or owned event changes neither figure."""
+    slot = mock("slot", Slot).model_copy(update={"value_eur": 15000.0, "previews": []})
+    event = InternalAsset(
+        id="event-1", kind="owned_event", name="Summer gig", description="", price_eur=5000.0
+    )
+    offer = reach_offer()
+    with_tier2 = offer.model_copy(
+        update={
+            "tier2": OfferTier(
+                creators=[], slots=[slot], internal_assets=[event], total_eur=23900.0
+            )
+        }
+    )
+    assert reach_of(with_tier2) == reach_of(offer)
+    shared = shared_offer(with_tier2, "Test Org")
+    assert (shared.projected_views, shared.cpm_eur) == (140_000, 27.86)
 
 
 def test_a_patch_rejects_a_quantity_over_the_configured_maximum(

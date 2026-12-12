@@ -562,6 +562,18 @@ class TermOptions(BaseModel):
     peak_season: float
 
 
+class OfferReach(BaseModel):
+    """The offer's reach (#131), from the included creators with the saved edits and terms: the
+    projected views (the sum of their median views over the last 10 posts) and the offer's CPM
+    (their total over those views; None without views). `high_cpm_ratio` is the configured
+    multiple of the offer CPM at which a card says "High price for the reach". Creators only:
+    Tier 2 slots and owned events change neither figure. Shown only, never used to pick."""
+
+    projected_views: int
+    cpm_eur: float | None
+    high_cpm_ratio: float
+
+
 class CreatorEdit(BaseModel):
     """A saved override on one editable Tier 1 creator. The run's tiers are never rewritten."""
 
@@ -605,6 +617,9 @@ class OfferSummary(BaseModel):
     included_count: int
     blocked_count: int
     earlier_runs: list[OfferRun]
+    # The offer's reach (#131), like `Offer.reach`: 0 and None with no included creator.
+    projected_views: int = 0
+    cpm_eur: float | None = None
 
 
 class OfferPatch(BaseModel):
@@ -652,6 +667,8 @@ class Offer(BaseModel):
     term_factors: dict[str, float] = Field(default_factory=dict, exclude=True)
     term_lines: list[TermLine] = []
     term_options: TermOptions | None = None
+    # Projected views and the offer CPM (#131), from `offers.reach_of`; set when the offer is read.
+    reach: OfferReach | None = None
 
 
 class SharedAudience(BaseModel):
@@ -727,6 +744,10 @@ class SharedOffer(BaseModel):
     tier2_total_eur: float
     # The deal terms included in the creators' prices (#131), one line per set term.
     term_lines: list[TermLine] = []
+    # The offer's reach (#131): projected views of the creators above and their total over
+    # those views. A projection from each creator's median views; creators only.
+    projected_views: int = 0
+    cpm_eur: float | None = None
 
 
 # --- Production and the Vault ------------------------------------------------------------

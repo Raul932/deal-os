@@ -15,7 +15,7 @@ from app.models.schemas import (
     SlotPreview,
 )
 from app.services.offers import save_offer, shared_offer
-from tests.test_offers import packaged_offer, sample_offer
+from tests.test_offers import packaged_offer, reach_offer, sample_offer
 
 
 def _two_included() -> Offer:
@@ -173,6 +173,23 @@ def test_slot_and_asset_keep_their_price() -> None:
     assert [s.value_eur for s in shared.slots] == [15000.0]
     assert [a.price_eur for a in shared.internal_assets] == [5000.0]
     assert shared.tier2_total_eur == 23250.0  # €3,250 + €15,000 + €5,000
+
+
+def test_client_view_carries_the_reach(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    """F1, F4: the client link's projected views and CPM equal the deal page's and the list's."""
+    saved = save_offer(conn, org.id, reach_offer())
+    shared = client.get(f"/api/share/{saved.share_token}").json()
+    assert (shared["projected_views"], shared["cpm_eur"]) == (140_000, 27.86)
+    offer = client.get(f"/api/offers/{saved.id}", headers=org_headers).json()
+    assert offer["reach"] == {"projected_views": 140_000, "cpm_eur": 27.86, "high_cpm_ratio": 3.0}
+    [row] = client.get("/api/offers", headers=org_headers).json()
+    assert (row["projected_views"], row["cpm_eur"]) == (140_000, 27.86)
+    body = {"edits": {"2": {"included": False}}}
+    assert client.patch(f"/api/offers/{saved.id}", headers=org_headers, json=body).is_success
+    after = client.get(f"/api/share/{saved.share_token}").json()
+    assert (after["projected_views"], after["cpm_eur"]) == (100_000, 35.0)
 
 
 def test_client_view_lists_only_set_terms(

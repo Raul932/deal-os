@@ -1360,5 +1360,10 @@
     },
     "usage_rights": 1.3,
     "peak_season": 1.2
+  },
+  "reach": {
+    "projected_views": 2470000,
+    "cpm_eur": 11.94,
+    "high_cpm_ratio": 3.0
   }
 }

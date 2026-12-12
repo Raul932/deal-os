@@ -7,9 +7,12 @@ float `Math.round(x * 100) / 100` gives 1.00 for 1.005). A change here must upda
 `frontend/lib/pricing.ts` and `frontend/lib/pricing.test.ts` too.
 
 The pricing-rule functions (`category_part`, `category_factor`, `partner_factor`,
-`brand_factor`, `premium_price`, `effective_cpm`) are not mirrored in `frontend/lib/pricing.ts`:
-the frontend shows the price and build-up the backend sent. `offer_price` (base x category
-multiplier x partner discount) is mirrored by `offerPriceCents`, for the fee editor preview only:
+`brand_factor`, `premium_price`) are not mirrored in `frontend/lib/pricing.ts`: the frontend
+shows the price and build-up the backend sent. `effective_cpm` is mirrored by
+`effectiveCpmCents` and `is_high_cpm` by `isHighCpm`, so the projected views and the offer CPM
+move at once when a creator is switched or repriced (#131); the same rule holds for them.
+`offer_price` (base x category multiplier x partner discount) is mirrored by
+`offerPriceCents`, for the fee editor preview only:
 the saved total comes from the backend (`current_total`). A change to `offer_price` must update
 `offerPriceCents` and the shared cases in both test files. `package_total` (with
 `deliverable_unit`) is mirrored by `packageTotalCents`, so a changed deliverable quantity
@@ -193,6 +196,46 @@ def effective_cpm(price_eur: float, median_views_10: int) -> float:
     if median_views_10 <= 0:
         return 0.0
     return cents(price_eur / median_views_10 * 1000)
+
+
+def package_posts(quantities: Iterable[int]) -> int:
+    """The posts a creator's package buys (#131): the sum of its deliverable quantities, each
+    deliverable counting as one post whatever its format. A package with none (the standard
+    package) is 1 post."""
+    return max(sum(q for q in quantities if q > 0), 1)
+
+
+def package_views(median_views_10: int, posts: int) -> int:
+    """A creator's projected views (#131): the median views per post × the posts in its package.
+    0 without views (unknown stays unknown: the CPM then says None, never divides by 0)."""
+    if median_views_10 <= 0:
+        return 0
+    return median_views_10 * posts
+
+
+def projected_views(views: Iterable[int]) -> int:
+    """An offer's projected views (#131): the sum of its included creators' package views."""
+    return sum(views)
+
+
+def offer_cpm(total_eur: float, views: int) -> float | None:
+    """The offer's CPM (#131): the creators' total over the projected views, in cents. None
+    without views."""
+    if views <= 0:
+        return None
+    return effective_cpm(total_eur, views)
+
+
+def is_high_cpm(
+    creator_cpm: float, offer_cpm: float | None, cfg: PricingConfig | None = None
+) -> bool:
+    """A creator's CPM is high for the reach (#131) at `selection.high_cpm_ratio` × the offer's
+    CPM or more. Shown only: it never picks, prices or orders a creator. False with no offer CPM."""
+    if offer_cpm is None:
+        return False
+    ratio = (cfg or load_pricing()).selection.high_cpm_ratio
+    # Exact decimals, so 3 × 27.86 is 83.58 and not 83.58000000000001 (the mirror agrees).
+    return Decimal(repr(creator_cpm)) >= Decimal(repr(ratio)) * Decimal(repr(offer_cpm))
 
 
 def cast_reach_factor(cast_median_views: int | None, cfg: PricingConfig | None = None) -> float:

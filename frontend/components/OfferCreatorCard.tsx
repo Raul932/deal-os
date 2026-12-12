@@ -1,3 +1,4 @@
+import { TriangleAlert } from "lucide-react";
 import { cn } from "cn";
 import { formatViews } from "@/lib/creators";
 import { FORMAT_LABEL, type DeliverableFormat } from "@/lib/deliverables";
@@ -25,6 +26,10 @@ export type OfferCreatorCardProps =
       packageCents?: number;
       /** The deal terms set on screen, one build-up line each (#131). */
       terms?: readonly TermLine[];
+      /** The CPM `priceCents` works out to over the median views (#131); null without views. */
+      cpmCents?: number | null;
+      /** The CPM is at the configured multiple of the offer CPM or more: "High price for the reach". */
+      highCpm?: boolean;
       edit: CreatorEdit;
       /** The run left this creator out: the card says why (`benchReasonLabel`). */
       benchedAtRun: boolean;
@@ -119,6 +124,7 @@ export function OfferCreatorCard(props: OfferCreatorCardProps) {
             </span>
             <IncludeSwitch name={creator.name} checked={included} onToggle={props.onToggle} />
           </div>
+          <CpmAtPrice cpmCents={props.cpmCents ?? null} high={props.highCpm ?? false} />
           {props.edit.feeEur !== null ? (
             props.edit.feeEur !== creator.price_build?.base_eur ? (
               <>
@@ -167,6 +173,25 @@ export function OfferCreatorCard(props: OfferCreatorCardProps) {
         </div>
       )}
     </article>
+  );
+}
+
+/**
+ * "€35.00 CPM at this price" and, at the configured multiple of the offer CPM or more, "High price
+ * for the reach" (#131). Shown only: it never picks, prices or orders a creator.
+ */
+export function CpmAtPrice({ cpmCents, high }: { cpmCents: number | null; high: boolean }) {
+  if (cpmCents === null) return null;
+  return (
+    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+      <span className="tabular-nums">{formatEur(cpmCents)} CPM at this price</span>
+      {high && (
+        <span className="inline-flex items-center gap-1 font-medium text-severity-soft">
+          <TriangleAlert aria-hidden className="size-3.5" />
+          High price for the reach
+        </span>
+      )}
+    </p>
   );
 }
 

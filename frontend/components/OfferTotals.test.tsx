@@ -11,6 +11,8 @@ const base: Totals = {
   editableCount: 4,
   budgetCents: 4_000_000,
   remainingCents: 810_000,
+  projectedViews: 140_000,
+  cpmCents: 2786,
 };
 
 function renderTotals(props: Partial<OfferTotalsProps> = {}) {
@@ -109,6 +111,23 @@ describe("OfferTotals", () => {
   it("names the tier it totals", () => {
     renderTotals();
     expect(screen.getByRole("heading", { name: "Tier 1 total" })).toBeInTheDocument();
+  });
+
+  it("shows the projected views and the offer CPM with the projection label (#131)", () => {
+    renderTotals();
+    const reach = screen.getByRole("group", { name: "Reach" });
+    expect(reach).toHaveTextContent("Projected views140K");
+    expect(reach).toHaveTextContent("Offer CPM€27.86");
+    expect(
+      screen.getByText("A projection from each creator's median views per post (last 10 posts) times the posts in their package. Creators only."),
+    ).toBeInTheDocument();
+  });
+
+  it("says no CPM when no included creator has views", () => {
+    renderTotals({ totals: { ...base, projectedViews: 0, cpmCents: null } });
+    const reach = screen.getByRole("group", { name: "Reach" });
+    expect(reach).toHaveTextContent("Projected views0");
+    expect(reach).toHaveTextContent("Offer CPMno CPM");
   });
 
   it("on Tier 2 shows the budget but no meter and no left or over line", () => {

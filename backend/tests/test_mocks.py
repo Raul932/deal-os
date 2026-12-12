@@ -19,7 +19,7 @@ from app.models.schemas import (
     SharedOffer,
     UrlAnalysis,
 )
-from app.services.offers import current_total, shared_offer
+from app.services.offers import current_total, reach_of, shared_offer
 from tests.registry import FIXTURES
 
 EVENT_FIXTURES = [
@@ -102,6 +102,9 @@ def test_shared_offer_fixture_is_the_offer_fixture_client_view() -> None:
     assert shared == shared_offer(offer, shared.organization)
     assert shared.tier1_total_eur == current_total(offer) == 29500
     assert "Ioana Radu (mock)" not in {c.name for c in shared.creators}  # removed by a saved edit
+    # The reach (#131): the fixture's figures are the backend's.
+    assert offer.reach == reach_of(offer)
+    assert (shared.projected_views, shared.cpm_eur) == (2_470_000, 11.94)
 
 
 def test_offer_fixture_has_price_builds_and_a_refusal() -> None:

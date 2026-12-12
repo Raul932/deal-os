@@ -28,6 +28,7 @@ from app.models.schemas import (
     OfferEvent,
     OfferEventKind,
     OfferPatch,
+    OfferReach,
     OfferRun,
     OfferSummary,
     OfferTier,
@@ -124,6 +125,7 @@ def save_offer(conn: sqlite3.Connection, org_id: int, offer: Offer) -> Offer:
             "current_total": current_total(saved),
             "term_lines": term_lines(saved),
             "term_options": term_options(saved),
+            "reach": reach_of(saved),
         }
     )
 
@@ -193,6 +195,7 @@ def get_offer(conn: sqlite3.Connection, org_id: int, offer_id: int) -> Offer | N
             "slot_states": slot_states,
             "term_lines": term_lines(offer),
             "term_options": term_options(offer),
+            "reach": reach_of(offer),
         }
     )
 
@@ -387,6 +390,29 @@ def current_total(offer: Offer) -> float:
     return pricing.offer_total(c.price_eur for c in current_creators(offer) if c.included)
 
 
+def _reach(included: Sequence[OfferCreator]) -> OfferReach:
+    """The reach of these included current creators: each one's median views per post × the posts
+    in its package, summed, and their total over those views."""
+    views = pricing.projected_views(
+        pricing.package_views(
+            c.median_views_10, pricing.package_posts(d.quantity for d in c.deliverables)
+        )
+        for c in included
+    )
+    total = pricing.offer_total(c.price_eur for c in included)
+    return OfferReach(
+        projected_views=views,
+        cpm_eur=pricing.offer_cpm(total, views),
+        high_cpm_ratio=load_pricing().selection.high_cpm_ratio,
+    )
+
+
+def reach_of(offer: Offer) -> OfferReach:
+    """The offer's projected views and CPM (#131): the included creators with the saved edits
+    and terms only, so a Tier 2 slot or owned event changes neither."""
+    return _reach([c for c in current_creators(offer) if c.included])
+
+
 def _normal_package(
     creator: OfferCreator, quantities: Mapping[DeliverableFormat, int]
 ) -> dict[DeliverableFormat, int] | None:
@@ -517,6 +543,8 @@ def built_event(offer: Offer) -> OfferEvent:
 
 
 def _summary(offer: Offer, earlier: list[Offer]) -> OfferSummary:
+    included = [c for c in current_creators(offer) if c.included]
+    reach = _reach(included)
     return OfferSummary(
         id=offer.id,
         source=offer.source,
@@ -526,14 +554,16 @@ def _summary(offer: Offer, earlier: list[Offer]) -> OfferSummary:
         created_at=offer.created_at,
         updated_at=offer.updated_at,
         archived_at=offer.archived_at,
-        total_eur=current_total(offer),
+        total_eur=pricing.offer_total(c.price_eur for c in included),
         budget_eur=offer.parsed_brief.budget_eur,
-        included_count=sum(1 for c in current_creators(offer) if c.included),
+        included_count=len(included),
         blocked_count=blocked_count(offer),
         earlier_runs=[
             OfferRun(id=o.id, created_at=o.created_at, total_eur=current_total(o), status=o.status)
             for o in earlier
         ],
+        projected_views=reach.projected_views,
+        cpm_eur=reach.cpm_eur,
     )
 
 
@@ -592,6 +622,7 @@ def shared_offer(offer: Offer, organization: str) -> SharedOffer:
     the run's slots and owned events, never surcharged, to that Tier 1 total."""
     creators = [c for c in current_creators(offer) if c.included]
     tier1_total = pricing.offer_total(c.price_eur for c in creators)
+    reach = _reach(creators)
     brief = offer.parsed_brief
     return SharedOffer(
         organization=organization,
@@ -633,6 +664,8 @@ def shared_offer(offer: Offer, organization: str) -> SharedOffer:
             ]
         ),
         term_lines=term_lines(offer),
+        projected_views=reach.projected_views,
+        cpm_eur=reach.cpm_eur,
     )
 
 
