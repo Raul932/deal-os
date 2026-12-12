@@ -29,6 +29,7 @@ const CREATED: CreatorSummary = {
   active_cooldowns_count: 0,
   is_premium: false,
   refused_categories: [],
+  category_factors: {},
 };
 
 const field = (name: string) => screen.getByRole("textbox", { name });

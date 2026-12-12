@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS creators (
     is_premium INTEGER NOT NULL DEFAULT 0,
     base_fee_eur REAL,
     refused_categories_json TEXT NOT NULL DEFAULT '[]',
+    category_factors_json TEXT NOT NULL DEFAULT '{}',
     UNIQUE (org_id, name)
 );
 
@@ -331,12 +332,16 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("creators", "is_premium", "INTEGER NOT NULL DEFAULT 0"),
     ("creators", "base_fee_eur", "REAL"),
     ("creators", "refused_categories_json", "TEXT NOT NULL DEFAULT '[]'"),
+<<<<<<< HEAD
     ("productions", "analysis_status", "TEXT NOT NULL DEFAULT 'ready'"),
     ("productions", "analysis_events_json", "TEXT NOT NULL DEFAULT '[]'"),
     ("productions", "analysis_error", "TEXT"),
     ("productions", "analysis_started_at", "TEXT"),
     ("productions", "type_source", "TEXT NOT NULL DEFAULT 'user'"),
     ("productions", "cast_dismissed_json", "TEXT NOT NULL DEFAULT '[]'"),
+=======
+    ("creators", "category_factors_json", "TEXT NOT NULL DEFAULT '{}'"),
+>>>>>>> origin/main
 )
 
 # Created after `_ensure_columns`, because they may index an added column.

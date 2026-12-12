@@ -25,6 +25,7 @@ function creator(id: number, name: string, is_roster: boolean): CreatorSummary {
     active_cooldowns_count: 0,
     is_premium: false,
     refused_categories: [],
+    category_factors: {},
   };
 }
 

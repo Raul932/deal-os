@@ -8,7 +8,9 @@ default to empty.
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+from app.config import MAX_BRAND_FACTOR
 
 IndexStatus = Literal["pending", "indexing", "ready", "failed"]
 Platform = Literal["youtube", "tiktok", "instagram"]
@@ -29,6 +31,7 @@ DetectionKind = Literal["logo", "product", "text", "risk"]
 Shares = dict[str, float]  # label → share between 0 and 1
 FitScore = Annotated[int, Field(ge=1, le=10)]
 PricingMode = Literal["cpm", "premium"]
+FactorSource = Literal["creator", "org", "default"]
 AgeBand = Literal["13-17", "18-24", "25-34", "35+"]
 WatchStatus = Literal["candidate", "watching", "dismissed"]
 WatchSource = Literal["youtube_trending", "paid_post", "manual"]
@@ -161,14 +164,28 @@ class CreatorSummary(BaseModel):
     is_premium: bool = False
     base_fee_eur: float | None = None
     refused_categories: list[str] = []
+    category_factors: dict[str, float] = {}  # the creator's own multiplier per category
+
+
+# A creator's own category multiplier: 0.01 to the shared maximum (the editor says so).
+OwnFactor = Annotated[float, Field(ge=0.01, le=MAX_BRAND_FACTOR, allow_inf_nan=False)]
 
 
 class CreatorUpdate(BaseModel):
-    """A creator's premium pricing terms. A field left `None` keeps the stored value."""
+    """A creator's details and pricing rules. A field that is not sent keeps the stored
+    value. `entity_id` and `default_cpm_eur` sent as null are cleared (read
+    `model_fields_set`); null on any other field keeps it. An unknown field is a 422."""
 
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1)
+    entity_id: int | None = None
+    is_roster: bool | None = None
     is_premium: bool | None = None
     base_fee_eur: float | None = Field(default=None, gt=0, le=1_000_000, allow_inf_nan=False)
+    default_cpm_eur: float | None = Field(default=None, gt=0, le=1000, allow_inf_nan=False)
     refused_categories: list[str] | None = None
+    category_factors: dict[str, OwnFactor] | None = None
 
 
 class CreatorCreate(BaseModel):
@@ -252,6 +269,44 @@ class WatchReason(BaseModel):
     seen_on: date
 
 
+class CategoryPrice(BaseModel):
+    """One row of the pricing editor: a category and the creator's price for a brand in it,
+    with no partner discount."""
+
+    category: str
+    default_factor: float  # the organization's multiplier for this category
+    own_factor: float | None = None
+    refused: bool = False
+    price_eur: float | None = None  # None when refused or when there is no base
+
+
+class CreatorPricing(BaseModel):
+    """A creator's pricing rules and the prices they give, as the pricing editor shows them.
+    Every figure comes from `pricing.py`."""
+
+    mode: PricingMode
+    base_eur: float | None  # None: views × CPM and no median views yet
+    cpm_eur: float | None  # cpm mode: the CPM in use (own, else the tier's)
+    tier_cpm_eur: float | None  # the tier's CPM, for the placeholder; None without views
+    other_factor: float  # the organization's default for all other categories
+    partner_factor: float
+    listed: list[CategoryPrice]  # org defaults ∪ own ∪ refused ∪ extra, categories.yaml order
+    categories: list[str]  # every shared category
+
+
+class CreatorPricingDraft(BaseModel):
+    """Unsaved pricing rules, for the editor's preview. Nothing is saved."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    is_premium: bool
+    base_fee_eur: float | None = Field(default=None, gt=0, le=1_000_000, allow_inf_nan=False)
+    default_cpm_eur: float | None = Field(default=None, gt=0, le=1000, allow_inf_nan=False)
+    refused_categories: list[str] = []
+    category_factors: dict[str, OwnFactor] = {}
+    extra_categories: list[str] = []  # rows the editor added that have no rule yet
+
+
 class CreatorProfile(BaseModel):
     creator: CreatorSummary
     metrics: CreatorMetrics
@@ -261,6 +316,7 @@ class CreatorProfile(BaseModel):
     exposures: list[Exposure]
     cooldowns: list[Cooldown]
     watch_reasons: list[WatchReason] = []
+    pricing: CreatorPricing
 
 
 # --- Watchlist ---------------------------------------------------------------------------
@@ -340,12 +396,18 @@ class InVoiceConcept(BaseModel):
     quoted_snippet_id: str
 
 
-class PremiumPrice(BaseModel):
-    """How a premium creator's price was built: base fee × category factor × partner factor."""
+class PriceBuild(BaseModel):
+    """How a creator's offer price was built: base × category multiplier × partner factor.
+    `mode` "premium" is a fixed base fee; "cpm" is views / 1000 × `base_cpm_eur`.
+    `factor_source` says where the category multiplier comes from: the creator's own rule,
+    the organization's default for the category, or the default for all other categories."""
 
-    base_fee_eur: float
+    mode: PricingMode
+    base_eur: float
+    base_cpm_eur: float | None = None
     category: str | None
     category_factor: float
+    factor_source: FactorSource
     partner_factor: float
 
 
@@ -365,7 +427,7 @@ class OfferCreator(BaseModel):
     included: bool
     concepts: list[InVoiceConcept]
     pricing_mode: PricingMode = "cpm"
-    premium: PremiumPrice | None = None
+    price_build: PriceBuild | None = None  # None on an offer saved before #117
 
 
 class InternalAsset(BaseModel):

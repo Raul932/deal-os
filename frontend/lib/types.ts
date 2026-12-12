@@ -169,9 +169,31 @@ export interface paths {
         head?: never;
         /**
          * Update Creator
-         * @description Sets a creator's premium terms: the flag, the base fee and the refused categories.
+         * @description Sets a creator's details (name, agency, roster) and pricing rules (base fee on or off,
+         *     base fee, CPM, refused categories, own multipliers). Handles cannot change here.
          */
         patch: operations["update_creator"];
+        trace?: never;
+    };
+    "/api/creators/{creator_id}/pricing/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Creator Pricing
+         * @description The prices that unsaved pricing rules would give, on the creator's stored views, for
+         *     the pricing editor. Saves nothing.
+         */
+        post: operations["preview_creator_pricing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/creators/{creator_id}/reindex": {
@@ -1068,6 +1090,26 @@ export interface components {
             slots: number;
         };
         /**
+         * CategoryPrice
+         * @description One row of the pricing editor: a category and the creator's price for a brand in it,
+         *     with no partner discount.
+         */
+        CategoryPrice: {
+            /** Category */
+            category: string;
+            /** Default Factor */
+            default_factor: number;
+            /** Own Factor */
+            own_factor?: number | null;
+            /** Price Eur */
+            price_eur?: number | null;
+            /**
+             * Refused
+             * @default false
+             */
+            refused: boolean;
+        };
+        /**
          * CompetitorExpansion
          * @description LLM schema: the competitor set for a brand.
          */
@@ -1141,6 +1183,61 @@ export interface components {
             /** Posts Per Week */
             posts_per_week?: number | null;
         };
+        /**
+         * CreatorPricing
+         * @description A creator's pricing rules and the prices they give, as the pricing editor shows them.
+         *     Every figure comes from `pricing.py`.
+         */
+        CreatorPricing: {
+            /** Base Eur */
+            base_eur: number | null;
+            /** Categories */
+            categories: string[];
+            /** Cpm Eur */
+            cpm_eur: number | null;
+            /** Listed */
+            listed: components["schemas"]["CategoryPrice"][];
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "cpm" | "premium";
+            /** Other Factor */
+            other_factor: number;
+            /** Partner Factor */
+            partner_factor: number;
+            /** Tier Cpm Eur */
+            tier_cpm_eur: number | null;
+        };
+        /**
+         * CreatorPricingDraft
+         * @description Unsaved pricing rules, for the editor's preview. Nothing is saved.
+         */
+        CreatorPricingDraft: {
+            /** Base Fee Eur */
+            base_fee_eur?: number | null;
+            /**
+             * Category Factors
+             * @default {}
+             */
+            category_factors: {
+                [key: string]: number;
+            };
+            /** Default Cpm Eur */
+            default_cpm_eur?: number | null;
+            /**
+             * Extra Categories
+             * @default []
+             */
+            extra_categories: string[];
+            /** Is Premium */
+            is_premium: boolean;
+            /**
+             * Refused Categories
+             * @default []
+             */
+            refused_categories: string[];
+        };
         /** CreatorProfile */
         CreatorProfile: {
             /** Cooldowns */
@@ -1150,6 +1247,7 @@ export interface components {
             /** Exposures */
             exposures: components["schemas"]["Exposure"][];
             metrics: components["schemas"]["CreatorMetrics"];
+            pricing: components["schemas"]["CreatorPricing"];
             /** Tone Summary */
             tone_summary?: string | null;
             verified_audience?: components["schemas"]["Audience"] | null;
@@ -1170,6 +1268,13 @@ export interface components {
             avatar_url?: string | null;
             /** Base Fee Eur */
             base_fee_eur?: number | null;
+            /**
+             * Category Factors
+             * @default {}
+             */
+            category_factors: {
+                [key: string]: number;
+            };
             /** Comments To Views */
             comments_to_views?: number | null;
             /** Default Cpm Eur */
@@ -1209,13 +1314,27 @@ export interface components {
         };
         /**
          * CreatorUpdate
-         * @description A creator's premium pricing terms. A field left `None` keeps the stored value.
+         * @description A creator's details and pricing rules. A field that is not sent keeps the stored
+         *     value. `entity_id` and `default_cpm_eur` sent as null are cleared (read
+         *     `model_fields_set`); null on any other field keeps it. An unknown field is a 422.
          */
         CreatorUpdate: {
             /** Base Fee Eur */
             base_fee_eur?: number | null;
+            /** Category Factors */
+            category_factors?: {
+                [key: string]: number;
+            } | null;
+            /** Default Cpm Eur */
+            default_cpm_eur?: number | null;
+            /** Entity Id */
+            entity_id?: number | null;
             /** Is Premium */
             is_premium?: boolean | null;
+            /** Is Roster */
+            is_roster?: boolean | null;
+            /** Name */
+            name?: string | null;
             /** Refused Categories */
             refused_categories?: string[] | null;
         };
@@ -1507,7 +1626,7 @@ export interface components {
             median_views_10: number;
             /** Name */
             name: string;
-            premium?: components["schemas"]["PremiumPrice"] | null;
+            price_build?: components["schemas"]["PriceBuild"] | null;
             /** Price Eur */
             price_eur: number;
             /**
@@ -1630,20 +1749,6 @@ export interface components {
             /** Production Id */
             production_id?: number | null;
         };
-        /**
-         * PremiumPrice
-         * @description How a premium creator's price was built: base fee × category factor × partner factor.
-         */
-        PremiumPrice: {
-            /** Base Fee Eur */
-            base_fee_eur: number;
-            /** Category */
-            category: string | null;
-            /** Category Factor */
-            category_factor: number;
-            /** Partner Factor */
-            partner_factor: number;
-        };
         /** PreviewRequest */
         PreviewRequest: {
             /** Brand */
@@ -1653,6 +1758,35 @@ export interface components {
              * @enum {string}
              */
             variant: "subtle" | "hero";
+        };
+        /**
+         * PriceBuild
+         * @description How a creator's offer price was built: base × category multiplier × partner factor.
+         *     `mode` "premium" is a fixed base fee; "cpm" is views / 1000 × `base_cpm_eur`.
+         *     `factor_source` says where the category multiplier comes from: the creator's own rule,
+         *     the organization's default for the category, or the default for all other categories.
+         */
+        PriceBuild: {
+            /** Base Cpm Eur */
+            base_cpm_eur?: number | null;
+            /** Base Eur */
+            base_eur: number;
+            /** Category */
+            category: string | null;
+            /** Category Factor */
+            category_factor: number;
+            /**
+             * Factor Source
+             * @enum {string}
+             */
+            factor_source: "creator" | "org" | "default";
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "cpm" | "premium";
+            /** Partner Factor */
+            partner_factor: number;
         };
         /** Production */
         Production: {
@@ -2592,6 +2726,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CreatorSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_creator_pricing: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path: {
+                creator_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatorPricingDraft"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatorPricing"];
                 };
             };
             /** @description Validation Error */
