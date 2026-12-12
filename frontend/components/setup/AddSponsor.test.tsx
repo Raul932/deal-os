@@ -182,6 +182,8 @@ describe("AddSponsor: suggestion fails", () => {
   it("lets the user fill the draft by hand", async () => {
     await suggestFor("Pepsi");
     await userEvent.click(await screen.findByRole("button", { name: "Fill in by hand" }));
+    expect(screen.getByText("Fill in the details, then save.")).toBeInTheDocument();
+    expect(screen.queryByText("Suggested details. Check them before saving.")).toBeNull();
     expect(category()).toHaveValue("");
     expect(screen.getByRole("button", { name: /Cooldown: 60 days/ })).toBeInTheDocument();
     expect(saveButton()).toBeDisabled();

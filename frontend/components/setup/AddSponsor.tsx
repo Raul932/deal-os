@@ -30,6 +30,7 @@ export function AddSponsor({ knownCategories }: { knownCategories: string[] }) {
   const [phase, setPhase] = useState<Phase>("idle");
   const [brand, setBrand] = useState("");
   const [draft, setDraft] = useState<SponsorDraft | null>(null);
+  const [suggested, setSuggested] = useState(false);
   const [cooldownText, setCooldownText] = useState("60");
   const [editingCooldown, setEditingCooldown] = useState(false);
   const [suggestError, setSuggestError] = useState<string | null>(null);
@@ -39,8 +40,9 @@ export function AddSponsor({ knownCategories }: { knownCategories: string[] }) {
   const inFlight = useRef(false);
   const ids = { brand: useId(), category: useId(), categories: useId(), categoryError: useId(), cooldown: useId(), cooldownHint: useId() };
 
-  function openDraft(next: SponsorDraft) {
+  function openDraft(next: SponsorDraft, fromSuggestion: boolean) {
     setDraft(next);
+    setSuggested(fromSuggestion);
     setCooldownText(String(next.cooldownDays));
     setEditingCooldown(false);
     setCategoryError(null);
@@ -66,7 +68,7 @@ export function AddSponsor({ knownCategories }: { knownCategories: string[] }) {
     setSuggestError(null);
     try {
       const s = await unwrap(api.POST("/api/sponsors/suggest", { body: { brand: name } }));
-      openDraft(draftFromSuggestion(name, s));
+      openDraft(draftFromSuggestion(name, s), true);
     } catch (err) {
       setSuggestError(actionErrorMessage(err));
       setPhase("failed");
@@ -159,7 +161,7 @@ export function AddSponsor({ knownCategories }: { knownCategories: string[] }) {
             <Button variant="outline" className="min-h-11 px-4" onClick={() => void suggest()}>
               Retry
             </Button>
-            <Button variant="ghost" className="min-h-11 px-4" onClick={() => openDraft(emptyDraft(brand))}>
+            <Button variant="ghost" className="min-h-11 px-4" onClick={() => openDraft(emptyDraft(brand), false)}>
               Fill in by hand
             </Button>
           </div>
@@ -168,7 +170,9 @@ export function AddSponsor({ knownCategories }: { knownCategories: string[] }) {
 
       {phase === "draft" && draft ? (
         <div className="flex flex-col gap-5">
-          <p className="text-sm text-muted-foreground">Suggested details. Check them before saving.</p>
+          <p className="text-sm text-muted-foreground">
+            {suggested ? "Suggested details. Check them before saving." : "Fill in the details, then save."}
+          </p>
 
           <div className="flex flex-col gap-2">
             <label htmlFor={ids.category} className={LABEL}>
