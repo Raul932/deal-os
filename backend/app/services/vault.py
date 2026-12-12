@@ -7,10 +7,11 @@ import sqlite3
 from collections.abc import Sequence
 from datetime import date
 
-from pydantic import TypeAdapter, ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from app.models.schemas import (
     BlockedBrand,
+    PreviewVariant,
     SceneRewrite,
     Slot,
     SlotPreview,
@@ -23,9 +24,18 @@ from app.services.severity import AskingBrand, age_days
 
 logger = logging.getLogger(__name__)
 
+
+class StoredPreview(BaseModel):
+    """One `preview_paths_json` entry: `path` is relative to the app's base URL."""
+
+    brand: str
+    variant: PreviewVariant
+    path: str
+
+
 _SUGGESTED = TypeAdapter(list[SuggestedBrand])
 _BLOCKED = TypeAdapter(list[BlockedBrand])
-_PREVIEWS = TypeAdapter(list[SlotPreview])
+_PREVIEWS = TypeAdapter(list[StoredPreview])
 _STRINGS = TypeAdapter(list[str])
 _INTS = TypeAdapter(list[int])
 
@@ -35,20 +45,30 @@ SLOT_SELECT = (
 )
 
 
-def _previews(raw: str) -> list[SlotPreview]:
-    """Previews only if the column already holds SlotPreview objects; #27 sets the format."""
+def stored_previews(raw: str) -> list[StoredPreview]:
+    """The `preview_paths_json` entries; `[]` for a column in an older format."""
     try:
         return _PREVIEWS.validate_json(raw)
     except ValidationError:
         return []
 
 
+def _previews(raw: str, slot_id: int, media_base: str) -> list[SlotPreview]:
+    return [
+        SlotPreview(
+            slot_id=slot_id, brand=p.brand, variant=p.variant, image_url=media_base + p.path
+        )
+        for p in stored_previews(raw)
+    ]
+
+
 def _date(raw: str | None) -> date | None:
     return date.fromisoformat(raw) if raw else None
 
 
-def slot_from_row(row: sqlite3.Row) -> Slot:
-    """A slot from a `SLOT_SELECT` row (slot columns plus production title and type)."""
+def slot_from_row(row: sqlite3.Row, media_base: str) -> Slot:
+    """A slot from a `SLOT_SELECT` row (slot columns plus production title and type).
+    `media_base` is the app's base URL, ending in `/`: preview URLs start with it."""
     rewrite = row["rewrites_json"]
     return Slot(
         id=row["id"],
@@ -72,14 +92,14 @@ def slot_from_row(row: sqlite3.Row) -> Slot:
         suggested_brands=_SUGGESTED.validate_json(row["suggested_brands_json"]),
         blocked_brands=_BLOCKED.validate_json(row["blocked_brands_json"]),
         rewrite=SceneRewrite.model_validate(json.loads(rewrite)) if rewrite else None,
-        previews=_previews(row["preview_paths_json"]),
+        previews=_previews(row["preview_paths_json"], row["id"], media_base),
         available_from=_date(row["available_from"]),
         available_to=_date(row["available_to"]),
         offer_ids=_INTS.validate_json(row["offer_ids_json"]),
     )
 
 
-def _blocks(conn: sqlite3.Connection, org_id: int, blocked: str, names: set[str]) -> bool:
+def brand_is_blocked(conn: sqlite3.Connection, org_id: int, blocked: str, names: set[str]) -> bool:
     """Whether the blocked brand is the asking brand: by name, or through the catalog entry
     that its name or an alias resolves to."""
     if brand_key(blocked) in names:
@@ -111,6 +131,7 @@ def query_vault(
     adjacent: Sequence[str],
     asking: AskingBrand,
     today: date,
+    media_base: str,
 ) -> list[Slot]:
     """The org's published, safe slots in the brief's category or an adjacent one that are
     available on `today`, never one that blocks the asking brand (by name, name variant or
@@ -125,6 +146,7 @@ def query_vault(
     marks = ", ".join("?" for _ in wanted)
     rows = conn.execute(
         f"{SLOT_SELECT} WHERE p.org_id = ? AND s.status = 'published' AND s.safety_flag = 0"
+        " AND s.is_internal = 0"
         f" AND LOWER(s.category) IN ({marks})"
         " ORDER BY s.fit_score IS NULL, s.fit_score DESC, s.value_eur DESC, s.id",
         (org_id, *sorted(wanted)),
@@ -133,7 +155,7 @@ def query_vault(
     slots: list[Slot] = []
     for row in rows:
         try:
-            slot = slot_from_row(row)
+            slot = slot_from_row(row, media_base)
         except ValueError as error:  # includes pydantic's ValidationError and bad JSON
             logger.warning("query_vault: skipped slot %s: %s", row["id"], error)
             continue
@@ -142,7 +164,8 @@ def query_vault(
         if slot.available_to and slot.available_to < today:
             continue
         if any(
-            _blocks(conn, org_id, b.brand, names) and not _expired(conn, org_id, b, asking, today)
+            brand_is_blocked(conn, org_id, b.brand, names)
+            and not _expired(conn, org_id, b, asking, today)
             for b in slot.blocked_brands
         ):
             continue
@@ -151,12 +174,12 @@ def query_vault(
     return sorted(slots, key=lambda s: fold(s.category) != own)
 
 
-def slots_from_rows(rows: Sequence[sqlite3.Row], where: str) -> list[Slot]:
+def slots_from_rows(rows: Sequence[sqlite3.Row], where: str, media_base: str) -> list[Slot]:
     """The slots of `rows`; a row that cannot be read is skipped and logged."""
     slots: list[Slot] = []
     for row in rows:
         try:
-            slots.append(slot_from_row(row))
+            slots.append(slot_from_row(row, media_base))
         except ValueError as error:  # includes pydantic's ValidationError and bad JSON
             logger.warning("%s: skipped slot %s: %s", where, row["id"], error)
     return slots
@@ -173,11 +196,12 @@ def list_vault(
     category: str | None = None,
     status: SlotStatus | None = None,
     production_id: int | None = None,
+    media_base: str,
 ) -> list[Slot]:
     """The organization's slots: published, reserved and sold ones, or only those in `status`
     when given. `category` matches case- and accent-insensitively. Flagged slots are listed
     (Tier 2 leaves them out). By production, then scene, then ID."""
-    where = ["p.org_id = ?"]
+    where = ["p.org_id = ?", "s.is_internal = 0"]
     params: list[object] = [org_id]
     if status is None:
         where.append(f"s.status IN ({', '.join('?' for _ in INVENTORY)})")
@@ -192,7 +216,7 @@ def list_vault(
         f"{SLOT_SELECT} WHERE {' AND '.join(where)} ORDER BY s.production_id, s.scene_number, s.id",
         params,
     ).fetchall()
-    slots = slots_from_rows(rows, "list_vault")
+    slots = slots_from_rows(rows, "list_vault", media_base)
     if category:
         wanted = fold(category)
         slots = [s for s in slots if fold(s.category) == wanted]

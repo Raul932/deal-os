@@ -1,5 +1,5 @@
 import sqlite3
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 
 import httpx2
@@ -7,15 +7,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api import deps, mocks
-from app.api.deps import GoogleDeps, fast_llm, google_deps, index_deps, strong_llm
+from app.api.deps import GoogleDeps, fast_llm, google_deps, image_gen, index_deps, strong_llm
 from app.main import app
 from app.models.db import connect, create_tables
 from app.models.schemas import Organization
-from app.services import llm
+from app.services import images, llm
 from app.services.cache import JsonValue
 from app.services.google_oauth import OAuthConfig
 from app.services.indexing import IndexDeps
-from app.services.llm import ModelClient
+from app.services.llm import ModelClient, VisionClient
 from app.services.orgs import create_org
 
 
@@ -35,14 +35,35 @@ class NoLlm:
     def generate(self, system: str, user: str, schema: dict[str, JsonValue]) -> str:
         raise AssertionError("a test reached the real LLM: inject a fake client")
 
+    def generate_vision(
+        self, system: str, user: str, schema: dict[str, JsonValue], images: Sequence[bytes]
+    ) -> str:
+        raise AssertionError("a test reached the real LLM: inject a fake client")
+
+
+class NoImages:
+    """Stands in for the real image client: a test that reaches it without a fake fails."""
+
+    @property
+    def model_id(self) -> str:
+        return "no-images"
+
+    def generate_image(self, prompt: str, reference_png: bytes) -> bytes:
+        raise AssertionError("a test reached the real image model: inject a fake client")
+
 
 @pytest.fixture(autouse=True)
 def no_real_llm(monkeypatch: pytest.MonkeyPatch) -> None:
     def client_for(tier: llm.Tier) -> ModelClient:
         return NoLlm()
 
+    def vision_client_for(tier: llm.Tier) -> VisionClient:
+        return NoLlm()
+
     monkeypatch.setattr(llm, "client_for", client_for)
+    monkeypatch.setattr(llm, "vision_client_for", vision_client_for)
     monkeypatch.setattr(deps, "client_for", client_for)
+    monkeypatch.setattr(images, "image_client", NoImages)
 
 
 @pytest.fixture(autouse=True)
@@ -118,8 +139,10 @@ def use_llm() -> Iterator[list[ModelClient]]:
     """Set `use_llm.append(fake)`; the route gets the last one."""
     clients: list[ModelClient] = []
     app.dependency_overrides[fast_llm] = lambda: clients[-1]
+    app.dependency_overrides[strong_llm] = lambda: clients[-1]
     yield clients
     app.dependency_overrides.pop(fast_llm, None)
+    app.dependency_overrides.pop(strong_llm, None)
 
 
 @pytest.fixture
@@ -129,3 +152,12 @@ def use_strong_llm() -> Iterator[list[ModelClient]]:
     app.dependency_overrides[strong_llm] = lambda: clients[-1]
     yield clients
     app.dependency_overrides.pop(strong_llm, None)
+
+
+@pytest.fixture
+def use_image() -> Iterator[list[images.ImageClient]]:
+    """Set `use_image.append(fake)`; the route gets the last one."""
+    clients: list[images.ImageClient] = []
+    app.dependency_overrides[image_gen] = lambda: clients[-1]
+    yield clients
+    app.dependency_overrides.pop(image_gen, None)

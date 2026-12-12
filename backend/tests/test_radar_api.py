@@ -14,7 +14,7 @@ from app.services.llm import ModelClient
 from app.services.orgs import create_org
 from tests.test_inbound import Unreachable, add_post
 from tests.test_llm import FakeClient
-from tests.test_radar import TODAY, creator
+from tests.test_radar import TODAY, creator, paid
 from tests.test_radar_graph import ANSWER, NoKey, seed_wolt_campaign
 from tests.test_sse import read_events
 
@@ -80,6 +80,7 @@ def test_scan_without_key_is_503(
         ("post", "/api/radar/scan"),
         ("get", "/api/radar/campaigns"),
         ("get", "/api/radar/opportunities"),
+        ("get", "/api/radar/cooldowns"),
         ("post", "/api/radar/opportunities/1/build"),
     ],
 )
@@ -218,3 +219,13 @@ def test_build_twice_returns_the_same_offer(
         results.append(events[-1]["result_id"])
     assert results[0] == results[1]
     assert conn.execute("SELECT COUNT(*) FROM offers").fetchone()[0] == 1
+
+
+def test_cooldowns_route_org_scoped(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    paid(conn, creator(conn, org, "Ana", 100_000), 40, 1000)
+    [found] = client.get("/api/radar/cooldowns", headers=org_headers).json()
+    assert (found["creator_name"], found["brand"], found["days_left"]) == ("Ana", "Wolt", 20)
+    other = {"X-Org-Id": str(create_org(conn, "Other Org").id)}
+    assert client.get("/api/radar/cooldowns", headers=other).json() == []

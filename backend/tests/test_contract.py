@@ -42,16 +42,6 @@ PRODUCTION_FORM = {
 JSON_CASES: list[Case] = [
     Case(
         "POST",
-        "/api/slots/1/preview",
-        "/api/slots/{slot_id}/preview",
-        200,
-        "slot_preview",
-        json={"brand": "Pepsi", "variant": "hero"},
-    ),
-    Case("GET", "/api/radar/cooldowns", "/api/radar/cooldowns", 200, "cooldowns"),
-    Case("POST", "/api/pitches", "/api/pitches", 200, "pitch_email", json={"offer_id": 1}),
-    Case(
-        "POST",
         "/api/proof",
         "/api/proof",
         200,
@@ -63,7 +53,7 @@ JSON_CASES: list[Case] = [
 # Real routes: their behaviour is tested in test_creators_api.py, test_briefs_api.py,
 # test_offers.py, test_briefs_run.py, test_entities_api.py, test_sponsors_api.py and
 # test_radar_api.py, test_productions_api.py, test_production_analyze.py,
-# test_slots_api.py and test_vault_api.py.
+# test_slots_api.py, test_vault_api.py and test_pitches_api.py.
 # They still need the org.
 REAL_CASES: list[Case] = [
     Case("GET", "/api/creators", "/api/creators", 200, None),
@@ -155,6 +145,15 @@ REAL_CASES: list[Case] = [
         None,
     ),
     Case("PATCH", "/api/slots/1", "/api/slots/{slot_id}", 404, None, json={"status": "approved"}),
+    # Previews: tested with a fake image model in test_previews.py.
+    Case(
+        "POST",
+        "/api/slots/1/preview",
+        "/api/slots/{slot_id}/preview",
+        404,
+        None,
+        json={"brand": "Pepsi", "variant": "hero"},
+    ),
     # The Vault: tested in test_vault_api.py. Empty on the empty database.
     Case("GET", "/api/vault", "/api/vault", 200, None, params={"category": "soft_drinks"}),
     # The suggestion calls the LLM: tested with a fake in test_sponsors_api.py.
@@ -163,6 +162,10 @@ REAL_CASES: list[Case] = [
     Case("POST", "/api/radar/scan", "/api/radar/scan", 200, None),
     Case("GET", "/api/radar/campaigns", "/api/radar/campaigns", 200, None),
     Case("GET", "/api/radar/opportunities", "/api/radar/opportunities", 200, None),
+    # Cooldowns: tested in test_cooldowns.py and test_radar_api.py; empty database → [].
+    Case("GET", "/api/radar/cooldowns", "/api/radar/cooldowns", 200, None),
+    # Pitches: tested in test_pitches_api.py. Offer 1 is not in the empty test database → 404.
+    Case("POST", "/api/pitches", "/api/pitches", 404, None, json={"offer_id": 1}),
 ]
 
 
