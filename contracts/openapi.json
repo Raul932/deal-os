@@ -891,6 +891,128 @@
         "title": "CharacterSlots",
         "type": "object"
       },
+      "ClientAnswer": {
+        "description": "The answer stored on the deal. `tier` and `total_eur` (the Tier 1 or Tier 2 total when it\nwas accepted) are None for \"changes\".",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "accepted",
+              "changes"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "tier": {
+            "anyOf": [
+              {
+                "enum": [
+                  "tier1",
+                  "tier2"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tier"
+          },
+          "total_eur": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Eur"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "note",
+          "tier",
+          "total_eur",
+          "at"
+        ],
+        "title": "ClientAnswer",
+        "type": "object"
+      },
+      "ClientAnswerRequest": {
+        "additionalProperties": false,
+        "description": "`POST /api/share/{token}/answer`: the client's name, an optional note and, for an accept,\nwhat is accepted (`tier1` when not sent).",
+        "properties": {
+          "kind": {
+            "enum": [
+              "accepted",
+              "changes"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "tier": {
+            "anyOf": [
+              {
+                "enum": [
+                  "tier1",
+                  "tier2"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tier"
+          }
+        },
+        "required": [
+          "kind",
+          "name"
+        ],
+        "title": "ClientAnswerRequest",
+        "type": "object"
+      },
       "CompetitorExpansion": {
         "description": "LLM schema: the competitor set for a brand.",
         "properties": {
@@ -2605,6 +2727,16 @@
       },
       "Offer": {
         "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClientAnswer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "archived_at": {
             "anyOf": [
               {
@@ -3032,7 +3164,8 @@
               "status",
               "archived",
               "restored",
-              "terms"
+              "terms",
+              "client"
             ],
             "title": "Kind",
             "type": "string"
@@ -5424,9 +5557,24 @@
       "SharedOffer": {
         "description": "The client view of an offer (`GET /api/share/{token}`): the creators included after the\nsaved edits, at their saved prices. No blocked or excluded creator, findings or scores.",
         "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClientAnswer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "brand": {
             "title": "Brand",
             "type": "string"
+          },
+          "can_answer": {
+            "default": false,
+            "title": "Can Answer",
+            "type": "boolean"
           },
           "category": {
             "title": "Category",
@@ -5465,6 +5613,11 @@
             },
             "title": "Creators",
             "type": "array"
+          },
+          "has_tier2": {
+            "default": false,
+            "title": "Has Tier2",
+            "type": "boolean"
           },
           "internal_assets": {
             "items": {
@@ -10286,6 +10439,59 @@
           }
         },
         "summary": "Get Shared Offer",
+        "tags": [
+          "share"
+        ]
+      }
+    },
+    "/api/share/{token}/answer": {
+      "post": {
+        "description": "The client accepts the offer or asks for changes. An accept sets the deal Won. 404 for an\nunknown link, 409 when the link is closed (already answered, Won, Lost, archived or with no\ncreator), 422 for a Tier 2 accept on an offer without Tier 2 extras.",
+        "operationId": "answer_shared_offer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientAnswerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedOffer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Answer Shared Offer",
         "tags": [
           "share"
         ]

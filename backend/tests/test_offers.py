@@ -207,7 +207,9 @@ def test_database_made_before_gets_the_columns(tmp_path: Path) -> None:
     old.commit()
     create_tables(old)
     columns = {r[1] for r in old.execute("PRAGMA table_info(offers)")}
-    assert {"status", "edits_json", "updated_at", "archived_at", "terms_json"} <= columns
+    assert {"status", "edits_json", "updated_at", "archived_at", "terms_json", "answer_json"} <= (
+        columns
+    )
     tables = {r[0] for r in old.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert "offer_events" in tables
     old.close()

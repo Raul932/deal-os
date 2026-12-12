@@ -6,9 +6,16 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from app.models.db import SCHEMA, create_tables
-from app.models.schemas import OfferPatch, OfferStatus, OfferTier, Organization
+from app.models.schemas import (
+    AcceptTier,
+    ClientAnswerRequest,
+    OfferPatch,
+    OfferStatus,
+    OfferTier,
+    Organization,
+)
 from app.services import holds
-from app.services.offers import save_offer, update_offer
+from app.services.offers import answer_offer, get_offer, save_offer, update_offer
 from app.services.orgs import create_org
 from app.services.slots import publish_production
 from app.services.vault import list_vault, query_vault
@@ -335,3 +342,46 @@ def test_a_guarded_restored_won_deal_is_not_shown_as_reserved(
     sent = deal(conn, org.id, [slot], "sent", brand="Fanta", now=at(11))
     assert update_offer(conn, org.id, first, OfferPatch(archived=False), at(12))
     assert refs(conn, org.id, slot) == {sent: ("reserved", False), first: ("none", False)}
+
+
+# --- The client's accept on the link (#131, Part A) -----------------------------------------
+
+
+def _client_accepts(
+    conn: sqlite3.Connection, org_id: int, offer_id: int, tier: AcceptTier, now: datetime
+) -> None:
+    offer = get_offer(conn, org_id, offer_id)
+    assert offer is not None
+    body = ClientAnswerRequest(kind="accepted", name="Maria Enache", tier=tier)
+    assert answer_offer(conn, offer.share_token, body, now) is not None
+
+
+def test_creators_only_accept_releases_the_slots(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    """With "Creators only" the deal is Won but its Vault slot is released, not sold; set back to
+    Sent, the deal holds the slot again."""
+    slot = one_slot(conn, org.id)
+    offer = deal(conn, org.id, [slot], "sent")
+    assert status_of(conn, slot) == "reserved"
+    _client_accepts(conn, org.id, offer, "tier1", at(11))
+    won = get_offer(conn, org.id, offer)
+    assert won is not None and won.status == "won"
+    assert status_of(conn, slot) != "sold"
+    assert status_of(conn, slot) == "published"
+    assert refs(conn, org.id, slot) == {offer: ("none", True)}
+    assert won.slot_states[slot] == "not_held"
+    set_status(conn, org.id, offer, "sent", at(12))
+    assert status_of(conn, slot) == "reserved"
+    assert refs(conn, org.id, slot) == {offer: ("reserved", False)}
+
+
+def test_tier2_accept_sells_the_slots(conn: sqlite3.Connection, org: Organization) -> None:
+    slot = one_slot(conn, org.id)
+    offer = deal(conn, org.id, [slot])
+    _client_accepts(conn, org.id, offer, "tier2", at(11))
+    assert status_of(conn, slot) == "sold"
+    assert refs(conn, org.id, slot) == {offer: ("sold", False)}
+    won = get_offer(conn, org.id, offer)
+    assert won is not None and won.answer is not None and won.answer.tier == "tier2"
+    assert won.slot_states[slot] == "sold_here"

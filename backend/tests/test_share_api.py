@@ -1,7 +1,9 @@
 """The client link: `GET /api/share/{token}` (#128)."""
 
 import sqlite3
+from typing import Any
 
+import httpx2
 from fastapi.testclient import TestClient
 
 from app.api.mocks import mock
@@ -211,3 +213,263 @@ def test_client_view_lists_only_set_terms(
     unknown = {"terms": {"exclusivity": "12_months"}}
     bad = client.patch(f"/api/offers/{saved.id}", headers=org_headers, json=unknown)
     assert bad.status_code == 422, bad.text
+
+
+# --- The client answers on the link (#131, Part A) ------------------------------------------
+
+
+def _answer(client: TestClient, token: str, **body: object) -> httpx2.Response:
+    return client.post(f"/api/share/{token}/answer", json=body)
+
+
+def _accept(client: TestClient, token: str, **extra: object) -> httpx2.Response:
+    body: dict[str, object] = {"kind": "accepted", "name": "Maria Enache", **extra}
+    return client.post(f"/api/share/{token}/answer", json=body)
+
+
+def _deal(client: TestClient, offer_id: int, headers: dict[str, str]) -> dict[str, Any]:
+    r = client.get(f"/api/offers/{offer_id}", headers=headers)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_accept_without_the_header_sets_won(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    """A1: no X-Org-Id; the deal reads Won and its activity ends with the accept."""
+    saved = save_offer(conn, org.id, sample_offer())
+    r = _accept(client, saved.share_token, note="Please start in January.")
+    assert r.status_code == 200, r.text
+    shared = r.json()
+    assert shared["can_answer"] is False
+    assert shared["answer"]["kind"] == "accepted"
+    assert (shared["answer"]["name"], shared["answer"]["note"]) == (
+        "Maria Enache",
+        "Please start in January.",
+    )
+    assert (shared["answer"]["tier"], shared["answer"]["total_eur"]) == ("tier1", 2500.0)
+    deal = _deal(client, saved.id, org_headers)
+    assert deal["status"] == "won"
+    assert deal["answer"] == shared["answer"]
+    events = deal["events"]
+    assert [e["kind"] for e in events][-2:] == ["status", "client"]
+    assert events[-2]["detail"] == "Status set to Won"
+    assert events[-1]["detail"] == (
+        "Accepted by Maria Enache · Creators only · €2,500.00: “Please start in January.”"
+    )
+    assert events[-1]["at"] == shared["answer"]["at"]
+
+
+def test_unknown_token_is_404(client: TestClient, conn: sqlite3.Connection) -> None:
+    r = _accept(client, "no-such-token")
+    assert r.status_code == 404
+    assert r.json()["detail"] == "Unknown share link"
+
+
+def test_ask_for_changes_keeps_the_status(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    """A2: the note reaches the activity; the status stays as it was."""
+    saved = save_offer(conn, org.id, sample_offer())
+    sent = client.patch(f"/api/offers/{saved.id}", headers=org_headers, json={"status": "sent"})
+    assert sent.status_code == 200, sent.text
+    r = _answer(
+        client, saved.share_token, kind="changes", name="  Maria Enache ", note="Swap the Short."
+    )
+    assert r.status_code == 200, r.text
+    deal = _deal(client, saved.id, org_headers)
+    assert deal["status"] == "sent"
+    assert deal["answer"]["kind"] == "changes"
+    assert (deal["answer"]["tier"], deal["answer"]["total_eur"]) == (None, None)
+    last = deal["events"][-1]
+    assert (last["kind"], last["detail"]) == (
+        "client",
+        "Changes asked by Maria Enache: “Swap the Short.”",
+    )
+
+
+def test_answered_link_shows_the_answer_and_is_closed(
+    client: TestClient, conn: sqlite3.Connection, org: Organization
+) -> None:
+    """A3: the link shows the answer and takes no other."""
+    saved = save_offer(conn, org.id, sample_offer())
+    before = client.get(f"/api/share/{saved.share_token}").json()
+    assert (before["can_answer"], before["answer"], before["has_tier2"]) == (True, None, False)
+    assert _answer(client, saved.share_token, kind="changes", name="Maria").is_success
+    after = client.get(f"/api/share/{saved.share_token}").json()
+    assert after["can_answer"] is False
+    assert after["answer"]["kind"] == "changes" and after["answer"]["note"] is None
+
+
+def test_second_answer_is_409(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    """Review Focus 2: a second answer changes nothing: status, events and answer."""
+    saved = save_offer(conn, org.id, sample_offer())
+    assert _accept(client, saved.share_token).is_success
+    first = _deal(client, saved.id, org_headers)
+    for body in (
+        {"kind": "accepted", "name": "Someone Else"},
+        {"kind": "changes", "name": "Someone Else", "note": "Cheaper?"},
+    ):
+        r = client.post(f"/api/share/{saved.share_token}/answer", json=body)
+        assert r.status_code == 409, r.text
+        assert r.json()["detail"] == "This offer was already answered"
+    after = _deal(client, saved.id, org_headers)
+    assert (after["status"], after["events"], after["answer"]) == (
+        first["status"],
+        first["events"],
+        first["answer"],
+    )
+
+
+def test_accept_refused_without_creators(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    """Review Focus 2: an accept on an offer with no included creator saves nothing."""
+    saved = save_offer(conn, org.id, sample_offer())
+    body = {"edits": {"1": {"included": False}}}
+    assert client.patch(f"/api/offers/{saved.id}", headers=org_headers, json=body).is_success
+    assert client.get(f"/api/share/{saved.share_token}").json()["can_answer"] is False
+    before = _deal(client, saved.id, org_headers)
+    r = _accept(client, saved.share_token)
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"] == "This offer has no creator to accept"
+    after = _deal(client, saved.id, org_headers)
+    assert (after["status"], after["answer"], after["events"]) == ("draft", None, before["events"])
+
+
+def test_lost_or_archived_deal_takes_no_answer(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    lost = save_offer(conn, org.id, sample_offer())
+    patch = client.patch(f"/api/offers/{lost.id}", headers=org_headers, json={"status": "lost"})
+    assert patch.is_success
+    assert _accept(client, lost.share_token).status_code == 409
+    archived = save_offer(conn, org.id, sample_offer().model_copy(update={"brand": "Fanta"}))
+    body = {"archived": True}
+    assert client.patch(f"/api/offers/{archived.id}", headers=org_headers, json=body).is_success
+    r = _accept(client, archived.share_token)
+    assert r.status_code == 409 and r.json()["detail"] == "This offer can no longer be answered"
+
+
+def test_answer_needs_a_name_and_a_known_kind(
+    client: TestClient, conn: sqlite3.Connection, org: Organization
+) -> None:
+    saved = save_offer(conn, org.id, sample_offer())
+    for body in (
+        {"kind": "accepted", "name": "   "},
+        {"kind": "accepted"},
+        {"kind": "maybe", "name": "Maria"},
+        {"kind": "accepted", "name": "Maria", "price": 1},
+        {"kind": "changes", "name": "Maria", "note": "x" * 1001},
+    ):
+        r = client.post(f"/api/share/{saved.share_token}/answer", json=body)
+        assert r.status_code == 422, (body, r.text)
+    assert client.get(f"/api/share/{saved.share_token}").json()["can_answer"] is True
+
+
+def test_tier2_accept_needs_tier2_extras(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    saved = save_offer(conn, org.id, sample_offer())
+    r = _accept(client, saved.share_token, tier="tier2")
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"] == "This offer has no Tier 2 extras to accept"
+    deal = _deal(client, saved.id, org_headers)
+    assert (deal["status"], deal["answer"]) == ("draft", None)
+
+
+def test_tier2_accept_takes_the_tier2_total(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    event = InternalAsset(
+        id="event-1", kind="owned_event", name="Summer gig", description="", price_eur=5000.0
+    )
+    offer = sample_offer().model_copy(
+        update={
+            "tier2": OfferTier(creators=[], slots=[], internal_assets=[event], total_eur=7500.0)
+        }
+    )
+    saved = save_offer(conn, org.id, offer)
+    assert client.get(f"/api/share/{saved.share_token}").json()["has_tier2"] is True
+    r = _accept(client, saved.share_token, tier="tier2")
+    assert r.status_code == 200, r.text
+    assert (r.json()["answer"]["tier"], r.json()["answer"]["total_eur"]) == ("tier2", 7500.0)
+    last = _deal(client, saved.id, org_headers)["events"][-1]
+    assert last["detail"] == "Accepted by Maria Enache · Creators and Tier 2 extras · €7,500.00"
+
+
+def test_a_save_after_changes_reopens_the_link(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    saved = save_offer(conn, org.id, _two_included())
+    assert _answer(client, saved.share_token, kind="changes", name="Maria").is_success
+    # A status change is not a new version: the link stays closed.
+    status = {"status": "sent"}
+    assert client.patch(f"/api/offers/{saved.id}", headers=org_headers, json=status).is_success
+    assert client.get(f"/api/share/{saved.share_token}").json()["can_answer"] is False
+    body = {"edits": {"2": {"included": False}}}
+    assert client.patch(f"/api/offers/{saved.id}", headers=org_headers, json=body).is_success
+    reopened = client.get(f"/api/share/{saved.share_token}").json()
+    assert (reopened["can_answer"], reopened["answer"]) == (True, None)
+    assert _accept(client, saved.share_token).is_success
+    # New terms reopen it too.
+    other = save_offer(conn, org.id, sample_offer().model_copy(update={"brand": "Fanta"}))
+    assert _answer(client, other.share_token, kind="changes", name="Maria").is_success
+    terms = {"terms": {"exclusivity": "3_months"}}
+    assert client.patch(f"/api/offers/{other.id}", headers=org_headers, json=terms).is_success
+    assert client.get(f"/api/share/{other.share_token}").json()["can_answer"] is True
+
+
+def test_won_deal_refuses_edits_and_terms(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    """A Won deal is locked: 422, nothing saved, whether the client or the rep set it Won."""
+    saved = save_offer(conn, org.id, _two_included())
+    assert _accept(client, saved.share_token).is_success
+    before = _deal(client, saved.id, org_headers)
+    for body in (
+        {"edits": {"2": {"included": False}}},
+        {"terms": {"exclusivity": "3_months"}},
+        {"status": "won", "edits": {"2": {"included": False}}},
+    ):
+        r = client.patch(f"/api/offers/{saved.id}", headers=org_headers, json=body)
+        assert r.status_code == 422, r.text
+        assert r.json()["detail"] == (
+            "The deal is Won: set the status back to Sent or Draft to change it"
+        )
+    after = _deal(client, saved.id, org_headers)
+    assert (after["edits"], after["terms"], after["events"], after["current_total"]) == (
+        before["edits"],
+        before["terms"],
+        before["events"],
+        before["current_total"],
+    )
+    # The same edits as saved change nothing, so they are not refused.
+    same: dict[str, Any] = {"edits": {}, "terms": before["terms"]}
+    assert client.patch(f"/api/offers/{saved.id}", headers=org_headers, json=same).is_success
+    rep = save_offer(conn, org.id, sample_offer().model_copy(update={"brand": "Fanta"}))
+    won = {"status": "won"}
+    assert client.patch(f"/api/offers/{rep.id}", headers=org_headers, json=won).is_success
+    terms = {"terms": {"peak_season": True}}
+    r = client.patch(f"/api/offers/{rep.id}", headers=org_headers, json=terms)
+    assert r.status_code == 422, r.text
+
+
+def test_leaving_won_clears_the_acceptance(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    saved = save_offer(conn, org.id, _two_included())
+    assert _accept(client, saved.share_token).is_success
+    back = client.patch(f"/api/offers/{saved.id}", headers=org_headers, json={"status": "sent"})
+    assert back.status_code == 200, back.text
+    assert (back.json()["status"], back.json()["answer"]) == ("sent", None)
+    shared = client.get(f"/api/share/{saved.share_token}").json()
+    assert (shared["can_answer"], shared["answer"]) == (True, None)
+    # Unlocked: an edit saves again, and the client can accept the new version.
+    body = {"edits": {"2": {"included": False}}}
+    assert client.patch(f"/api/offers/{saved.id}", headers=org_headers, json=body).is_success
+    again = _accept(client, saved.share_token)
+    assert again.status_code == 200, again.text
+    assert again.json()["answer"]["total_eur"] == 2500.0

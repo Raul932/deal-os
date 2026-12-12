@@ -937,6 +937,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/share/{token}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer Shared Offer
+         * @description The client accepts the offer or asks for changes. An accept sets the deal Won. 404 for an
+         *     unknown link, 409 when the link is closed (already answered, Won, Lost, archived or with no
+         *     creator), 422 for a Tier 2 accept on an offer without Tier 2 extras.
+         */
+        post: operations["answer_shared_offer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/slots/{slot_id}": {
         parameters: {
             query?: never;
@@ -1568,6 +1590,49 @@ export interface components {
             slots: number;
         };
         /**
+         * ClientAnswer
+         * @description The answer stored on the deal. `tier` and `total_eur` (the Tier 1 or Tier 2 total when it
+         *     was accepted) are None for "changes".
+         */
+        ClientAnswer: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "accepted" | "changes";
+            /** Name */
+            name: string;
+            /** Note */
+            note: string | null;
+            /** Tier */
+            tier: ("tier1" | "tier2") | null;
+            /** Total Eur */
+            total_eur: number | null;
+        };
+        /**
+         * ClientAnswerRequest
+         * @description `POST /api/share/{token}/answer`: the client's name, an optional note and, for an accept,
+         *     what is accepted (`tier1` when not sent).
+         */
+        ClientAnswerRequest: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "accepted" | "changes";
+            /** Name */
+            name: string;
+            /** Note */
+            note?: string | null;
+            /** Tier */
+            tier?: ("tier1" | "tier2") | null;
+        };
+        /**
          * CompetitorExpansion
          * @description LLM schema: the competitor set for a brand.
          */
@@ -2173,6 +2238,7 @@ export interface components {
         };
         /** Offer */
         Offer: {
+            answer?: components["schemas"]["ClientAnswer"] | null;
             /** Archived At */
             archived_at?: string | null;
             /** Brand */
@@ -2321,7 +2387,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "built" | "edited" | "status" | "archived" | "restored" | "terms";
+            kind: "built" | "edited" | "status" | "archived" | "restored" | "terms" | "client";
         };
         /** OfferPatch */
         OfferPatch: {
@@ -3169,8 +3235,14 @@ export interface components {
          *     saved edits, at their saved prices. No blocked or excluded creator, findings or scores.
          */
         SharedOffer: {
+            answer?: components["schemas"]["ClientAnswer"] | null;
             /** Brand */
             brand: string;
+            /**
+             * Can Answer
+             * @default false
+             */
+            can_answer: boolean;
             /** Category */
             category: string;
             /** Competitors */
@@ -3186,6 +3258,11 @@ export interface components {
             created_at: string;
             /** Creators */
             creators: components["schemas"]["SharedCreator"][];
+            /**
+             * Has Tier2
+             * @default false
+             */
+            has_tier2: boolean;
             /** Internal Assets */
             internal_assets: components["schemas"]["InternalAsset"][];
             /** Objectives */
@@ -5500,6 +5577,41 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedOffer"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    answer_shared_offer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClientAnswerRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
