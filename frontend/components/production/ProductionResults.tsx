@@ -4,7 +4,9 @@ import { unwrap } from "@/lib/api";
 import { serverApi } from "@/lib/api.server";
 import { loadErrorMessage } from "@/lib/creators";
 import { type ProductionAnalysis } from "@/lib/production";
+import { approvedCount } from "@/lib/slot-review";
 import { BudgetRecoveryBar } from "./BudgetRecoveryBar";
+import { PublishToVault } from "./PublishToVault";
 import { SceneList } from "./SceneList";
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -41,7 +43,9 @@ export async function ProductionResults({ productionId }: { productionId: number
         <h2 className="text-xl font-semibold tracking-tight">{production.title}</h2>
         <p className="mt-1 text-sm text-muted-foreground">{details.join(" · ")}</p>
       </header>
-      <BudgetRecoveryBar recovery={analysis.budget_recovery} />
+      <BudgetRecoveryBar recovery={analysis.budget_recovery}>
+        <PublishToVault productionId={production.id} approved={approvedCount(slots)} />
+      </BudgetRecoveryBar>
       <SceneList scenes={scenes} slots={slots} />
     </div>
   );

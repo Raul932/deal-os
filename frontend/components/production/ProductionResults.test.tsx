@@ -55,6 +55,16 @@ describe("ProductionResults", () => {
     ).toBeInTheDocument();
   });
 
+  it("shows Publish to Vault next to the bar with the approved count", async () => {
+    await renderResults();
+    const publish = screen.getByRole("button", { name: "Publish to Vault" });
+    expect(publish).toBeEnabled();
+    await userEvent.click(publish);
+    expect(await screen.findByRole("dialog")).toHaveTextContent(
+      "Publish 2 approved slots to the Inventory Vault.",
+    );
+  });
+
   it("puts every scene in the heading outline, slots one level below", async () => {
     await renderResults();
     const scenes = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
