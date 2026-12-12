@@ -6,7 +6,9 @@ and its category: would the brand's campaign feel at home on this creator's chan
 only, matching the schema.
 
 Fields:
-- fits: one entry per creator in the list, with the creator_id exactly as given, and:
+- fits: one entry per creator in the list, every creator once, in the list's order, with the
+  creator_id and the name exactly as given for that creator (the ids are not consecutive:
+  copy each one, never count), and:
   - fit: an integer from 1 to 10. 1 = the wrong kind of creator for this brand (the content,
     audience or tone clash with it); 5 = possible but not a natural match; 10 = a natural home
     for this brand, where the audience expects content like this.

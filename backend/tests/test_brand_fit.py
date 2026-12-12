@@ -62,11 +62,16 @@ def fit_input(name: str) -> FitInput:
     return FitInput(name, PROFILE, None, {}, None)
 
 
-def fits_answer(*fits: tuple[int, int]) -> dict[str, object]:
+def fits_answer(*fits: tuple[int, str, int]) -> dict[str, object]:
     return {
         "fits": [
-            {"creator_id": cid, "fit": fit, "reason": f"Creator {cid} rates {fit} for Pepsi."}
-            for cid, fit in fits
+            {
+                "creator_id": cid,
+                "name": name,
+                "fit": fit,
+                "reason": f"Creator {cid} rates {fit} for Pepsi.",
+            }
+            for cid, name, fit in fits
         ]
     }
 
@@ -77,7 +82,7 @@ def test_fit_nine_outranks_fit_three(conn: sqlite3.Connection, org: Organization
     fits = brand_fits(
         parsed(),
         {alpha: fit_input("Alpha"), bravo: fit_input("Bravo")},
-        client=FitClient(fits_answer((alpha, 3), (bravo, 9))),
+        client=FitClient(fits_answer((alpha, "Alpha", 3), (bravo, "Bravo", 9))),
     )
     assert fits is not None
 
@@ -89,17 +94,47 @@ def test_fit_nine_outranks_fit_three(conn: sqlite3.Connection, org: Organization
     assert by_name["Bravo"].score_parts.brand_fit == 0.9
     assert by_name["Alpha"].score_parts.brand_fit == 0.3
     assert by_name["Bravo"].brand_fit == BrandFit(
-        creator_id=bravo, fit=9, reason=f"Creator {bravo} rates 9 for Pepsi."
+        creator_id=bravo, name="Bravo", fit=9, reason=f"Creator {bravo} rates 9 for Pepsi."
     )
 
 
 def test_invented_and_missing_ids_are_dropped() -> None:
-    client = FitClient(fits_answer((1, 7), (99, 10), (1, 2)))
+    client = FitClient(fits_answer((1, "One", 7), (99, "Nobody", 10), (1, "One", 2)))
     fits = brand_fits(parsed(), {1: fit_input("One"), 2: fit_input("Two")}, client=client)
     assert fits is not None
     assert list(fits) == [1]  # 2 left out by the answer, 99 invented
     assert fits[1].fit == 7  # an id answered twice keeps the first
     assert len(client.calls) == 1
+
+
+def test_a_shifted_id_goes_to_the_named_creator() -> None:
+    # Seen on real data: ids 18, 20, 21 with no 19; the model put Costi Max's fit under 19
+    # and Iorga's under nothing.
+    inputs = {18: fit_input("Selly"), 20: fit_input("Iorga"), 21: fit_input("Costi Max")}
+    client = FitClient(fits_answer((18, "Selly", 5), (19, "costi max", 7), (20, "Selly", 2)))
+    fits = brand_fits(parsed(), inputs, client=client)
+    assert fits is not None
+    assert {cid: f.fit for cid, f in fits.items()} == {18: 5, 21: 7}  # 20 named Selly: a repeat
+    assert fits[21].creator_id == 21
+    assert fits[21].name == "Costi Max"
+
+
+def test_a_name_matching_no_creator_keeps_the_id() -> None:
+    fits = brand_fits(
+        parsed(),
+        {1: fit_input("Ștefan Bănică")},
+        client=FitClient(fits_answer((1, "Stefan B.", 6))),
+    )
+    assert fits is not None
+    assert fits[1].fit == 6
+
+
+def test_a_name_shared_by_two_creators_needs_the_id() -> None:
+    inputs = {4: fit_input("Costi Max"), 7: fit_input("Costi Max"), 9: fit_input("Other")}
+    client = FitClient(fits_answer((7, "Costi Max", 8), (9, "Costi Max", 3)))
+    fits = brand_fits(parsed(), inputs, client=client)
+    assert fits is not None
+    assert {cid: f.fit for cid, f in fits.items()} == {7: 8}  # 9 named Costi Max: no place
 
 
 def test_no_inputs_makes_no_call() -> None:
@@ -124,7 +159,11 @@ def test_run_puts_brand_fit_and_reason_on_the_offer(
 ) -> None:
     ids = seed_run(conn, org)
     _profile(conn, ids)
-    strong = FitClient(fits_answer((ids["Alpha"], 3), (ids["Bravo"], 9), (ids["Selly"], 5)))
+    strong = FitClient(
+        fits_answer(
+            (ids["Alpha"], "Alpha", 3), (ids["Bravo"], "Bravo", 9), (ids["Selly"], "Selly", 5)
+        )
+    )
 
     events = collect_with(org.id, run_request(), strong)
 

@@ -14,12 +14,16 @@ from app.models.schemas import FitScore, ParsedBrief
 from app.services.cache import CacheMissError
 from app.services.content_profile import FitInput
 from app.services.llm import LlmError, ModelClient, call_llm
+from app.services.orgs import brand_key
 
 logger = logging.getLogger(__name__)
 
 
 class BrandFit(BaseModel):
     creator_id: int
+    # The creator's name as the model wrote it: the model can shift ids on a long list with
+    # gaps, so the name decides which creator a fit belongs to (see `_resolve`).
+    name: Annotated[str, StringConstraints(min_length=1, max_length=120)]
     fit: FitScore
     reason: Annotated[str, StringConstraints(min_length=5, max_length=160)]
 
@@ -58,13 +62,27 @@ def _user_text(brief: ParsedBrief, inputs: Mapping[int, FitInput]) -> str:
     )
 
 
+def _resolve(
+    fit: BrandFit, inputs: Mapping[int, FitInput], by_key: Mapping[str, list[int]]
+) -> int | None:
+    """The creator a fit belongs to. The id holds when the name agrees with it, or when the name
+    matches no creator; a name that matches exactly one other creator wins over the id (the
+    model shifted it); a name shared by several creators none of which is the id gives None."""
+    named = by_key.get(brand_key(fit.name), [])
+    if fit.creator_id in named or (not named and fit.creator_id in inputs):
+        return fit.creator_id
+    if len(named) == 1:
+        return named[0]
+    return None
+
+
 def brand_fits(
     brief: ParsedBrief, inputs: Mapping[int, FitInput], *, client: ModelClient | None = None
 ) -> dict[int, BrandFit] | None:
-    """One strong-tier call that judges every creator in `inputs` against the brief. Creators
-    the answer leaves out, and ids it invents, get no fit; a creator answered twice keeps the
-    first. `{}` with no call when there are no inputs; None when the model fails, so the run
-    scores without brand fit."""
+    """One strong-tier call that judges every creator in `inputs` against the brief. Each fit is
+    placed by `_resolve` (id and name); creators the answer leaves out, and fits it cannot
+    place, get no fit; a creator answered twice keeps the first. `{}` with no call when there
+    are no inputs; None when the model fails, so the run scores without brand fit."""
     if not inputs:
         return {}
     try:
@@ -74,8 +92,21 @@ def brand_fits(
     except (LlmError, CacheMissError) as error:
         logger.warning("brand fit unavailable: %s", error)
         return None
+    by_key: dict[str, list[int]] = {}
+    for cid in sorted(inputs):
+        by_key.setdefault(brand_key(inputs[cid].name), []).append(cid)
     out: dict[int, BrandFit] = {}
     for fit in answer.fits:
-        if fit.creator_id in inputs and fit.creator_id not in out:
-            out[fit.creator_id] = fit.model_copy(update={"reason": " ".join(fit.reason.split())})
+        cid = _resolve(fit, inputs, by_key)
+        if cid is None or cid in out:
+            continue
+        if cid != fit.creator_id:
+            logger.info("brand fit for %s answered under id %s", inputs[cid].name, fit.creator_id)
+        out[cid] = fit.model_copy(
+            update={
+                "creator_id": cid,
+                "name": inputs[cid].name,
+                "reason": " ".join(fit.reason.split()),
+            }
+        )
     return out
