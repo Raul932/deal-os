@@ -154,6 +154,36 @@ def _sponsor(row: sqlite3.Row) -> Sponsor:
     )
 
 
+def fold(text: str) -> str:
+    """Case- and diacritic-insensitive form of a name, for matching brands."""
+    decomposed = unicodedata.normalize("NFKD", text.strip())
+    return "".join(c for c in decomposed if not unicodedata.combining(c)).casefold()
+
+
+def find_sponsor(conn: sqlite3.Connection, org_id: int, brand: str) -> Sponsor | None:
+    """The org's catalog entry whose brand or a name variant matches `brand`, ignoring case
+    and diacritics."""
+    wanted = fold(brand)
+    if not wanted:
+        return None
+    for row in conn.execute(
+        "SELECT * FROM sponsor_catalog WHERE org_id = ? ORDER BY id", (org_id,)
+    ):
+        sponsor = _sponsor(row)
+        if any(fold(name) == wanted for name in (sponsor.brand, *sponsor.name_variants)):
+            return sponsor
+    return None
+
+
+def catalog_categories(conn: sqlite3.Connection, org_id: int) -> list[str]:
+    """The org's distinct sponsor categories, sorted."""
+    rows = conn.execute(
+        "SELECT DISTINCT category FROM sponsor_catalog WHERE org_id = ? ORDER BY category",
+        (org_id,),
+    )
+    return [r["category"] for r in rows]
+
+
 def add_sponsor(conn: sqlite3.Connection, org_id: int, data: SponsorCreate) -> tuple[Sponsor, bool]:
     """Returns the sponsor and whether it was created. An existing brand is updated."""
     values = (
