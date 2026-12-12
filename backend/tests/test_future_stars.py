@@ -498,3 +498,20 @@ def test_runs_are_org_scoped(conn: sqlite3.Connection, org: Organization) -> Non
     assert run_future_stars(conn, other.id, TODAY, NOW, FakeClient([]), CFG) == FutureStars(
         ran_at=NOW
     )
+
+
+def test_dismissed_watch_candidate_is_out_of_future_stars(
+    conn: sqlite3.Connection, org: Organization
+) -> None:  # PR 110, S6
+    ana = ranked(conn, org, "Ana", RISING)
+    bia = ranked(conn, org, "Bia", RISING)
+    for creator_id in (ana, bia):
+        conn.execute(
+            "INSERT INTO watch_candidates (org_id, name, platform, status, creator_id,"
+            " first_seen, last_seen) VALUES (?, 'x', 'tiktok', ?, ?, '2026-12-12', '2026-12-12')",
+            (org.id, "dismissed" if creator_id == ana else "watching", creator_id),
+        )
+    conn.commit()
+    result = run(conn, org, FakeClient([flags()]))
+    assert names(result.recommended) == ["Bia"]
+    assert "Ana" not in names(result.not_recommended)

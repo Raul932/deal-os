@@ -691,6 +691,89 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/watchlist/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Watch Candidates
+         * @description Strongest first: the most reasons, then the newest evidence.
+         */
+        get: operations["list_watch_candidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/watchlist/candidates/{candidate_id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dismiss Watch Candidate
+         * @description Discovery keeps refreshing a dismissed candidate's reasons but never promotes it.
+         */
+        post: operations["dismiss_watch_candidate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/watchlist/candidates/{candidate_id}/watch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Promote Watch Candidate
+         * @description Creates the outside creator (or links one with the same name) and indexes it. 422 when
+         *     the candidate has no paid post (trending alone never promotes), 409 when it is a roster
+         *     creator.
+         */
+        post: operations["promote_watch_candidate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/watchlist/discover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Discover Watchlist
+         * @description Reads both sources, records candidates and promotes the strongest until the org watches
+         *     `watchlist_auto_promote` of them. `notes` says what was skipped and why.
+         */
+        post: operations["discover_watchlist"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -1024,6 +1107,11 @@ export interface components {
             /** Tone Summary */
             tone_summary?: string | null;
             verified_audience?: components["schemas"]["Audience"] | null;
+            /**
+             * Watch Reasons
+             * @default []
+             */
+            watch_reasons: components["schemas"]["WatchReason"][];
         };
         /** CreatorSummary */
         CreatorSummary: {
@@ -1964,6 +2052,71 @@ export interface components {
             kind: "logo" | "product" | "text" | "risk";
             /** Tile Index */
             tile_index: number;
+        };
+        /** WatchCandidate */
+        WatchCandidate: {
+            /** Avatar Url */
+            avatar_url?: string | null;
+            /** Creator Id */
+            creator_id?: number | null;
+            /**
+             * First Seen
+             * Format: date
+             */
+            first_seen: string;
+            handles: components["schemas"]["Handles"];
+            /** Id */
+            id: number;
+            /**
+             * Last Seen
+             * Format: date
+             */
+            last_seen: string;
+            /** Name */
+            name: string;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "youtube" | "tiktok" | "instagram";
+            /** Reasons */
+            reasons: components["schemas"]["WatchReason"][];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "candidate" | "watching" | "dismissed";
+        };
+        /** WatchDiscovery */
+        WatchDiscovery: {
+            /** Candidates */
+            candidates: components["schemas"]["WatchCandidate"][];
+            /** New Candidates */
+            new_candidates: number;
+            /** Notes */
+            notes: string[];
+            /** Promoted Ids */
+            promoted_ids: number[];
+        };
+        /**
+         * WatchReason
+         * @description Why an outside creator is watched: a source, a sentence and the post that proves it.
+         */
+        WatchReason: {
+            /** Evidence Url */
+            evidence_url: string;
+            /**
+             * Seen On
+             * Format: date
+             */
+            seen_on: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "youtube_trending" | "paid_post" | "manual";
+            /** Text */
+            text: string;
         };
     };
     responses: never;
@@ -3287,6 +3440,136 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Slot"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_watch_candidates: {
+        parameters: {
+            query?: {
+                status?: ("candidate" | "watching" | "dismissed") | null;
+            };
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchCandidate"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dismiss_watch_candidate: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path: {
+                candidate_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchCandidate"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    promote_watch_candidate: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path: {
+                candidate_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchCandidate"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    discover_watchlist: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchDiscovery"];
                 };
             };
             /** @description Validation Error */

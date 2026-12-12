@@ -9,7 +9,7 @@ from app.config import PRICING_PATH, data_dir, db_path, load_pricing
 from app.services.severity import EXCLUSION_CATEGORIES
 
 
-def test_pricing_yaml_has_the_fourteen_keys() -> None:
+def test_pricing_yaml_has_the_nineteen_keys() -> None:
     raw = cast(dict[str, Any], yaml.safe_load(PRICING_PATH.read_text(encoding="utf-8")))
     assert set(raw) == {
         "creator_cpm_eur",
@@ -25,6 +25,10 @@ def test_pricing_yaml_has_the_fourteen_keys() -> None:
         "opportunity_decay_days",
         "budget_tier_weight",
         "counter_budget_steps",
+        "watchlist_auto_promote",
+        "watchlist_trending_results",
+        "watchlist_non_creator_names",
+        "watchlist_non_creator_words",
         "brand_factor",
         "future_stars",
     }
@@ -49,6 +53,7 @@ def test_load_pricing_values() -> None:
         14,
     )
     assert p.budget_tier_weight == {"low": 0.5, "mid": 0.75, "high": 1.0}
+    assert (p.watchlist_auto_promote, p.watchlist_trending_results) == (15, 50)
 
 
 def test_data_dir_follows_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

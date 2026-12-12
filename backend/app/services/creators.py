@@ -19,6 +19,7 @@ from app.models.schemas import (
     CreatorUpdate,
     Exposure,
     Handles,
+    WatchReason,
 )
 
 
@@ -265,6 +266,24 @@ def posts_per_week(conn: sqlite3.Connection, creator_id: int) -> float | None:
     return round((len(rows) - 1) / (span_days / 7), 1)
 
 
+def watch_reasons_for(conn: sqlite3.Connection, org_id: int, creator_id: int) -> list[WatchReason]:
+    """Why the org watches this creator: the reasons of its watchlist candidate, newest first."""
+    rows = conn.execute(
+        "SELECT r.* FROM watch_reasons r JOIN watch_candidates c ON c.id = r.candidate_id"
+        " WHERE c.org_id = ? AND c.creator_id = ? ORDER BY r.seen_on DESC, r.id",
+        (org_id, creator_id),
+    )
+    return [
+        WatchReason(
+            source=r["source"],
+            text=r["text"],
+            evidence_url=r["evidence_url"],
+            seen_on=date.fromisoformat(r["seen_on"]),
+        )
+        for r in rows
+    ]
+
+
 def get_creator_profile(
     conn: sqlite3.Connection, org_id: int, creator_id: int, media_base: str, today: date
 ) -> CreatorProfile | None:
@@ -293,6 +312,7 @@ def get_creator_profile(
         tone_summary=row["tone_summary"],
         exposures=list_exposures(conn, org_id, creator_id, media_base),
         cooldowns=active_cooldowns(conn, org_id, creator_id, today),
+        watch_reasons=watch_reasons_for(conn, org_id, creator_id),
     )
 
 

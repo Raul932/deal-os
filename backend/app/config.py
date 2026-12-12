@@ -126,6 +126,10 @@ class PricingConfig(BaseModel):
     opportunity_decay_days: int
     budget_tier_weight: dict[str, float]
     counter_budget_steps: list[float]
+    watchlist_auto_promote: int
+    watchlist_trending_results: int
+    watchlist_non_creator_names: list[str]
+    watchlist_non_creator_words: list[str]
     brand_factor: BrandFactorConfig
     future_stars: FutureStarsConfig
 

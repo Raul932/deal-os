@@ -5,6 +5,7 @@ an error."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import date
 from typing import Literal
 
 import httpx2
@@ -35,6 +36,22 @@ class Comment:
 
 
 @dataclass(frozen=True)
+class TrendingVideo:
+    """A video on the YouTube trending chart of a region, with its channel."""
+
+    position: int  # 1-based rank in the chart
+    video_id: str
+    channel_id: str
+    channel_title: str
+    channel_handle: str | None  # '@x', from the channel's customUrl
+    avatar_url: str | None
+
+    @property
+    def url(self) -> str:
+        return f"https://www.youtube.com/watch?v={self.video_id}"
+
+
+@dataclass(frozen=True)
 class VideoMeta:
     """One video and the channel that posted it."""
 
@@ -51,9 +68,16 @@ class YouTubeClient:
         self._refresh = refresh
 
     def _get(
-        self, endpoint: Endpoint, params: dict[str, str], *, empty_on_missing: bool = False
+        self,
+        endpoint: Endpoint,
+        params: dict[str, str],
+        *,
+        empty_on_missing: bool = False,
+        tag: dict[str, JsonValue] | None = None,
     ) -> dict[str, JsonValue]:
-        """With `empty_on_missing`, a 404 or a 403 `commentsDisabled` is an empty, cached answer."""
+        """With `empty_on_missing`, a 404 or a 403 `commentsDisabled` is an empty, cached answer.
+        `tag` is added to the cache key only, never sent: it splits answers that change over
+        time, such as the trending chart of each day."""
 
         def fetch() -> JsonValue:
             try:
@@ -75,6 +99,8 @@ class YouTubeClient:
             return body
 
         request: dict[str, JsonValue] = {"endpoint": endpoint, "params": dict(params)}
+        if tag:
+            request["tag"] = tag
         return as_dict(cached("youtube", request, fetch, refresh=self._refresh))
 
     def resolve_channel_id(self, handle: str) -> str | None:
@@ -119,6 +145,56 @@ class YouTubeClient:
                 if vid := as_str(as_dict(item).get("id")):
                     by_id[vid] = as_dict(item)
         return [_post(vid, by_id[vid]) for vid in ids if vid in by_id]
+
+    def trending(self, day: date, region: str = "RO", limit: int = 50) -> list[TrendingVideo]:
+        """The `limit` most popular videos in `region` on `day` (1 unit), then their channels'
+        handle and avatar (1 unit). Each day is fetched once."""
+        tag: dict[str, JsonValue] = {"day": day.isoformat()}
+        chart = self._get(
+            "videos",
+            {
+                "part": "snippet",
+                "chart": "mostPopular",
+                "regionCode": region,
+                "maxResults": str(limit),
+            },
+            tag=tag,
+        )
+        rows: list[tuple[str, str, str]] = []
+        for item in as_list(chart.get("items")):
+            video = as_dict(item)
+            snippet = as_dict(video.get("snippet"))
+            video_id = as_str(video.get("id"))
+            channel_id = as_str(snippet.get("channelId"))
+            if video_id and channel_id:
+                rows.append((video_id, channel_id, as_str(snippet.get("channelTitle")) or ""))
+        channel_ids = list(dict.fromkeys(channel_id for _, channel_id, _ in rows))
+        channels: dict[str, dict[str, JsonValue]] = {}
+        if channel_ids:
+            body = self._get(
+                "channels", {"part": "snippet", "id": ",".join(channel_ids[:50])}, tag=tag
+            )
+            channels = {
+                cid: as_dict(as_dict(item).get("snippet"))
+                for item in as_list(body.get("items"))
+                if (cid := as_str(as_dict(item).get("id")))
+            }
+        videos: list[TrendingVideo] = []
+        for position, (video_id, channel_id, title) in enumerate(rows, start=1):
+            snippet = channels.get(channel_id, {})
+            handle = as_str(snippet.get("customUrl"))
+            thumbs = as_dict(snippet.get("thumbnails"))
+            videos.append(
+                TrendingVideo(
+                    position=position,
+                    video_id=video_id,
+                    channel_id=channel_id,
+                    channel_title=as_str(snippet.get("title")) or title,
+                    channel_handle=f"@{handle.lstrip('@')}" if handle else None,
+                    avatar_url=as_str(as_dict(thumbs.get("default")).get("url")),
+                )
+            )
+        return videos
 
     def video(self, video_id: str) -> VideoMeta | None:
         """One video's title, description, stats and channel (1 unit); None when it is missing

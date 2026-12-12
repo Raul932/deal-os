@@ -1,0 +1,38 @@
+[
+  {
+    "platform": "instagram",
+    "handle": "ana.noua.mock",
+    "display_name": "Ana Nouă (mock)",
+    "brand": "eMAG",
+    "brand_handle": "emag",
+    "brand_in_catalog": true,
+    "post_url": "https://example.com/instagram/p/mock1",
+    "posted_at": "2026-12-03T10:00:00+00:00",
+    "disclosure": "#ad",
+    "found_via": "brand"
+  },
+  {
+    "platform": "tiktok",
+    "handle": "@radu.test.mock",
+    "display_name": "Radu Test (mock)",
+    "brand": "Glovo",
+    "brand_handle": null,
+    "brand_in_catalog": true,
+    "post_url": "https://example.com/tiktok/video/mock2",
+    "posted_at": "2026-12-05",
+    "disclosure": "Paid partnership",
+    "found_via": "hashtag"
+  },
+  {
+    "platform": "tiktok",
+    "handle": "@ioana.veche.mock",
+    "display_name": "Ioana Veche (mock)",
+    "brand": "Brand Nou (mock)",
+    "brand_handle": "brandnou.mock",
+    "brand_in_catalog": false,
+    "post_url": "https://example.com/tiktok/video/mock3",
+    "posted_at": "2026-11-28",
+    "disclosure": "#sponsored",
+    "found_via": "artist"
+  }
+]

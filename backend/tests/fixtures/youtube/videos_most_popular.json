@@ -1,0 +1,137 @@
+{
+  "kind": "youtube#videoListResponse",
+  "items": [
+    {
+      "kind": "youtube#video",
+      "id": "trendvid0001",
+      "snippet": {
+        "publishedAt": "2026-12-11T17:00:00Z",
+        "channelId": "UCrosterstar0000000000001",
+        "title": "Video 1 — Trending",
+        "channelTitle": "Roster Star",
+        "categoryId": "10",
+        "thumbnails": {
+          "default": {
+            "url": "https://i.ytimg.com/vi/trendvid0001/default.jpg"
+          }
+        }
+      }
+    },
+    {
+      "kind": "youtube#video",
+      "id": "trendvid0002",
+      "snippet": {
+        "publishedAt": "2026-12-11T17:00:00Z",
+        "channelId": "UCdoublehit00000000000002",
+        "title": "Video 2 — Trending",
+        "channelTitle": "Double Hit",
+        "categoryId": "10",
+        "thumbnails": {
+          "default": {
+            "url": "https://i.ytimg.com/vi/trendvid0002/default.jpg"
+          }
+        }
+      }
+    },
+    {
+      "kind": "youtube#video",
+      "id": "trendvid0003",
+      "snippet": {
+        "publishedAt": "2026-12-11T17:00:00Z",
+        "channelId": "UCnohandle000000000000003",
+        "title": "Video 3 — Trending",
+        "channelTitle": "No Handle Channel",
+        "categoryId": "10",
+        "thumbnails": {
+          "default": {
+            "url": "https://i.ytimg.com/vi/trendvid0003/default.jpg"
+          }
+        }
+      }
+    },
+    {
+      "kind": "youtube#video",
+      "id": "trendvid0004",
+      "snippet": {
+        "publishedAt": "2026-12-11T17:00:00Z",
+        "channelId": "UCoutsideone0000000000004",
+        "title": "Video 4 — Trending",
+        "channelTitle": "Outside One",
+        "categoryId": "10",
+        "thumbnails": {
+          "default": {
+            "url": "https://i.ytimg.com/vi/trendvid0004/default.jpg"
+          }
+        }
+      }
+    },
+    {
+      "kind": "youtube#video",
+      "id": "trendvid0005",
+      "snippet": {
+        "publishedAt": "2026-12-11T17:00:00Z",
+        "channelId": "UCdoublehit00000000000002",
+        "title": "Video 5 — Trending",
+        "channelTitle": "Double Hit",
+        "categoryId": "10",
+        "thumbnails": {
+          "default": {
+            "url": "https://i.ytimg.com/vi/trendvid0005/default.jpg"
+          }
+        }
+      }
+    },
+    {
+      "kind": "youtube#video",
+      "id": "trendvid0006",
+      "snippet": {
+        "publishedAt": "2026-12-11T17:00:00Z",
+        "channelId": "UCsixthchan00000000000006",
+        "title": "Video 6 — Trending",
+        "channelTitle": "Sixth Channel",
+        "categoryId": "10",
+        "thumbnails": {
+          "default": {
+            "url": "https://i.ytimg.com/vi/trendvid0006/default.jpg"
+          }
+        }
+      }
+    },
+    {
+      "kind": "youtube#video",
+      "id": "trendvid0007",
+      "snippet": {
+        "publishedAt": "2026-12-11T17:00:00Z",
+        "channelId": "UCseventhch00000000000007",
+        "title": "Video 7 — Trending",
+        "channelTitle": "Seventh Channel",
+        "categoryId": "10",
+        "thumbnails": {
+          "default": {
+            "url": "https://i.ytimg.com/vi/trendvid0007/default.jpg"
+          }
+        }
+      }
+    },
+    {
+      "kind": "youtube#video",
+      "id": "trendvid0008",
+      "snippet": {
+        "publishedAt": "2026-12-11T17:00:00Z",
+        "channelId": "UCeighthcha00000000000008",
+        "title": "Video 8 — Trending",
+        "channelTitle": "Eighth Channel",
+        "categoryId": "10",
+        "thumbnails": {
+          "default": {
+            "url": "https://i.ytimg.com/vi/trendvid0008/default.jpg"
+          }
+        }
+      }
+    }
+  ],
+  "pageInfo": {
+    "totalResults": 200,
+    "resultsPerPage": 8
+  }
+}

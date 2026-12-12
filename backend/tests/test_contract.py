@@ -53,7 +53,7 @@ JSON_CASES: list[Case] = [
 # Real routes: their behaviour is tested in test_creators_api.py, test_briefs_api.py,
 # test_offers.py, test_briefs_run.py, test_entities_api.py, test_sponsors_api.py and
 # test_radar_api.py, test_productions_api.py, test_production_analyze.py,
-# test_slots_api.py, test_vault_api.py and test_pitches_api.py.
+# test_slots_api.py, test_vault_api.py, test_pitches_api.py and test_watchlist_api.py.
 # They still need the org.
 REAL_CASES: list[Case] = [
     Case("GET", "/api/creators", "/api/creators", 200, None),
@@ -63,6 +63,23 @@ REAL_CASES: list[Case] = [
     Case("POST", "/api/creators/import", "/api/creators/import", 200, None, files=CSV),
     # 404 on the empty test database.
     Case("POST", "/api/creators/1/reindex", "/api/creators/{creator_id}/reindex", 404, None),
+    # Watchlist: tested in test_watchlist_api.py. No candidate on the empty test database.
+    Case("POST", "/api/watchlist/discover", "/api/watchlist/discover", 200, None),
+    Case("GET", "/api/watchlist/candidates", "/api/watchlist/candidates", 200, None),
+    Case(
+        "POST",
+        "/api/watchlist/candidates/1/watch",
+        "/api/watchlist/candidates/{candidate_id}/watch",
+        404,
+        None,
+    ),
+    Case(
+        "POST",
+        "/api/watchlist/candidates/1/dismiss",
+        "/api/watchlist/candidates/{candidate_id}/dismiss",
+        404,
+        None,
+    ),
     # Premium terms: tested in test_creators_api.py. Creator 1 is not in the org → 404.
     Case(
         "PATCH",
@@ -250,9 +267,9 @@ def declared_operations() -> set[tuple[str, str]]:
     }
 
 
-def test_the_contract_has_39_operations_and_each_one_has_a_test() -> None:  # AC 1
+def test_the_contract_has_43_operations_and_each_one_has_a_test() -> None:  # AC 1
     covered = {(c.method, c.template) for c in JSON_CASES + REAL_CASES} | UNSCOPED
-    assert declared_operations() == covered and len(covered) == 40
+    assert declared_operations() == covered and len(covered) == 44
 
 
 def test_operation_ids_are_unique_function_names() -> None:  # Decision 9
@@ -262,6 +279,10 @@ def test_operation_ids_are_unique_function_names() -> None:  # Decision 9
     assert {"get_offer", "run_brief", "list_organizations"} <= set(ids)
 
 
+# Fixtures of files the app reads, not of responses it sends.
+IMPORT_SHAPES = {"ChromeDiscoveryRow"}
+
+
 def test_every_response_model_is_in_the_openapi_document() -> None:  # AC 11
     names = set(app.openapi()["components"]["schemas"])
-    assert {model.__name__ for model, _ in FIXTURES.values()} <= names
+    assert {model.__name__ for model, _ in FIXTURES.values()} - IMPORT_SHAPES <= names

@@ -21,6 +21,7 @@ from app.api import (
     slots,
     sponsors,
     vault,
+    watchlist,
 )
 from app.api.deps import current_org
 
@@ -38,6 +39,7 @@ for module in (
     radar,
     pitches,
     proof,
+    watchlist,
 ):
     scoped.include_router(module.router)
 
