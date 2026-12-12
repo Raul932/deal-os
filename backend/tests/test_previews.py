@@ -20,13 +20,13 @@ from tests.test_slots_api import UNSAFE_SPOT
 from tests.test_slots_service import DRINK, FOOD, SCENES_A, production
 
 
-def _png(color: str = "#808080", size: tuple[int, int] = (320, 180)) -> bytes:
+def png(color: str = "#808080", size: tuple[int, int] = (320, 180)) -> bytes:
     buffer = io.BytesIO()
     Image.new("RGB", size, color).save(buffer, format="PNG")
     return buffer.getvalue()
 
 
-RAW = _png()
+RAW = png()
 
 
 class FakeImages:
@@ -54,7 +54,7 @@ def fake(use_image: list[ImageClient]) -> FakeImages:
 
 @pytest.fixture
 def packshot(tmp_path: Path) -> bytes:
-    data = _png("red", (40, 40))
+    data = png("red", (40, 40))
     (tmp_path / "packshots").mkdir(exist_ok=True)
     (tmp_path / "packshots" / "pepsi.png").write_bytes(data)
     return data
