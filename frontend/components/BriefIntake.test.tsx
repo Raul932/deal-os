@@ -44,9 +44,16 @@ function fail(status: number, error: unknown) {
   return Promise.resolve({ error, response: new Response(null, { status }) });
 }
 
+const CATEGORIES = ["soft_drinks", "energy_drinks", "food_delivery"];
+
+/** GET answers per path: the shared categories, else the sponsor catalog. */
+function serve(sponsors: () => ReturnType<typeof ok> = () => ok([PEPSI])) {
+  get.mockImplementation((path: string) => (path === "/api/categories" ? ok(CATEGORIES) : sponsors()));
+}
+
 beforeEach(() => {
   post.mockImplementation(() => ok(PARSED));
-  get.mockImplementation(() => ok([PEPSI]));
+  serve();
 });
 afterEach(() => vi.clearAllMocks());
 
@@ -111,7 +118,7 @@ describe("BriefIntake: parse and edit", () => {
   });
 
   it("says when the brand is not in the catalog", async () => {
-    get.mockImplementation(() => ok([]));
+    serve(() => ok([]));
     render(<BriefIntake />);
     await parse();
     expect(await screen.findByText("Pepsi is not in your catalog: add competitors")).toBeInTheDocument();
@@ -220,14 +227,14 @@ describe("BriefIntake: run", () => {
     run.emit(EVENTS[0]);
     let rows = within(screen.getByRole("list", { name: "Run progress" })).getAllByRole("listitem");
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toHaveTextContent("Parse brief");
+    expect(rows[0]).toHaveTextContent("Brief");
     expect(rows[0]).toHaveTextContent("Running");
 
     run.emit(EVENTS[1]);
     run.emit(EVENTS[2]);
     rows = within(screen.getByRole("list", { name: "Run progress" })).getAllByRole("listitem");
     expect(rows[0]).toHaveTextContent("Done");
-    expect(rows[1]).toHaveTextContent("Expand competitors");
+    expect(rows[1]).toHaveTextContent("Competitors");
 
     for (const event of EVENTS.slice(3)) run.emit(event);
     rows = within(screen.getByRole("list", { name: "Run progress" })).getAllByRole("listitem");
@@ -349,6 +356,110 @@ describe("BriefIntake: chip drafts and the competitor note", () => {
     await userEvent.type(screen.getByRole("textbox", { name: "Add to Competitors" }), "Fanta{Enter}");
     expect(screen.getByText("Edited by you")).toBeInTheDocument();
     expect(screen.queryByText(/the run will use the catalog/)).not.toBeInTheDocument();
+  });
+});
+
+describe("BriefIntake: category, objectives, messages, timeline", () => {
+  it("reads the categories with the parse and shows the parsed one", async () => {
+    await parsed();
+    expect(get).toHaveBeenCalledWith("/api/categories", { signal: expect.any(AbortSignal) });
+    const select = screen.getByRole("combobox", { name: "Category" });
+    expect(select).toHaveValue("soft_drinks");
+    expect(within(select).getByRole("option", { name: "Soft drinks" })).toBeInTheDocument();
+    expect(within(select).getAllByRole("option")).toHaveLength(CATEGORIES.length + 1);
+  });
+
+  it("disables Run without a category and says so", async () => {
+    await parsed();
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Category" }), "");
+    expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+    expect(screen.getByText("Pick a category to run.")).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Category" }), "energy_drinks");
+    expect(screen.getByRole("button", { name: "Run" })).toBeEnabled();
+  });
+
+  it("a brand outside the catalog arrives with no category when the parse found none", async () => {
+    post.mockImplementation(() => ok({ ...PARSED, brand: "Glovo", category: null }));
+    await parsed();
+    expect(screen.getByRole("combobox", { name: "Category" })).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+  });
+
+  it("a catalog brand arrives with its catalog category", async () => {
+    post.mockImplementation(() => ok({ ...PARSED, category: null }));
+    await parsed();
+    expect(screen.getByRole("combobox", { name: "Category" })).toHaveValue("soft_drinks");
+  });
+
+  it("says a brand is missing before a category", async () => {
+    await parsed();
+    await userEvent.clear(screen.getByRole("textbox", { name: "Brand" }));
+    expect(screen.getByText("Add a brand to run.")).toBeInTheDocument();
+  });
+
+  it("shows the parsed objectives, messages and timeline and sends the edits with Run", async () => {
+    streamRun.mockResolvedValue(1);
+    await parsed();
+    const objectives = screen.getByRole("group", { name: "Objectives" });
+    expect(within(objectives).getByText(PARSED.objectives[0])).toBeInTheDocument();
+    const messages = screen.getByRole("group", { name: "Mandatory messages" });
+    expect(within(messages).getByText(PARSED.mandatory_messages[0])).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Timeline" })).toHaveValue(PARSED.timeline);
+
+    await userEvent.type(screen.getByRole("textbox", { name: "Add to Objectives" }), "Sell out, at festivals{Enter}");
+    await userEvent.clear(screen.getByRole("textbox", { name: "Timeline" }));
+    await userEvent.click(screen.getByRole("button", { name: "Run" }));
+    const [, options] = streamRun.mock.calls[0] as [string, RunCall];
+    expect(options.body.brief.objectives).toEqual([...PARSED.objectives, "Sell out, at festivals"]);
+    expect(options.body.brief.timeline).toBeNull();
+    expect(options.body.brief.category).toBe("soft_drinks");
+  });
+});
+
+describe("BriefIntake: step durations", () => {
+  it("shows how long each finished step took", async () => {
+    const run = deferredRun();
+    await parsed();
+    await userEvent.click(screen.getByRole("button", { name: "Run" }));
+    // A clock the test moves (React reads performance.now too, so no one-shot return values).
+    let clock = 1000;
+    const now = vi.spyOn(performance, "now").mockImplementation(() => clock);
+    run.emit(EVENTS[0]);
+    clock = 2200;
+    run.emit(EVENTS[1]);
+    const [first] = within(screen.getByRole("list", { name: "Run progress" })).getAllByRole("listitem");
+    expect(first).toHaveTextContent("Done · 1.2 s");
+    now.mockRestore();
+  });
+});
+
+describe("BriefIntake: opened filled (run again)", () => {
+  const form = {
+    brief: { ...PARSED, brand: "Pepsi", category: "soft_drinks" },
+    competitors: ["Coca-Cola"],
+    competitorSource: "catalog" as const,
+    catalogBrand: "Pepsi",
+    competitorsEdited: true,
+  };
+
+  it("shows the form with no parse request and reads the categories", async () => {
+    render(<BriefIntake initialForm={form} />);
+    expect(screen.getByRole("textbox", { name: "Brand" })).toHaveValue("Pepsi");
+    expect(within(screen.getByRole("group", { name: "Competitors" })).getByText("Coca-Cola")).toBeInTheDocument();
+    expect(await screen.findByRole("option", { name: "Energy drinks" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Category" })).toHaveValue("soft_drinks");
+    expect(post).not.toHaveBeenCalled();
+    expect(get).toHaveBeenCalledWith("/api/categories", { signal: expect.any(AbortSignal) });
+  });
+
+  it("runs with the offer's competitors", async () => {
+    streamRun.mockResolvedValue(2);
+    render(<BriefIntake initialForm={form} />);
+    await screen.findByRole("option", { name: "Energy drinks" });
+    await userEvent.click(screen.getByRole("button", { name: "Run" }));
+    const [, options] = streamRun.mock.calls[0] as [string, RunCall];
+    expect(options.body).toEqual({ brief: form.brief, competitors: ["Coca-Cola"] });
+    expect(post).not.toHaveBeenCalled();
   });
 });
 
