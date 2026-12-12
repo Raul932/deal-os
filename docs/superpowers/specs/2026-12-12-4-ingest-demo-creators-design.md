@@ -90,4 +90,24 @@ real, a second run that spends quota or Apify credits.
 
 ## Demo creators
 
-To be filled in Task 7: the demo set, the paid post URL and the reason for each pick.
+Picked on 2026-12-12 from the first real run (7 candidates ingested; Raul confirms).
+
+| Creator | YouTube | TikTok | median_views_10 | Why |
+|---|---|---|---|---|
+| **Selly** | `@selly` (UCtke4StIE5z2EiF85Zeqb-A) | `@selly` | 86,150 | **ANDA.** Real paid post with a soft-drink brand: [Coca-Cola, 2026-12-08](https://www.tiktok.com/@selly/video/7716977966730759446), `isSponsored = true` and `#ad` in the caption. Buzz House movie cast |
+| **Erika Isac** | none (the `@erikaisacofficial` channel has no videos) | `@erikaisac` | 93,550 | **TUDOR.** Script A cast member, Buzz House movie cast, Global Records artist |
+| **Theo Zeciu** | `@theozeciu` | `@theozeciu` | 129,937 | Second conflict: [Wolt, 2026-12-09](https://www.tiktok.com/@theozeciu/video/7717343289766153494) (food delivery, `isSponsored`, no text disclosure) and Notino |
+| **Costi Max** | `@costimax` | `@costimax23` (from his channel description) | 10,382 | Paid eMAG / Braun post (`isSponsored`). Small creator, so the cast-reach factor varies |
+| **INNA** | `@inna` | `@inna` | 54,850 | Global Records label artist, no paid post: the clean comparison |
+| **Carla's Dreams** | `@carlasdreamsofficial` | `@carlas.dreams` | 17,400 | Global Records label artist, no paid post |
+
+Also ingested but not in the demo set: **Albert NBN** (`@albertnbn` on YouTube; no
+official TikTok found; his median of 1.32M would dominate the chart).
+
+Not ingested: **Iorga**. Her YouTube channel `@iorgaofficial` has no videos and no TikTok
+handle could be confirmed (Claude in Chrome was not connected; 15 guessed handles were
+checked against the public profile page). Add `tiktok_handle` to `creators.csv` and rerun
+the ingest once it is known.
+
+The paid posts were confirmed from the Apify data (`isSponsored`, captions), not yet by
+opening them in Chrome.
