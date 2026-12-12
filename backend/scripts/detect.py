@@ -10,6 +10,7 @@ import argparse
 import io
 import sys
 from collections.abc import Sequence
+from typing import TextIO
 
 from app.config import load_env
 from app.models.db import connect, create_tables
@@ -51,9 +52,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     names: list[str] = args.names
 
-    if isinstance(sys.stdout, io.TextIOWrapper):
+    stdout: TextIO = sys.stdout
+    if isinstance(stdout, io.TextIOWrapper):
         # Captions hold emoji and Romanian letters; a Windows console defaults to cp1252.
-        sys.stdout.reconfigure(encoding="utf-8")
+        stdout.reconfigure(encoding="utf-8")
     load_env()
     conn = connect()
     try:
