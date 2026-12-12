@@ -33,6 +33,7 @@ from app.services.pricing import cents
 logger = logging.getLogger(__name__)
 
 _NAMES = TypeAdapter(list[str])
+_REASONS = TypeAdapter(dict[str, str])
 
 # Events first, then catalog tracks.
 KIND_ORDER: tuple[OwnAssetKind, ...] = ("owned_event", "music_sync")
@@ -54,6 +55,7 @@ class AssetRow(BaseModel):
     theme: str | None
     categories: list[str]
     categories_source: CategoriesSource
+    category_reasons: dict[str, str] = {}  # category → why the song suits it (#141)
 
 
 class AssetInvalid(ValueError):
@@ -66,7 +68,8 @@ class AssetConflict(ValueError):
 
 _SELECT = (
     "SELECT id, org_id, key, kind, name, description, price_eur, partners_json,"
-    " content_item_id, creator_id, theme, categories_json, categories_source FROM own_assets"
+    " content_item_id, creator_id, theme, categories_json, categories_source,"
+    " category_reasons_json FROM own_assets"
 )
 
 
@@ -85,6 +88,7 @@ def _asset(row: sqlite3.Row) -> AssetRow:
         theme=row["theme"],
         categories=_NAMES.validate_json(row["categories_json"]),
         categories_source=row["categories_source"],
+        category_reasons=_REASONS.validate_json(row["category_reasons_json"]),
     )
 
 
@@ -197,7 +201,7 @@ def update_asset(
 ) -> AssetRow | None:
     """Changes the fields sent; None outside the organization. Partners are for an event
     only, categories for a track only: categories must be known sponsor categories and are
-    then marked as set by hand."""
+    then marked as set by hand, and a removed category's reason is dropped."""
     asset = get_asset(conn, org_id, asset_id)
     if asset is None:
         return None
@@ -222,8 +226,12 @@ def update_asset(
         unknown = sorted({c for c in data.categories if c not in known})
         if unknown:
             raise AssetInvalid(f"Unknown category: {', '.join(unknown)}")
-        sets["categories_json"] = json.dumps(list(dict.fromkeys(data.categories)))
+        categories = list(dict.fromkeys(data.categories))
+        sets["categories_json"] = json.dumps(categories)
         sets["categories_source"] = "user"
+        # A removed category takes its reason along; an added one has none until a reading.
+        kept = {c: r for c, r in asset.category_reasons.items() if c in categories}
+        sets["category_reasons_json"] = json.dumps(kept, ensure_ascii=False)
     if sets:
         columns = ", ".join(f"{column} = ?" for column in sets)
         with conn:
@@ -379,6 +387,7 @@ def to_own_asset(
         url=video["url"] if video else None,
         theme=row.theme,
         categories=row.categories,
+        category_reasons=row.category_reasons,
         categories_source=row.categories_source,
         deals=deals,
         fits=fits,

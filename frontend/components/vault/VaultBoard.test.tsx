@@ -3,12 +3,18 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import sponsors from "../../../contracts/mocks/sponsors.json";
 import raw from "../../../contracts/mocks/vault_overview.json";
-import { LAYOUT_KEY, type Sponsor, type VaultOverview } from "@/lib/vault";
+import { LAYOUT_KEY, type OwnAsset, type Sponsor, type VaultOverview } from "@/lib/vault";
 
+const get = vi.fn();
+const post = vi.fn();
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
-  // The preview's product-image check never answers: these tests are about the board.
-  api: { GET: vi.fn(() => new Promise(() => {})), POST: vi.fn(), PATCH: vi.fn() },
+  // The preview's product-image check never answers by default: other tests are about the board.
+  api: {
+    GET: (...args: unknown[]) => get(...args),
+    POST: (...args: unknown[]) => post(...args),
+    PATCH: vi.fn(),
+  },
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
@@ -18,7 +24,12 @@ const overview = raw as VaultOverview;
 const slotButtons = () => screen.getAllByRole("button").filter((b) => /Scene \d/.test(b.textContent ?? ""));
 const panel = () => screen.getByRole("region", { name: /·/ });
 
-beforeEach(() => window.localStorage.clear());
+beforeEach(() => {
+  window.localStorage.clear();
+  vi.clearAllMocks();
+  get.mockReset();
+  get.mockImplementation(() => new Promise(() => {}));
+});
 
 describe("VaultBoard", () => {
   it("opens in Cards with the first slot in the panel", () => {
@@ -171,5 +182,85 @@ describe("VaultBoard tabs and own assets", () => {
     // Slot 8 (food delivery) suggests Bolt Food and Tazz; the catalog adds Wolt and Glovo.
     await userEvent.click(slotButtons()[1]!);
     expect(brandsIn()).toEqual(["Bolt Food", "Tazz", "Wolt", "Glovo", "Other brand…"]);
+  });
+});
+
+describe("VaultBoard catalog tracks", () => {
+  const track = overview.assets.find((a) => a.kind === "music_sync")!;
+  const ok = (data: unknown, status = 200) => Promise.resolve({ data, response: new Response(null, { status }) });
+
+  it("reads a track just added, once, when it reaches the list", async () => {
+    const added: OwnAsset = {
+      ...track,
+      id: 9,
+      key: "asset-9",
+      name: "Unreleased demo",
+      content_item_id: null,
+      theme: null,
+      categories: [],
+      category_reasons: {},
+      categories_source: "none",
+    };
+    get.mockImplementation(() => ok([]));
+    post.mockImplementation((url: string) =>
+      url === "/api/own-assets" ? ok(added, 201) : new Promise(() => {}),
+    );
+    const { rerender } = render(<VaultBoard overview={overview} categories={["beer"]} />);
+    await userEvent.click(screen.getByRole("button", { name: "Add an asset" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Catalog track" }));
+    await userEvent.type(screen.getByLabelText("Name"), "Unreleased demo");
+    await userEvent.type(screen.getByLabelText("Price"), "3000");
+    await userEvent.click(screen.getByRole("button", { name: "Save asset" }));
+    expect(await screen.findByText("Saved Unreleased demo.")).toBeInTheDocument();
+
+    // The refreshed page data brings the new track: its panel reads the song.
+    rerender(<VaultBoard overview={{ ...overview, assets: [...overview.assets, added] }} categories={["beer"]} />);
+    const reads = () => post.mock.calls.filter(([url]) => url === "/api/own-assets/{asset_id}/read");
+    expect(reads()).toHaveLength(1);
+    expect(reads()[0]![1]).toMatchObject({ params: { path: { asset_id: 9 } } });
+    expect(screen.getByText("Reading the song…")).toBeInTheDocument();
+  });
+
+  it("does not read a track again after a failed first read, when it is selected again", async () => {
+    const added: OwnAsset = {
+      ...track,
+      id: 9,
+      key: "asset-9",
+      name: "Unreleased demo",
+      content_item_id: null,
+      theme: null,
+      categories: [],
+      category_reasons: {},
+      categories_source: "none",
+    };
+    get.mockImplementation(() => ok([]));
+    post.mockImplementation((url: string) =>
+      url === "/api/own-assets"
+        ? ok(added, 201)
+        : Promise.resolve({ error: { detail: "The model failed twice" }, response: new Response(null, { status: 502 }) }),
+    );
+    const { rerender } = render(<VaultBoard overview={overview} categories={["beer"]} />);
+    await userEvent.click(screen.getByRole("button", { name: "Add an asset" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Catalog track" }));
+    await userEvent.type(screen.getByLabelText("Name"), "Unreleased demo");
+    await userEvent.type(screen.getByLabelText("Price"), "3000");
+    await userEvent.click(screen.getByRole("button", { name: "Save asset" }));
+    expect(await screen.findByText("Saved Unreleased demo.")).toBeInTheDocument();
+    rerender(<VaultBoard overview={{ ...overview, assets: [...overview.assets, added] }} categories={["beer"]} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("The model failed twice");
+    const reads = () => post.mock.calls.filter(([url]) => url === "/api/own-assets/{asset_id}/read");
+    expect(reads()).toHaveLength(1);
+
+    await userEvent.click(screen.getByRole("button", { name: /Slabiciuni/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Unreleased demo/ }));
+    expect(screen.getByRole("button", { name: "Read the song" })).toBeEnabled();
+    expect(reads()).toHaveLength(1);
+  });
+
+  it("does not read a track opened from the list", async () => {
+    render(<VaultBoard overview={overview} categories={["beer"]} />);
+    await userEvent.click(screen.getByRole("button", { name: /Slabiciuni/ }));
+    expect(screen.getByText(track.theme!)).toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
   });
 });

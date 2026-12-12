@@ -16,6 +16,7 @@ from app.api.deps import (
     image_gen,
     index_deps,
     strong_llm,
+    track_deps,
 )
 from app.graphs.url_analysis import AnalyzeDeps
 from app.main import app
@@ -123,6 +124,18 @@ def no_real_analyze_clients() -> Iterator[None]:
     app.dependency_overrides[analyze_deps] = offline_analyze_deps
     yield
     app.dependency_overrides.pop(analyze_deps, None)
+
+
+@pytest.fixture(autouse=True)
+def no_real_track_sources() -> Iterator[None]:
+    """Reading a catalog track reaches no captions, audio or Groq unless a test overrides
+    `track_deps`."""
+    offline = httpx2.Client(transport=httpx2.MockTransport(_no_network))
+    app.dependency_overrides[track_deps] = lambda: TranscriptSources(
+        _no_captions, _no_audio, offline, None
+    )
+    yield
+    app.dependency_overrides.pop(track_deps, None)
 
 
 def _no_google(request: httpx2.Request) -> httpx2.Response:
