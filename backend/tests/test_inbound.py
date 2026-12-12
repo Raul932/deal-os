@@ -11,6 +11,7 @@ from app.graphs.inbound import (
     asking_brand,
     audit_exposures,
     expand_competitors,
+    force_blocks,
     match_creators,
     parse_brief,
     select_tier1,
@@ -779,3 +780,24 @@ def test_match_creators_uses_affinity_and_tone(conn: sqlite3.Connection, org: Or
     assert by_name["Bravo"].score_parts.tone_fit == 1.0
     assert by_name["Bravo"].score_parts.category_affinity == 0.5
     assert by_name["Alpha"].score_parts.tone_fit is None
+
+
+FORCED = Finding(severity="hard_block", reason="Ran Wolt's paid campaign: blocked")
+
+
+def test_force_blocks_puts_the_finding_first_and_blocks() -> None:
+    warning = Finding(severity="soft_warning", reason="organic mention")
+    audits = {1: CreatorAudit(1, "soft_warning", [warning]), 2: CreatorAudit(2, "clean", [])}
+    forced = force_blocks(audits, {1: FORCED, 99: FORCED})
+    assert forced[1].severity == "hard_block"
+    assert forced[1].findings == [FORCED, warning]
+    assert forced[2] == audits[2]
+    assert set(forced) == {1, 2}
+    assert audits[1].severity == "soft_warning"  # the input is not changed
+
+
+def test_forced_block_leaves_tier1() -> None:
+    audits = force_blocks({1: CreatorAudit(1, "clean", [])}, {1: FORCED})
+    candidate = Candidate(1, "Ana", 100_000, 10.0, 0.9, ScoreParts())
+    pick = select_tier1([candidate], audits, 100_000)
+    assert pick.picked == [] and [p.candidate.creator_id for p in pick.blocked] == [1]

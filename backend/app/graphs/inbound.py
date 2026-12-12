@@ -8,7 +8,7 @@ import logging
 import re
 import sqlite3
 import threading
-from collections.abc import AsyncIterator, Collection, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -36,6 +36,7 @@ from app.models.schemas import (
     InVoiceConcept,
     Offer,
     OfferCreator,
+    OfferSource,
     OfferTier,
     ParsedBrief,
     RunEvent,
@@ -278,6 +279,22 @@ def audit_exposures(
         found.sort(key=finding_order)
         audits[cid] = CreatorAudit(cid, creator_severity(found), found)
     return audits
+
+
+def force_blocks(
+    audits: Mapping[int, CreatorAudit], blocked: Mapping[int, Finding]
+) -> dict[int, CreatorAudit]:
+    """The audits with each blocked creator's finding put first and their severity set to
+    `hard_block`, so `select_tier1` sets them aside with that evidence. Ids that were not
+    audited (not indexed) are ignored. The input audits are not changed. The forced finding
+    leads the audit's list, but later steps may reorder findings (an under-18 finding can come
+    before it on an excluded creator), so read all of a creator's findings for the evidence."""
+    forced = dict(audits)
+    for cid, finding in blocked.items():
+        audit = audits.get(cid)
+        if audit is not None:
+            forced[cid] = CreatorAudit(cid, "hard_block", [finding, *audit.findings])
+    return forced
 
 
 @dataclass(frozen=True)
@@ -701,6 +718,8 @@ def assemble_offer(
     *,
     tier2: Tier2Pick,
     concepts: Mapping[int, Sequence[InVoiceConcept]] | None = None,
+    source: OfferSource = "brief",
+    source_campaign_id: int | None = None,
 ) -> Offer:
     """The offer before it is saved (id 0, no share token). Tier 1 holds the picked creators
     then the ones over budget, each in rank order; `excluded` holds the hard-blocked ones, the
@@ -796,7 +815,7 @@ def assemble_offer(
     total = offer_total(c.price_eur for c in creators if c.included)
     return Offer(
         id=0,
-        source="brief",
+        source=source,
         brand=asking.brand,
         category=brief.category or (expansion.category if expansion else None) or "uncategorized",
         created_at=now,
@@ -818,6 +837,7 @@ def assemble_offer(
             *(from_audience(x) for x in audience_exclusions),
         ],
         share_token="",
+        source_campaign_id=source_campaign_id,
     )
 
 
@@ -838,8 +858,8 @@ STEPS = (
 
 
 class InboundState(TypedDict):
-    """The run's state. The run starts with `org_id`, `request`, `today`, `media_base`, `llm`
-    and `cancelled`; each step adds its own."""
+    """The run's state. The run starts with `org_id`, `request`, `today`, `media_base`, `llm`,
+    `cancelled`, `source`, `source_campaign_id` and `blocked`; each step adds its own."""
 
     org_id: int
     request: BriefRunRequest
@@ -867,6 +887,9 @@ class InboundState(TypedDict):
     indexed_ids: list[int]
     tone_fit_unavailable: bool
     cancelled: threading.Event
+    source: OfferSource  # "brief" unless the first step says otherwise
+    source_campaign_id: int | None
+    blocked: dict[int, Finding]  # creator id → forced hard_block finding (counter-campaign)
 
 
 def _budget(brief: ParsedBrief) -> float:
@@ -1007,7 +1030,7 @@ def _audit_node(state: InboundState) -> Update:
             state["today"],
             state["media_base"],
         )
-    return {"audits": audits}
+    return {"audits": force_blocks(audits, state["blocked"])}
 
 
 def _audit_detail(state: InboundState, update: Update) -> str:
@@ -1141,7 +1164,9 @@ def _assemble_node(state: InboundState) -> Update:
             chips=state["request"].competitors,
             audience_exclusions=state["audience_exclusions"],
             tier2=state["tier2"],
-            concepts=state["concepts"],
+            concepts=state.get("concepts"),
+            source=state["source"],
+            source_campaign_id=state["source_campaign_id"],
         )
     return {"offer": offer}
 
@@ -1165,13 +1190,22 @@ def _save_detail(state: InboundState, update: Update) -> str:
     return f"Offer {update['offer_id']} saved"
 
 
-def build_inbound_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
-    """parse_brief → expand_competitors → {match_creators, audit_exposures, query_vault} →
-    select_tiers → {generate_concepts, compute_pricing} → assemble_offer → save_offer.
-    No checkpointer."""
+FirstStep = tuple[str, Callable[[InboundState], Update], Callable[[InboundState, Update], str]]
+"""A run's first step: its name, its node and its detail. The node must return `brief`; it may
+also set `request`, `source`, `source_campaign_id` and `blocked`."""
+
+
+def build_inbound_graph(
+    first: FirstStep | None = None, *, concepts: bool = True
+) -> CompiledStateGraph[Any, Any, Any, Any]:
+    """first → expand_competitors → {match_creators, audit_exposures, query_vault} →
+    select_tiers → {generate_concepts, compute_pricing} → assemble_offer → save_offer. `first`
+    defaults to parse_brief; the counter-campaign swaps in its own and runs without
+    `generate_concepts` (`concepts=False`: its contract has no such step). No checkpointer."""
+    head, head_node, head_detail = first or ("parse_brief", _parse_node, _parse_detail)
     graph = StateGraph(InboundState)
     nodes = [
-        step("parse_brief", _parse_node, _parse_detail),
+        step(head, head_node, head_detail),
         step("expand_competitors", _expand_node, _expand_detail),
         step("match_creators", _match_node, _match_detail),
         step("audit_exposures", _audit_node, _audit_detail),
@@ -1182,17 +1216,22 @@ def build_inbound_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
         step("assemble_offer", _assemble_node, _assemble_detail),
         step("save_offer", _save_node, _save_detail, result_id=lambda u: u["offer_id"]),
     ]
-    for name, node in zip(STEPS, nodes, strict=True):
+    for name, node in zip((head, *STEPS[1:]), nodes, strict=True):
+        if name == "generate_concepts" and not concepts:
+            continue
         graph.add_node(name, node)  # pyright: ignore[reportUnknownMemberType]
-    graph.add_edge(START, "parse_brief")
-    graph.add_edge("parse_brief", "expand_competitors")
+    graph.add_edge(START, head)
+    graph.add_edge(head, "expand_competitors")
     graph.add_edge("expand_competitors", "match_creators")
     graph.add_edge("expand_competitors", "audit_exposures")
     graph.add_edge("expand_competitors", "query_vault")
     graph.add_edge(["match_creators", "audit_exposures", "query_vault"], "select_tiers")
-    graph.add_edge("select_tiers", "generate_concepts")
     graph.add_edge("select_tiers", "compute_pricing")
-    graph.add_edge(["generate_concepts", "compute_pricing"], "assemble_offer")
+    if concepts:
+        graph.add_edge("select_tiers", "generate_concepts")
+        graph.add_edge(["generate_concepts", "compute_pricing"], "assemble_offer")
+    else:
+        graph.add_edge("compute_pricing", "assemble_offer")
     graph.add_edge("assemble_offer", "save_offer")
     graph.add_edge("save_offer", END)
     return graph.compile()  # pyright: ignore[reportUnknownMemberType]
@@ -1219,5 +1258,8 @@ def run_inbound(
         "media_base": media_base,
         "llm": llm,
         "strong": strong,
+        "source": "brief",
+        "source_campaign_id": None,
+        "blocked": {},
     }
     return stream_events(build_inbound_graph(), state, cancelled)

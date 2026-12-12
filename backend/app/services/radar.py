@@ -191,7 +191,7 @@ def list_campaigns(conn: sqlite3.Connection, org_id: int, media_base: str) -> li
                 id=row["id"],
                 brand=row["brand"],
                 category=row["category"] or "",
-                creators=_CREATORS.validate_json(row["creators_json"]),
+                creators=campaign_creators(row),
                 first_seen=row["first_seen"],
                 last_seen=row["last_seen"],
                 total_views=row["total_views"] or 0,
@@ -208,25 +208,51 @@ def list_campaigns(conn: sqlite3.Connection, org_id: int, media_base: str) -> li
 def list_opportunities(conn: sqlite3.Connection, org_id: int) -> list[Opportunity]:
     """The org's opportunities on current campaigns, best score first."""
     rows = conn.execute(
-        "SELECT o.*, c.brand AS campaign_brand FROM opportunities o"
-        " JOIN campaigns c ON c.id = o.campaign_id"
-        " WHERE o.org_id = ? AND c.org_id = ? AND c.is_current = 1"
-        " ORDER BY o.score DESC, o.id",
-        (org_id, org_id),
+        _OPPORTUNITY_SELECT + " ORDER BY o.score DESC, o.id", (org_id, org_id)
     ).fetchall()
-    return [
-        Opportunity(
-            id=r["id"],
-            campaign_id=r["campaign_id"],
-            campaign_brand=r["campaign_brand"],
-            campaign_brand_is_partner=bool(r["campaign_brand_is_partner"]),
-            brand=r["brand"],
-            category=r["category"],
-            is_active=bool(r["is_active"]),
-            budget_tier=r["budget_tier"],
-            score=r["score"],
-            why_now=r["why_now"],
-            est_budget_eur=r["est_budget_eur"],
-        )
-        for r in rows
-    ]
+    return [_opportunity(r) for r in rows]
+
+
+def _opportunity(r: sqlite3.Row) -> Opportunity:
+    return Opportunity(
+        id=r["id"],
+        campaign_id=r["campaign_id"],
+        campaign_brand=r["campaign_brand"],
+        campaign_brand_is_partner=bool(r["campaign_brand_is_partner"]),
+        brand=r["brand"],
+        category=r["category"],
+        is_active=bool(r["is_active"]),
+        budget_tier=r["budget_tier"],
+        score=r["score"],
+        why_now=r["why_now"],
+        est_budget_eur=r["est_budget_eur"],
+    )
+
+
+_OPPORTUNITY_SELECT = (
+    "SELECT o.*, c.brand AS campaign_brand FROM opportunities o"
+    " JOIN campaigns c ON c.id = o.campaign_id"
+    " WHERE o.org_id = ? AND c.org_id = ? AND c.is_current = 1"
+)
+
+
+def get_opportunity(
+    conn: sqlite3.Connection, org_id: int, opportunity_id: int
+) -> Opportunity | None:
+    """The org's opportunity with this id, only while its campaign is current."""
+    row = conn.execute(
+        _OPPORTUNITY_SELECT + " AND o.id = ?", (org_id, org_id, opportunity_id)
+    ).fetchone()
+    return _opportunity(row) if row else None
+
+
+def get_campaign_row(conn: sqlite3.Connection, org_id: int, campaign_id: int) -> sqlite3.Row | None:
+    """The org's stored campaign row, current or hidden."""
+    return conn.execute(
+        "SELECT * FROM campaigns WHERE org_id = ? AND id = ?", (org_id, campaign_id)
+    ).fetchone()
+
+
+def campaign_creators(row: sqlite3.Row) -> list[CampaignCreator]:
+    """A stored campaign's creators with their views, as saved by the scan."""
+    return _CREATORS.validate_json(row["creators_json"])
