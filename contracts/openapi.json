@@ -4461,7 +4461,7 @@
     },
     "/api/productions/{production_id}/analyze": {
       "post": {
-        "description": "SSE: one event per step (split_scenes, detect_opportunities, price_slots, save_slots);\nan `error` event ends the stream. The last `done` event carries the production ID in\n`result_id` and the full analysis in `result`. 404 before the stream for an unknown or\nanother organization's production.",
+        "description": "SSE: one event per step (split_scenes, detect_opportunities, price_slots,\ncast_conflict_check, sponsor_match, generate_rewrites, save_slots); an `error` event ends\nthe stream. The last `done` event carries the production ID in\n`result_id` and the full analysis in `result`. 404 before the stream for an unknown or\nanother organization's production.",
         "operationId": "analyze_production",
         "parameters": [
           {
