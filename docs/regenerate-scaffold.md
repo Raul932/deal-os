@@ -62,8 +62,9 @@ Already set on the repository: squash merging only, head branches deleted on mer
 
 Refused by GitHub on 12 December 2026 ("Upgrade to GitHub Pro or make this repository
 public"): branch protection and auto-merge. Until that changes, the flow in `CLAUDE.md`
-(`gh pr checks --watch`, then `gh pr merge --squash`) and the `.githooks/pre-push` hook
-stand in for them.
+(`gh pr checks --watch`, then the review pipeline merges) and the `.githooks/pre-push` hook
+stand in for them. Developer agents do not merge: the review pipeline reviews every PR and
+merges it when its checks are green.
 
 If the account moves to GitHub Pro (free with the Student Pack), or the repository becomes
 public:
@@ -73,4 +74,4 @@ gh repo edit Raul932/deal-os --enable-auto-merge
 '{"required_status_checks":{"strict":false,"contexts":["backend","frontend","contract"]},"enforce_admins":true,"required_pull_request_reviews":{"required_approving_review_count":0},"restrictions":null}' | gh api -X PUT repos/Raul932/deal-os/branches/main/protection --input -
 ```
 
-Then change step 6 of the task flow in `CLAUDE.md` to `gh pr merge --auto --squash`.
+Developer agents still never merge: the review pipeline keeps reviewing and merging every PR.
