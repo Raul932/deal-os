@@ -1,9 +1,12 @@
 """Paths and the pricing config. No secrets: those are read from the environment."""
 
 import os
+import subprocess
+from functools import cache
 from pathlib import Path
 
 import yaml
+from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
@@ -14,10 +17,32 @@ PRICING_PATH = BACKEND_ROOT / "config" / "pricing.yaml"
 FRONTEND_URL = "http://localhost:3000"
 
 
+@cache
+def shared_root() -> Path:
+    """The main checkout: the parent of git's common dir, so every worktree shares one `.env`
+    and one `data/`. Falls back to this checkout when git is unavailable."""
+    try:
+        out = subprocess.run(
+            ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return REPO_ROOT
+    return Path(out).parent if out else REPO_ROOT
+
+
+def load_env() -> None:
+    """Loads `.env` from the main checkout. Variables already set win."""
+    load_dotenv(shared_root() / ".env", override=False, encoding="utf-8")
+
+
 def data_dir() -> Path:
     """Runtime data directory. `DATA_DIR` is read on every call so tests can redirect it."""
     configured = os.environ.get("DATA_DIR")
-    path = Path(configured) if configured else REPO_ROOT / "data"
+    path = Path(configured) if configured else shared_root() / "data"
     path.mkdir(parents=True, exist_ok=True)
     return path
 
