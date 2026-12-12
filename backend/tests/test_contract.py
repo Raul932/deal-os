@@ -318,15 +318,9 @@ def declared_operations() -> set[tuple[str, str]]:
     }
 
 
-<<<<<<< HEAD
-def test_the_contract_has_51_operations_and_each_one_has_a_test() -> None:  # AC 1
-    covered = {(c.method, c.template) for c in JSON_CASES + REAL_CASES} | UNSCOPED
-    assert declared_operations() == covered and len(covered) == 51
-=======
 def test_the_contract_has_56_operations_and_each_one_has_a_test() -> None:  # AC 1
     covered = {(c.method, c.template) for c in JSON_CASES + REAL_CASES} | UNSCOPED
-    assert declared_operations() == covered and len(covered) == 52
->>>>>>> origin/main
+    assert declared_operations() == covered and len(covered) == 56
 
 
 def test_operation_ids_are_unique_function_names() -> None:  # Decision 9
