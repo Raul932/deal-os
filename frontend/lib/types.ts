@@ -638,6 +638,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/share/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Shared Offer
+         * @description The offer's client view: only the creators included after the saved edits, at their
+         *     saved prices, with no blocked creator, findings or scores.
+         */
+        get: operations["get_shared_offer"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/slots/{slot_id}": {
         parameters: {
             query?: never;
@@ -2121,6 +2142,88 @@ export interface components {
             organization: components["schemas"]["Organization"];
             /** Sponsors Count */
             sponsors_count: number;
+        };
+        /**
+         * SharedCreator
+         * @description A creator as the client sees it: no id, score, findings or price build.
+         */
+        SharedCreator: {
+            audience: components["schemas"]["Audience"] | null;
+            /** Avatar Url */
+            avatar_url: string | null;
+            /** Concepts */
+            concepts: components["schemas"]["InVoiceConcept"][];
+            /** Entity Name */
+            entity_name: string | null;
+            /** Median Views 10 */
+            median_views_10: number;
+            /** Name */
+            name: string;
+            /** Price Eur */
+            price_eur: number;
+        };
+        /**
+         * SharedOffer
+         * @description The client view of an offer (`GET /api/share/{token}`): the creators included after the
+         *     saved edits, at their saved prices. No blocked or excluded creator, findings or scores.
+         */
+        SharedOffer: {
+            /** Brand */
+            brand: string;
+            /** Category */
+            category: string;
+            /** Competitors */
+            competitors: string[];
+            /** Cooldown Days */
+            cooldown_days: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Creators */
+            creators: components["schemas"]["SharedCreator"][];
+            /** Internal Assets */
+            internal_assets: components["schemas"]["InternalAsset"][];
+            /** Objectives */
+            objectives: string[];
+            /** Organization */
+            organization: string;
+            /** Slots */
+            slots: components["schemas"]["SharedSlot"][];
+            /** Target Age Bands */
+            target_age_bands: ("13-17" | "18-24" | "25-34" | "35+")[];
+            /** Target Countries */
+            target_countries: string[];
+            /** Tier1 Total Eur */
+            tier1_total_eur: number;
+            /** Tier2 Total Eur */
+            tier2_total_eur: number;
+            /** Timeline */
+            timeline: string | null;
+        };
+        /**
+         * SharedSlot
+         * @description A Tier 2 Vault slot as the client sees it, with the offer brand's preview.
+         */
+        SharedSlot: {
+            /** Integration Level */
+            integration_level: ("subtle" | "prop" | "hero") | null;
+            /** Preview Url */
+            preview_url: string | null;
+            /** Production Title */
+            production_title: string;
+            /**
+             * Production Type
+             * @enum {string}
+             */
+            production_type: "film" | "youtube_show" | "music_video";
+            /** Scene Heading */
+            scene_heading: string;
+            /** Scene Number */
+            scene_number: number;
+            /** Value Eur */
+            value_eur: number;
         };
         /** Slot */
         Slot: {
@@ -3671,6 +3774,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ScanCounts"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_shared_offer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedOffer"];
                 };
             };
             /** @description Validation Error */

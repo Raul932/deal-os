@@ -1,0 +1,178 @@
+{
+  "organization": "Global Records Group (mock)",
+  "brand": "Pepsi",
+  "category": "soft_drinks",
+  "created_at": "2026-12-12T10:00:00Z",
+  "target_age_bands": [
+    "13-17",
+    "18-24"
+  ],
+  "target_countries": [
+    "RO"
+  ],
+  "timeline": "January–February 2027",
+  "objectives": [
+    "Launch Pepsi Max Zero for summer 2027",
+    "Reach Gen Z on YouTube and TikTok"
+  ],
+  "competitors": [
+    "Coca-Cola"
+  ],
+  "cooldown_days": 60,
+  "creators": [
+    {
+      "name": "Tudor Pavel (mock)",
+      "entity_name": "Global Records",
+      "avatar_url": null,
+      "median_views_10": 820000,
+      "audience": {
+        "source": "estimated",
+        "age_band_shares": {
+          "13-17": 0.12,
+          "18-24": 0.48,
+          "25-34": 0.28,
+          "35+": 0.12
+        },
+        "country_shares": {
+          "RO": 0.82,
+          "MD": 0.07,
+          "IT": 0.06,
+          "ES": 0.05
+        },
+        "language_mix": {
+          "ro": 0.93,
+          "en": 0.07
+        },
+        "gender_shares": null,
+        "sentiment": 0.64,
+        "confidence": 0.7,
+        "verified_via": null
+      },
+      "concepts": [
+        {
+          "title": "Tudor tries the zero-sugar challenge",
+          "hook": "Pot să ghicesc care e cea fără zahăr?",
+          "format": "YouTube Short, 45 s",
+          "beats": [
+            "Blind taste test with friends",
+            "Reveal Pepsi Max",
+            "Call to action"
+          ],
+          "quoted_snippet_id": "snippet-2-1"
+        }
+      ],
+      "price_eur": 8200.0
+    },
+    {
+      "name": "Mara Stan (mock)",
+      "entity_name": "Selly Media Network",
+      "avatar_url": null,
+      "median_views_10": 450000,
+      "audience": {
+        "source": "estimated",
+        "age_band_shares": {
+          "13-17": 0.12,
+          "18-24": 0.48,
+          "25-34": 0.28,
+          "35+": 0.12
+        },
+        "country_shares": {
+          "RO": 0.82,
+          "MD": 0.07,
+          "IT": 0.06,
+          "ES": 0.05
+        },
+        "language_mix": {
+          "ro": 0.93,
+          "en": 0.07
+        },
+        "gender_shares": null,
+        "sentiment": 0.64,
+        "confidence": 0.7,
+        "verified_via": null
+      },
+      "concepts": [
+        {
+          "title": "Mara tries the zero-sugar challenge",
+          "hook": "Pot să ghicesc care e cea fără zahăr?",
+          "format": "YouTube Short, 45 s",
+          "beats": [
+            "Blind taste test with friends",
+            "Reveal Pepsi Max",
+            "Call to action"
+          ],
+          "quoted_snippet_id": "snippet-3-1"
+        }
+      ],
+      "price_eur": 4500.0
+    },
+    {
+      "name": "Vlad Dobre (mock)",
+      "entity_name": "Selly Media Network",
+      "avatar_url": null,
+      "median_views_10": 1200000,
+      "audience": {
+        "source": "verified",
+        "age_band_shares": {
+          "13-17": 0.12,
+          "18-24": 0.48,
+          "25-34": 0.28,
+          "35+": 0.12
+        },
+        "country_shares": {
+          "RO": 0.82,
+          "MD": 0.07,
+          "IT": 0.06,
+          "ES": 0.05
+        },
+        "language_mix": {
+          "ro": 0.93,
+          "en": 0.07
+        },
+        "gender_shares": {
+          "female": 0.44,
+          "male": 0.56
+        },
+        "sentiment": null,
+        "confidence": null,
+        "verified_via": null
+      },
+      "concepts": [
+        {
+          "title": "Vlad tries the zero-sugar challenge",
+          "hook": "Pot să ghicesc care e cea fără zahăr?",
+          "format": "YouTube Short, 45 s",
+          "beats": [
+            "Blind taste test with friends",
+            "Reveal Pepsi Max",
+            "Call to action"
+          ],
+          "quoted_snippet_id": "snippet-4-1"
+        }
+      ],
+      "price_eur": 16800.0
+    }
+  ],
+  "tier1_total_eur": 29500.0,
+  "slots": [
+    {
+      "production_title": "Weekend la mare",
+      "production_type": "film",
+      "scene_number": 6,
+      "scene_heading": "EXT. PLAJĂ — NOAPTE",
+      "integration_level": "prop",
+      "value_eur": 15000.0,
+      "preview_url": "https://placehold.co/1024x576?text=Pepsi+hero+preview"
+    }
+  ],
+  "internal_assets": [
+    {
+      "id": "owned-event-beach-festival",
+      "kind": "owned_event",
+      "name": "Beach festival stage branding (mock)",
+      "description": "Stage branding and sampling at the group's own summer festival",
+      "price_eur": 20000.0
+    }
+  ],
+  "tier2_total_eur": 64500.0
+}
