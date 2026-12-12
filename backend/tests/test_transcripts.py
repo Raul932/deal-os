@@ -1,15 +1,20 @@
 from collections.abc import Sequence
 from pathlib import Path
 
+import httpx2
 import pytest
 
 from app.services.cache import JsonValue
 from app.services.transcripts import (
+    MAX_AUDIO_BYTES,
+    CaptionFetcher,
     Transcript,
     TranscriptBlockedError,
     TranscriptLine,
+    TranscriptSources,
     chunk_transcript,
     fetch_captions,
+    get_transcript,
     load_demo_creators,
 )
 
@@ -81,3 +86,157 @@ def test_load_demo_creators_folds_case(tmp_path: Path) -> None:
 
 def test_shipped_demo_creators_file_loads() -> None:
     assert "inna" in load_demo_creators()
+
+
+# --- Task 2: Whisper fallback ----------------------------------------------------------
+
+
+class Downloads:
+    """A fake downloader: writes `size` bytes into `dest_dir` and records each call."""
+
+    def __init__(self, size: int = 100) -> None:
+        self.size = size
+        self.calls: list[str] = []
+        self.files: list[Path] = []
+
+    def __call__(self, video_id: str, dest_dir: Path) -> Path:
+        self.calls.append(video_id)
+        path = dest_dir / f"{video_id}.mp3"
+        path.write_bytes(b"\0" * self.size)
+        self.files.append(path)
+        return path
+
+
+GROQ_ANSWER: JsonValue = {
+    "language": "romanian",
+    "segments": [{"start": 3.2, "end": 6.0, "text": " Salut tuturor"}],
+}
+
+
+def groq(
+    answer: JsonValue = GROQ_ANSWER, status: int = 200
+) -> tuple[httpx2.Client, list[httpx2.Request]]:
+    requests: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        request.read()
+        requests.append(request)
+        return httpx2.Response(status, json=answer)
+
+    return httpx2.Client(transport=httpx2.MockTransport(handler)), requests
+
+
+def no_captions(video_id: str, languages: Sequence[str]) -> JsonValue:
+    return None
+
+
+def sources(
+    http: httpx2.Client,
+    downloads: Downloads,
+    key: str | None = "gsk-test",
+    fetcher: CaptionFetcher = no_captions,
+) -> TranscriptSources:
+    return TranscriptSources(fetcher=fetcher, downloader=downloads, http=http, groq_key=key)
+
+
+@pytest.fixture
+def data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    return tmp_path
+
+
+def test_non_demo_without_captions_is_skipped(data: Path) -> None:
+    http, requests = groq()
+    downloads = Downloads()
+    outcome = get_transcript("v1", demo=False, sources=sources(http, downloads))
+    assert outcome.status == "no_captions"
+    assert outcome.transcript is None
+    assert downloads.calls == []
+    assert requests == []
+
+
+def test_demo_without_captions_uses_whisper(data: Path) -> None:
+    http, requests = groq()
+    downloads = Downloads()
+    outcome = get_transcript("v1", demo=True, sources=sources(http, downloads))
+    assert outcome.status == "whisper"
+    assert outcome.transcript is not None
+    assert outcome.transcript.source == "whisper"
+    assert outcome.transcript.language == "romanian"
+    assert outcome.transcript.lines == (TranscriptLine(3.2, "Salut tuturor"),)
+    assert len(requests) == 1
+    body = requests[0].content
+    assert b"whisper-large-v3" in body
+    assert b"verbose_json" in body
+    assert requests[0].headers["authorization"] == "Bearer gsk-test"
+    assert downloads.files and not downloads.files[0].exists()
+
+
+def test_whisper_is_cached(data: Path) -> None:
+    http, requests = groq()
+    downloads = Downloads()
+    get_transcript("v1", demo=True, sources=sources(http, downloads))
+    again = get_transcript("v1", demo=True, sources=sources(http, downloads))
+    assert again.status == "whisper"
+    assert downloads.calls == ["v1"]
+    assert len(requests) == 1
+
+
+def test_whisper_without_key_is_an_error_without_download(data: Path) -> None:
+    http, requests = groq()
+    downloads = Downloads()
+    outcome = get_transcript("v1", demo=True, sources=sources(http, downloads, key=None))
+    assert outcome.status == "error"
+    assert outcome.note is not None and "GROQ_API_KEY" in outcome.note
+    assert downloads.calls == []
+    assert requests == []
+
+
+def test_whisper_rejects_big_file(data: Path) -> None:
+    http, requests = groq()
+    downloads = Downloads(size=MAX_AUDIO_BYTES + 1)
+    outcome = get_transcript("v1", demo=True, sources=sources(http, downloads))
+    assert outcome.status == "error"
+    assert requests == []
+    assert not downloads.files[0].exists()
+
+
+def test_whisper_http_error_is_reported_without_key(data: Path) -> None:
+    http, _ = groq({"error": "nope"}, status=401)
+    outcome = get_transcript("v1", demo=True, sources=sources(http, Downloads()))
+    assert outcome.status == "error"
+    assert outcome.note is not None and "401" in outcome.note
+    assert "gsk-test" not in outcome.note
+
+
+@pytest.mark.parametrize("demo", [False, True])
+def test_blocked_captions_report_blocked(data: Path, demo: bool) -> None:
+    def blocked(video_id: str, languages: Sequence[str]) -> JsonValue:
+        raise TranscriptBlockedError("RequestBlocked")
+
+    http, requests = groq()
+    downloads = Downloads()
+    outcome = get_transcript("v1", demo=demo, sources=sources(http, downloads, fetcher=blocked))
+    assert outcome.status == "blocked"
+    assert downloads.calls == []
+    assert requests == []
+
+
+def test_captions_come_first(data: Path) -> None:
+    def fetcher(video_id: str, languages: Sequence[str]) -> JsonValue:
+        return {"language": "ro", "lines": [{"start": 0.0, "text": "salut"}]}
+
+    http, requests = groq()
+    downloads = Downloads()
+    outcome = get_transcript("v1", demo=True, sources=sources(http, downloads, fetcher=fetcher))
+    assert outcome.status == "captions"
+    assert requests == []
+    assert downloads.calls == []
+
+
+def test_demo_mode_miss_is_an_error(data: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DEMO_MODE", "1")
+    http, _ = groq()
+    outcome = get_transcript("v1", demo=True, sources=sources(http, Downloads()))
+    assert outcome.status == "error"
+    assert outcome.note is not None and "DEMO_MODE" in outcome.note

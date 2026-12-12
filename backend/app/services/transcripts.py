@@ -1,16 +1,19 @@
-"""Transcripts of YouTube videos for Layer 2: captions in `ro`, then `en`, cut into 30-second
-chunks that keep each caption line with its second. Every fetched transcript, and "this video
-has no captions", is cached on disk; a blocked request is not."""
+"""Transcripts of YouTube videos for Layer 2: captions in `ro`, then `en`, or Groq Whisper for
+demo creators whose video has none; cut into 30-second chunks that keep each line with its
+second. Every fetched transcript, and "this video has no captions", is cached on disk; a
+blocked request is not."""
 
+import tempfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
 
+import httpx2
 import yaml
 
-from app.config import BACKEND_ROOT
-from app.services.cache import JsonValue, as_dict, as_list, as_str, cached
+from app.config import BACKEND_ROOT, data_dir
+from app.services.cache import CacheMissError, JsonValue, as_dict, as_list, as_str, cached
 
 LANGUAGES = ("ro", "en")
 CHUNK_SECONDS = 30
@@ -132,3 +135,142 @@ def load_demo_creators(path: Path = DEMO_CREATORS_PATH) -> frozenset[str]:
     if not isinstance(names, list):
         return frozenset()
     return frozenset(str(n).strip().casefold() for n in cast(list[object], names) if str(n).strip())
+
+
+# --- Whisper fallback ---------------------------------------------------------------------
+
+GROQ_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
+WHISPER_MODEL = "whisper-large-v3"
+MAX_AUDIO_BYTES = 25 * 1024 * 1024
+
+
+class WhisperError(RuntimeError):
+    """Whisper could not transcribe the video. The message is a reason, never the key."""
+
+
+AudioDownloader = Callable[[str, Path], Path]
+
+
+def download_audio(video_id: str, dest_dir: Path) -> Path:
+    """yt-dlp's best audio, made 16 kHz mono MP3 at 32 kbps by FFmpeg, in `dest_dir`."""
+    from yt_dlp import YoutubeDL  # pyright: ignore[reportMissingTypeStubs]
+
+    options: dict[str, object] = {
+        "format": "bestaudio/best",
+        "outtmpl": str(dest_dir / "%(id)s.%(ext)s"),
+        "quiet": True,
+        "no_warnings": True,
+        "noprogress": True,
+        "postprocessors": [
+            {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "32"}
+        ],
+        "postprocessor_args": {"extractaudio": ["-ac", "1", "-ar", "16000"]},
+    }
+    try:
+        with YoutubeDL(options) as ydl:  # pyright: ignore[reportArgumentType]
+            ydl.download([f"https://www.youtube.com/watch?v={video_id}"])
+    except Exception as error:  # yt-dlp raises its own DownloadError and FFmpeg errors
+        raise WhisperError(f"audio download failed: {type(error).__name__}") from None
+    found = sorted(dest_dir.glob("*.mp3"))
+    if not found:
+        raise WhisperError("audio download produced no MP3 (is FFmpeg installed?)")
+    return found[0]
+
+
+def _whisper_request(
+    video_id: str, api_key: str | None, http: httpx2.Client, downloader: AudioDownloader
+) -> JsonValue:
+    if not api_key:
+        raise WhisperError("GROQ_API_KEY is not set")
+    with tempfile.TemporaryDirectory(dir=data_dir()) as tmp:
+        audio = downloader(video_id, Path(tmp))
+        try:
+            if audio.stat().st_size > MAX_AUDIO_BYTES:
+                raise WhisperError("audio is over Groq's 25 MB limit")
+            try:
+                response = http.post(
+                    GROQ_URL,
+                    data={"model": WHISPER_MODEL, "response_format": "verbose_json"},
+                    files={"file": (audio.name, audio.read_bytes(), "audio/mpeg")},
+                    headers={"Authorization": f"Bearer {api_key}"},
+                )
+            except httpx2.HTTPError as error:
+                raise WhisperError(f"Groq request failed: {type(error).__name__}") from None
+        finally:
+            audio.unlink(missing_ok=True)
+    if response.status_code >= 300:
+        raise WhisperError(f"Groq returned {response.status_code}")
+    try:
+        data = as_dict(cast(JsonValue, response.json()))
+    except ValueError:
+        raise WhisperError("Groq returned a body that is not JSON") from None
+    lines = [
+        {"start": seg.get("start"), "text": (as_str(seg.get("text")) or "").strip()}
+        for seg in map(as_dict, as_list(data.get("segments")))
+    ]
+    return {"language": as_str(data.get("language")), "lines": cast(JsonValue, lines)}
+
+
+def whisper_transcript(
+    video_id: str,
+    *,
+    api_key: str | None,
+    http: httpx2.Client,
+    downloader: AudioDownloader = download_audio,
+    refresh: bool = False,
+) -> Transcript:
+    """Groq Whisper on the video's audio, cached. The audio file is always deleted."""
+    stored = as_dict(
+        cached(
+            "groq_whisper",
+            {"video_id": video_id, "model": WHISPER_MODEL},
+            lambda: _whisper_request(video_id, api_key, http, downloader),
+            refresh=refresh,
+        )
+    )
+    return Transcript(
+        video_id, "whisper", as_str(stored.get("language")), _parse_lines(stored.get("lines"))
+    )
+
+
+TranscriptStatus = Literal["captions", "whisper", "no_captions", "blocked", "error"]
+
+
+@dataclass(frozen=True)
+class TranscriptOutcome:
+    transcript: Transcript | None
+    status: TranscriptStatus
+    note: str | None = None
+
+
+@dataclass(frozen=True)
+class TranscriptSources:
+    fetcher: CaptionFetcher
+    downloader: AudioDownloader
+    http: httpx2.Client
+    groq_key: str | None
+
+
+def get_transcript(
+    video_id: str, *, demo: bool, sources: TranscriptSources, refresh: bool = False
+) -> TranscriptOutcome:
+    """Captions first; without them, Whisper for a demo creator, else skipped. Never raises for
+    a blocked request, a Whisper failure or a DEMO_MODE cache miss: those are outcomes."""
+    try:
+        captions = fetch_captions(video_id, fetcher=sources.fetcher, refresh=refresh)
+        if captions is not None:
+            return TranscriptOutcome(captions, "captions")
+        if not demo:
+            return TranscriptOutcome(None, "no_captions")
+        transcript = whisper_transcript(
+            video_id,
+            api_key=sources.groq_key,
+            http=sources.http,
+            downloader=sources.downloader,
+            refresh=refresh,
+        )
+        return TranscriptOutcome(transcript, "whisper")
+    except TranscriptBlockedError as error:
+        return TranscriptOutcome(None, "blocked", f"YouTube blocked the request ({error})")
+    except (WhisperError, CacheMissError) as error:
+        return TranscriptOutcome(None, "error", str(error))
