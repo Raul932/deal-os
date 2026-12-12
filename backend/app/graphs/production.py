@@ -40,9 +40,10 @@ from app.models.schemas import (
     Sponsor,
     SuggestedBrand,
 )
+from app.services.cache import CacheMissError
 from app.services.creators import DEFAULT_COOLDOWN_DAYS, EXPOSURE_SELECT, exposure_from_row
 from app.services.llm import LlmError, LlmValidationError, ModelClient, call_llm
-from app.services.orgs import fold, list_sponsors
+from app.services.orgs import brand_key, fold, list_sponsors, match_sponsor
 from app.services.pricing import slot_price
 from app.services.productions import production_raw
 from app.services.scenes import normalize_match, split_by_headings
@@ -398,36 +399,24 @@ def _ago(days: int) -> str:
     return "today" if days == 0 else "1 day ago" if days == 1 else f"{days} days ago"
 
 
-def _catalog_index(sponsors: Sequence[Sponsor]) -> dict[str, Sponsor]:
-    """Folded brand and name variants → the sponsor. The first entry wins a clash."""
-    index: dict[str, Sponsor] = {}
-    for sponsor in sponsors:
-        for name in (sponsor.brand, *sponsor.name_variants):
-            if key := fold(name):
-                index.setdefault(key, sponsor)
-    return index
-
-
-def _rivals(
-    incumbent: Sponsor, sponsors: Sequence[Sponsor], index: dict[str, Sponsor]
-) -> list[str]:
-    """The incumbent's competitors (catalog names where known) and every catalog brand that
-    lists the incumbent as a competitor; never the incumbent itself."""
-    own = {fold(n) for n in (incumbent.brand, *incumbent.name_variants)}
-    names: list[str] = []
+def _rivals(incumbent: Sponsor, sponsors: Sequence[Sponsor]) -> list[tuple[str, Sponsor | None]]:
+    """The incumbent's competitors (catalog names and entries where known) and every catalog
+    brand that lists the incumbent as a competitor; never the incumbent itself."""
+    own = {brand_key(n) for n in (incumbent.brand, *incumbent.name_variants)}
+    found: list[tuple[str, Sponsor | None]] = []
     for competitor in incumbent.competitors:
-        known = index.get(fold(competitor))
-        names.append(known.brand if known else competitor.strip())
+        known = match_sponsor(sponsors, competitor)
+        found.append((known.brand if known else competitor.strip(), known))
     for sponsor in sponsors:
-        if any(fold(c) in own for c in sponsor.competitors):
-            names.append(sponsor.brand)
+        if any(brand_key(c) in own for c in sponsor.competitors):
+            found.append((sponsor.brand, sponsor))
     seen: set[str] = set()
-    rivals: list[str] = []
-    for name in names:
-        key = fold(name)
+    rivals: list[tuple[str, Sponsor | None]] = []
+    for name, known in found:
+        key = brand_key(name)
         if key and key not in own and key not in seen:
             seen.add(key)
-            rivals.append(name)
+            rivals.append((name, known))
     return rivals
 
 
@@ -448,7 +437,6 @@ def cast_conflict_check(
     if not ids:
         return result
     catalog = list(sponsors) if sponsors is not None else list_sponsors(conn, org_id)
-    index = _catalog_index(catalog)
     marks = ", ".join("?" * len(ids))
     rows = conn.execute(
         EXPOSURE_SELECT + f" WHERE c.org_id = ? AND b.creator_id IN ({marks})"
@@ -458,7 +446,7 @@ def cast_conflict_check(
     for row in rows:
         exposure = exposure_from_row(row, media_base)
         age = age_days(exposure.posted_at, today)
-        incumbent = index.get(fold(exposure.brand))
+        incumbent = match_sponsor(catalog, exposure.brand)
         name = incumbent.brand if incumbent else exposure.brand.strip()
         if age <= AFFINITY_WINDOW_DAYS and fold(name) not in result.affinity:
             result.affinity[fold(name)] = AffinityBrand(
@@ -466,17 +454,29 @@ def cast_conflict_check(
                 reason=f"Paid {name} post by {exposure.creator_name} {_ago(age)}",
                 exposure=exposure,
             )
-        cooldown = incumbent.cooldown_days if incumbent else DEFAULT_COOLDOWN_DAYS
-        if incumbent is None or age > cooldown:
+        if incumbent is None:
+            continue
+        # A rival is blocked for the stricter of the two brands' cooldowns, as `severity` does.
+        active = [
+            (rival, cooldown)
+            for rival, known in _rivals(incumbent, catalog)
+            if age
+            <= (
+                cooldown := max(
+                    incumbent.cooldown_days, known.cooldown_days if known else DEFAULT_COOLDOWN_DAYS
+                )
+            )
+        ]
+        if age > incumbent.cooldown_days and not active:
             continue
         category = incumbent.category
         incumbents = result.incumbents.setdefault(category, [])
         if incumbent.brand not in incumbents:
             incumbents.append(incumbent.brand)
         blocked = result.blocked.setdefault(category, [])
-        taken = {fold(b.brand) for b in blocked}
-        for rival in _rivals(incumbent, catalog, index):
-            if fold(rival) in taken:
+        taken = {brand_key(b.brand) for b in blocked}
+        for rival, cooldown in active:
+            if brand_key(rival) in taken:
                 continue
             blocked.append(
                 BlockedBrand(
@@ -545,18 +545,54 @@ def _is_subsequence(wanted: Sequence[str], within: Sequence[str]) -> bool:
     return all(any(name == other for other in rest) for name in wanted)
 
 
-def valid_rewrite(rewrite: SceneRewrite, scene: Scene) -> bool:
-    """Every original line is in the scene (compared after `normalize_match`, so a wrapped
-    line still matches), and the original's speaker cues are kept, in order, in both the
-    subtle and the hero lines."""
+_NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)*|€|%|\b(?:lei|ron|eur|euro|euros)\b", re.IGNORECASE)
+
+
+def _figures(lines: Sequence[str]) -> set[str]:
+    """The numbers and currency marks in `lines`, lower-cased."""
+    return {m.group(0).lower() for line in lines for m in _NUMBER_RE.finditer(line)}
+
+
+def rewrite_problem(rewrite: SceneRewrite, scene: Scene, source_lines: Sequence[str]) -> str | None:
+    """Why `rewrite` is not acceptable for the slot whose lines are `source_lines`, else None.
+    The original lines must be the slot's own lines, in order (speaker cues aside, which must
+    be in the scene), and every slot line must be covered; the original's speaker cues are
+    kept, in order, in the subtle and the hero lines; the new lines add no number or currency
+    that the original lacks."""
     haystack = normalize_match(f"{scene.heading}\n{scene.text}")
     lines = [normalize_match(line) for line in rewrite.original_lines]
     if not lines or not all(line and line in haystack for line in lines):
-        return False
-    cues = speakers(rewrite.original_lines)
-    return _is_subsequence(cues, speakers(rewrite.subtle_lines)) and _is_subsequence(
-        cues, speakers(rewrite.hero_lines)
-    )
+        return "the original lines are not in the scene"
+    slot = [normalize_match(line) for line in source_lines]
+    slot = [line for line in slot if line]
+    joined = " ".join(slot)
+    at = 0
+    spoken: list[str] = []
+    for original, line in zip(rewrite.original_lines, lines, strict=True):
+        if SPEAKER_RE.match(original):
+            continue
+        at = joined.find(line, at)
+        if at < 0:
+            return "the original lines are not the slot's lines"
+        at += len(line)
+        spoken.append(line)
+    cues = [normalize_match(c) for c in speakers(source_lines)]
+    body = " ".join(spoken)
+    if not spoken or not all(line in body for line in slot if line not in cues):
+        return "the original lines do not cover the slot's lines"
+    wanted = speakers(rewrite.original_lines)
+    if not (
+        _is_subsequence(wanted, speakers(rewrite.subtle_lines))
+        and _is_subsequence(wanted, speakers(rewrite.hero_lines))
+    ):
+        return "a speaker was dropped or renamed"
+    if _figures([*rewrite.subtle_lines, *rewrite.hero_lines]) - _figures(rewrite.original_lines):
+        return "the rewrite adds a number or a price"
+    return None
+
+
+def valid_rewrite(rewrite: SceneRewrite, scene: Scene, source_lines: Sequence[str]) -> bool:
+    return rewrite_problem(rewrite, scene, source_lines) is None
 
 
 @dataclass(frozen=True)
@@ -580,6 +616,11 @@ def rewrite_text(job: RewriteJob) -> str:
 def _rewrite(job: RewriteJob, client: ModelClient | None) -> SceneRewrite | None:
     if job.brand is None or job.opportunity.safety_flag:
         return None
+
+    def check(answer: SceneRewrite) -> None:
+        if problem := rewrite_problem(answer, job.scene, job.opportunity.source_lines):
+            raise ValueError(problem)
+
     try:
         answer = call_llm(
             "scene_rewrite",
@@ -588,12 +629,10 @@ def _rewrite(job: RewriteJob, client: ModelClient | None) -> SceneRewrite | None
             "strong",
             client=client,
             variables={"brand": job.brand.brand, "category": job.opportunity.category},
+            check=check,
         )
-    except LlmError as error:
+    except (LlmError, CacheMissError) as error:  # one slot without a rewrite, not a failed run
         logger.warning("Rewrite of slot %s failed: %s", job.key, error)
-        return None
-    if not valid_rewrite(answer, job.scene):
-        logger.warning("Rewrite of slot %s rejected: lines or speakers not kept", job.key)
         return None
     return answer
 
@@ -612,6 +651,9 @@ def generate_rewrites(
 
 
 # --- The analyze graph (#25) -------------------------------------------------------------
+# A full-length script is ~25 detection batches: far more than the 60 s a brief run gets.
+ANALYZE_TIMEOUT_S: float = 300
+
 
 STEPS = (
     "split_scenes",
@@ -669,11 +711,13 @@ def _detect_node(state: ProductionState) -> Update:
 
 def _detect_detail(state: ProductionState, update: Update) -> str:
     found: Detection = update["detection"]
-    unsafe = sum(1 for s in found.scenes if s.safety_flag)
-    return (
+    failed = set(found.failed_scenes)
+    unsafe = sum(1 for s in found.scenes if s.safety_flag and s.scene_number not in failed)
+    detail = (
         f"{len(found.opportunities)} opportunities · {unsafe} unsafe scenes"
         f" · {found.dropped} dropped"
     )
+    return f"{detail} · {len(failed)} scenes not checked" if failed else detail
 
 
 def _price_node(state: ProductionState) -> Update:
@@ -764,11 +808,24 @@ def _rewrite_detail(state: ProductionState, update: Update) -> str:
     return f"{done} rewrite{'' if done == 1 else 's'}, {rejected} rejected"
 
 
+class PartialAnalysis(Exception):
+    """Some batches of the detection failed: what could be saved was saved."""
+
+
 def _save_node(state: ProductionState) -> Update:
     if state["cancelled"].is_set():
         raise RuntimeError("The run ended before the slots were saved")
     with closing(connect()) as conn:
-        save_analysis(conn, state["production_id"], state["detection"].scenes, state["priced"])
+        detection = state["detection"]
+        save_analysis(
+            conn, state["production_id"], detection.scenes, state["priced"], detection.failed_scenes
+        )
+    if detection.failed_scenes:  # saved, but not complete: the run does not end as `done`
+        numbers = ", ".join(str(n) for n in detection.failed_scenes)
+        raise PartialAnalysis(
+            f"Saved, but the safety check failed for scenes {numbers}. Their earlier slots were"
+            " kept and none were added: run the analysis again"
+        )
     return {"saved": len(state["priced"])}
 
 
@@ -820,7 +877,9 @@ async def run_analyze(
         "media_base": media_base,
         "cancelled": stop,
     }
-    async for event in stream_events(build_production_graph(), state, stop):
+    async for event in stream_events(
+        build_production_graph(), state, stop, timeout_s=ANALYZE_TIMEOUT_S
+    ):
         out = ProductionAnalyzeEvent.model_validate(event.model_dump())
         if event.step == STEPS[-1] and event.status == "done":
             try:

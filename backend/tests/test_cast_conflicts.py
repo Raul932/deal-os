@@ -159,3 +159,45 @@ def test_conflict_newest_post_is_the_evidence(conn: sqlite3.Connection, org: Org
     for blocked in result.blocked["food_delivery"]:
         assert blocked.exposure is not None and blocked.exposure.id == newest
     assert result.affinity["wolt"].exposure.id == newest
+
+
+def test_paid_post_brand_is_matched_like_the_catalog_does(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    """I3: "Coca Cola" is Coca-Cola, "Wolt Market" opens with Wolt: both block their rivals."""
+    seed_food_and_drinks(conn, org.id)
+    theo = make_creator(conn, org.id, "Theo Zeciu")
+    add_paid_exposure(conn, theo, "Coca Cola", "soft_drinks", days_ago(5))
+    add_paid_exposure(conn, theo, "Wolt Market", "food_delivery", days_ago(5))
+
+    result = cast_conflict_check(conn, org.id, [theo], TODAY, MEDIA_BASE)
+
+    assert blocked_names(result, "soft_drinks") == {"Pepsi"}
+    assert blocked_names(result, "food_delivery") == {"Glovo", "Bolt Food", "Uber Eats"}
+    assert result.incumbents == {"soft_drinks": ["Coca-Cola"], "food_delivery": ["Wolt"]}
+    assert "coca-cola" in result.affinity
+
+
+def test_block_lasts_for_the_stricter_cooldown(conn: sqlite3.Connection, org: Organization) -> None:
+    """S2: Wolt 60 days, Glovo 90: a 75-day-old Wolt post still blocks Glovo, not Bolt Food."""
+    seed_food_and_drinks(conn, org.id)
+    add_sponsor(
+        conn,
+        org.id,
+        SponsorCreate(
+            brand="Glovo",
+            category="food_delivery",
+            competitors=["Bolt Food", "Wolt", "Uber Eats"],
+            budget_tier="high",
+            cooldown_days=90,
+        ),
+    )
+    theo = make_creator(conn, org.id, "Theo Zeciu")
+    add_paid_exposure(conn, theo, "Wolt", "food_delivery", days_ago(75))
+
+    result = cast_conflict_check(conn, org.id, [theo], TODAY, MEDIA_BASE)
+
+    assert blocked_names(result, "food_delivery") == {"Glovo"}
+    [glovo] = result.blocked["food_delivery"]
+    assert "90-day cooldown" in glovo.reason
+    assert result.incumbents == {"food_delivery": ["Wolt"]}

@@ -5,7 +5,7 @@ a cache file or an error message."""
 
 import copy
 import os
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Protocol, TypeVar, cast
@@ -166,6 +166,11 @@ class ClaudeClient:
             raise LlmError(f"Claude returned {error.status_code}") from None
         except anthropic.APIConnectionError:
             raise LlmError("Claude request failed") from None
+        except anthropic.AnthropicError:
+            raise LlmError("Claude request failed") from None
+        except TypeError:
+            # The SDK raises a plain TypeError at send time when it has no credential.
+            raise LlmConfigError("ANTHROPIC_API_KEY is not set") from None
         if message.stop_reason == "refusal":
             raise LlmError("Claude declined the request")
         text = "".join(block.text for block in message.content if block.type == "text")
@@ -195,7 +200,7 @@ def load_prompt(name: str, **variables: str) -> str:
     return template.format_map(variables) if variables else template
 
 
-def _retry_text(user: str, answer: str, error: ValidationError) -> str:
+def _retry_text(user: str, answer: str, error: ValueError) -> str:
     return (
         f"{user}\n\nYour previous answer:\n{answer}\n\nIt failed validation:\n{error}"
         "\n\nReturn corrected JSON only."
@@ -211,25 +216,38 @@ def call_llm(
     client: ModelClient | None = None,
     variables: Mapping[str, str] | None = None,
     refresh: bool = False,
+    check: Callable[[M], None] | None = None,
 ) -> M:
     """Asks the model for a `schema` instance. One retry on a validation failure; only a valid
-    answer is cached. `DEMO_MODE=1` with a cache miss raises `CacheMissError`."""
+    answer is cached. `check` runs after the schema validation: it raises `ValueError` to
+    reject an answer, which then retries and is not cached; an older cached answer that fails
+    it is asked for again. `DEMO_MODE=1` with a cache miss raises `CacheMissError`."""
     model = client or client_for(tier)
     system = load_prompt(prompt, **dict(variables or {}))
     json_schema = cast(dict[str, JsonValue], schema.model_json_schema())
 
+    def parse(answer: str) -> M:
+        parsed = schema.model_validate_json(answer)
+        if check is not None:
+            check(parsed)
+        return parsed
+
     def fetch() -> JsonValue:
         answer = model.generate(system, user, json_schema)
         try:
-            parsed = schema.model_validate_json(answer)
-        except ValidationError as error:
+            parsed = parse(answer)
+        except ValueError as error:  # a ValidationError is a ValueError
             answer = model.generate(system, _retry_text(user, answer, error), json_schema)
             try:
-                parsed = schema.model_validate_json(answer)
-            except ValidationError as second:
+                parsed = parse(answer)
+            except ValueError as second:
+                errors = (
+                    f" ({second.error_count()} errors)"
+                    if isinstance(second, ValidationError)
+                    else ""
+                )
                 raise LlmValidationError(
-                    f"{prompt}: the model's answer failed validation twice "
-                    f"({second.error_count()} errors)"
+                    f"{prompt}: the model's answer failed validation twice{errors}"
                 ) from None
         return cast(JsonValue, parsed.model_dump(mode="json"))
 
@@ -240,4 +258,10 @@ def call_llm(
         "user": user,
         "schema": json_schema,
     }
-    return schema.model_validate(cached("llm", request, fetch, refresh=refresh))
+    result = schema.model_validate(cached("llm", request, fetch, refresh=refresh))
+    if check is not None and not refresh:
+        try:
+            check(result)
+        except ValueError:  # cached before `check` existed or changed: ask again, replace it
+            result = schema.model_validate(cached("llm", request, fetch, refresh=True))
+    return result
