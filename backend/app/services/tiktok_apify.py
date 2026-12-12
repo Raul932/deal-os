@@ -1,9 +1,11 @@
-"""TikTok posts through the Apify actor `clockworks~tiktok-profile-scraper`. An export in
+"""TikTok posts through Apify: a profile's latest posts with `clockworks~tiktok-profile-scraper`,
+one post by URL with `clockworks~tiktok-scraper` (the Live URL Analyzer). An export in
 `data/imports/apify/tiktok/<handle>.json` (Apify console export, or the Claude-in-Chrome
 fallback in the same fields) is read instead of calling Apify. Actor runs are cached to disk;
 the token is added at send time, so it is never in the cache key, a cache file or an error."""
 
 import json
+from dataclasses import dataclass
 from pathlib import Path
 
 import httpx2
@@ -21,12 +23,14 @@ from app.services.cache import (
 from app.services.content import POSTS_KEPT, IngestedPost
 
 ACTOR = "clockworks~tiktok-profile-scraper"
+POST_ACTOR = "clockworks~tiktok-scraper"
 APIFY_URL = "https://api.apify.com/v2/acts/{actor}/run-sync-get-dataset-items"
 # The actor's page size is the posts we keep (50), pinned ones included.
 RESULTS_PER_PAGE = POSTS_KEPT
 # The page size cached before #93: under DEMO_MODE a profile cached with it keeps working.
 LEGACY_RESULTS_PER_PAGE = 13
 TIMEOUT_S = 300
+ANALYZER_TIMEOUT_S = 100  # the Live URL Analyzer waits less: its whole run has a limit
 
 
 class ApifyError(RuntimeError):
@@ -71,6 +75,29 @@ def parse_items(items: list[JsonValue], limit: int = POSTS_KEPT) -> list[Ingeste
     return posts[:limit]
 
 
+def _run_actor(
+    actor: str, run_input: dict[str, JsonValue], token: str | None, http: httpx2.Client | None
+) -> JsonValue:
+    if not token:
+        raise ApifyError("APIFY_TOKEN is not set")
+    client = http or httpx2.Client(timeout=TIMEOUT_S)
+    try:
+        response = client.post(
+            APIFY_URL.format(actor=actor),
+            headers={"Authorization": f"Bearer {token}"},
+            json=run_input,
+        )
+    except httpx2.HTTPError as error:
+        raise ApifyError(f"actor request failed: {type(error).__name__}") from None
+    if response.status_code >= 300:
+        raise ApifyError(f"actor returned {response.status_code}")
+    try:
+        body: JsonValue = response.json()
+    except ValueError:
+        raise ApifyError("actor returned a body that is not JSON") from None
+    return body
+
+
 def fetch_profile(
     handle: str,
     token: str | None,
@@ -84,7 +111,7 @@ def fetch_profile(
         return as_list(json.loads(path.read_text(encoding="utf-8")))
 
     def run(per_page: int) -> list[JsonValue]:
-        return _run_actor(handle, per_page, token, http, refresh)
+        return _profile_items(handle, per_page, token, http, refresh)
 
     try:
         return run(RESULTS_PER_PAGE)
@@ -92,7 +119,7 @@ def fetch_profile(
         return run(LEGACY_RESULTS_PER_PAGE)
 
 
-def _run_actor(
+def _profile_items(
     handle: str, per_page: int, token: str | None, http: httpx2.Client | None, refresh: bool
 ) -> list[JsonValue]:
     run_input: dict[str, JsonValue] = {
@@ -104,23 +131,7 @@ def _run_actor(
     }
 
     def fetch() -> JsonValue:
-        if not token:
-            raise ApifyError("APIFY_TOKEN is not set")
-        client = http or httpx2.Client(timeout=TIMEOUT_S)
-        try:
-            response = client.post(
-                APIFY_URL.format(actor=ACTOR),
-                headers={"Authorization": f"Bearer {token}"},
-                json=run_input,
-            )
-        except httpx2.HTTPError as error:
-            raise ApifyError(f"actor request failed: {type(error).__name__}") from None
-        if response.status_code >= 300:
-            raise ApifyError(f"actor returned {response.status_code}")
-        try:
-            body: JsonValue = response.json()
-        except ValueError:
-            raise ApifyError("actor returned a body that is not JSON") from None
+        body = _run_actor(ACTOR, run_input, token, http)
         items = as_list(body)
         if not any(isinstance(i, dict) and i.get("id") for i in items):
             raise ApifyError("actor returned no posts")
@@ -138,3 +149,49 @@ def latest_posts(
     refresh: bool = False,
 ) -> list[IngestedPost]:
     return parse_items(fetch_profile(handle, token, http, refresh=refresh))
+
+
+@dataclass(frozen=True)
+class TikTokPost:
+    """One post and its author's handle (lower case, no `@`)."""
+
+    post: IngestedPost
+    handle: str | None
+
+
+class _NoPost(Exception):
+    """The actor found no post: not cached, so a post that comes back public is seen."""
+
+
+def fetch_post(
+    url: str,
+    token: str | None,
+    http: httpx2.Client | None = None,
+    *,
+    refresh: bool = False,
+) -> TikTokPost | None:
+    """One TikTok post by URL (short links included). None when the actor returns no post
+    (deleted, private, or not a video). Raises `ApifyError` without a token or on failure."""
+    run_input: dict[str, JsonValue] = {
+        "postURLs": [url],
+        "resultsPerPage": 1,
+        "shouldDownloadVideos": False,
+        "shouldDownloadCovers": False,
+    }
+
+    def fetch() -> JsonValue:
+        body = _run_actor(POST_ACTOR, run_input, token, http)
+        if not any(isinstance(i, dict) and _post(i) for i in as_list(body)):
+            raise _NoPost
+        return body
+
+    request: dict[str, JsonValue] = {"actor": POST_ACTOR, "input": run_input}
+    try:
+        items = as_list(cached("apify_tiktok", request, fetch, refresh=refresh))
+    except _NoPost:
+        return None
+    for item in items:
+        if isinstance(item, dict) and (post := _post(item)):
+            name = as_str(as_dict(item.get("authorMeta")).get("name"))
+            return TikTokPost(post, _clean(name) if name else None)
+    return None

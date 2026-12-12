@@ -490,6 +490,21 @@ def best_per_brand(hits: Sequence[AudioHit]) -> list[AudioHit]:
     return sorted(best.values(), key=lambda h: (h.timestamp_sec, h.brand))
 
 
+def audio_hits(
+    title: str | None,
+    chunks: Sequence[Chunk],
+    brands: Sequence[Brand],
+    *,
+    client: ModelClient | None = None,
+) -> tuple[list[AudioHit], int]:
+    """Layer 2 for one video: the dictionary match, one model call when a chunk names a brand
+    (none otherwise), then one hit per brand. Returns the hits and the number of answers
+    dropped. Raises `LlmError` and `CacheMissError` as `verify_audio` does."""
+    candidates = match_chunks(chunks, speech_brands(brands))
+    hits, dropped = verify_audio(title, candidates, brands, client=client)
+    return best_per_brand(hits), dropped
+
+
 # --- Layer 3, visual -----------------------------------------------------------------------
 
 RiskCategory = Literal[
@@ -592,6 +607,19 @@ def _apply_overrides(
     return finding
 
 
+def shown_visual(
+    findings: Sequence[VisualFinding], external_id: str, overrides: Sequence[VisualOverride]
+) -> list[VisualFinding]:
+    """The sightings worth showing for one post: hand-check overrides applied, and those below
+    `MIN_VISUAL_CONFIDENCE` dropped (the same rules `visual_exposures` stores by)."""
+    shown: list[VisualFinding] = []
+    for raw in findings:
+        finding = _apply_overrides(raw, external_id, overrides)
+        if finding is not None and finding.confidence >= MIN_VISUAL_CONFIDENCE:
+            shown.append(finding)
+    return shown
+
+
 def visual_exposures(
     findings: Sequence[VisualFinding],
     brands: Sequence[Brand],
@@ -610,10 +638,7 @@ def visual_exposures(
     sightings: dict[str, VisualExposure] = {}
     risks: dict[str, VisualExposure] = {}
     unknown: list[str] = []
-    for raw in findings:
-        finding = _apply_overrides(raw, external_id, overrides)
-        if finding is None or finding.confidence < MIN_VISUAL_CONFIDENCE:
-            continue
+    for finding in shown_visual(findings, external_id, overrides):
         brand = resolve_brand(finding.brand, brands)
         if finding.kind == "risk":
             # A risk is stored under its risk category, never the brand's: alcohol on a Lidl

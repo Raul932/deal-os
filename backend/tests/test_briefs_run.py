@@ -11,7 +11,8 @@ from app.graphs.inbound import STEPS
 from app.models.schemas import Offer, Organization
 from app.services.llm import ModelClient
 from app.services.orgs import create_org
-from tests.test_inbound_graph import TODAY, parsed, priced_creator, seed_run
+from tests.test_concepts import ConceptClient
+from tests.test_inbound_graph import TODAY, parsed, priced_creator, seed_profiles, seed_run
 from tests.test_sponsors_api import BRAUN, ScriptedClient
 from tests.test_sse import read_events
 
@@ -116,3 +117,19 @@ def test_run_endpoint_suggests_for_an_unknown_brand(
     assert expand["detail"].endswith(" · suggested by the model: not in the catalog")
     offer = _offer(client, org.id, events[-1]["result_id"])
     assert offer.competitors == ["Philips", "Remington"]
+
+
+def test_run_endpoint_offers_concepts_from_the_strong_tier(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    use_strong_llm: list[ModelClient],
+) -> None:  # #56
+    ids = seed_run(conn, org)
+    seed_profiles(conn, ids["Alpha"], ids["Bravo"])
+    use_strong_llm.append(ConceptClient())
+    events = run_brief(client, org.id)
+    assert events[-1]["status"] == "done", events[-1]
+    offer = _offer(client, org.id, events[-1]["result_id"])
+    included = [c for c in offer.tier1.creators if c.included]
+    assert included and all(len(c.concepts) == 3 for c in included)

@@ -31,6 +31,7 @@ from app.services.detection import (
     org_brands,
     post_text,
     resolve_brand,
+    shown_visual,
     visual_exposures,
 )
 from app.services.llm import load_prompt
@@ -413,3 +414,19 @@ def test_unknown_brand_needs_a_paid_signal_and_a_tag() -> None:
     assert detect_unknown_brand("Cu @altbrand", False, terms, "instagram") is None
     assert detect_unknown_brand("Cu mine #ad", False, terms, "instagram") is None
     assert detect_unknown_brand("Cu @altbrand #ad", True, terms, "tiktok") is None
+
+
+def test_shown_visual_applies_overrides_and_the_confidence_floor() -> None:
+    findings = [
+        seen("Coca-Cola", confidence=0.9),
+        seen("Pepsi", confidence=0.4),
+        seen("Fanta", confidence=0.8),
+        seen("Sprite", confidence=0.7),
+    ]
+    overrides = [
+        VisualOverride("v1", "Fanta", "drop", ""),
+        VisualOverride("v1", "Sprite", "rename", "7Up"),
+        VisualOverride("other", "Coca-Cola", "drop", ""),
+    ]
+    shown = shown_visual(findings, "v1", overrides)
+    assert [f.brand for f in shown] == ["Coca-Cola", "7Up"]

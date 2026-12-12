@@ -10,6 +10,7 @@ from app.models.schemas import (
     CreatorProfile,
     CreatorSummary,
     Entity,
+    FutureStars,
     ImportCounts,
     Offer,
     Opportunity,
@@ -57,4 +58,5 @@ FIXTURES: dict[str, tuple[type[BaseModel], bool]] = {
     "pitch_email": (PitchEmail, False),
     "events_analyze_url": (AnalyzeUrlEvent, True),
     "proof_report": (ProofReport, False),
+    "future_stars": (FutureStars, False),
 }

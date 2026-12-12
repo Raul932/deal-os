@@ -8,7 +8,14 @@ import pytest
 
 from app.services import cache
 from app.services.cache import JsonValue
-from app.services.tiktok_apify import ApifyError, import_path, latest_posts, parse_items
+from app.services.tiktok_apify import (
+    POST_ACTOR,
+    ApifyError,
+    fetch_post,
+    import_path,
+    latest_posts,
+    parse_items,
+)
 
 FIXTURE = Path(__file__).parent / "fixtures" / "tiktok" / "profile.json"
 
@@ -175,3 +182,67 @@ def test_demo_mode_falls_back_to_the_legacy_cached_request(
     monkeypatch.setenv("DEMO_MODE", "1")
     assert len(latest_posts("selly", token=None, http=_failing_client())) == len(_raw())
     assert seen == [13]
+
+
+POST_FIXTURE = Path(__file__).parent / "fixtures" / "apify" / "tiktok_post.json"
+POST_URL = "https://www.tiktok.com/@mara.stan/video/7312345678901234567"
+
+
+def _post_items() -> list[JsonValue]:
+    return cast(list[JsonValue], json.loads(POST_FIXTURE.read_text(encoding="utf-8")))
+
+
+def test_fetch_post_parses_handle_and_flag() -> None:
+    requests: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        return httpx2.Response(201, json=_post_items())
+
+    http = httpx2.Client(transport=httpx2.MockTransport(handler))
+    found = fetch_post(POST_URL, token="TOKEN", http=http)
+    assert found is not None
+    assert found.handle == "mara.stan"
+    assert found.post.external_id == "7312345678901234567"
+    assert found.post.is_sponsored is True
+    assert found.post.hashtags == ["ad", "energie"]
+    (request,) = requests
+    assert POST_ACTOR in request.url.path
+    body = json.loads(request.content)
+    assert body == {
+        "postURLs": [POST_URL],
+        "resultsPerPage": 1,
+        "shouldDownloadVideos": False,
+        "shouldDownloadCovers": False,
+    }
+    assert fetch_post(POST_URL, token="TOKEN", http=http) == found
+    assert len(requests) == 1
+
+
+def test_fetch_post_without_token_raises() -> None:
+    with pytest.raises(ApifyError, match="APIFY_TOKEN is not set"):
+        fetch_post(POST_URL, token=None, http=_failing_client())
+
+
+def test_fetch_post_empty_dataset_is_none_and_not_cached() -> None:
+    calls: list[int] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        calls.append(1)
+        return httpx2.Response(201, json=[])
+
+    http = httpx2.Client(transport=httpx2.MockTransport(handler))
+    assert fetch_post(POST_URL, token="TOKEN", http=http) is None
+    assert fetch_post(POST_URL, token="TOKEN", http=http) is None
+    assert len(calls) == 2
+
+
+def test_fetch_post_token_not_in_cache_key(tmp_path: Path) -> None:
+    http = httpx2.Client(
+        transport=httpx2.MockTransport(lambda _: httpx2.Response(201, json=_post_items()))
+    )
+    assert fetch_post(POST_URL, token="SECRET-TOKEN", http=http) is not None
+    files = list((tmp_path / "cache").rglob("*.json"))
+    assert files
+    for path in files:
+        assert "SECRET-TOKEN" not in path.read_text(encoding="utf-8")

@@ -235,3 +235,14 @@ def test_screenshot_copied_earlier_survives_without_the_import_folder(data: Path
     screenshot_path("tiktok", "7402").unlink()
     again = evidence_image("tiktok", "7402", "https://cdn/c.jpg", _refusing_client())
     assert again == rel
+
+
+def test_download_video_restricts_extractors_and_ends_options_before_the_url(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    fake = FakeYtDlp(info='{"duration": 30}')
+    assert download_video("123", "https://www.tiktok.com/@a/video/123", run=fake) is not None
+    for args in fake.calls:
+        assert args[args.index("--use-extractors") + 1] == "TikTok"
+        assert args[-2] == "--"

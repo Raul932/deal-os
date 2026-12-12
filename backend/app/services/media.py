@@ -23,6 +23,8 @@ from app.services.import_files import path_under, safe_name
 COVER_TIMEOUT_S = 30.0
 USER_AGENT = "Mozilla/5.0 (compatible; deal-os/0.1)"
 TOOL_TIMEOUT_S = 300
+YT_DLP_TIMEOUT_S = 60  # the Live URL Analyzer's limits: its whole run has a time limit
+FFMPEG_TIMEOUT_S = 15
 MAX_VIDEO_BYTES = 200_000_000
 MAX_VIDEO_SECONDS = 600
 
@@ -36,6 +38,13 @@ class MediaToolError(RuntimeError):
 
 def run_tool(args: Sequence[str]) -> subprocess.CompletedProcess[bytes]:
     return subprocess.run(list(args), capture_output=True, check=False, timeout=TOOL_TIMEOUT_S)
+
+
+def run_analyzer_tool(args: Sequence[str]) -> subprocess.CompletedProcess[bytes]:
+    """`run_tool` with the shorter timeouts of the Live URL Analyzer (yt-dlp, then ffmpeg and
+    ffprobe), so the calls fit inside the run's limit."""
+    limit = YT_DLP_TIMEOUT_S if "yt_dlp" in args else FFMPEG_TIMEOUT_S
+    return subprocess.run(list(args), capture_output=True, check=False, timeout=limit)
 
 
 def post_key(platform: str, external_id: str) -> str:
@@ -152,14 +161,24 @@ def video_rejection(external_id: str) -> str | None:
 
 
 def _yt_dlp(*args: str) -> list[str]:
-    return [sys.executable, "-m", "yt_dlp", "--no-playlist", "--quiet", "--no-warnings", *args]
+    return [
+        sys.executable,
+        "-m",
+        "yt_dlp",
+        "--use-extractors",
+        "TikTok",
+        "--no-playlist",
+        "--quiet",
+        "--no-warnings",
+        *args,
+    ]
 
 
 def _too_big(run: Runner, url: str) -> str | None:
     """From yt-dlp's metadata alone, no download: the reason the video is over the size or
     duration limit, or `None` when it is within them or the metadata is unavailable (the
     download's own limits then still apply)."""
-    result = run(_yt_dlp("--skip-download", "--dump-single-json", url))
+    result = run(_yt_dlp("--skip-download", "--dump-single-json", "--", url))
     if result.returncode != 0:
         return None
     try:
@@ -202,6 +221,7 @@ def download_video(external_id: str, url: str, run: Runner = run_tool) -> Path |
         "b[ext=mp4]/b",
         "-o",
         str(part),
+        "--",
         url,
     )
     try:

@@ -137,3 +137,17 @@ def test_old_slots_table_gets_offer_ids(tmp_path: Path) -> None:
     columns = {r["name"]: r for r in old.execute("PRAGMA table_info(placement_slots)")}
     assert columns["offer_ids_json"]["dflt_value"] == "'[]'"
     old.close()
+
+
+def test_create_tables_adds_url_analyses(conn: sqlite3.Connection) -> None:
+    columns = [r["name"] for r in conn.execute("PRAGMA table_info(url_analyses)")]
+    assert columns == [
+        "id",
+        "org_id",
+        "url",
+        "platform",
+        "external_id",
+        "creator_id",
+        "result_json",
+        "created_at",
+    ]

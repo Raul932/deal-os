@@ -4,7 +4,6 @@ only a validated answer. The API key is added at send time, so it never reaches 
 a cache file or an error message."""
 
 import base64
-import copy
 import hashlib
 import os
 from collections.abc import Callable, Mapping, Sequence
@@ -128,23 +127,42 @@ class GeminiClient:
         return text
 
 
+# Constraints Claude's structured output does not accept. Pydantic still enforces them when the
+# answer is validated, so a breach costs the one retry, as with any invalid answer.
+_UNSUPPORTED = (
+    "minimum",
+    "maximum",
+    "exclusiveMinimum",
+    "exclusiveMaximum",
+    "multipleOf",
+    "minLength",
+    "maxLength",
+    "maxItems",
+)
+
+
 def strict_schema(schema: dict[str, JsonValue]) -> dict[str, JsonValue]:
-    """A deep copy of `schema` with `"additionalProperties": false` on every object schema,
-    those under `$defs` included, as Claude's structured output needs."""
+    """A copy of a Pydantic JSON schema that Claude's structured output accepts: every object
+    (those under `$defs` included) closed with `additionalProperties: false`, numeric and length
+    limits dropped, and `minItems` kept only when it is 0 or 1."""
 
-    def close(node: JsonValue) -> None:
-        if isinstance(node, dict):
-            if node.get("type") == "object" or "properties" in node:
-                node["additionalProperties"] = False
-            for value in node.values():
-                close(value)
-        elif isinstance(node, list):
-            for item in node:
-                close(item)
+    def walk(node: JsonValue) -> JsonValue:
+        if isinstance(node, list):
+            return [walk(item) for item in node]
+        if not isinstance(node, dict):
+            return node
+        out: dict[str, JsonValue] = {}
+        for key, value in node.items():
+            if key in _UNSUPPORTED:
+                continue
+            if key == "minItems" and isinstance(value, int) and value > 1:
+                continue
+            out[key] = value if key in ("enum", "const", "required") else walk(value)
+        if out.get("type") == "object" or "properties" in out:
+            out["additionalProperties"] = False
+        return out
 
-    strict = copy.deepcopy(schema)
-    close(strict)
-    return strict
+    return cast(dict[str, JsonValue], walk(schema))
 
 
 class ClaudeClient:

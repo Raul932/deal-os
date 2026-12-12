@@ -1,0 +1,18 @@
+{
+  "kind": "youtube#videoListResponse",
+  "items": [
+    {
+      "kind": "youtube#video",
+      "id": "dQw4w9WgXcQ",
+      "snippet": {
+        "publishedAt": "2026-12-10T18:00:00Z",
+        "channelId": "UC1",
+        "title": "Vlog la mare #ad",
+        "description": "Multumim Red Bull pentru sustinere",
+        "thumbnails": { "high": { "url": "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg" } },
+        "channelTitle": "Test Channel"
+      },
+      "statistics": { "viewCount": "10000", "commentCount": "40" }
+    }
+  ]
+}
