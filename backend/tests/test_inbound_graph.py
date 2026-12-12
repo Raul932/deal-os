@@ -1,12 +1,18 @@
 """The inbound run beyond #10: the brief check, pricing the brief's exclusions, assembling the
 offer (#11, AC 2 and AC 3)."""
 
+import asyncio
 import sqlite3
+import time
 from datetime import UTC, date, datetime, timedelta
+from typing import Any
 
 import pytest
 
+from app.graphs import events as events_module
+from app.graphs import inbound
 from app.graphs.inbound import (
+    STEPS,
     Candidate,
     CreatorAudit,
     ExcludedCreator,
@@ -15,20 +21,23 @@ from app.graphs.inbound import (
     audit_exposures,
     check_brief,
     price_excluded,
+    run_inbound,
     select_tier1,
 )
 from app.models.schemas import (
+    BriefRunRequest,
     CompetitorExpansion,
     CreatorCreate,
     OfferTier,
     Organization,
     ParsedBrief,
+    RunEvent,
     ScoreParts,
     SponsorCreate,
 )
 from app.services.orgs import add_creator, add_sponsor
 from app.services.pricing import creator_price, offer_total
-from tests.test_inbound import add_exposure
+from tests.test_inbound import add_exposure, add_post
 
 TODAY = date(2026, 12, 12)
 NOW = datetime(2026, 12, 12, 10, 0, tzinfo=UTC)
@@ -255,3 +264,101 @@ def test_offer_category_fallback(conn: sqlite3.Connection, org: Organization) ->
     )  # fmt: skip
     assert from_expansion.category == "soft_drinks"
     assert from_expansion.competitors == ["Wolt"]
+
+
+# --- The graph and its event stream (Task 4) ---------------------------------------------
+
+
+def _seed_run(conn: sqlite3.Connection, org: Organization) -> dict[str, int]:
+    """Pepsi with Coca-Cola as competitor, a Selly-like creator with a Coca-Cola paid post 4
+    days ago and two clean creators, all indexed with posts."""
+    _pepsi(conn, org)
+    ids = {
+        "Selly": _priced_creator(conn, org.id, "Selly", 100_000, 10.0),
+        "Alpha": _priced_creator(conn, org.id, "Alpha", 100_000, 10.0),
+        "Bravo": _priced_creator(conn, org.id, "Bravo", 50_000, 10.0),
+    }
+    for cid in ids.values():
+        add_post(conn, cid, _days_ago(2))
+        add_post(conn, cid, _days_ago(5))
+    add_exposure(conn, ids["Selly"], "Coca-Cola", "soft_drinks", "paid_ad", _days_ago(4))
+    conn.commit()
+    return ids
+
+
+def _request(**fields: object) -> BriefRunRequest:
+    return BriefRunRequest(brief=_parsed(**fields))
+
+
+def collect(org_id: int, request: BriefRunRequest) -> list[RunEvent]:
+    async def run() -> list[RunEvent]:
+        return [e async for e in run_inbound(org_id, request, TODAY, MEDIA)]
+
+    return asyncio.run(run())
+
+
+def test_run_streams_every_step_and_ends_with_the_offer(
+    conn: sqlite3.Connection, org: Organization
+) -> None:  # AC 1
+    _seed_run(conn, org)
+    events = collect(org.id, _request(budget_eur=40000))
+
+    for name in STEPS:
+        mine = [(i, e) for i, e in enumerate(events) if e.step == name]
+        assert [e.status for _, e in mine] == ["running", "done"], name
+        assert all(e.detail for _, e in mine), name
+    assert len(events) == 2 * len(STEPS)
+    position = {(e.step, e.status): i for i, e in enumerate(events)}
+    assert position["match_creators", "done"] < position["select_tiers", "running"]
+    assert position["audit_exposures", "done"] < position["select_tiers", "running"]
+    last = events[-1]
+    assert (last.step, last.status) == ("save_offer", "done")
+    assert all(e.result_id is None for e in events[:-1])
+    row = conn.execute("SELECT id FROM offers WHERE org_id = ?", (org.id,)).fetchone()
+    assert last.result_id == row["id"]
+
+
+def test_failing_parallel_step_ends_the_stream(
+    conn: sqlite3.Connection, org: Organization, monkeypatch: pytest.MonkeyPatch
+) -> None:  # AC 6
+    _seed_run(conn, org)
+
+    def boom(*args: object, **kwargs: object) -> object:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(inbound, "audit_exposures", boom)
+    events = collect(org.id, _request())
+    assert events[-1] == RunEvent(step="audit_exposures", status="error", detail="boom")
+    assert not any(e.step == "save_offer" for e in events)
+    assert conn.execute("SELECT COUNT(*) FROM offers").fetchone()[0] == 0
+
+
+def test_brief_without_brand_fails_at_parse_brief(
+    conn: sqlite3.Connection, org: Organization
+) -> None:  # AC 6
+    events = collect(org.id, _request(brand=None))
+    assert [(e.step, e.status, e.detail) for e in events] == [
+        ("parse_brief", "running", events[0].detail),
+        ("parse_brief", "error", "The brief needs a brand"),
+    ]
+    assert conn.execute("SELECT COUNT(*) FROM offers").fetchone()[0] == 0
+
+
+def test_stuck_step_times_out(
+    conn: sqlite3.Connection, org: Organization, monkeypatch: pytest.MonkeyPatch
+) -> None:  # AC 6
+    _seed_run(conn, org)
+    real_match = inbound.match_creators
+
+    def slow(*args: Any, **kwargs: Any) -> Any:
+        time.sleep(1)
+        return real_match(*args, **kwargs)
+
+    monkeypatch.setattr(events_module, "RUN_TIMEOUT_S", 0.2)
+    monkeypatch.setattr(inbound, "match_creators", slow)
+    started = time.monotonic()
+    events = collect(org.id, _request())
+    assert time.monotonic() - started < 2
+    assert events[-1].status == "error"
+    assert "longer than" in events[-1].detail
+    assert not any(e.step == "save_offer" for e in events)

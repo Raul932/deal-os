@@ -1,16 +1,26 @@
 """Inbound Deal Room nodes: a pasted brief becomes a `ParsedBrief`, the brand's competitors
 come from the org's catalog, every candidate's ledger is audited for the brand, creators are
-ranked and Tier 1 is picked within budget. Plain functions for now; #11 wires them into
-LangGraph."""
+ranked and Tier 1 is picked within budget, then the offer is assembled and saved. The
+functions stay plain; `build_inbound_graph` wires them into LangGraph as streamed steps."""
 
 import re
 import sqlite3
-from collections.abc import Mapping, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
+from contextlib import closing
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from typing import Any, TypedDict
+
+from langgraph.graph import END, START, StateGraph  # pyright: ignore[reportMissingTypeStubs]
+from langgraph.graph.state import (  # pyright: ignore[reportMissingTypeStubs]
+    CompiledStateGraph,
+)
 
 from app.config import PricingConfig, load_pricing
+from app.graphs.events import Update, step, stream_events
+from app.models.db import connect
 from app.models.schemas import (
+    BriefRunRequest,
     CompetitorExpansion,
     Exposure,
     Finding,
@@ -18,9 +28,11 @@ from app.models.schemas import (
     OfferCreator,
     OfferTier,
     ParsedBrief,
+    RunEvent,
     ScoreParts,
     Severity,
 )
+from app.services import offers
 from app.services.creators import (
     DEFAULT_COOLDOWN_DAYS,
     EXPOSURE_SELECT,
@@ -533,3 +545,222 @@ def assemble_offer(
         ],
         share_token="",
     )
+
+
+# --- The graph ---------------------------------------------------------------------------
+
+STEPS = (
+    "parse_brief",
+    "expand_competitors",
+    "match_creators",
+    "audit_exposures",
+    "select_tiers",
+    "compute_pricing",
+    "assemble_offer",
+    "save_offer",
+)
+
+
+class InboundState(TypedDict):
+    """The run's state. The run starts with the first four keys; each step adds its own."""
+
+    org_id: int
+    request: BriefRunRequest
+    today: date
+    media_base: str
+    brief: ParsedBrief
+    expansion: CompetitorExpansion | None
+    asking: AskingBrand
+    match: MatchResult
+    audits: dict[int, CreatorAudit]
+    tier1: Tier1Pick
+    exclusions: list[PricedExclusion]
+    offer: Offer
+    offer_id: int
+
+
+def _budget(brief: ParsedBrief) -> float:
+    if brief.budget_eur is None:
+        raise ValueError("The brief needs a budget in euros")
+    return brief.budget_eur
+
+
+def _eur(amount: float) -> str:
+    return f"€{amount:,.2f}"
+
+
+# Each node opens its own connection: the parallel branches run in different threads.
+
+
+def _parse_node(state: InboundState) -> Update:
+    with closing(connect()) as conn:
+        return {"brief": check_brief(conn, state["org_id"], state["request"].brief)}
+
+
+def _parse_detail(state: InboundState, update: Update) -> str:
+    brief: ParsedBrief = update["brief"]
+    exclusions = ", ".join(brief.exclusions) or "none"
+    category = brief.category or "no category"
+    return f"{brief.brand} · {category} · budget {_eur(_budget(brief))} · exclusions: {exclusions}"
+
+
+def _expand_node(state: InboundState) -> Update:
+    brief = state["brief"]
+    with closing(connect()) as conn:
+        expansion = expand_competitors(conn, state["org_id"], brief.brand)
+    asking = asking_brand(brief, expansion, state["request"].competitors)
+    return {"expansion": expansion, "asking": asking}
+
+
+def _expand_detail(state: InboundState, update: Update) -> str:
+    asking: AskingBrand = update["asking"]
+    source = "your chips" if state["request"].competitors is not None else "the catalog"
+    if not asking.competitors:
+        return f"No competitors for {asking.brand} in {source}"
+    return (
+        f"{len(asking.competitors)} competitors from {source}: {', '.join(asking.competitors)}"
+        f" · {asking.cooldown_days}-day cooldown"
+    )
+
+
+def _match_node(state: InboundState) -> Update:
+    with closing(connect()) as conn:
+        return {
+            "match": match_creators(
+                conn, state["org_id"], state["brief"].exclusions, state["today"]
+            )
+        }
+
+
+def _match_detail(state: InboundState, update: Update) -> str:
+    match: MatchResult = update["match"]
+    return (
+        f"{len(match.candidates)} candidates · {len(match.excluded)} excluded by the brief"
+        f" · {len(match.not_indexed)} not indexed"
+    )
+
+
+def _audit_node(state: InboundState) -> Update:
+    """Every indexed creator of the org: it runs beside match, so it cannot wait for the
+    candidate list."""
+    with closing(connect()) as conn:
+        ids = [
+            r["id"]
+            for r in conn.execute(
+                "SELECT id FROM creators WHERE org_id = ? AND median_views_10 IS NOT NULL"
+                " ORDER BY id",
+                (state["org_id"],),
+            ).fetchall()
+        ]
+        audits = audit_exposures(
+            conn, state["org_id"], ids, state["asking"], state["today"], state["media_base"]
+        )
+    return {"audits": audits}
+
+
+def _audit_detail(state: InboundState, update: Update) -> str:
+    audits: dict[int, CreatorAudit] = update["audits"]
+    hard = sum(a.severity == "hard_block" for a in audits.values())
+    soft = sum(a.severity == "soft_warning" for a in audits.values())
+    return f"{len(audits)} ledgers audited · {hard} hard blocks · {soft} soft warnings"
+
+
+def _select_node(state: InboundState) -> Update:
+    tier1 = select_tier1(state["match"].candidates, state["audits"], _budget(state["brief"]))
+    return {"tier1": tier1}
+
+
+def _select_detail(state: InboundState, update: Update) -> str:
+    tier1: Tier1Pick = update["tier1"]
+    return (
+        f"{len(tier1.picked)} in Tier 1 · {len(tier1.over_budget)} over budget"
+        f" · {len(tier1.blocked)} hard-blocked"
+    )
+
+
+def _price_node(state: InboundState) -> Update:
+    with closing(connect()) as conn:
+        exclusions = price_excluded(
+            conn, state["org_id"], state["match"].excluded, state["media_base"]
+        )
+    return {"exclusions": exclusions}
+
+
+def _price_detail(state: InboundState, update: Update) -> str:
+    total = state["tier1"].total_eur
+    return f"Tier 1 {_eur(total)} of {_eur(_budget(state['brief']))}"
+
+
+def _assemble_node(state: InboundState) -> Update:
+    with closing(connect()) as conn:
+        offer = assemble_offer(
+            conn,
+            state["org_id"],
+            state["brief"],
+            state["expansion"],
+            state["asking"],
+            state["tier1"],
+            state["audits"],
+            state["exclusions"],
+            state["today"],
+            datetime.now(UTC),
+        )
+    return {"offer": offer}
+
+
+def _assemble_detail(state: InboundState, update: Update) -> str:
+    offer: Offer = update["offer"]
+    return (
+        f"{len(offer.tier1.creators)} creators in Tier 1 · {len(offer.excluded)} excluded"
+        f" · total {_eur(offer.tier1.total_eur)}"
+    )
+
+
+def _save_node(state: InboundState) -> Update:
+    with closing(connect()) as conn:
+        return {"offer_id": offers.save_offer(conn, state["org_id"], state["offer"]).id}
+
+
+def _save_detail(state: InboundState, update: Update) -> str:
+    return f"Offer {update['offer_id']} saved"
+
+
+def build_inbound_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
+    """parse_brief → expand_competitors → {match_creators, audit_exposures} → select_tiers →
+    compute_pricing → assemble_offer → save_offer. No checkpointer."""
+    graph = StateGraph(InboundState)
+    nodes = [
+        step("parse_brief", _parse_node, _parse_detail),
+        step("expand_competitors", _expand_node, _expand_detail),
+        step("match_creators", _match_node, _match_detail),
+        step("audit_exposures", _audit_node, _audit_detail),
+        step("select_tiers", _select_node, _select_detail),
+        step("compute_pricing", _price_node, _price_detail),
+        step("assemble_offer", _assemble_node, _assemble_detail),
+        step("save_offer", _save_node, _save_detail, result_id=lambda u: u["offer_id"]),
+    ]
+    for name, node in zip(STEPS, nodes, strict=True):
+        graph.add_node(name, node)  # pyright: ignore[reportUnknownMemberType]
+    graph.add_edge(START, "parse_brief")
+    graph.add_edge("parse_brief", "expand_competitors")
+    graph.add_edge("expand_competitors", "match_creators")
+    graph.add_edge("expand_competitors", "audit_exposures")
+    graph.add_edge(["match_creators", "audit_exposures"], "select_tiers")
+    graph.add_edge("select_tiers", "compute_pricing")
+    graph.add_edge("compute_pricing", "assemble_offer")
+    graph.add_edge("assemble_offer", "save_offer")
+    graph.add_edge("save_offer", END)
+    return graph.compile()  # pyright: ignore[reportUnknownMemberType]
+
+
+def run_inbound(
+    org_id: int, request: BriefRunRequest, today: date, media_base: str
+) -> AsyncIterator[RunEvent]:
+    """The run's events, one running/done pair per step; the last carries the offer id."""
+    state: dict[str, Any] = {
+        "org_id": org_id,
+        "request": request,
+        "today": today,
+        "media_base": media_base,
+    }
+    return stream_events(build_inbound_graph(), state)
