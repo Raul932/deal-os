@@ -176,7 +176,7 @@
 - [x] **Step 2:** `pnpm dev`; in a new organization: add a creator with a real YouTube handle and watch pending → indexing → ready without a reload (AC1, AC2); add one with a bad handle (422 message); import a CSV with a handle-less row (failed row with reason, Retry works) and `backend/seed/brands.csv` for sponsors (counts) plus a broken CSV (error) (AC3); checklist ticks and "Run your first brief" opens `/deal-room` (AC4); a fresh org shows the empty states on Deal Room and Creators (AC5). Note each result for the PR.
 - [x] **Step 3:** `/impeccable audit` on Setup, Deal Room and Creators; fix findings; rerun `pnpm check:fe`; commit.
 - [x] **Step 4:** Tick the issue's checklist and acceptance criteria; tick this plan's steps and note any change made during execution; commit the plan.
-- [ ] **Step 5:** `git fetch`, then push `-u origin fe/54-setup-creators`. Open the PR with "Closes #54", noting it builds on #84, the real-data results, and the AC ticked. `gh pr checks --watch`; fix red checks; do not merge.
+- [x] **Step 5:** `git fetch`, then push `-u origin fe/54-setup-creators`. Open the PR with "Closes #54", noting it builds on #84, the real-data results, and the AC ticked. `gh pr checks --watch`; fix red checks; do not merge.
 
 ## Changes made during execution
 
