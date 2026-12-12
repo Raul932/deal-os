@@ -51,7 +51,7 @@
   - `type DiffToken = { text: string; changed: boolean }`
   - `diffWords(original: string, rewritten: string): DiffToken[]` — tokens of `rewritten` split on whitespace (kept as separate unchanged tokens so the text rejoins exactly); a word is `changed` when it is not part of the word-level LCS with `original`.
 
-- [ ] **Step 1: Write the failing tests** in `lib/production.test.ts` (fixture = `../../contracts/mocks/production_analysis.json`):
+- [x] **Step 1: Write the failing tests** in `lib/production.test.ts` (fixture = `../../contracts/mocks/production_analysis.json`):
   - `fixture.slots.filter(isCovered).map(s => s.id)` equals `[3, 7, 8]`; an internal slot with status `approved` is not covered; `draft` and `rejected` are not covered.
   - `budgetSentence(budgetFigures(250000, [15000, 15000, 30000]))` === `"Budget €250,000 → €60,000 covered by 3 approved slots (24%)"`.
   - `budgetSentence(budgetFigures(250000, [15000]))` ends with `"covered by 1 approved slot (6%)"`.
@@ -62,10 +62,10 @@
   - `slotsByScene(fixture.slots).get(1)!.map(s => s.id)` equals `[1, 2]`; `.get(5)` is `undefined`.
   - `diffWords("ANDA ia o doză din frigider.", "ANDA ia o doză rece din frigiderul portabil.")`: joined text equals the rewritten line; changed words are exactly `["rece", "frigiderul", "portabil."]`.
   - `diffWords("a b", "a b")` has no changed token; `diffWords("", "x y")` marks both changed.
-- [ ] **Step 2: Run `pnpm vitest run lib/production.test.ts`** — expected FAIL (module not found).
-- [ ] **Step 3: Implement `lib/production.ts`** with the signatures above. `diffWords`: split both on `/(\s+)/`, run a classic LCS table over the non-whitespace words, mark rewritten words outside the LCS.
-- [ ] **Step 4: Run `pnpm vitest run lib/production.test.ts`** — expected PASS.
-- [ ] **Step 5: Commit** `lib/production.ts lib/production.test.ts` — "Production rules: covered slots, budget figures, word diff (#21)".
+- [x] **Step 2: Run `pnpm vitest run lib/production.test.ts`** — expected FAIL (module not found).
+- [x] **Step 3: Implement `lib/production.ts`** with the signatures above. `diffWords`: split both on `/(\s+)/`, run a classic LCS table over the non-whitespace words, mark rewritten words outside the LCS.
+- [x] **Step 4: Run `pnpm vitest run lib/production.test.ts`** — expected PASS.
+- [x] **Step 5: Commit** `lib/production.ts lib/production.test.ts` — "Production rules: covered slots, budget figures, word diff (#21)".
 
 ### Task 2: Radar rules in `lib/radar.ts` (AC3)
 
@@ -81,17 +81,17 @@
   - `formatDateRange(first: string, last: string): string` — `"10 Nov – 5 Dec 2026"` (`en-GB`, day + short month, year once at the end; both years shown when they differ).
   - `BUDGET_TIER_LABEL: Record<Opportunity["budget_tier"], string>` — read the `BudgetTier` literal in `lib/types.ts`; labels are the value capitalised plus " budget" (e.g. `"High budget"`).
 
-- [ ] **Step 1: Write the failing tests** (fixtures `campaigns.json`, `opportunities.json`):
+- [x] **Step 1: Write the failing tests** (fixtures `campaigns.json`, `opportunities.json`):
   - with both fixtures: `groups.map(g => g.campaign.brand)` equals `["Wolt", "Vodafone"]`; Wolt's opportunities are `["Glovo", "Bolt Food"]`; Vodafone's are `["Orange", "Digi"]`; `orphans` is empty.
   - opportunities given in reverse score order come back sorted by score descending.
   - an opportunity with `campaign_id: 99` lands in `orphans`.
   - `formatScore(0.91)` === `"91%"`; `formatScore(0.555)` === `"56%"`.
   - `formatDateRange("2026-11-10", "2026-12-05")` === `"10 Nov – 5 Dec 2026"`; `formatDateRange("2025-12-20", "2026-01-04")` === `"20 Dec 2025 – 4 Jan 2026"`.
   - `BUDGET_TIER_LABEL.high` === `"High budget"`.
-- [ ] **Step 2: Run `pnpm vitest run lib/radar.test.ts`** — expected FAIL.
-- [ ] **Step 3: Implement `lib/radar.ts`.** Parse the dates as UTC (`T00:00:00Z`, `timeZone: "UTC"`) so the day never shifts.
-- [ ] **Step 4: Run `pnpm vitest run lib/radar.test.ts`** — expected PASS.
-- [ ] **Step 5: Commit** — "Radar rules: group opportunities under campaigns (#21)".
+- [x] **Step 2: Run `pnpm vitest run lib/radar.test.ts`** — expected FAIL.
+- [x] **Step 3: Implement `lib/radar.ts`.** Parse the dates as UTC (`T00:00:00Z`, `timeZone: "UTC"`) so the day never shifts.
+- [x] **Step 4: Run `pnpm vitest run lib/radar.test.ts`** — expected PASS.
+- [x] **Step 5: Commit** — "Radar rules: group opportunities under campaigns (#21)".
 
 ### Task 3: Script-to-Sponsors screen (AC1, AC2, AC4, AC5)
 
@@ -112,7 +112,7 @@
   - `ProductionSkeleton()` — `aria-busy="true"`, `aria-label="Loading production"`, no numbers or names.
   - `page.tsx`: `h1` "Script-to-Sponsors", description, `<MockDataBanner />`, `<Suspense fallback={<ProductionSkeleton />}><ProductionResults productionId={DRAFT_PRODUCTION_ID} /></Suspense>` with `const DRAFT_PRODUCTION_ID = 1` and a comment that Phase 3's intake replaces it.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   `BudgetRecoveryBar.test.tsx`: `budgetEur={250000} coveredValuesEur={[15000, 15000, 30000]}` shows `"Budget €250,000 → €60,000 covered by 3 approved slots (24%)"` and a progressbar with `aria-valuenow="24"`; `coveredValuesEur={[300000]}` shows "(120%)" and `aria-valuenow="100"`.
   `ProductionResults.test.tsx` (mock `@/lib/api.server`, `next/cache`, `next/navigation` exactly as `components/CreatorList.test.tsx`; render `await ProductionResults({ productionId: 1 })`):
   - `io` is called before `GET`, and `GET` is called with `("/api/productions/{production_id}", { params: { path: { production_id: 1 } } })`.
@@ -124,10 +124,10 @@
   - no element with text "music" from `internal_slots` category appears (internal slots hidden).
   - a `GET` rejecting with status 500 renders `role="alert"`.
   - the page module renders "Mock data" (render `Page()` and assert the banner text; `ProductionResults` may be stubbed with `vi.mock`).
-- [ ] **Step 2: Run `pnpm vitest run components/production`** — expected FAIL.
-- [ ] **Step 3: Implement** the components and the page as specified.
-- [ ] **Step 4: Run `pnpm vitest run components/production`** — expected PASS.
-- [ ] **Step 5: Commit** — "Script-to-Sponsors on mocks: Budget Recovery Bar, scenes, Before / After (#21)".
+- [x] **Step 2: Run `pnpm vitest run components/production`** — expected FAIL.
+- [x] **Step 3: Implement** the components and the page as specified.
+- [x] **Step 4: Run `pnpm vitest run components/production`** — expected PASS.
+- [x] **Step 5: Commit** — "Script-to-Sponsors on mocks: Budget Recovery Bar, scenes, Before / After (#21)".
 
 ### Task 4: Market Radar screen (AC3, AC4, AC5)
 
@@ -144,7 +144,7 @@
   - `RadarSkeleton()` — `aria-busy="true"`, `aria-label="Loading Market Radar"`.
   - `page.tsx`: `h1` "Market Radar", description, `<MockDataBanner />`, `<Suspense fallback={<RadarSkeleton />}><RadarFeed /></Suspense>`.
 
-- [ ] **Step 1: Write the failing tests** in `RadarFeed.test.tsx` (mocks as in `CreatorList.test.tsx`; `GET` answers by path with the fixtures):
+- [x] **Step 1: Write the failing tests** in `RadarFeed.test.tsx` (mocks as in `CreatorList.test.tsx`; `GET` answers by path with the fixtures):
   - `io` is called before either `GET`; both paths are requested.
   - the Wolt card contains "Glovo" before "Bolt Food" (score order) and the Vodafone card contains "Orange" and "Digi" (query within each card's `article`).
   - shows "~€21,000 spend (estimate)" and "2.1M views" (use the exact output of `formatViews(2100000)` in the assertion).
@@ -155,18 +155,25 @@
   - an orphan opportunity (`campaign_id: 99`) renders under "Other opportunities".
   - no button named "Build counter-campaign" or "Scan now" exists.
   - the page renders "Mock data".
-- [ ] **Step 2: Run `pnpm vitest run components/radar`** — expected FAIL.
-- [ ] **Step 3: Implement** the components and the page.
-- [ ] **Step 4: Run `pnpm vitest run components/radar`** — expected PASS.
-- [ ] **Step 5: Commit** — "Market Radar feed on mocks (#21)".
+- [x] **Step 2: Run `pnpm vitest run components/radar`** — expected FAIL.
+- [x] **Step 3: Implement** the components and the page.
+- [x] **Step 4: Run `pnpm vitest run components/radar`** — expected PASS.
+- [x] **Step 5: Commit** — "Market Radar feed on mocks (#21)".
 
 ### Task 5: Verify on the running backend and open the PR (AC1–AC6)
 
 **Files:**
 - Modify: this plan (tick steps, note any change made during execution)
 
-- [ ] **Step 1: Run `pnpm check:fe` from the repo root** — expected: lint, typecheck, tests and build all pass.
-- [ ] **Step 2: By hand with `pnpm dev`:** open http://localhost:3000/script-to-sponsors and http://localhost:3000/radar. Check: "Mock data" visible on both; bar reads "Budget €250,000 → €60,000 covered by 3 approved slots (24%)" and stays at the top while scrolling the scenes; scene 5 unsafe; slot 7 Before / After with highlights; Pepsi Evidence and a Wolt Evidence dialog open; stop the backend and reload: both show the Retry error, not stale data. In the browser network panel, confirm the pages' data came from `localhost:8000` paths (server-side: check the backend log lines for the three GETs).
-- [ ] **Step 3: Run `/impeccable audit`** on both screens; fix findings (44 px targets, contrast, colour-only signals); re-run `pnpm check:fe`; commit "Audit fixes for the draft screens (#21)".
-- [ ] **Step 4: Fetch and push.** `git fetch origin && git status` (Raul's pipeline may have pushed to the branch), then `git push -u origin fe/21-draft-screens`.
-- [ ] **Step 5: Open the PR** with `gh pr create`: title "Script-to-Sponsors and Radar screens on mocks (#21)", body "Closes #21", the acceptance criteria ticked, and a note for Raul: "Budget Recovery counts approved, published, reserved and sold slots (internal slots excluded). The fixture's `budget_recovery` counts approved only (€45,000, 18%); please use the same rule as the client when the Phase 3 backend computes it." End with the 🤖 Claude Code line. Then `gh pr checks --watch`; fix red checks on the branch; do not merge.
+- [x] **Step 1: Run `pnpm check:fe` from the repo root** — expected: lint, typecheck, tests and build all pass.
+- [x] **Step 2: By hand with `pnpm dev`:** open http://localhost:3000/script-to-sponsors and http://localhost:3000/radar. Check: "Mock data" visible on both; bar reads "Budget €250,000 → €60,000 covered by 3 approved slots (24%)" and stays at the top while scrolling the scenes; scene 5 unsafe; slot 7 Before / After with highlights; Pepsi Evidence and a Wolt Evidence dialog open; stop the backend and reload: both show the Retry error, not stale data. In the browser network panel, confirm the pages' data came from `localhost:8000` paths (server-side: check the backend log lines for the three GETs).
+- [x] **Step 3: Run `/impeccable audit`** on both screens; fix findings (44 px targets, contrast, colour-only signals); re-run `pnpm check:fe`; commit "Audit fixes for the draft screens (#21)".
+- [x] **Step 4: Fetch and push.** `git fetch origin && git status` (Raul's pipeline may have pushed to the branch), then `git push -u origin fe/21-draft-screens`.
+- [x] **Step 5: Open the PR** with `gh pr create`: title "Script-to-Sponsors and Radar screens on mocks (#21)", body "Closes #21", the acceptance criteria ticked, and a note for Raul: "Budget Recovery counts approved, published, reserved and sold slots (internal slots excluded). The fixture's `budget_recovery` counts approved only (€45,000, 18%); please use the same rule as the client when the Phase 3 backend computes it." End with the 🤖 Claude Code line. Then `gh pr checks --watch`; fix red checks on the branch; do not merge.
+
+## Changes made during execution
+
+- Page tests live next to the components: `components/production/Page.test.tsx` and `components/radar/Page.test.tsx` (the plan named no file).
+- The campaign card's "Evidence" and "Who to pitch" labels are styled `<p>`s, so `h3` stays reserved for opportunity brands.
+- The by-hand check ran on a second dev server on port 3021 (port 3000 was the #53 worktree's server), with the demo org cookie: the backend asks for `X-Org-Id` on every `/api` route, stubs included.
+- `/impeccable audit` scored 18/20 (0 P0/P1). Fixed: scenes are now `h3` headings inside their summaries, slot titles `h4`, Before / After `h5`; radar category capitalised like the slot cards. Not done: a rendered 390 px pass (layout checked in code only).
