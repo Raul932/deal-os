@@ -1,8 +1,9 @@
 """Inbound Deal Room nodes: a pasted brief becomes a `ParsedBrief`, the brand's competitors
 come from the org's catalog, every candidate's ledger is audited for the brand, creators are
-ranked and Tier 1 is picked within budget, Tier 2 adds published Vault slots and the
-org's owned events within the Tier 2 cap, then the offer is assembled and saved. The
-functions stay plain; `build_inbound_graph` wires them into LangGraph as streamed steps."""
+ranked and Tier 1 is picked within budget, Tier 2 adds published Vault slots, the org's
+owned events and its suited catalog tracks within the Tier 2 cap, then the offer is assembled
+and saved. The functions stay plain; `build_inbound_graph` wires them into LangGraph as
+streamed steps."""
 
 import logging
 import re
@@ -70,7 +71,12 @@ from app.services.creators import (
     creator_terms,
     exposure_from_row,
 )
-from app.services.internal_assets import OwnedEvents, owned_events
+from app.services.internal_assets import (
+    MAX_TRACKS_PER_DEAL,
+    OwnedEvents,
+    offered_tracks,
+    owned_events,
+)
 from app.services.llm import ModelClient, call_llm
 from app.services.match_score import match_score
 from app.services.orgs import catalog_categories, find_sponsor, fold, suggest_sponsor
@@ -602,10 +608,13 @@ def select_tier2(
     events: Sequence[InternalAsset],
     budget_eur: float,
     cfg: PricingConfig | None = None,
+    *,
+    tracks: Sequence[InternalAsset] = (),
 ) -> Tier2Pick:
     """Tier 1 plus the group's own inventory, greedy: Vault slots in the given order, then
-    owned events. An item is added while the total stays within tier2_budget_multiplier ×
-    budget; one that does not fit is skipped and the walk goes on."""
+    owned events, then catalog tracks (#141), at most `MAX_TRACKS_PER_DEAL` of them. An item
+    is added while the total stays within tier2_budget_multiplier × budget; one that does not
+    fit is skipped and the walk goes on."""
     cap = tier2_cap(budget_eur, cfg)
     pick = Tier2Pick([], [], offer_total([tier1_total]), cap)
     prices = [tier1_total]
@@ -620,6 +629,13 @@ def select_tier2(
 
     pick.slots = [s for s in slots if fits(s.value_eur)]
     pick.internal_assets = [e for e in events if fits(e.price_eur)]
+    taken = 0
+    for track in tracks:
+        if taken == MAX_TRACKS_PER_DEAL:
+            break
+        if fits(track.price_eur):
+            pick.internal_assets.append(track)
+            taken += 1
     return pick
 
 
@@ -1002,6 +1018,7 @@ class InboundState(TypedDict):
     audits: dict[int, CreatorAudit]
     vault_slots: list[Slot]
     events: OwnedEvents
+    tracks: list[InternalAsset]  # catalog tracks suited to the brief's category, best first
     tier1: Tier1Pick
     tier2: Tier2Pick
     concepts: dict[int, list[InVoiceConcept]]
@@ -1178,8 +1195,9 @@ def _audit_detail(state: InboundState, update: Update) -> str:
 
 
 def _vault_node(state: InboundState) -> Update:
-    """Published Vault slots in the offer's category or an adjacent one, and the org's owned
-    events from the database (#138). Runs beside match and audit."""
+    """Published Vault slots in the offer's category or an adjacent one, the org's owned
+    events from the database (#138) and its catalog tracks suited to the offer's own category
+    (#141). Runs beside match and audit."""
     expansion = state["expansion"]
     asking = state["asking"]
     category = state["brief"].category or (expansion.category if expansion else None)
@@ -1194,15 +1212,22 @@ def _vault_node(state: InboundState) -> Update:
             state["media_base"],
         )
         assets = list_assets(conn, state["org_id"])
-    return {"vault_slots": slots, "events": owned_events(assets, asking)}
+    return {
+        "vault_slots": slots,
+        "events": owned_events(assets, asking),
+        "tracks": offered_tracks(assets, category),
+    }
 
 
 def _vault_detail(state: InboundState, update: Update) -> str:
     slots: list[Slot] = update["vault_slots"]
     events: OwnedEvents = update["events"]
+    tracks: list[InternalAsset] = update["tracks"]
     detail = f"{len(slots)} Vault slots · {len(events.offered)} owned events"
     if events.left_out:
         detail += f" · {len(events.left_out)} left out: a competitor is a partner"
+    if tracks:
+        detail += f" · {len(tracks)} tracks"
     return detail
 
 
@@ -1213,7 +1238,12 @@ def _select_node(state: InboundState) -> Update:
         state["match"].candidates, state["audits"], budget, cfg, brand=state["pricing"]
     )
     tier2 = select_tier2(
-        tier1.total_eur, state["vault_slots"], state["events"].offered, budget, cfg
+        tier1.total_eur,
+        state["vault_slots"],
+        state["events"].offered,
+        budget,
+        cfg,
+        tracks=state["tracks"],
     )
     return {"tier1": tier1, "tier2": tier2}
 
@@ -1221,10 +1251,13 @@ def _select_node(state: InboundState) -> Update:
 def _select_detail(state: InboundState, update: Update) -> str:
     tier1: Tier1Pick = update["tier1"]
     tier2: Tier2Pick = update["tier2"]
+    tracks = sum(a.kind == "music_sync" for a in tier2.internal_assets)
+    events = len(tier2.internal_assets) - tracks
     return (
         f"{len(tier1.picked)} in Tier 1 · {len(tier1.over_budget)} over budget"
         f" · {len(tier1.blocked)} hard-blocked"
-        f" · Tier 2: {len(tier2.slots)} slots, {len(tier2.internal_assets)} events"
+        f" · Tier 2: {len(tier2.slots)} slots, {events} events"
+        + (f", {tracks} tracks" if tracks else "")
     )
 
 

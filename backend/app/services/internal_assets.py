@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from app.config import INTERNAL_ASSETS_PATH
 from app.models.schemas import InternalAsset, InternalKind, Scene, SceneAnalysis
 from app.services.cache import CacheMissError
+from app.services.detection import fold
 from app.services.llm import ModelClient, call_llm
 from app.services.orgs import brand_key
 from app.services.pitches import DIGIT, NUMBER_WORD
@@ -109,6 +110,34 @@ def owned_events(assets: "Sequence[AssetRow]", asking: AskingBrand) -> OwnedEven
             )
         )
     return OwnedEvents(offered=offered, left_out=left_out)
+
+
+MAX_TRACKS_PER_DEAL = 2
+
+
+def offered_tracks(assets: "Sequence[AssetRow]", category: str | None) -> list[InternalAsset]:
+    """The catalog tracks suited to the brief's category (#141), priced, highest price first,
+    then by id. A track suits a category it was read for or given by hand, in any case or
+    spelling of accents. None without a category; other kinds of asset are skipped."""
+    if not category:
+        return []
+    wanted = fold(category.strip())
+    suited = [
+        asset
+        for asset in assets
+        if asset.kind == "music_sync" and any(fold(c) == wanted for c in asset.categories)
+    ]
+    suited.sort(key=lambda a: (-a.price_eur, a.id))
+    return [
+        InternalAsset(
+            id=asset.key,
+            kind=asset.kind,
+            name=asset.name,
+            description=asset.description,
+            price_eur=internal_asset_price(asset.price_eur),
+        )
+        for asset in suited
+    ]
 
 
 class InternalPlacement(BaseModel):
