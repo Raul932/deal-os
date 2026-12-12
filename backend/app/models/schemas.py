@@ -150,6 +150,8 @@ class CreatorSummary(BaseModel):
     comments_to_views: float | None = None
     default_cpm_eur: float | None = None
     audience_source: AudienceSource | None = None
+    # the audience to show: the verified one when there is one, else the estimate
+    audience: "Audience | None" = None
     index_status: IndexStatus
     index_error: str | None = None
     paid_exposures_count: int
@@ -738,5 +740,6 @@ class ProofReport(BaseModel):
     new_exposure: Exposure
 
 
+CreatorSummary.model_rebuild()
 OfferTier.model_rebuild()
 Offer.model_rebuild()

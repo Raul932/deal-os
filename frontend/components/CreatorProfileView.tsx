@@ -16,6 +16,7 @@ import {
   type CreatorProfile,
 } from "@/lib/creators";
 import { formatPostedAt, type Exposure } from "@/lib/exposure";
+import { AudienceSection } from "./AudienceSection";
 import { CreatorAvatar } from "./CreatorAvatar";
 import { LedgerBadge } from "./LedgerBadge";
 import { LoadError } from "./LoadError";
@@ -73,6 +74,8 @@ export async function CreatorProfileView({ params }: { params: Promise<{ id: str
           <Metric caption="Content items indexed" value={String(metrics.content_items_count)} />
         </dl>
       </Region>
+
+      <AudienceSection audience={profile.verified_audience ?? profile.estimated_audience ?? null} />
 
       {cooldowns.length > 0 && (
         <Region id="cooldowns" title="Active cooldowns">

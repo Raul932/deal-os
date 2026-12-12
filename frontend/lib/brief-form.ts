@@ -39,6 +39,11 @@ export function foldName(name: string): string {
   return name.trim().normalize("NFKD").replace(/\p{Mn}/gu, "").toUpperCase().toLowerCase();
 }
 
+/** A brand name with spaces and punctuation ignored too, as `brand_key` in `services/orgs.py`. */
+export function brandKey(name: string): string {
+  return foldName(name).replace(/[^\p{L}\p{N}]+/gu, "");
+}
+
 /**
  * The catalog entry whose brand or a name variant matches `brand`. Failing an exact match,
  * the longest catalog name that opens `brand` at a word boundary ("Red Bull Zero" finds
@@ -132,4 +137,24 @@ export function briefErrorMessage(error: unknown): string {
     return typeof detail === "string" && detail ? detail : loadErrorMessage(error);
   }
   return "Something went wrong.";
+}
+
+/** The backend's limit for a brief PDF (`services/pdf.MAX_PDF_BYTES`). */
+export const MAX_PDF_BYTES = 10 * 1024 * 1024;
+
+/** Why a file cannot be sent as a brief, in the backend's own words; null when it can. */
+export function pdfProblem(file: { name: string; type: string; size: number }): string | null {
+  if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
+    return "Upload a PDF";
+  }
+  if (file.size > MAX_PDF_BYTES) return "The PDF is over 10 MB";
+  return null;
+}
+
+/** The multipart body of `POST /api/briefs/parse`: the text when there is any, the file if given. */
+export function parseBody(text: string, file: File | null): FormData {
+  const body = new FormData();
+  if (text.trim()) body.set("text", text);
+  if (file) body.set("file", file);
+  return body;
 }

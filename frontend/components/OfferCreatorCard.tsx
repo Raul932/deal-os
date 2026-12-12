@@ -2,6 +2,7 @@ import { cn } from "cn";
 import { formatViews } from "@/lib/creators";
 import type { CreatorEdit, OfferCreator } from "@/lib/offer-state";
 import { formatEur } from "@/lib/pricing";
+import { AudienceChips } from "./AudienceChips";
 import { CreatorAvatar } from "./CreatorAvatar";
 import { PriceSlider } from "./PriceSlider";
 import { SeverityBadge, SeverityPill } from "./SeverityBadge";
@@ -58,6 +59,8 @@ export function OfferCreatorCard(props: OfferCreatorCardProps) {
         </span>{" "}
         median views, last 10
       </p>
+
+      <AudienceChips audience={creator.audience} />
 
       <Findings creator={creator} />
 

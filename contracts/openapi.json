@@ -910,6 +910,16 @@
             "title": "Active Cooldowns Count",
             "type": "integer"
           },
+          "audience": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Audience"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "audience_source": {
             "anyOf": [
               {

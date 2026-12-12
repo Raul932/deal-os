@@ -18,6 +18,7 @@ from app.services.creators import PremiumTerms, local_day, premium_terms
 from app.services.indexing import IndexDeps, claim, release
 from app.services.ledger import detect_creator
 from app.services.orgs import add_creator, add_entity, create_org
+from app.services.verified_audience import save_verified_audience
 from app.services.youtube import YouTubeClient
 from tests.test_contract import fixture_as_json
 from tests.test_indexing import no_cover
@@ -25,6 +26,22 @@ from tests.test_ledger import seed_sponsors, tiktok_post, transport
 from tests.test_youtube import CHANNEL, Recorder
 
 PAID_DAY = date(2026, 12, 1)
+
+ESTIMATE = Audience(
+    source="estimated",
+    age_band_shares={"13-17": 0.3, "18-24": 0.7},
+    country_shares={"RO": 1.0},
+    language_mix={"ro": 1.0},
+    sentiment=0.2,
+    confidence=0.6,
+)
+VERIFIED = Audience(
+    source="verified",
+    verified_via="oauth",
+    age_band_shares={"18-24": 0.6, "25-34": 0.4},
+    country_shares={"RO": 0.9, "MD": 0.1},
+    language_mix={},
+)
 
 
 @dataclass
@@ -463,15 +480,7 @@ def test_import_bad_file_is_422(
 def test_profile_shows_estimated_audience(
     client: TestClient, world: World, conn: sqlite3.Connection
 ) -> None:
-    audience = Audience(
-        source="estimated",
-        age_band_shares={"13-17": 0.3, "18-24": 0.7},
-        country_shares={"RO": 1.0},
-        language_mix={"ro": 1.0},
-        sentiment=0.2,
-        confidence=0.6,
-    )
-    store_estimate(conn, world.selly, audience)
+    store_estimate(conn, world.selly, ESTIMATE)
     profile = client.get(f"/api/creators/{world.selly}", headers=_h(world.org_a)).json()
     assert profile["estimated_audience"]["age_band_shares"] == {"13-17": 0.3, "18-24": 0.7}
     assert profile["estimated_audience"]["source"] == "estimated"
@@ -527,6 +536,37 @@ def test_paid_count_counts_video_and_brand_once(
     _today(monkeypatch, PAID_DAY + timedelta(days=10))
     [selly, _] = client.get("/api/creators", headers=_h(world.org_a)).json()
     assert selly["paid_exposures_count"] == 1
+
+
+def _summary(client: TestClient, world: World, creator_id: int) -> dict[str, object]:
+    rows = client.get("/api/creators", headers=_h(world.org_a)).json()
+    return next(r for r in rows if r["id"] == creator_id)
+
+
+def test_summary_audience_is_the_estimate(
+    client: TestClient, world: World, conn: sqlite3.Connection
+) -> None:
+    store_estimate(conn, world.selly, ESTIMATE)
+    audience = _summary(client, world, world.selly)["audience"]
+    assert isinstance(audience, dict)
+    assert audience["source"] == "estimated"
+    assert audience["confidence"] == 0.6
+
+
+def test_summary_audience_prefers_verified(
+    client: TestClient, world: World, conn: sqlite3.Connection
+) -> None:
+    store_estimate(conn, world.selly, ESTIMATE)
+    save_verified_audience(conn, world.selly, VERIFIED)
+    conn.commit()
+    audience = _summary(client, world, world.selly)["audience"]
+    assert isinstance(audience, dict)
+    assert audience["source"] == "verified"
+    assert audience["verified_via"] == "oauth"
+
+
+def test_summary_audience_is_none_without_data(client: TestClient, world: World) -> None:
+    assert _summary(client, world, world.watcher)["audience"] is None
 
 
 def test_patch_sets_premium_fields(client: TestClient, world: World) -> None:
