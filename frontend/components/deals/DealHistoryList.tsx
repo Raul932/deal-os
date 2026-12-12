@@ -3,7 +3,7 @@
 import { Archive, ChevronDown, ExternalLink, MoreHorizontal, RotateCcw, Search, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Fragment, useId, useState, useSyncExternalStore } from "react";
+import { Fragment, useId, useState } from "react";
 
 import { ErrorNote } from "@/components/BriefIntake";
 import {
@@ -26,23 +26,13 @@ import {
   type OfferSummary,
 } from "@/lib/deals";
 import { formatEur } from "@/lib/pricing";
+import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
 import { StatusPill } from "./StatusPill";
 
 type Chip = DealFilter | "archived";
 
 const cents = (eur: number) => Math.round(eur * 100);
-
-// The built time depends on the browser's clock and time zone: the server renders no time,
-// and the browser fills it in after hydration, so the two never disagree.
-let firstSeen: number | null = null;
-const noSubscribe = () => () => {};
-const browserNow = () => (firstSeen ??= Date.now());
-const serverNow = () => null;
-function useNow(): Date | null {
-  const now = useSyncExternalStore(noSubscribe, browserNow, serverNow);
-  return now === null ? null : new Date(now);
-}
 
 /** The organization's deals: status chips, a brand search, and one row per brief. */
 export function DealHistoryList({ deals }: { deals: OfferSummary[] }) {
