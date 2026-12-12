@@ -1,0 +1,108 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import campaigns from "../../../contracts/mocks/campaigns.json";
+import opportunities from "../../../contracts/mocks/opportunities.json";
+
+const get = vi.fn();
+vi.mock("@/lib/api.server", () => ({ serverApi: { GET: (...args: unknown[]) => get(...args) } }));
+const io = vi.fn(async () => {});
+vi.mock("next/cache", () => ({ io: () => io() }));
+const refresh = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+
+import { RadarFeed } from "./RadarFeed";
+
+const ok = (data: unknown) => ({ data, response: { ok: true, status: 200 } });
+const fail = { error: { detail: "boom" }, response: { ok: false, status: 500 } };
+
+function answer(byPath: Record<string, unknown>) {
+  get.mockImplementation(async (path: string) => byPath[path]);
+}
+
+async function renderFeed(c: unknown = campaigns, o: unknown = opportunities) {
+  answer({ "/api/radar/campaigns": ok(c), "/api/radar/opportunities": ok(o) });
+  render(await RadarFeed());
+}
+
+const card = (brand: string) =>
+  screen.getByRole("heading", { level: 2, name: brand }).closest("article")!;
+
+describe("RadarFeed", () => {
+  beforeEach(() => {
+    get.mockReset();
+    io.mockReset();
+  });
+
+  it("calls io() before reading both lists", async () => {
+    const order: string[] = [];
+    io.mockImplementationOnce(async () => {
+      order.push("io");
+    });
+    get.mockImplementation(async (path: string) => {
+      order.push(path);
+      return ok(path.endsWith("campaigns") ? campaigns : opportunities);
+    });
+    render(await RadarFeed());
+    expect(order[0]).toBe("io");
+    expect(order.slice(1).sort()).toEqual(["/api/radar/campaigns", "/api/radar/opportunities"]);
+  });
+
+  it("nests each campaign's opportunities under it, best score first", async () => {
+    await renderFeed();
+    const wolt = within(card("Wolt"));
+    const names = wolt.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+    expect(names).toEqual(["Glovo", "Bolt Food"]);
+    const vodafone = within(card("Vodafone"));
+    expect(vodafone.getByRole("heading", { level: 3, name: "Orange" })).toBeInTheDocument();
+    expect(vodafone.getByRole("heading", { level: 3, name: "Digi" })).toBeInTheDocument();
+  });
+
+  it("labels the spend as an estimate and shows the views", async () => {
+    await renderFeed();
+    const wolt = within(card("Wolt"));
+    expect(wolt.getByText("~€21,000 spend (estimate)")).toBeInTheDocument();
+    expect(wolt.getByText("2.1M views")).toBeInTheDocument();
+  });
+
+  it("shows each opportunity's score and whether it advertises now", async () => {
+    await renderFeed();
+    const glovo = screen.getByRole("heading", { level: 3, name: "Glovo" }).closest("li")!;
+    expect(within(glovo).getByText("Score 91%")).toBeInTheDocument();
+    expect(within(glovo).getByText("Not advertising now")).toBeInTheDocument();
+    const orange = screen.getByRole("heading", { level: 3, name: "Orange" }).closest("li")!;
+    expect(within(orange).getByText("Active now")).toBeInTheDocument();
+  });
+
+  it("opens a campaign post's evidence", async () => {
+    await renderFeed();
+    const [first] = within(card("Wolt")).getAllByRole("button", { name: "Evidence" });
+    await userEvent.click(first!);
+    expect(await screen.findByRole("dialog", { name: "Wolt" })).toBeInTheDocument();
+  });
+
+  it("shows the load error when one list fails", async () => {
+    answer({ "/api/radar/campaigns": ok(campaigns), "/api/radar/opportunities": fail });
+    render(await RadarFeed());
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByRole("article")).toBeNull();
+  });
+
+  it("says when no campaigns are found", async () => {
+    await renderFeed([], []);
+    expect(screen.getByText("No campaigns found yet.")).toBeInTheDocument();
+  });
+
+  it("keeps an opportunity whose campaign is missing", async () => {
+    const orphan = { ...opportunities[0]!, id: 50, campaign_id: 99, brand: "Tazz" };
+    await renderFeed(campaigns, [...opportunities, orphan]);
+    const other = screen.getByRole("region", { name: "Other opportunities" });
+    expect(within(other).getByRole("heading", { level: 3, name: "Tazz" })).toBeInTheDocument();
+  });
+
+  it("has no Phase 4 actions", async () => {
+    await renderFeed();
+    expect(screen.queryByRole("button", { name: /build counter-campaign/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /scan now/i })).toBeNull();
+  });
+});
