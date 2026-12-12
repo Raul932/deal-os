@@ -538,7 +538,6 @@ def test_paid_count_counts_video_and_brand_once(
     assert selly["paid_exposures_count"] == 1
 
 
-<<<<<<< HEAD
 def _summary(client: TestClient, world: World, creator_id: int) -> dict[str, object]:
     rows = client.get("/api/creators", headers=_h(world.org_a)).json()
     return next(r for r in rows if r["id"] == creator_id)
@@ -568,7 +567,8 @@ def test_summary_audience_prefers_verified(
 
 def test_summary_audience_is_none_without_data(client: TestClient, world: World) -> None:
     assert _summary(client, world, world.watcher)["audience"] is None
-=======
+
+
 def test_patch_sets_premium_fields(client: TestClient, world: World) -> None:
     body = {"is_premium": True, "base_fee_eur": 15000, "refused_categories": ["betting"]}
     r = client.patch(f"/api/creators/{world.selly}", json=body, headers=_h(world.org_a))
@@ -658,4 +658,3 @@ def test_patch_non_finite_or_absurd_fee_is_422(client: TestClient, world: World,
         headers={**_h(world.org_a), "Content-Type": "application/json"},
     )
     assert r.status_code == 422
->>>>>>> origin/main

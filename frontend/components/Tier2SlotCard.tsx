@@ -1,10 +1,12 @@
 import { Clapperboard } from "lucide-react";
 import type { Slot } from "@/lib/offer-state";
+import { brandKey } from "@/lib/brief-form";
 import { formatEur, toCents } from "@/lib/pricing";
 
 /** A published Vault slot in Tier 2: where it sits, how deep the integration goes, its price. */
-export function Tier2SlotCard({ slot }: { slot: Slot }) {
-  const preview = slot.previews[0];
+export function Tier2SlotCard({ slot, brand }: { slot: Slot; brand: string }) {
+  // The Vault keeps every brand's previews for a slot: show only the offer brand's.
+  const preview = slot.previews.find((p) => brandKey(p.brand) === brandKey(brand));
   return (
     <article
       aria-label={`${slot.production_title}, scene ${slot.scene_number}`}

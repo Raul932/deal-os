@@ -109,7 +109,7 @@ export function OfferEditor({ offer }: { offer: Offer }) {
                     </h2>
                     <div className={GRID}>
                       {slots.map((s) => (
-                        <Tier2SlotCard key={s.id} slot={s} />
+                        <Tier2SlotCard key={s.id} slot={s} brand={offer.brand} />
                       ))}
                     </div>
                   </section>

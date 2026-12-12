@@ -71,7 +71,7 @@ describe("OfferEditor", () => {
     render(<OfferEditor offer={offer} />);
     await userEvent.click(screen.getByRole("radio", { name: "Tier 2" }));
     expect(screen.getByRole("radio", { name: "Tier 2" })).toBeChecked();
-    expect(screen.getAllByRole("switch")).toHaveLength(4);
+    expect(screen.getAllByRole("switch")).toHaveLength(5);
     expect(screen.getByRole("heading", { name: "Vault slots · 1" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Owned events · 1" })).toBeInTheDocument();
     expect(total().getByText("Tier 2 total")).toBeInTheDocument();

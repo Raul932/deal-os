@@ -22,10 +22,21 @@ describe("AudienceSection", () => {
     expect(region).toHaveTextContent("Positive · 0.64");
   });
 
-  it("shows a missing age band as 0%", () => {
-    render(<AudienceSection audience={{ ...estimate, age_band_shares: { "18-24": 1 } }} />);
-    const ages = within(screen.getByRole("list", { name: "Age bands" })).getAllByRole("listitem");
-    expect(ages[0]).toHaveTextContent("13–170%");
+  it("shows a missing age band as unknown, never 0%", () => {
+    for (const audience of [estimate, verified]) {
+      const { unmount } = render(<AudienceSection audience={{ ...audience, age_band_shares: { "18-24": 1 } }} />);
+      const ages = within(screen.getByRole("list", { name: "Age bands" })).getAllByRole("listitem");
+      expect(ages[0]).toHaveTextContent("13–17—");
+      expect(ages[0]).not.toHaveTextContent("0%");
+      expect(ages[1]).toHaveTextContent("18–24100%");
+      unmount();
+    }
+  });
+
+  it("says the age is unknown when no band is reported", () => {
+    render(<AudienceSection audience={{ ...verified, age_band_shares: {} }} />);
+    expect(screen.getByText("Age: unknown")).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Age bands" })).not.toHaveTextContent("0%");
   });
 
   it("shows a dash for empty languages and no sentiment row without one", () => {

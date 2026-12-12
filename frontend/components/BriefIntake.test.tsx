@@ -1,5 +1,5 @@
 import { Activity } from "react";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, createEvent, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import eventsFixture from "../../contracts/mocks/events_brief_run.json";
@@ -67,7 +67,7 @@ describe("BriefIntake: parse and edit", () => {
     expect(post).toHaveBeenCalledWith("/api/briefs/parse", expect.anything());
     const init = post.mock.calls[0][1] as { bodySerializer: () => FormData };
     expect(init.bodySerializer().get("text")).toBe("Pepsi brief");
-    expect(get).toHaveBeenCalledWith("/api/sponsors");
+    expect(get).toHaveBeenCalledWith("/api/sponsors", { signal: expect.any(AbortSignal) });
   });
 
   it("fills the form from the parse and the catalog", async () => {
@@ -364,7 +364,7 @@ describe("BriefIntake: PDF briefs", () => {
   it("parses a PDF dropped on the brief", async () => {
     render(<BriefIntake />);
     const file = pdf();
-    fireEvent.drop(screen.getByRole("textbox", { name: "Brief" }), { dataTransfer: { files: [file] } });
+    fireEvent.drop(screen.getByRole("textbox", { name: "Brief" }), { dataTransfer: { types: ["Files"], files: [file] } });
     expect(await screen.findByRole("button", { name: "Run" })).toBeInTheDocument();
     const [, init] = post.mock.calls[0] as [string, { bodySerializer: () => FormData }];
     expect(init.bodySerializer().get("file")).toBe(file);
@@ -373,9 +373,56 @@ describe("BriefIntake: PDF briefs", () => {
   it("rejects a file that is not a PDF without a request", async () => {
     render(<BriefIntake />);
     const docx = new File(["x"], "brief.docx", { type: "application/msword" });
-    fireEvent.drop(screen.getByRole("textbox", { name: "Brief" }), { dataTransfer: { files: [docx] } });
+    fireEvent.drop(screen.getByRole("textbox", { name: "Brief" }), { dataTransfer: { types: ["Files"], files: [docx] } });
     expect(await screen.findByText("Upload a PDF")).toBeInTheDocument();
     expect(post).not.toHaveBeenCalled();
+  });
+
+  it("sends a dropped PDF alone and clears the pasted text", async () => {
+    render(<BriefIntake />);
+    await userEvent.type(screen.getByRole("textbox", { name: "Brief" }), "Lidl wants 40k");
+    fireEvent.drop(screen.getByRole("textbox", { name: "Brief" }), { dataTransfer: { types: ["Files"], files: [pdf()] } });
+    await screen.findByRole("button", { name: "Run" });
+    const [, init] = post.mock.calls[0] as [string, { bodySerializer: () => FormData }];
+    expect(init.bodySerializer().get("text")).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Brief" })).toHaveValue("");
+  });
+
+  it("leaves text drags to the browser", () => {
+    render(<BriefIntake />);
+    const box = screen.getByRole("textbox", { name: "Brief" });
+    const over = createEvent.dragOver(box, { dataTransfer: { types: ["text/plain"], files: [] } });
+    fireEvent(box, over);
+    expect(over.defaultPrevented).toBe(false);
+    const drop = createEvent.drop(box, { dataTransfer: { types: ["text/plain"], files: [] } });
+    fireEvent(box, drop);
+    expect(drop.defaultPrevented).toBe(false);
+  });
+
+  it("catches a PDF dropped beside the textarea, even while parsing", async () => {
+    post.mockImplementation(() => new Promise(() => {}));
+    render(<BriefIntake />);
+    await userEvent.upload(screen.getByLabelText("Choose PDF"), pdf());
+    const section = screen.getByRole("textbox", { name: "Brief" }).closest("section")!;
+    expect(screen.getByRole("textbox", { name: "Brief" })).toBeDisabled();
+    const over = createEvent.dragOver(section, { dataTransfer: { types: ["Files"], files: [] } });
+    fireEvent(section, over);
+    expect(over.defaultPrevented).toBe(true);
+    const drop = createEvent.drop(section, { dataTransfer: { types: ["Files"], files: [pdf()] } });
+    fireEvent(section, drop);
+    expect(drop.defaultPrevented).toBe(true);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("alert")).toHaveTextContent("Wait for the current brief");
+  });
+
+  it("aborts the parse when the page goes away", async () => {
+    post.mockImplementation(() => new Promise(() => {}));
+    const { unmount } = render(<BriefIntake />);
+    await userEvent.upload(screen.getByLabelText("Choose PDF"), pdf());
+    const [, init] = post.mock.calls[0] as [string, { signal: AbortSignal }];
+    expect(init.signal.aborted).toBe(false);
+    unmount();
+    expect(init.signal.aborted).toBe(true);
   });
 
   it("names the file while it is read", async () => {

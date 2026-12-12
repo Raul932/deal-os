@@ -39,6 +39,11 @@ export function foldName(name: string): string {
   return name.trim().normalize("NFKD").replace(/\p{Mn}/gu, "").toUpperCase().toLowerCase();
 }
 
+/** A brand name with spaces and punctuation ignored too, as `brand_key` in `services/orgs.py`. */
+export function brandKey(name: string): string {
+  return foldName(name).replace(/[^\p{L}\p{N}]+/gu, "");
+}
+
 /**
  * The catalog entry whose brand or a name variant matches `brand`. Failing an exact match,
  * the longest catalog name that opens `brand` at a word boundary ("Red Bull Zero" finds

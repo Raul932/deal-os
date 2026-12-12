@@ -30,9 +30,22 @@ export function AudienceSection({ audience }: { audience: Audience | null }) {
           <div className="grid gap-6 rounded-xl border border-border bg-card p-5 md:grid-cols-[2fr_1fr_1fr]">
             <div className="flex flex-col gap-2">
               <h3 className="text-sm font-medium text-muted-foreground">Age</h3>
+              {AGE_BANDS.every((band) => audience.age_band_shares[band] === undefined) && (
+                <p className="text-sm text-muted-foreground">Age: unknown</p>
+              )}
               <ul aria-label="Age bands" className="flex flex-col gap-2">
                 {AGE_BANDS.map((band) => {
-                  const share = audience.age_band_shares[band] ?? 0;
+                  const share = audience.age_band_shares[band];
+                  // A band the data leaves out is unknown, never a 0% claim.
+                  if (share === undefined) {
+                    return (
+                      <li key={band} className="grid grid-cols-[3.5rem_1fr_3rem] items-center gap-3 text-sm">
+                        <span>{bandLabel(band)}</span>
+                        <span aria-hidden />
+                        <span className="text-right text-muted-foreground">—</span>
+                      </li>
+                    );
+                  }
                   return (
                     <li key={band} className="grid grid-cols-[3.5rem_1fr_3rem] items-center gap-3 text-sm">
                       <span>{bandLabel(band)}</span>
