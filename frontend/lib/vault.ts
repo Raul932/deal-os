@@ -4,7 +4,7 @@
  * every count and value comes from the backend.
  */
 import type { ApiError } from "./api";
-import { foldName } from "./brief-form";
+import { brandKey, foldName } from "./brief-form";
 import { categoryLabel } from "./creator-pricing";
 import { LEVEL_LABEL } from "./production";
 import type { components } from "./types";
@@ -285,4 +285,31 @@ export function isPriceRefusal(err: ApiError): boolean {
       return Array.isArray(loc) && loc.includes("price_eur");
     })
   );
+}
+
+export type Sponsor = components["schemas"]["Sponsor"];
+
+/**
+ * The brands a slot's concept preview offers, in order: its suggested brands, then the catalog
+ * sponsors of its category. Each brand once (compared with `brandKey`), and never a brand blocked
+ * on the slot: the backend refuses its preview.
+ */
+export function previewBrands(
+  slot: Pick<VaultSlot, "category" | "suggested_brands" | "blocked_brands">,
+  sponsors: readonly Pick<Sponsor, "brand" | "category">[],
+): string[] {
+  const seen = new Set(slot.blocked_brands.map((b) => brandKey(b.brand)));
+  const category = foldName(slot.category);
+  const names = [
+    ...slot.suggested_brands.map((b) => b.brand),
+    ...sponsors.filter((s) => foldName(s.category) === category).map((s) => s.brand),
+  ];
+  const brands: string[] = [];
+  for (const name of names) {
+    const key = brandKey(name);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    brands.push(name.trim());
+  }
+  return brands;
 }

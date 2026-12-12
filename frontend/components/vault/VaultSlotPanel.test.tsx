@@ -5,12 +5,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import raw from "../../../contracts/mocks/vault_overview.json";
 import type { VaultOverview } from "@/lib/vault";
 
+// The preview's product-image check never answers unless a test says otherwise.
+const get = vi.fn<(...args: unknown[]) => Promise<unknown>>(() => new Promise(() => {}));
 const post = vi.fn();
 const patch = vi.fn();
 const refresh = vi.fn();
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
   api: {
+    GET: (...args: unknown[]) => get(...args),
     POST: (...args: unknown[]) => post(...args),
     PATCH: (...args: unknown[]) => patch(...args),
   },
@@ -237,5 +240,22 @@ describe("VaultSlotPanel", () => {
     render(<VaultSlotPanel slot={reserved} />);
     await userEvent.dblClick(screen.getByRole("button", { name: /Release the slot from Jacobs/ }));
     expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the concept preview with the brands it is given, open on the slot's preview", () => {
+    render(<VaultSlotPanel slot={available} brands={["Coca-Cola", "Fanta"]} />);
+    const preview = screen.getByRole("region", { name: "Concept preview" });
+    const brand = within(preview).getByRole("combobox", { name: "Brand for the preview" });
+    // The slot's Pepsi hero preview adds Pepsi to the list and is shown.
+    expect(within(brand).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Coca-Cola",
+      "Fanta",
+      "Pepsi",
+      "Other brand…",
+    ]);
+    expect(brand).toHaveValue("Pepsi");
+    expect(within(preview).getByRole("button", { name: "Hero" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(preview).getByRole("img", { name: "Pepsi hero concept preview" })).toBeInTheDocument();
+    expect(get).not.toHaveBeenCalled();
   });
 });
