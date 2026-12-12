@@ -1,0 +1,30 @@
+import { Suspense } from "react";
+
+import { BrandList } from "@/components/setup/BrandList";
+import { SetupCreatorList } from "@/components/setup/SetupCreatorList";
+import { SetupListSkeleton } from "@/components/setup/SetupSkeletons";
+import { SponsorList } from "@/components/setup/SponsorList";
+
+export default function Page() {
+  return (
+    <section className="flex max-w-3xl flex-col gap-10">
+      <header>
+        <h1 className="text-2xl font-semibold tracking-tight">Setup</h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Your organization&apos;s own brands, its sponsor catalog and its creators. Every
+          workspace works from these lists.
+        </p>
+      </header>
+      {/* Each list reads the org cookie and calls the backend per request, so it streams in. */}
+      <Suspense fallback={<SetupListSkeleton label="your brands" />}>
+        <BrandList />
+      </Suspense>
+      <Suspense fallback={<SetupListSkeleton label="sponsors" />}>
+        <SponsorList />
+      </Suspense>
+      <Suspense fallback={<SetupListSkeleton label="creators" />}>
+        <SetupCreatorList />
+      </Suspense>
+    </section>
+  );
+}
