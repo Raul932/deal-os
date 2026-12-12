@@ -144,6 +144,7 @@ def detect_creator(
         if found and post["platform"] == "tiktok" and stored_cover is None:
             report.covers_missing.append(post["url"])
         report.removed += _prune(conn, post["id"], [d.brand for d in found])
+        conn.commit()  # no write lock is held while the next cover downloads
     conn.commit()
     return report
 

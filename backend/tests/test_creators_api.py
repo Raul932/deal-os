@@ -421,7 +421,7 @@ def test_import_creators_counts_and_indexes_touched_rows(  # AC 5
     assert status == {
         "New One": ("ready", "@ana", "@ana"),
         "New Two": ("ready", None, "@two"),
-        "No Handle": ("pending", None, None),
+        "No Handle": ("failed", None, None),
         "Old One": ("pending", None, "@old"),
     }
     assert old.id not in claimed and len(claimed) == 2

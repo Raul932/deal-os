@@ -68,7 +68,7 @@ What's true today (found while planning):
    - A module-level `_running: set[int]` behind a `threading.Lock`, with `claim(id) -> bool` and `release(id)`.
    - **`index_creator(org_id, creator_id, deps)`** opens its own `connect()` and never raises:
      1. `indexing`, with the error cleared.
-     2. **First phase.** YouTube if it has a channel or handle, otherwise TikTok: posts → `upsert_content_items` → `refresh_creator_metrics` → `ledger.detect_creator`. Any error → `failed` with the reason, then stop.
+     2. **First phase.** YouTube if it has a channel or handle, otherwise TikTok: posts → `upsert_content_items` → `refresh_creator_metrics` → `ledger.detect_creator`. An error on YouTube with a TikTok handle makes TikTok the first phase (a failure there ends `failed` with both reasons; success ends `ready` with `index_error = "YouTube: <reason>"`); an error with nothing else to try → `failed` with the reason.
      3. `ready`.
      4. **Second phase,** if it has both: TikTok → upsert → metrics → `detect_creator`. An error leaves `ready` with `index_error = "TikTok: <reason>"`.
      5. Anything unexpected → `failed` with `type(error).__name__` if there is no message. Always `release` in `finally`.
@@ -79,7 +79,7 @@ What's true today (found while planning):
    - 409 `"{name} is already indexing"` if it is claimed.
    - Otherwise it sets `pending`, clears the error, returns the summary and queues `index_creators`.
    - It is allowed from any other status: `failed`, a `pending` seed creator, or a `ready` one. Fetches come from the cache, and a failure was never cached.
-4. **Startup sweep (my call).** In `main.lifespan`, `indexing.sweep_interrupted(conn)` sets every `indexing` creator to `failed` with `"Indexing stopped when the server restarted: press reindex"`. Known gap: an imported creator still queued when the server stops stays `pending`. Reindex brings it back. The demo org's 20 seed creators are `pending` by design and are not touched.
+4. **Startup sweep (my call).** In `main.lifespan`, `indexing.sweep_interrupted(conn)` sets every `indexing` creator, and every `pending` one that has a handle (the app queued it and the run never reached it), to `failed` with `"Indexing stopped when the server restarted: press reindex"`. There is no known gap: a creator queued when the server stops shows `failed` with that text, and reindex brings it back. An imported row with no handle is saved `failed` with "No YouTube or TikTok handle". The demo org's 20 seed creators have no handle, are `pending` by design and are not touched.
 5. **`POST /api/creators/import` (Raul: auto-index).**
    - The upload is decoded as `utf-8-sig`. Anything else → 422 `"The file is not UTF-8 CSV"`. A missing column → 422 with its `ValueError` text.
    - It calls `orgs.import_creator_rows(conn, org_id, text) -> tuple[ImportCounts, list[int]]`. `import_creators_csv` becomes a wrapper over it, so `seed_org.py` is unchanged.

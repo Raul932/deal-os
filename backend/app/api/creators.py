@@ -12,6 +12,7 @@ from app.services.creators import creator_summary, get_creator_profile, list_cre
 from app.services.indexing import (
     IndexDeps,
     claim,
+    fail_handleless,
     index_creator,
     index_creators,
     needs_index,
@@ -80,6 +81,7 @@ def import_creators(
         counts, touched = import_creator_rows(conn, org.id, csv_text(file))
     except ValueError as error:
         raise HTTPException(422, str(error)) from None
+    fail_handleless(conn, org.id, touched)
     queue = needs_index(conn, org.id, touched)
     if queue:
         background.add_task(index_creators, org.id, queue, deps)

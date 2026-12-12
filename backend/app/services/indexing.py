@@ -75,22 +75,38 @@ def _run(conn: sqlite3.Connection, org_id: int, creator: sqlite3.Row, deps: Inde
         set_status(conn, creator_id, "failed", NO_HANDLE)
         return
     set_status(conn, creator_id, "indexing")
-    try:
-        if has_youtube:
-            posts = fetch_youtube_posts(conn, creator, deps.youtube)
-        else:
-            posts = fetch_tiktok_posts(creator, deps.tiktok_token, deps.http)
-        _store(conn, org_id, creator_id, posts, deps)
-    except Exception as error:  # noqa: BLE001 - the reason is shown on the creator
-        set_status(conn, creator_id, "failed", _reason(error))
-        return
-    set_status(conn, creator_id, "ready")
-    if has_youtube and has_tiktok:
+    youtube_error: str | None = None
+    if has_youtube:
         try:
-            posts = fetch_tiktok_posts(creator, deps.tiktok_token, deps.http)
-            _store(conn, org_id, creator_id, posts, deps)
-        except Exception as error:  # noqa: BLE001 - YouTube alone is enough for ready
-            set_status(conn, creator_id, "ready", f"TikTok: {_reason(error)}")
+            _store(conn, org_id, creator_id, fetch_youtube_posts(conn, creator, deps.youtube), deps)
+        except Exception as error:  # noqa: BLE001 - the reason is shown on the creator
+            conn.rollback()
+            youtube_error = _reason(error)
+            if not has_tiktok:
+                set_status(conn, creator_id, "failed", youtube_error)
+                return
+    if has_youtube and youtube_error is None:
+        set_status(conn, creator_id, "ready")
+        if has_tiktok:
+            try:
+                posts = fetch_tiktok_posts(creator, deps.tiktok_token, deps.http)
+                _store(conn, org_id, creator_id, posts, deps)
+            except Exception as error:  # noqa: BLE001 - YouTube alone is enough for ready
+                conn.rollback()
+                set_status(conn, creator_id, "ready", f"TikTok: {_reason(error)}")
+        return
+    # No YouTube, or YouTube failed: TikTok is the first phase.
+    try:
+        posts = fetch_tiktok_posts(creator, deps.tiktok_token, deps.http)
+        _store(conn, org_id, creator_id, posts, deps)
+    except Exception as error:  # noqa: BLE001
+        conn.rollback()
+        reason = _reason(error)
+        if youtube_error is not None:
+            reason = f"YouTube: {youtube_error}; TikTok: {reason}"
+        set_status(conn, creator_id, "failed", reason)
+        return
+    set_status(conn, creator_id, "ready", f"YouTube: {youtube_error}" if youtube_error else None)
 
 
 def index_creator(org_id: int, creator_id: int, deps: IndexDeps) -> None:
@@ -142,12 +158,30 @@ def needs_index(conn: sqlite3.Connection, org_id: int, creator_ids: Sequence[int
 
 
 def sweep_interrupted(conn: sqlite3.Connection) -> int:
-    """At startup no run is alive, so a creator left `indexing` was cut off by a restart: it
-    becomes `failed`, to be reindexed. Returns how many."""
+    """At startup no run is alive, so a creator left `indexing` was cut off by a restart, and
+    one left `pending` with a handle was queued by the app and never reached: both become
+    `failed`, to be reindexed. A `pending` creator with no handle was seeded and stays.
+    Returns how many."""
     cur = conn.execute(
         "UPDATE creators SET index_status = 'failed', index_error = ?"
-        " WHERE index_status = 'indexing'",
+        " WHERE index_status = 'indexing' OR (index_status = 'pending' AND"
+        " (youtube_channel_id IS NOT NULL OR youtube_handle IS NOT NULL"
+        " OR tiktok_handle IS NOT NULL))",
         (RESTARTED,),
     )
     conn.commit()
     return cur.rowcount
+
+
+def fail_handleless(conn: sqlite3.Connection, org_id: int, creator_ids: Sequence[int]) -> None:
+    """Of the given creators, a `pending` one with no handle can never be indexed: it becomes
+    `failed` with the reason, so it does not stay `pending` for good."""
+    for creator_id in creator_ids:
+        conn.execute(
+            "UPDATE creators SET index_status = 'failed', index_error = ?"
+            " WHERE id = ? AND org_id = ? AND index_status = 'pending'"
+            " AND youtube_channel_id IS NULL AND youtube_handle IS NULL"
+            " AND tiktok_handle IS NULL",
+            (NO_HANDLE, creator_id, org_id),
+        )
+    conn.commit()
