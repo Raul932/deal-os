@@ -4,6 +4,7 @@ from app.config import load_pricing
 from app.services.pricing import (
     cast_reach_factor,
     cents,
+    counter_budget,
     creator_cpm,
     creator_price,
     creator_tier,
@@ -77,3 +78,26 @@ def test_cents_rounds_the_decimal_as_written() -> None:
     assert cents(1.005) == 1.01
     assert cents(0.285) == 0.29
     assert cents(10.075) == 10.08
+
+
+@pytest.mark.parametrize(
+    ("spend", "budget"),
+    [
+        (0, 5000),
+        (4999.99, 5000),
+        (5000, 5000),
+        (5000.01, 10000),
+        (18_340, 25000),
+        (100_000, 100000),
+        (100_000.01, 200000),
+        (250_000, 300000),
+    ],
+)
+def test_counter_budget_rounds_up_to_a_step(spend: float, budget: float) -> None:
+    assert counter_budget(spend) == budget
+
+
+def test_counter_budget_steps_come_from_config() -> None:
+    cfg = load_pricing().model_copy(update={"counter_budget_steps": [1000.0, 3000.0]})
+    assert counter_budget(2000, cfg) == 3000
+    assert counter_budget(7000, cfg) == 9000
