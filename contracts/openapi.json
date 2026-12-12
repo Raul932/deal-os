@@ -130,6 +130,21 @@
             ],
             "title": "Source",
             "type": "string"
+          },
+          "verified_via": {
+            "anyOf": [
+              {
+                "enum": [
+                  "oauth",
+                  "import"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified Via"
           }
         },
         "required": [

@@ -657,6 +657,8 @@ export interface components {
              * @enum {string}
              */
             source: "verified" | "estimated";
+            /** Verified Via */
+            verified_via?: ("oauth" | "import") | null;
         };
         /**
          * AudioMention
