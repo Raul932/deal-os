@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
@@ -18,12 +18,21 @@ describe("TopBar", () => {
     expect(screen.getByText("No organization")).toBeInTheDocument();
   });
 
-  it("calls onAnalyzeUrl when the Live URL Analyzer button is clicked", async () => {
-    const onAnalyzeUrl = vi.fn();
-    render(<TopBar orgs={[]} currentOrgId={null} onAnalyzeUrl={onAnalyzeUrl} />);
-    await userEvent.click(
-      screen.getByRole("button", { name: "Live URL Analyzer" }),
-    );
-    expect(onAnalyzeUrl).toHaveBeenCalledTimes(1);
+  it("opens the Live URL Analyzer drawer", async () => {
+    render(<TopBar orgs={[]} currentOrgId={null} />);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Live URL Analyzer" }));
+    const dialog = await screen.findByRole("dialog", { name: "Live URL Analyzer" });
+    expect(within(dialog).getByRole("textbox", { name: "Video link" })).toBeInTheDocument();
+  });
+
+  it("closes on Escape and the button opens it again", async () => {
+    render(<TopBar orgs={[]} currentOrgId={null} />);
+    await userEvent.click(screen.getByRole("button", { name: "Live URL Analyzer" }));
+    await screen.findByRole("dialog", { name: "Live URL Analyzer" });
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await userEvent.click(screen.getByRole("button", { name: "Live URL Analyzer" }));
+    expect(await screen.findByRole("dialog", { name: "Live URL Analyzer" })).toBeInTheDocument();
   });
 });
