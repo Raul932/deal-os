@@ -3,12 +3,14 @@ saved with `is_internal`, and kept out of publishing and the budget recovery (#2
 
 import json
 import sqlite3
+from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.models.schemas import Organization, ProductionAnalysis
+from app.services import internal_assets
 from app.services.cache import JsonValue
 from app.services.llm import LlmError, ModelClient
 from app.services.orgs import create_org
@@ -47,7 +49,7 @@ class ScriptAFake:
         return json.dumps(
             {
                 "placements": [
-                    {"asset_id": a, "scene_number": n, "reason": f"Fits scene {n}."}
+                    {"asset_id": a, "scene_number": n, "reason": "Fits the scene."}
                     for a, n in self.placements
                 ]
             }
@@ -98,7 +100,7 @@ def test_analysis_includes_internal_slots(
     for slot in internal.values():
         assert slot.is_internal and slot.value_eur > 0 and slot.status == "draft"
         assert slot.category == slot.internal_kind
-        assert slot.fit_reason == f"Fits scene {slot.scene_number}."
+        assert slot.fit_reason == "Fits the scene."
     assert internal[(3, "owned_event")].value_eur == 25000
     assert all(not s.is_internal for s in analysis.slots)
     assert [s.category for s in analysis.slots] == ["food_delivery"]
@@ -167,3 +169,30 @@ def test_org_without_assets_gets_no_internal_slots(
     assert events[-1]["status"] == "done"
     analysis = client.get(f"/api/productions/{pid}", headers=headers(org)).json()
     assert analysis["internal_slots"] == []
+
+
+@pytest.mark.parametrize("broken", ["missing", "malformed", "not_a_map"])
+def test_bad_internal_assets_file_still_saves_sponsor_slots(
+    broken: str,
+    client: TestClient,
+    conn: sqlite3.Connection,
+    grg: Organization,
+    use_llm: list[ModelClient],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = tmp_path / "internal_assets.yaml"
+    if broken == "malformed":
+        path.write_text("global-records-group: [unclosed", encoding="utf-8")
+    elif broken == "not_a_map":
+        path.write_text("- just\n- a list\n", encoding="utf-8")
+    monkeypatch.setattr(internal_assets, "INTERNAL_ASSETS_PATH", path)
+    fake = placing()
+    pid, events = run(client, conn, grg, use_llm, fake)
+    place = [e for e in events if e["step"] == "place_internal" and e["status"] == "done"]
+    assert place[0]["detail"].startswith("internal slots skipped:")
+    assert events[-1]["status"] == "done"
+    assert fake.placement_users == []
+    analysis = client.get(f"/api/productions/{pid}", headers=headers(grg)).json()
+    assert analysis["internal_slots"] == []
+    assert [s["category"] for s in analysis["slots"]] == ["food_delivery"]

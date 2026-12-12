@@ -29,6 +29,19 @@ PLACEMENTS: dict[PreviewVariant, str] = {
 }
 
 
+IMAGE_ATTEMPTS = 2
+
+
+def is_image(data: bytes) -> bool:
+    """Whether Pillow can decode `data` as an image."""
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            image.load()
+    except (OSError, ValueError, Image.DecompressionBombError):
+        return False
+    return True
+
+
 def stamp_concept_preview(png: bytes) -> bytes:
     """Stamps "Concept preview" in white on a dark band at the bottom right. PNG in, PNG out,
     same size."""
@@ -126,6 +139,8 @@ class GeminiImageClient:
             else []
         )
         for part in parts:
+            if as_dict(part).get("thought") is True:  # a draft image: the final one follows
+                continue
             encoded = as_str(as_dict(as_dict(part).get("inlineData")).get("data"))
             if encoded:
                 try:
@@ -180,7 +195,12 @@ def generate_image_cached(prompt: str, packshot: bytes, client: ImageClient) -> 
     }
 
     def fetch() -> JsonValue:
-        return base64.b64encode(client.generate_image(prompt, packshot)).decode("ascii")
+        # Only bytes that decode as an image are cached; a bad answer gets one retry.
+        for _ in range(IMAGE_ATTEMPTS):
+            data = client.generate_image(prompt, packshot)
+            if is_image(data):
+                return base64.b64encode(data).decode("ascii")
+        raise LlmError("Gemini image: the answer is not a valid image")
 
     encoded = as_str(cached("images", request, fetch))
     if encoded is None:

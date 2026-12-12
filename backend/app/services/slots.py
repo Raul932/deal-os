@@ -97,9 +97,13 @@ def save_analysis(
                         " WHERE id = ?",
                         (scene.safety_reason, row["id"]),
                     )
-            elif row["scene_number"] not in failed and not (
-                internal is None and row["is_internal"]
-            ):
+            elif row["scene_number"] not in failed:
+                if internal is None and row["is_internal"]:
+                    # No placement answer: an internal draft is kept, unless its scene has
+                    # become unsafe, where it is deleted like any other unused draft.
+                    if row["scene_number"] in unsafe:
+                        candidates.add(row["id"])
+                    continue
                 open_rows.setdefault(key, row)
                 candidates.add(row["id"])
         used: set[int] = set()

@@ -99,7 +99,7 @@ def slot_from_row(row: sqlite3.Row, media_base: str) -> Slot:
     )
 
 
-def _blocks(conn: sqlite3.Connection, org_id: int, blocked: str, names: set[str]) -> bool:
+def brand_is_blocked(conn: sqlite3.Connection, org_id: int, blocked: str, names: set[str]) -> bool:
     """Whether the blocked brand is the asking brand: by name, or through the catalog entry
     that its name or an alias resolves to."""
     if brand_key(blocked) in names:
@@ -164,7 +164,8 @@ def query_vault(
         if slot.available_to and slot.available_to < today:
             continue
         if any(
-            _blocks(conn, org_id, b.brand, names) and not _expired(conn, org_id, b, asking, today)
+            brand_is_blocked(conn, org_id, b.brand, names)
+            and not _expired(conn, org_id, b, asking, today)
             for b in slot.blocked_brands
         ):
             continue

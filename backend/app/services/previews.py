@@ -6,10 +6,11 @@ import logging
 import sqlite3
 import time
 
+from PIL import Image
 from pydantic import TypeAdapter
 
 from app.config import data_dir
-from app.models.schemas import PreviewVariant, SlotPreview
+from app.models.schemas import BlockedBrand, PreviewVariant, SlotPreview
 from app.services.images import (
     ImageClient,
     brand_slug,
@@ -18,14 +19,16 @@ from app.services.images import (
     preview_prompt,
     stamp_concept_preview,
 )
-from app.services.orgs import fold
+from app.services.llm import LlmError
+from app.services.orgs import brand_key, fold
 from app.services.productions import get_production
 from app.services.slots import load_scenes
-from app.services.vault import SLOT_SELECT, StoredPreview, stored_previews
+from app.services.vault import SLOT_SELECT, StoredPreview, brand_is_blocked, stored_previews
 
 logger = logging.getLogger(__name__)
 
 _STORED = TypeAdapter(list[StoredPreview])
+_BLOCKED = TypeAdapter(list[BlockedBrand])
 
 
 class PreviewError(Exception):
@@ -54,7 +57,7 @@ def generate_preview(
 ) -> SlotPreview:
     """The slot's watermarked preview for `brand` and `variant`, made once and then served from
     the slot. `PreviewError` 404 for another organization's slot, 409 for an internal, unsafe
-    or rejected slot, 422 for an empty brand or a brand with no packshot."""
+    or rejected slot, 422 for an empty brand, a blocked brand or no packshot."""
     started = time.perf_counter()
     row = conn.execute(
         f"{SLOT_SELECT} WHERE s.id = ? AND p.org_id = ?", (slot_id, org_id)
@@ -70,6 +73,12 @@ def generate_preview(
     slug = brand_slug(brand)
     if not slug:
         raise PreviewError(422, "Send a brand name")
+    names = {brand_key(brand)}
+    if any(
+        brand_is_blocked(conn, org_id, b.brand, names)
+        for b in _BLOCKED.validate_json(row["blocked_brands_json"])
+    ):
+        raise PreviewError(422, f"{brand.strip()} is blocked on this slot: no preview")
 
     entries = stored_previews(row["preview_paths_json"])
     wanted = fold(brand)
@@ -95,15 +104,25 @@ def generate_preview(
     cast = [m.character for m in production.cast] if production else []
     prompt = preview_prompt(scene, _scene_characters(row["character"], cast, scene.text), variant)
     raw = generate_image_cached(prompt, packshot.read_bytes(), client)
-    stamped = stamp_concept_preview(raw)
+    try:
+        stamped = stamp_concept_preview(raw)
+    except (OSError, ValueError, Image.DecompressionBombError):
+        raise LlmError("Gemini image: the answer is not a valid image") from None
 
     path = f"media/previews/slot-{slot_id}-{slug}-{variant}.png"
     target = data_dir() / path
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(stamped)
-    kept = [e for e in entries if not (fold(e.brand) == wanted and e.variant == variant)]
-    kept.append(StoredPreview(brand=brand.strip(), variant=variant, path=path))
     with conn:
+        # The image call took seconds: read the slot's list again inside the write lock, so a
+        # preview saved meanwhile (the other variant) is merged, not overwritten.
+        conn.execute("BEGIN IMMEDIATE")
+        fresh = conn.execute(
+            "SELECT preview_paths_json FROM placement_slots WHERE id = ?", (slot_id,)
+        ).fetchone()
+        current = stored_previews(fresh["preview_paths_json"] if fresh else "[]")
+        kept = [e for e in current if not (fold(e.brand) == wanted and e.variant == variant)]
+        kept.append(StoredPreview(brand=brand.strip(), variant=variant, path=path))
         conn.execute(
             "UPDATE placement_slots SET preview_paths_json = ? WHERE id = ?",
             (_STORED.dump_json(kept).decode("utf-8"), slot_id),

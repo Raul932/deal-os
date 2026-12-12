@@ -186,3 +186,56 @@ def test_real_image_client_is_blocked_in_tests() -> None:
 
     with pytest.raises(AssertionError, match="real image model"):
         image_gen().generate_image("p", b"png")
+
+
+def test_gemini_image_skips_thought_parts() -> None:
+    draft, final = _white_png(8, 8), _white_png(16, 9)
+
+    def part(data: bytes, thought: bool) -> dict[str, object]:
+        out: dict[str, object] = {
+            "inlineData": {"mimeType": "image/png", "data": base64.b64encode(data).decode()}
+        }
+        if thought:
+            out["thought"] = True
+        return out
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        body = {"candidates": [{"content": {"parts": [part(draft, True), part(final, False)]}}]}
+        return httpx2.Response(200, json=body)
+
+    client = GeminiImageClient("img-x", "k", httpx2.Client(transport=httpx2.MockTransport(handler)))
+    assert client.generate_image("p", b"png") == final
+
+
+class BadThenGood:
+    def __init__(self, answers: list[bytes]) -> None:
+        self.answers = answers
+        self.calls = 0
+
+    @property
+    def model_id(self) -> str:
+        return "fake-image"
+
+    def generate_image(self, prompt: str, reference_png: bytes) -> bytes:
+        self.calls += 1
+        return self.answers[min(self.calls - 1, len(self.answers) - 1)]
+
+
+def test_non_image_answer_is_retried_and_never_cached(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    good = _white_png(16, 9)
+    fake = BadThenGood([b"<html>not an image</html>", good])
+    assert generate_image_cached("p", b"pack", fake) == good
+    assert fake.calls == 2
+    assert generate_image_cached("p", b"pack", fake) == good  # from the cache
+    assert fake.calls == 2
+
+    always_bad = BadThenGood([b"junk"])
+    with pytest.raises(LlmError):
+        generate_image_cached("other", b"pack", always_bad)
+    assert always_bad.calls == 2
+    with pytest.raises(LlmError):
+        generate_image_cached("other", b"pack", always_bad)
+    assert always_bad.calls == 4  # nothing was cached

@@ -17,6 +17,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any, Self, TypedDict
 
+import yaml
 from langgraph.graph import END, START, StateGraph  # pyright: ignore[reportMissingTypeStubs]
 from langgraph.graph.state import (  # pyright: ignore[reportMissingTypeStubs]
     CompiledStateGraph,
@@ -828,7 +829,7 @@ def _place_node(state: ProductionState) -> Update:
         return {"internal": [], "internal_skipped": None}
     try:
         drafts = place_internal_assets(org.slug, safe, client=state["client"])
-    except (LlmError, CacheMissError) as error:
+    except (LlmError, CacheMissError, ValueError, OSError, yaml.YAMLError) as error:
         return {"internal": None, "internal_skipped": str(error) or type(error).__name__}
     return {"internal": drafts, "internal_skipped": None}
 

@@ -5,6 +5,7 @@ analysis places every kind of asset (catalog tracks, owned events, cameos) in fi
 with one Flash call."""
 
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from app.config import INTERNAL_ASSETS_PATH
 from app.models.schemas import InternalAsset, InternalKind, Scene, SceneAnalysis
 from app.services.llm import ModelClient, call_llm
 from app.services.orgs import brand_key
+from app.services.pitches import DIGIT, NUMBER_WORD
 from app.services.pricing import internal_asset_price
 from app.services.severity import AskingBrand
 
@@ -127,6 +129,22 @@ class InternalSlotDraft:
     value_eur: float
 
 
+CURRENCY = re.compile(r"[€$£¥]|\b(?:eur|euro|euros|ron|lei|usd|gbp)\b", re.IGNORECASE)
+
+
+def check_placements(answer: InternalPlacementList) -> None:
+    """Rejects a reason with a digit, a currency or a number word: the price is `pricing.py`'s,
+    the model never states one. Passed to `call_llm` as `check`, so it is retried, not cached."""
+    for placement in answer.placements:
+        reason = placement.reason
+        if DIGIT.search(reason):
+            raise ValueError("digits are not allowed in a reason: describe the fit in words")
+        if CURRENCY.search(reason):
+            raise ValueError("currency is not allowed in a reason: never state a price")
+        if word := NUMBER_WORD.search(reason):
+            raise ValueError(f"number word {word.group(0)!r} is not allowed in a reason")
+
+
 def place_internal_assets(
     org_slug: str,
     scenes: list[Scene] | list[SceneAnalysis],
@@ -155,7 +173,9 @@ def place_internal_assets(
         },
         ensure_ascii=False,
     )
-    answer = call_llm("internal_placements", user, InternalPlacementList, client=client)
+    answer = call_llm(
+        "internal_placements", user, InternalPlacementList, client=client, check=check_placements
+    )
     by_scene = {s.scene_number: s for s in scenes}
     chosen: dict[str, InternalPlacement] = {}
     known = {a.id for a in assets}

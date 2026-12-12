@@ -317,3 +317,71 @@ def test_preview_model_failure_502(
     assert "Gemini image" in response.json()["detail"]
     assert stored(conn, sid) == []
     assert not (tmp_path / "media" / "previews").exists()
+
+
+def test_preview_non_image_answer_502_and_not_cached(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org_headers: dict[str, str],
+    slot_ids: dict[str, int],
+    use_image: list[ImageClient],
+    packshot: bytes,
+    tmp_path: Path,
+) -> None:
+    class Junk(FakeImages):
+        def generate_image(self, prompt: str, reference_png: bytes) -> bytes:
+            self.calls.append((prompt, reference_png))
+            return b"not an image"
+
+    junk = Junk()
+    use_image.append(junk)
+    sid = slot_ids["soft_drinks"]
+    response = post(client, org_headers, sid, "Pepsi", "hero")
+    assert response.status_code == 502
+    assert len(junk.calls) == 2
+    assert stored(conn, sid) == []
+    use_image.append(FakeImages())  # a good answer on the next try: nothing bad was cached
+    assert post(client, org_headers, sid, "Pepsi", "hero").status_code == 200
+
+
+def test_preview_blocked_brand_422(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org_headers: dict[str, str],
+    slot_ids: dict[str, int],
+    fake: FakeImages,
+    packshot: bytes,
+) -> None:
+    sid = slot_ids["soft_drinks"]
+    with conn:
+        conn.execute(
+            "UPDATE placement_slots SET blocked_brands_json = ? WHERE id = ?",
+            (json.dumps([{"brand": "Pepsi", "reason": "Cast conflict"}]), sid),
+        )
+    response = post(client, org_headers, sid, "pepsi", "hero")
+    assert response.status_code == 422
+    assert fake.calls == []
+    assert stored(conn, sid) == []
+
+
+def test_concurrent_variants_both_stored(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org_headers: dict[str, str],
+    slot_ids: dict[str, int],
+    use_image: list[ImageClient],
+    packshot: bytes,
+) -> None:
+    """The hero preview is saved while the subtle one is still being generated."""
+    sid = slot_ids["soft_drinks"]
+
+    class Racing(FakeImages):
+        def generate_image(self, prompt: str, reference_png: bytes) -> bytes:
+            if "background" in prompt and not self.calls:
+                self.calls.append((prompt, reference_png))
+                assert post(client, org_headers, sid, "Pepsi", "hero").status_code == 200
+            return super().generate_image(prompt, reference_png)
+
+    use_image.append(Racing())
+    assert post(client, org_headers, sid, "Pepsi", "subtle").status_code == 200
+    assert sorted(e["variant"] for e in stored(conn, sid)) == ["hero", "subtle"]

@@ -9,6 +9,7 @@ import pytest
 from app.graphs.production import PricedOpportunity
 from app.models.db import connect
 from app.models.schemas import Organization, SceneAnalysis, SceneOpportunity, Slot, SlotUpdate
+from app.services.internal_assets import AssetEntry, InternalSlotDraft
 from app.services.productions import create_production
 from app.services.scenes import split_by_headings
 from app.services.slots import (
@@ -337,3 +338,35 @@ def test_production_slots_skips_a_malformed_row(
         s.category
         for s in list_vault(conn, org.id, status="draft", media_base="http://testserver/")
     ] == ["food_delivery"]
+
+
+def test_failed_placement_deletes_internal_draft_in_unsafe_scene(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    pid = production(conn, org)
+    safe = [s.model_copy(update={"safety_flag": False, "safety_reason": None}) for s in SCENES_A]
+    asset = AssetEntry(
+        id="a", kind="owned_event", name="Fest", description="d", base_price_eur=1000
+    )
+    drafts = [
+        InternalSlotDraft(3, safe[2].heading, asset, "Fits.", 500.0),
+        InternalSlotDraft(
+            6, safe[5].heading, asset.model_copy(update={"kind": "music_sync"}), "Fits.", 500.0
+        ),
+    ]
+    save_analysis(conn, pid, safe, [priced(1, "food_delivery", 100)], (), drafts)
+    assert sorted(s.scene_number for s in production_slots(conn, pid, "") if s.is_internal) == [
+        3,
+        6,
+    ]
+    unsafe = [
+        s.model_copy(update={"safety_flag": True, "safety_reason": "Alcohol"})
+        if s.scene_number == 3
+        else s
+        for s in safe
+    ]
+    save_analysis(conn, pid, unsafe, [priced(1, "food_delivery", 100)], (), None)
+    kept = [s.scene_number for s in production_slots(conn, pid, "") if s.is_internal]
+    assert kept == [
+        6
+    ]  # the placement call failed: the safe scene's draft stays, the unsafe one goes
