@@ -158,8 +158,16 @@ WHISPER_MODEL = "whisper-large-v3"
 MAX_AUDIO_BYTES = 25 * 1024 * 1024
 
 
+# 32 kbps mono MP3 is about 14 MB an hour: 100 minutes stays under Groq's 25 MB.
+MAX_AUDIO_SECONDS = 100 * 60
+
+
 class WhisperError(RuntimeError):
     """Whisper could not transcribe the video. The message is a reason, never the key."""
+
+
+class AudioTooLargeError(WhisperError):
+    """The audio is too long or too big for Groq. The outcome is cached, so it is not retried."""
 
 
 AudioDownloader = Callable[[str, Path], Path]
@@ -180,9 +188,19 @@ def download_audio(video_id: str, dest_dir: Path) -> Path:
         ],
         "postprocessor_args": {"extractaudio": ["-ac", "1", "-ar", "16000"]},
     }
+    url = f"https://www.youtube.com/watch?v={video_id}"
     try:
         with YoutubeDL(options) as ydl:  # pyright: ignore[reportArgumentType]
-            ydl.download([f"https://www.youtube.com/watch?v={video_id}"])
+            info = ydl.extract_info(url, download=False)  # metadata only: no audio yet
+            duration = info.get("duration")  # pyright: ignore[reportUnknownMemberType]
+            if isinstance(duration, int | float) and duration > MAX_AUDIO_SECONDS:
+                raise AudioTooLargeError(
+                    f"video is {int(duration) // 60} min, over the {MAX_AUDIO_SECONDS // 60} min"
+                    " limit for Groq's 25 MB"
+                )
+            ydl.download([url])
+    except WhisperError:
+        raise
     except Exception as error:  # yt-dlp raises its own DownloadError and FFmpeg errors
         raise WhisperError(f"audio download failed: {type(error).__name__}") from None
     found = sorted(dest_dir.glob("*.mp3"))
@@ -197,10 +215,13 @@ def _whisper_request(
     if not api_key:
         raise WhisperError("GROQ_API_KEY is not set")
     with tempfile.TemporaryDirectory(dir=data_dir()) as tmp:
-        audio = downloader(video_id, Path(tmp))
+        try:
+            audio = downloader(video_id, Path(tmp))
+        except AudioTooLargeError as error:
+            return {"too_large": str(error)}
         try:
             if audio.stat().st_size > MAX_AUDIO_BYTES:
-                raise WhisperError("audio is over Groq's 25 MB limit")
+                return {"too_large": "audio is over Groq's 25 MB limit"}
             try:
                 response = http.post(
                     GROQ_URL,
@@ -242,6 +263,9 @@ def whisper_transcript(
             refresh=refresh,
         )
     )
+    too_large = as_str(stored.get("too_large"))
+    if too_large:
+        raise AudioTooLargeError(too_large)
     return Transcript(
         video_id, "whisper", as_str(stored.get("language")), _parse_lines(stored.get("lines"))
     )

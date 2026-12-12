@@ -391,8 +391,9 @@ def verify_audio(
     client: ModelClient | None = None,
 ) -> tuple[list[AudioHit], int]:
     """One model call for the video's matching chunks; none when there are no candidates.
-    A mention is kept when its brand was matched in the video and its quote is found in a
-    matching chunk; its second is the caption line's, not the model's. Returns the kept hits
+    A mention is kept when its quote names its brand and is found in a piece that matched that
+    brand; its second is the caption line's in that piece (the one holding the model's
+    timestamp when the quote repeats), not the model's. Returns the kept hits
     and the number dropped."""
     if not candidates:
         return [], 0
@@ -402,18 +403,20 @@ def verify_audio(
         AudioMentionList,
         client=client,
     )
-    matched = {name.casefold() for c in candidates for name in c.brands}
     by_name = {b.name.casefold(): b for b in brands}
+    spoken = {b.name.casefold(): b for b in speech_brands(brands)}
     kept: list[AudioHit] = []
     dropped = 0
     for m in answer.mentions:
         brand = by_name.get(m.brand.strip().casefold())
         second = None
-        if brand is not None and brand.name.casefold() in matched:
-            second = next(
-                (s for c in candidates if (s := locate_quote(c.chunk, m.quote)) is not None),
-                None,
-            )
+        if brand is not None and find_brand_hits(m.quote, [spoken[brand.name.casefold()]]):
+            # Only the pieces that matched this brand, and only a quote that names it.
+            own = [c for c in candidates if brand.name in c.brands]
+            found = [(c.chunk, s) for c in own if (s := locate_quote(c.chunk, m.quote)) is not None]
+            if found:
+                in_range = [s for ch, s in found if ch.start_sec <= m.timestamp_sec < ch.end_sec]
+                second = in_range[0] if in_range else found[0][1]
         if brand is None or second is None:
             dropped += 1
             continue

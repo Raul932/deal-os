@@ -167,3 +167,39 @@ def test_best_per_brand_prefers_sponsored_then_confidence() -> None:
         AudioHit("Betano", "betting", False, "e", 5, 0.6),
         AudioHit("Superbet", "betting", True, "c", 40, 0.8),
     ]
+
+
+EMAG = Brand("eMAG", "retail", (BrandTerm("eMAG", "eMAG", "word"),))
+TWO = [SUPERBET, EMAG]
+
+
+def test_verify_drops_quote_of_another_brand_even_when_both_matched() -> None:
+    """I1: a Superbet quote filed under eMAG (matched elsewhere in passing) is dropped."""
+    chunks = [
+        chunk(0, (1.0, "videoclipul e sustinut de superbet")),
+        chunk(600, (610.0, "am comandat de pe emag")),
+    ]
+    candidates = match_chunks(chunks, TWO)
+    client = FakeClient([mention("eMAG", "videoclipul e sustinut de superbet")])
+    assert verify_audio("t", candidates, TWO, client=client) == ([], 1)
+
+
+def test_verify_time_comes_from_the_brands_chunk() -> None:
+    """I2: the quote 'emag' is said at 40s in passing and at 610s in the sponsored read."""
+    chunks = [
+        chunk(30, (40.0, "ma uit pe emag")),
+        chunk(600, (610.0, "emag")),
+    ]
+    candidates = match_chunks(chunks, TWO)
+    answer = mention("eMAG", "emag")
+    answer["timestamp_sec"] = 612
+    hits, _ = verify_audio("t", candidates, TWO, client=FakeClient([answer]))
+    assert [h.timestamp_sec for h in hits] == [610]
+
+
+def test_verify_time_falls_back_to_first_chunk_of_the_brand() -> None:
+    chunks = [chunk(0, (4.0, "emag")), chunk(600, (610.0, "emag"))]
+    hits, _ = verify_audio(
+        "t", match_chunks(chunks, TWO), TWO, client=FakeClient([mention("eMAG", "emag")])
+    )
+    assert [h.timestamp_sec for h in hits] == [4]

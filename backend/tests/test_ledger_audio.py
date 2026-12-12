@@ -268,3 +268,65 @@ def test_creator_outside_org_is_refused(
         detect_audio_creator(
             conn, org.id + 1, selly, deps(tmp_path, Captions({}), FakeClient([])), demo=frozenset()
         )
+
+
+def test_video_without_post_date_keeps_its_audio_rows(
+    conn: sqlite3.Connection, org: Organization, selly: int, tmp_path: Path
+) -> None:
+    """I3: posted_at NULL must not prune the rows an earlier run wrote."""
+    captions = Captions({"y1": SPONSOR_LINES})
+    detect_audio_creator(
+        conn, org.id, selly, deps(tmp_path, captions, FakeClient([superbet()])), demo=frozenset()
+    )
+    before = [dict(r) for r in _audio_rows(conn)]
+    assert len(before) == 1
+    conn.execute("UPDATE content_items SET posted_at = NULL")
+    conn.execute("UPDATE brand_exposures SET posted_at = posted_at")
+    conn.commit()
+    report = detect_audio_creator(
+        conn,
+        org.id,
+        selly,
+        deps(tmp_path, captions, FakeClient([superbet()], model="fake-2")),
+        demo=frozenset(),
+    )
+    assert [dict(r) for r in _audio_rows(conn)] == before
+    assert report.skipped_no_date == 1 and report.removed == 0
+    assert any("no post date" in note for note in report.notes)
+
+
+def test_unexpected_error_in_one_video_does_not_stop_the_run(
+    conn: sqlite3.Connection, org: Organization, tmp_path: Path
+) -> None:
+    """S1 and S2: video y1 raises, y2 is still processed, the error is counted."""
+    seed_sponsors(conn, org.id)
+    creator = make_creator_with_posts(
+        conn, org.id, [youtube_post("y1", "Unu"), youtube_post("y2", "Doi")]
+    )
+    captions = Captions({"y1": ValueError("boom"), "y2": SPONSOR_LINES})
+    report = detect_audio_creator(
+        conn, org.id, creator, deps(tmp_path, captions, FakeClient([superbet()])), demo=frozenset()
+    )
+    assert report.errors == 1
+    assert any(n.startswith("y1: error: ValueError: boom") for n in report.notes)
+    assert report.videos == 2 and report.written == 1
+    assert len(_audio_rows(conn)) == 1
+
+
+def test_whisper_error_is_counted(
+    conn: sqlite3.Connection, org: Organization, selly: int, tmp_path: Path
+) -> None:
+    """S2: a demo video without captions and without a Groq key is an error, not silence."""
+    audio = deps(tmp_path, Captions({"y1": None}), FakeClient([]))
+    audio = AudioDeps(
+        sources=TranscriptSources(
+            fetcher=audio.sources.fetcher,
+            downloader=no_download,
+            http=audio.sources.http,
+            groq_key=None,
+        ),
+        collection=audio.collection,
+        client=audio.client,
+    )
+    report = detect_audio_creator(conn, org.id, selly, audio, demo=frozenset({"selly"}))
+    assert report.errors == 1

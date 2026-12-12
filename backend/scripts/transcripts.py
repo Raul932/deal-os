@@ -37,7 +37,8 @@ def _print_reports(reports: Sequence[AudioReport]) -> None:
     for r in reports:
         print(
             f"{r.creator}: videos {r.videos}, captions {r.captions}, whisper {r.whisper},"
-            f" no captions {r.no_captions}, blocked {r.blocked}, chunks {r.chunks},"
+            f" no captions {r.no_captions}, blocked {r.blocked},"
+            f" errors {r.errors}, chunks {r.chunks},"
             f" pieces sent {r.candidates}, written {r.written}, removed {r.removed},"
             f" dropped {r.dropped}"
         )
@@ -98,18 +99,31 @@ def main(argv: Sequence[str] | None = None, *, deps: AudioDeps | None = None) ->
         audio = deps or default_audio_deps()
         brands = org_brands(conn, org.id, load_brand_terms())
         demo = load_demo_creators()
-        reports = [
-            detect_audio_creator(
-                conn, org.id, row["id"], audio, brands=brands, demo=demo, refresh=args.refresh
-            )
-            for row in creators
-        ]
+        reports: list[AudioReport] = []
+        for row in creators:
+            try:
+                reports.append(
+                    detect_audio_creator(
+                        conn,
+                        org.id,
+                        row["id"],
+                        audio,
+                        brands=brands,
+                        demo=demo,
+                        refresh=args.refresh,
+                    )
+                )
+            except Exception as error:  # one bad creator must not stop the run
+                conn.rollback()
+                failed = AudioReport(creator=row["name"], errors=1)
+                failed.notes.append(f"creator failed: {type(error).__name__}: {error}")
+                reports.append(failed)
     finally:
         conn.close()
     _print_reports(reports)
     if args.peek > 0:
         _peek(audio, creators, args.peek)
-    return 1 if any(r.blocked for r in reports) else 0
+    return 1 if any(r.blocked or r.errors for r in reports) else 0
 
 
 if __name__ == "__main__":

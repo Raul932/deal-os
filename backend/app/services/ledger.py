@@ -283,6 +283,8 @@ class AudioReport:
     whisper: int = 0
     no_captions: int = 0
     blocked: int = 0
+    errors: int = 0
+    skipped_no_date: int = 0
     chunks: int = 0
     candidates: int = 0
     written: int = 0
@@ -290,6 +292,81 @@ class AudioReport:
     dropped: int = 0
     notes: list[str] = field(default_factory=list[str])
     mentions: list[AudioRow] = field(default_factory=list[AudioRow])
+
+
+def _detect_audio_video(
+    conn: sqlite3.Connection,
+    org_id: int,
+    creator_id: int,
+    creator_name: str,
+    post: sqlite3.Row,
+    deps: AudioDeps,
+    brands: Sequence[Brand],
+    spoken: Sequence[Brand],
+    is_demo: bool,
+    refresh: bool,
+    report: AudioReport,
+) -> None:
+    video_id: str = post["external_id"]
+    outcome = get_transcript(video_id, demo=is_demo, sources=deps.sources, refresh=refresh)
+    if outcome.status == "no_captions":
+        report.no_captions += 1
+    elif outcome.status == "blocked":
+        report.blocked += 1
+    elif outcome.status == "captions":
+        report.captions += 1
+    elif outcome.status == "whisper":
+        report.whisper += 1
+    elif outcome.status == "error":
+        report.errors += 1
+    if outcome.transcript is None:
+        if outcome.note:
+            report.notes.append(f"{video_id}: {outcome.status}: {outcome.note}")
+        return
+    chunks = chunk_transcript(outcome.transcript.lines)
+    report.chunks += len(chunks)
+    if deps.collection is not None:
+        try:
+            replace_chunks(
+                deps.collection,
+                org_id=org_id,
+                creator_id=creator_id,
+                content_item_id=post["id"],
+                transcript=outcome.transcript,
+                chunks=chunks,
+            )
+        except Exception as error:  # storage is a side output: Layer 2 still runs
+            report.notes.append(f"{video_id}: chunks not stored: {error}")
+    candidates = match_chunks(chunks, spoken)
+    report.candidates += len(candidates)
+    try:
+        hits, dropped = verify_audio(post["title"], candidates, brands, client=deps.client)
+    except (LlmError, CacheMissError) as error:
+        report.notes.append(f"{video_id}: model not asked: {error}")
+        return
+    report.dropped += dropped
+    best = best_per_brand(hits)
+    if best and post["posted_at"] is None:
+        # Writing would prune this video's earlier rows: skip it and keep them.
+        report.skipped_no_date += 1
+        report.notes.append(f"{video_id}: no post date, mentions not written, rows kept")
+        return
+    written, removed = write_audio_mentions(conn, creator_id, post, best)
+    report.written += written
+    report.removed += removed
+    for hit in best:
+        exposure_type, _ = _audio_exposure(hit)
+        report.mentions.append(
+            AudioRow(
+                creator=creator_name,
+                brand=hit.brand,
+                exposure_type=exposure_type,
+                quote=hit.quote,
+                timestamp_sec=hit.timestamp_sec,
+                url=evidence_link(video_id, hit.timestamp_sec),
+            )
+        )
+    conn.commit()
 
 
 def detect_audio_creator(
@@ -325,61 +402,23 @@ def detect_audio_creator(
     ).fetchall()
     for post in posts:
         report.videos += 1
-        video_id: str = post["external_id"]
-        outcome = get_transcript(video_id, demo=is_demo, sources=deps.sources, refresh=refresh)
-        if outcome.status == "no_captions":
-            report.no_captions += 1
-        elif outcome.status == "blocked":
-            report.blocked += 1
-        elif outcome.status == "captions":
-            report.captions += 1
-        elif outcome.status == "whisper":
-            report.whisper += 1
-        if outcome.transcript is None:
-            if outcome.note:
-                report.notes.append(f"{video_id}: {outcome.status}: {outcome.note}")
-            continue
-        chunks = chunk_transcript(outcome.transcript.lines)
-        report.chunks += len(chunks)
-        if deps.collection is not None:
-            try:
-                replace_chunks(
-                    deps.collection,
-                    org_id=org_id,
-                    creator_id=creator_id,
-                    content_item_id=post["id"],
-                    transcript=outcome.transcript,
-                    chunks=chunks,
-                )
-            except Exception as error:  # storage is a side output: Layer 2 still runs
-                report.notes.append(f"{video_id}: chunks not stored: {error}")
-        candidates = match_chunks(chunks, spoken)
-        report.candidates += len(candidates)
         try:
-            hits, dropped = verify_audio(post["title"], candidates, brands, client=deps.client)
-        except (LlmError, CacheMissError) as error:
-            report.notes.append(f"{video_id}: model not asked: {error}")
-            continue
-        report.dropped += dropped
-        best = best_per_brand(hits)
-        if best and post["posted_at"] is None:
-            report.notes.append(f"{video_id}: no post date, mentions not written")
-            best = []
-        written, removed = write_audio_mentions(conn, creator_id, post, best)
-        report.written += written
-        report.removed += removed
-        for hit in best:
-            exposure_type, _ = _audio_exposure(hit)
-            report.mentions.append(
-                AudioRow(
-                    creator=creator["name"],
-                    brand=hit.brand,
-                    exposure_type=exposure_type,
-                    quote=hit.quote,
-                    timestamp_sec=hit.timestamp_sec,
-                    url=evidence_link(video_id, hit.timestamp_sec),
-                )
+            _detect_audio_video(
+                conn,
+                org_id,
+                creator_id,
+                creator["name"],
+                post,
+                deps,
+                brands,
+                spoken,
+                is_demo,
+                refresh,
+                report,
             )
-        conn.commit()
+        except Exception as error:  # one bad video must not stop the run
+            conn.rollback()
+            report.errors += 1
+            report.notes.append(f"{post['external_id']}: error: {type(error).__name__}: {error}")
     conn.commit()
     return report

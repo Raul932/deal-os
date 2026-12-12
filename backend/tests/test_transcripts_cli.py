@@ -57,3 +57,29 @@ def test_cli_unknown_org_or_creator_is_exit_2(
     audio = deps(tmp_path, Captions({}), FakeClient([]))
     assert transcripts_cli.main(["--org", "nope"], deps=audio) == 2
     assert transcripts_cli.main(["Nobody", "--org", org.slug], deps=audio) == 2
+
+
+def test_cli_exit_1_on_errors_and_a_failing_creator_does_not_stop_the_run(
+    conn: sqlite3.Connection,
+    org: Organization,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seed_sponsors(conn, org.id)
+    make_creator_with_posts(conn, org.id, [youtube_post("y1", "Vlog")])
+    audio = deps(tmp_path, Captions({"y1": SPONSOR_LINES}), FakeClient([superbet()]))
+    real = transcripts_cli.detect_audio_creator
+    calls: list[int] = []
+
+    def flaky(*args: object, **kwargs: object) -> object:
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("db exploded")
+        return real(*args, **kwargs)  # pyright: ignore[reportArgumentType]
+
+    monkeypatch.setattr(transcripts_cli, "detect_audio_creator", flaky)
+    assert transcripts_cli.main(["--org", org.slug], deps=audio) == 1
+    out = capsys.readouterr().out
+    assert "creator failed: RuntimeError: db exploded" in out
+    assert "errors 1" in out

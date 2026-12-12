@@ -7,6 +7,7 @@ import pytest
 from app.services.cache import JsonValue
 from app.services.transcripts import (
     MAX_AUDIO_BYTES,
+    AudioTooLargeError,
     CaptionFetcher,
     Transcript,
     TranscriptBlockedError,
@@ -267,3 +268,30 @@ def test_permanent_video_states_are_no_captions(monkeypatch: pytest.MonkeyPatch,
 
     monkeypatch.setattr(YouTubeTranscriptApi, "fetch", fetch)
     assert youtube_captions("abc", ["ro", "en"]) is None
+
+
+def test_too_long_audio_is_cached_and_not_downloaded_again(data: Path) -> None:
+    """S3: an AudioTooLargeError from the probe is an error outcome, remembered."""
+    http, requests = groq()
+    calls: list[str] = []
+
+    def long_video(video_id: str, dest_dir: Path) -> Path:
+        calls.append(video_id)
+        raise AudioTooLargeError("video is 180 min")
+
+    srcs = TranscriptSources(fetcher=no_captions, downloader=long_video, http=http, groq_key="k")
+    first = get_transcript("v1", demo=True, sources=srcs)
+    again = get_transcript("v1", demo=True, sources=srcs)
+    assert first.status == again.status == "error"
+    assert again.note is not None and "180 min" in again.note
+    assert calls == ["v1"]
+    assert requests == []
+
+
+def test_oversized_file_is_cached_and_not_downloaded_again(data: Path) -> None:
+    http, _ = groq()
+    downloads = Downloads(size=MAX_AUDIO_BYTES + 1)
+    get_transcript("v1", demo=True, sources=sources(http, downloads))
+    again = get_transcript("v1", demo=True, sources=sources(http, downloads))
+    assert again.status == "error"
+    assert downloads.calls == ["v1"]
