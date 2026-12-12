@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import fixture from "../../contracts/mocks/production_analysis.json";
-import type { ProductionAnalysis, Slot } from "./production";
+import { productionAnalysis } from "@/lib/test/production-analysis";
+import type { Slot } from "./production";
 import { approvedCount, canReview, parsePriceInput, PRICE_ERROR, slotNoun } from "./slot-review";
 
 describe("parsePriceInput", () => {
@@ -28,7 +28,7 @@ describe("canReview", () => {
 
 describe("approvedCount", () => {
   it("counts approved slots in the fixture", () => {
-    expect(approvedCount((fixture as ProductionAnalysis).slots)).toBe(2);
+    expect(approvedCount(productionAnalysis.slots)).toBe(2);
   });
 });
 
