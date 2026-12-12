@@ -72,7 +72,88 @@ describe("VaultBoard", () => {
     const { rerender } = render(<VaultBoard overview={overview} />);
     rerender(<VaultBoard overview={{ ...overview, slots: overview.slots.slice(1) }} />);
     expect(
-      screen.getByText("Pick a slot to see why it is worth its price and where it is being sold."),
+      screen.getByText("Pick a slot or an asset to see what it is worth and where it is being sold."),
     ).toBeInTheDocument();
+  });
+});
+
+describe("VaultBoard tabs and own assets", () => {
+  const tab = (name: RegExp) => screen.getByRole("tab", { name });
+  // The groups of the list (the panel is a region too, outside the tab panel).
+  const groups = () =>
+    within(screen.getByRole("tabpanel"))
+      .queryAllByRole("region")
+      .map((r) => r.getAttribute("aria-label"));
+
+  it("counts every tab and shows placements, then events, then tracks under All", () => {
+    render(<VaultBoard overview={overview} />);
+    expect(tab(/^All/)).toHaveAttribute("aria-selected", "true");
+    expect(tab(/^All/)).toHaveTextContent("6");
+    expect(tab(/^Placements/)).toHaveTextContent("4");
+    expect(tab(/^Events/)).toHaveTextContent("1");
+    expect(tab(/^Catalog tracks/)).toHaveTextContent("1");
+    expect(groups()).toEqual(["Weekend la mare", "Selly Show S2", "Events", "Catalog tracks"]);
+  });
+
+  it("shows only the events on the Events tab, without the placement filters", async () => {
+    render(<VaultBoard overview={overview} />);
+    await userEvent.click(tab(/^Events/));
+    expect(tab(/^Events/)).toHaveAttribute("aria-selected", "true");
+    expect(groups()).toEqual(["Events"]);
+    expect(slotButtons()).toHaveLength(0);
+    expect(screen.queryByRole("combobox", { name: "Production" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Category" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Integration level" })).toBeNull();
+  });
+
+  it("clears the placement filters when Events is chosen, and a status tile goes back to Placements", async () => {
+    render(<VaultBoard overview={overview} />);
+    await userEvent.click(screen.getByRole("button", { name: /^Reserved/ }));
+    await userEvent.click(tab(/^Events/));
+    expect(screen.getByRole("button", { name: /^Reserved/ })).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(screen.getByRole("button", { name: /^Sold/ }));
+    expect(tab(/^Placements/)).toHaveAttribute("aria-selected", "true");
+    expect(slotButtons()).toHaveLength(1);
+    expect(groups()).not.toContain("Events");
+  });
+
+  it("hides the asset groups under a category filter on All", async () => {
+    render(<VaultBoard overview={overview} />);
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Category" }), "coffee");
+    expect(slotButtons()).toHaveLength(1);
+    expect(groups()).not.toContain("Events");
+    expect(groups()).not.toContain("Catalog tracks");
+    expect(screen.getByText("Events and catalog tracks are hidden while a placement filter is on.")).toBeInTheDocument();
+  });
+
+  it("finds an asset by name with the search", async () => {
+    render(<VaultBoard overview={overview} />);
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search the Vault" }), "beach");
+    expect(screen.getByRole("button", { name: /Beach, Please!/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Slabiciuni/ })).toBeNull();
+  });
+
+  it("opens an asset in the panel and its Edit opens the form", async () => {
+    render(<VaultBoard overview={overview} />);
+    await userEvent.click(screen.getByRole("button", { name: /Beach, Please!/ }));
+    expect(screen.getByRole("button", { name: /Beach, Please!/ })).toHaveAttribute("aria-current", "true");
+    expect(screen.getByText("A competitor of a partner is never offered this event.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(await screen.findByRole("heading", { name: "Edit Beach, Please!" })).toBeInTheDocument();
+  });
+
+  it("opens an empty form from Add an asset", async () => {
+    render(<VaultBoard overview={overview} />);
+    await userEvent.click(screen.getByRole("button", { name: "Add an asset" }));
+    expect(await screen.findByRole("heading", { name: "Add an asset" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Name")).toHaveValue("");
+  });
+
+  it("keeps No published slots yet and the assets when no slot is published", () => {
+    render(<VaultBoard overview={{ ...overview, slots: [] }} />);
+    expect(screen.getByText("No published slots yet")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Go to Script-to-Sponsors" })).toHaveAttribute("href", "/script-to-sponsors");
+    expect(groups()).toEqual(["Events", "Catalog tracks"]);
+    expect(screen.getByRole("button", { name: /Beach, Please!/ })).toHaveAttribute("aria-current", "true");
   });
 });

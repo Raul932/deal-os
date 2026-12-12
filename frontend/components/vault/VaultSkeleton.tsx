@@ -9,6 +9,10 @@ export function VaultSkeleton() {
           <div key={i} className={`${block} h-20 rounded-xl`} />
         ))}
       </div>
+      <div className="flex items-end justify-between gap-3 border-b border-border pb-1">
+        <div className={`${block} h-8 w-full max-w-md`} />
+        <div className={`${block} h-10 w-32 rounded-lg`} />
+      </div>
       <div className={`${block} h-9 w-full max-w-xl`} />
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="grid grid-cols-[repeat(auto-fill,minmax(12.5rem,1fr))] gap-2.5 rounded-xl border border-border p-3">
