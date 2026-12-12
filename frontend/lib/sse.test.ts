@@ -221,9 +221,13 @@ describe("upsertStep", () => {
 });
 
 describe("stepLabel", () => {
-  it("turns a step name into words", () => {
-    expect(stepLabel("parse_brief")).toBe("Parse brief");
-    expect(stepLabel("audit_exposures")).toBe("Audit exposures");
+  it("gives the offer pipeline's steps their plain names", () => {
+    expect(stepLabel("parse_brief")).toBe("Brief");
+    expect(stepLabel("audit_exposures")).toBe("Brand safety");
+    expect(stepLabel("save_offer")).toBe("Saved");
+  });
+  it("turns any other step name into words", () => {
+    expect(stepLabel("analyze_script")).toBe("Analyze script");
     expect(stepLabel("x")).toBe("X");
   });
 });

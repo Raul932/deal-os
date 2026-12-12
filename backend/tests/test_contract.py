@@ -56,6 +56,8 @@ JSON_CASES: list[Case] = [
 # test_slots_api.py, test_vault_api.py, test_pitches_api.py and test_watchlist_api.py.
 # They still need the org.
 REAL_CASES: list[Case] = [
+    # The brief form's Category select: tested in test_categories_api.py.
+    Case("GET", "/api/categories", "/api/categories", 200, None),
     Case("GET", "/api/creators", "/api/creators", 200, None),
     Case("GET", "/api/creators/1", "/api/creators/{creator_id}", 200, None),
     # Adding a creator: tested in test_creators_api.py. A name alone has no handle → 422.
@@ -336,9 +338,9 @@ def declared_operations() -> set[tuple[str, str]]:
     }
 
 
-def test_the_contract_has_59_operations_and_each_one_has_a_test() -> None:  # AC 1
+def test_the_contract_has_60_operations_and_each_one_has_a_test() -> None:  # AC 1
     covered = {(c.method, c.template) for c in JSON_CASES + REAL_CASES} | UNSCOPED
-    assert declared_operations() == covered and len(covered) == 59
+    assert declared_operations() == covered and len(covered) == 60
 
 
 def test_operation_ids_are_unique_function_names() -> None:  # Decision 9

@@ -9,19 +9,22 @@ import { api, unwrap } from "@/lib/api";
 import {
   AGE_BANDS,
   briefErrorMessage,
-  canRun,
   countryCode,
   formFromParse,
+  missingToRun,
   parseBody,
   pdfProblem,
   runRequest,
+  sharedCategory,
   withBrand,
+  withCategory,
   withCompetitors,
   type AgeBand,
   type BriefForm,
   type ParsedBrief,
   type Sponsor,
 } from "@/lib/brief-form";
+import { categoryLabel } from "@/lib/creator-pricing";
 import { streamRun, upsertStep, type RunEvent } from "@/lib/sse";
 import { cn } from "@/lib/utils";
 import { ChipInput } from "./ChipInput";
@@ -32,8 +35,11 @@ function hasFiles(event: React.DragEvent): boolean {
   return Array.from(event.dataTransfer.types ?? []).includes("Files");
 }
 
-/** Deal Room intake: paste a brief, parse it into an editable form, run it, open the offer. */
-export function BriefIntake() {
+/**
+ * Deal Room intake: paste a brief, parse it into an editable form, run it, open the offer.
+ * `initialForm` opens the form already filled (an offer's brief, to run again) with no parse.
+ */
+export function BriefIntake({ initialForm }: { initialForm?: BriefForm } = {}) {
   const [text, setText] = useState("");
   // Two rows above the deal history until the user writes in it.
   const [focused, setFocused] = useState(false);
@@ -44,9 +50,14 @@ export function BriefIntake() {
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const [parseError, setParseError] = useState<string | null>(null);
-  const [form, setForm] = useState<BriefForm | null>(null);
+  const [form, setForm] = useState<BriefForm | null>(initialForm ?? null);
   const [catalog, setCatalog] = useState<Sponsor[] | null>(null);
+  // The shared categories for the Category select; null until read (or when the read failed).
+  const [categories, setCategories] = useState<string[] | null>(null);
   const [steps, setSteps] = useState<RunEvent[]>([]);
+  // When each step first reported running (performance.now()), and how long each took.
+  const startedRef = useRef<Record<string, number>>({});
+  const [durations, setDurations] = useState<Record<string, number>>({});
   const [running, setRunning] = useState(false);
   const [runError, setRunError] = useState<string | null>(null);
   // A ref, not state: a double click must not start a second run before the re-render.
@@ -68,22 +79,53 @@ export function BriefIntake() {
       runningRef.current = false;
       setRunning(false);
       setSteps([]);
+      setDurations({});
     },
     [],
   );
 
+  // A form opened from an offer was never parsed: read the categories and the catalog for it
+  // (the catalog so that a changed brand still brings its competitors and category).
+  const opensFilled = initialForm !== undefined;
+  useEffect(() => {
+    if (!opensFilled) return;
+    const controller = new AbortController();
+    void Promise.allSettled([
+      unwrap(api.GET("/api/categories", { signal: controller.signal })),
+      unwrap(api.GET("/api/sponsors", { signal: controller.signal })),
+    ]).then(([names, sponsors]) => {
+      if (controller.signal.aborted) return;
+      if (names.status === "fulfilled") setCategories(names.value);
+      if (sponsors.status === "fulfilled") setCatalog(sponsors.value);
+    });
+    return () => controller.abort();
+  }, [opensFilled]);
+
+  function track(event: RunEvent) {
+    const now = performance.now();
+    const started = startedRef.current;
+    if (event.status === "running" && started[event.step] === undefined) started[event.step] = now;
+    const start = started[event.step];
+    if (event.status === "done" && start !== undefined) {
+      setDurations((current) => ({ ...current, [event.step]: now - start }));
+    }
+    setSteps((current) => upsertStep(current, event));
+  }
+
   async function run() {
-    if (!form || runningRef.current || !canRun(form)) return;
+    if (!form || runningRef.current || missingToRun(form, categories) !== null) return;
     runningRef.current = true;
     const controller = new AbortController();
     abortRef.current = controller;
     setRunning(true);
     setRunError(null);
     setSteps([]);
+    startedRef.current = {};
+    setDurations({});
     try {
       const offerId = await streamRun("/api/briefs/run", {
         body: runRequest(form),
-        onEvent: (event) => setSteps((current) => upsertStep(current, event)),
+        onEvent: track,
         signal: controller.signal,
       });
       // Stay locked: the console is leaving for the offer.
@@ -124,7 +166,7 @@ export function BriefIntake() {
     const sent = file ? "" : text;
     if (file) setText("");
     const body = parseBody(sent, file);
-    const [parsed, sponsors] = await Promise.allSettled([
+    const [parsed, sponsors, names] = await Promise.allSettled([
       unwrap(
         api.POST("/api/briefs/parse", {
           // The endpoint is multipart; openapi-fetch passes FormData through untouched.
@@ -134,6 +176,7 @@ export function BriefIntake() {
         }),
       ),
       unwrap(api.GET("/api/sponsors", { signal: controller.signal })),
+      unwrap(api.GET("/api/categories", { signal: controller.signal })),
     ]);
     // The page went away mid-parse: the cleanup already reset the state.
     if (controller.signal.aborted) return;
@@ -145,16 +188,20 @@ export function BriefIntake() {
     }
     const nextCatalog = sponsors.status === "fulfilled" ? sponsors.value : null;
     setCatalog(nextCatalog);
+    // A failed read keeps the categories read before, if any.
+    if (names.status === "fulfilled") setCategories(names.value);
     setForm(formFromParse(parsed.value, nextCatalog));
   }
+
+  const missing = form ? missingToRun(form, categories) : null;
 
   const editBrief = (patch: Partial<ParsedBrief>) =>
     setForm((current) => (current ? { ...current, brief: { ...current.brief, ...patch } } : current));
 
   return (
-    <div className="flex max-w-3xl flex-col gap-8">
+    <div className="flex flex-col gap-8">
       <section
-        className="flex flex-col gap-3"
+        className="flex max-w-3xl flex-col gap-3"
         onDragOver={(event) => {
           // Only file drags: text dragged into the textarea keeps its default insert.
           if (!hasFiles(event)) return;
@@ -231,27 +278,30 @@ export function BriefIntake() {
       </section>
 
       {form ? (
-        <BriefFields
-          form={form}
-          disabled={running}
-          onBrand={(brand) => setForm((current) => (current ? withBrand(current, brand, catalog) : current))}
-          onBrief={editBrief}
-          onCompetitors={(values) => setForm((current) => (current ? withCompetitors(current, values) : current))}
-        />
-      ) : null}
+        // On wide screens the run and its timeline sit beside the form they come from.
+        <div className="grid max-w-6xl gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)] lg:items-start">
+          <BriefFields
+            form={form}
+            categories={categories}
+            disabled={running}
+            onBrand={(brand) => setForm((current) => (current ? withBrand(current, brand, catalog) : current))}
+            onCategory={(category) => setForm((current) => (current ? withCategory(current, category) : current))}
+            onBrief={editBrief}
+            onCompetitors={(values) => setForm((current) => (current ? withCompetitors(current, values) : current))}
+          />
 
-      {form ? (
-        <section aria-label="Run" className="flex flex-col gap-4">
-          <div className="flex items-center gap-3">
-            <Button className="min-h-11 gap-2 px-6" disabled={running || !canRun(form)} onClick={run}>
-              {running ? <Loader2 aria-hidden className="animate-spin motion-reduce:animate-none" /> : <Play aria-hidden />}
-              {running ? "Running" : "Run"}
-            </Button>
-            {!canRun(form) ? <span className="text-sm text-muted-foreground">Add a brand to run.</span> : null}
-          </div>
-          {runError ? <ErrorNote message={runError} /> : null}
-          <RunProgress steps={steps} />
-        </section>
+          <section aria-label="Run" className="flex flex-col gap-4 lg:sticky lg:top-6">
+            <div className="flex flex-wrap items-center gap-3">
+              <Button className="min-h-11 gap-2 px-6" disabled={running || missing !== null} onClick={run}>
+                {running ? <Loader2 aria-hidden className="animate-spin motion-reduce:animate-none" /> : <Play aria-hidden />}
+                {running ? "Running" : "Run"}
+              </Button>
+              {missing ? <span className="text-sm text-muted-foreground">{missing}</span> : null}
+            </div>
+            {runError ? <ErrorNote message={runError} /> : null}
+            <RunProgress steps={steps} durations={durations} />
+          </section>
+        </div>
       ) : null}
     </div>
   );
@@ -274,16 +324,32 @@ const SOURCE_NOTE: Record<BriefForm["competitorSource"], (form: BriefForm) => st
 
 interface BriefFieldsProps {
   form: BriefForm;
+  /** The shared categories; null until read, or when reading them failed. */
+  categories: readonly string[] | null;
   disabled?: boolean;
   onBrand: (brand: string) => void;
+  onCategory: (category: string | null) => void;
   onBrief: (patch: Partial<ParsedBrief>) => void;
   onCompetitors: (values: string[]) => void;
 }
 
-function BriefFields({ form, disabled = false, onBrand, onBrief, onCompetitors }: BriefFieldsProps) {
+function BriefFields({
+  form,
+  categories,
+  disabled = false,
+  onBrand,
+  onCategory,
+  onBrief,
+  onCompetitors,
+}: BriefFieldsProps) {
   const brandId = useId();
   const budgetId = useId();
+  const categoryId = useId();
+  const timelineId = useId();
   const { brief } = form;
+  // Without the shared list, the brief's own category is the only option, so it still shows.
+  const options = categories ?? (brief.category ? [brief.category] : []);
+  const category = categories ? (sharedCategory(brief.category, categories) ?? "") : (brief.category ?? "");
 
   const toggleBand = (band: AgeBand) => {
     const on = brief.target_age_bands.includes(band);
@@ -327,6 +393,40 @@ function BriefFields({ form, disabled = false, onBrand, onBrief, onCompetitors }
             className={INPUT}
           />
         </div>
+        <div className="flex flex-col gap-2">
+          <label htmlFor={categoryId} className="text-sm font-medium">
+            Category
+          </label>
+          <select
+            id={categoryId}
+            value={category}
+            required
+            disabled={disabled}
+            onChange={(event) => onCategory(event.target.value || null)}
+            className={cn(INPUT, "bg-card", category === "" && "text-muted-foreground")}
+          >
+            <option value="">Pick a category</option>
+            {options.map((name) => (
+              <option key={name} value={name}>
+                {categoryLabel(name)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="flex flex-col gap-2">
+          <label htmlFor={timelineId} className="text-sm font-medium">
+            Timeline
+          </label>
+          <input
+            id={timelineId}
+            type="text"
+            value={brief.timeline ?? ""}
+            placeholder="Not stated"
+            disabled={disabled}
+            onChange={(event) => onBrief({ timeline: event.target.value === "" ? null : event.target.value })}
+            className={INPUT}
+          />
+        </div>
       </div>
 
       <fieldset disabled={disabled} className="flex flex-col gap-2">
@@ -361,6 +461,24 @@ function BriefFields({ form, disabled = false, onBrand, onBrief, onCompetitors }
         normalize={countryCode}
         invalidHint="Use a two-letter country code, like RO"
         placeholder="Add a country code, like RO"
+        disabled={disabled}
+      />
+
+      <ChipInput
+        label="Objectives"
+        values={brief.objectives}
+        onChange={(values) => onBrief({ objectives: values })}
+        commaSeparates={false}
+        placeholder="Add an objective"
+        disabled={disabled}
+      />
+
+      <ChipInput
+        label="Mandatory messages"
+        values={brief.mandatory_messages}
+        onChange={(values) => onBrief({ mandatory_messages: values })}
+        commaSeparates={false}
+        placeholder="Add a message the content must carry"
         disabled={disabled}
       />
 

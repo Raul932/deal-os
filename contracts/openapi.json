@@ -6142,6 +6142,60 @@
         ]
       }
     },
+    "/api/categories": {
+      "get": {
+        "description": "The names of `categories.yaml`, in file order.",
+        "operationId": "list_categories",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Response List Categories",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Categories",
+        "tags": [
+          "categories"
+        ]
+      }
+    },
     "/api/connect/youtube/callback": {
       "get": {
         "description": "Google's redirect. A state that is unknown, used, expired, from another browser or\nfor another organization \u2192 400; otherwise back to the profile with `?connected=youtube`\nor `?connect_error=denied|wrong_channel|no_data|failed`.",
