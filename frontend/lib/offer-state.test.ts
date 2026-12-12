@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { NO_TERMS } from "./deal-terms";
 import { toCents } from "./pricing";
 import fixture from "../../contracts/mocks/offer.json";
 import {
@@ -9,6 +10,7 @@ import {
   editsBody,
   initialState,
   offerReducer,
+  packageCents,
   priceCents,
   runState,
   splitCreators,
@@ -390,5 +392,100 @@ describe("deliverables (#131)", () => {
     expect(offerReducer(old)(state, addShort)).toBe(state);
     expect(totals(old, state).totalCents).toBe(3_190_000);
     expect(editsBody(old, state)).toEqual({});
+  });
+});
+
+describe("deal terms (#131)", () => {
+  const threeMonths = { type: "setTerms", terms: { ...NO_TERMS, exclusivity: "3_months" } } as const;
+  const allThree = {
+    type: "setTerms",
+    terms: { exclusivity: "3_months", usage_rights: true, peak_season: true },
+  } as const;
+  /** Tudor at €3,500.00 with the default package. */
+  const at3500: Offer = {
+    ...offer,
+    tier1: {
+      ...offer.tier1,
+      creators: offer.tier1.creators.map((c) =>
+        c.creator_id === TUDOR ? { ...c, median_views_10: 350_000, price_eur: 3500 } : c,
+      ),
+    },
+  };
+
+  it("starts from the saved terms, none on the fixture", () => {
+    expect(initialState(offer).terms).toEqual(NO_TERMS);
+    const old: Offer = { ...offer };
+    delete (old as Partial<Offer>).terms;
+    expect(initialState(old).terms).toEqual(NO_TERMS);
+  });
+
+  it("€3,500.00 with 3 months of exclusivity is €4,550.00; with all three €7,098.00", () => {
+    expect(priceCents(at3500, run(at3500, threeMonths), TUDOR)).toBe(455_000);
+    expect(priceCents(at3500, run(at3500, allThree), TUDOR)).toBe(709_800);
+    expect(packageCents(at3500, run(at3500, allThree), TUDOR)).toBe(350_000);
+  });
+
+  it("multiplies the package, not only the creator price", () => {
+    const state = run(at3500, { type: "setQuantity", id: TUDOR, format: "youtube_short", quantity: 1 }, threeMonths);
+    expect(packageCents(at3500, state, TUDOR)).toBe(437_500);
+    expect(priceCents(at3500, state, TUDOR)).toBe(568_750); // 4375 × 1.3
+  });
+
+  it("reprices every included creator and the total without a request", () => {
+    const state = run(offer, threeMonths);
+    expect(priceCents(offer, state, MARA)).toBe(585_000);
+    expect(totals(offer, state).totalCents).toBe(4_147_000); // (8200 + 4500 + 16800 + 2400) × 1.3
+  });
+
+  it("a Bench price carries the terms", () => {
+    const state = run(offer, threeMonths);
+    expect(priceCents(offer, state, SORINA)).toBe(1_950_000);
+    expect(benchEffectCents(offer, state, SORINA)).toBe(4_000_000 - (4_147_000 + 1_950_000));
+  });
+
+  it("a Tier 2 total adds the slots and events unchanged", () => {
+    const state = run(offer, threeMonths);
+    expect(tier2ExtrasCents(offer)).toBe(3_500_000);
+    expect(totals(offer, state, 2).totalCents).toBe(4_147_000 + 3_500_000);
+  });
+
+  it("setting a term counts as one unsaved change; setting it back as none", () => {
+    const state = run(offer, allThree);
+    expect(unsavedCount(offer, state)).toBe(1);
+    expect(differsFromRun(offer, state)).toBe(true);
+    expect(editsBody(offer, state)).toEqual({});
+    const back = run(offer, allThree, { type: "setTerms", terms: NO_TERMS });
+    expect(unsavedCount(offer, back)).toBe(0);
+    expect(differsFromRun(offer, back)).toBe(false);
+  });
+
+  it("saved terms load priced, are not unsaved, and resetAll and clearEdits handle them", () => {
+    const o: Offer = { ...at3500, terms: { ...NO_TERMS, exclusivity: "3_months" } };
+    const state = initialState(o);
+    expect(priceCents(o, state, TUDOR)).toBe(455_000);
+    expect(unsavedCount(o, state)).toBe(0);
+    const reduce = offerReducer(o);
+    const changed = reduce(state, allThree);
+    expect(reduce(changed, { type: "resetAll" }).terms).toEqual(o.terms);
+    const cleared = reduce(state, { type: "clearEdits" });
+    expect(cleared.terms).toEqual(NO_TERMS);
+    expect(unsavedCount(o, cleared)).toBe(1);
+  });
+
+  it("the saved action keeps terms changed while the save was in flight", () => {
+    const sent = run(offer, threeMonths);
+    const savedOffer: Offer = { ...offer, terms: sent.terms };
+    const after = offerReducer(offer)(sent, { type: "saved", sent, offer: savedOffer });
+    expect(after.terms).toEqual(sent.terms);
+    expect(unsavedCount(savedOffer, after)).toBe(0);
+    const during = offerReducer(offer)(sent, allThree);
+    const kept = offerReducer(offer)(during, { type: "saved", sent, offer: savedOffer });
+    expect(kept.terms).toEqual(allThree.terms);
+    expect(unsavedCount(savedOffer, kept)).toBe(1);
+  });
+
+  it("no options prices no terms", () => {
+    const o: Offer = { ...offer, term_options: null };
+    expect(priceCents(o, run(o, threeMonths), TUDOR)).toBe(820_000);
   });
 });

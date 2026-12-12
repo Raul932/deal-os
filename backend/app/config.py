@@ -72,6 +72,8 @@ class CastReachConfig(BaseModel):
 
 MAX_BRAND_FACTOR = 10.0
 Factor = Annotated[float, Field(gt=0, le=MAX_BRAND_FACTOR, allow_inf_nan=False)]
+# A deal term only adds to the price (#131): 1 to MAX_BRAND_FACTOR, never a discount.
+SurchargeFactor = Annotated[float, Field(ge=1, le=MAX_BRAND_FACTOR, allow_inf_nan=False)]
 
 
 class BrandFactorConfig(BaseModel):
@@ -205,6 +207,33 @@ class DeliverablesConfig(BaseModel):
         return self
 
 
+Exclusivity = Literal["none", "3_months", "6_months"]
+
+
+class DealTermsConfig(BaseModel):
+    """Deal-term surcharges (#131): the factor of each exclusivity length, of usage rights (the
+    brand may run the content as paid ads) and of peak season (Q4). The factors of the terms
+    set on a deal multiply every creator's price."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    exclusivity: dict[str, SurchargeFactor]
+    usage_rights: SurchargeFactor
+    peak_season: SurchargeFactor
+
+    @model_validator(mode="after")
+    def _exclusivity_lengths(self) -> Self:
+        """Exactly `3_months` and `6_months`: a renamed, misspelled or missing length fails
+        here, at load, not as an error on every deal that has it."""
+        lengths = {length for length in get_args(Exclusivity) if length != "none"}
+        if set(self.exclusivity) != lengths:
+            raise ValueError(
+                f"deal_terms.exclusivity must have exactly {', '.join(sorted(lengths))}; "
+                f"got {', '.join(sorted(self.exclusivity)) or 'none'}"
+            )
+        return self
+
+
 class PricingConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -230,6 +259,7 @@ class PricingConfig(BaseModel):
     future_stars: FutureStarsConfig
     selection: SelectionConfig
     deliverables: DeliverablesConfig
+    deal_terms: DealTermsConfig
 
     @model_validator(mode="after")
     def _factor_categories_exist(self) -> Self:

@@ -9,7 +9,7 @@ from app.config import PRICING_PATH, data_dir, db_path, load_pricing
 from app.services.severity import EXCLUSION_CATEGORIES
 
 
-def test_pricing_yaml_has_the_twenty_one_keys() -> None:
+def test_pricing_yaml_has_the_twenty_two_keys() -> None:
     raw = cast(dict[str, Any], yaml.safe_load(PRICING_PATH.read_text(encoding="utf-8")))
     assert set(raw) == {
         "creator_cpm_eur",
@@ -34,6 +34,7 @@ def test_pricing_yaml_has_the_twenty_one_keys() -> None:
         "future_stars",
         "selection",
         "deliverables",
+        "deal_terms",
     }
 
 
@@ -140,3 +141,32 @@ def test_deliverable_format_keys_must_be_known_formats(tmp_path: Path) -> None:
     path.write_text(json.dumps(raw), encoding="utf-8")
     with pytest.raises(ValueError, match="instagram_live"):
         load_pricing(path)
+
+
+def _pricing_with_terms(tmp_path: Path, **deal_terms: Any) -> Path:
+    raw = cast(dict[str, Any], yaml.safe_load(PRICING_PATH.read_text(encoding="utf-8")))
+    raw["deal_terms"] = {**raw["deal_terms"], **deal_terms}
+    path = tmp_path / "pricing.yaml"
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    return path
+
+
+def test_deal_terms_exclusivity_needs_exactly_the_two_lengths(tmp_path: Path) -> None:
+    load_pricing()  # the shipped config passes
+    missing = _pricing_with_terms(tmp_path, exclusivity={"3_months": 1.3})
+    with pytest.raises(ValueError, match="exactly 3_months, 6_months"):
+        load_pricing(missing)
+    misspelled = _pricing_with_terms(tmp_path, exclusivity={"3_months": 1.3, "6_month": 1.5})
+    with pytest.raises(ValueError, match="6_month"):
+        load_pricing(misspelled)
+
+
+@pytest.mark.parametrize("bad", [0.9, 0, -1.0, 10.5, float("inf")])
+def test_deal_term_factors_are_surcharges(bad: float, tmp_path: Path) -> None:
+    for patch in (
+        {"exclusivity": {"3_months": bad, "6_months": 1.5}},
+        {"usage_rights": bad},
+        {"peak_season": bad},
+    ):
+        with pytest.raises(ValueError):
+            load_pricing(_pricing_with_terms(tmp_path, **patch))

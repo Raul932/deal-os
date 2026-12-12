@@ -180,5 +180,6 @@
       "price_eur": 20000.0
     }
   ],
-  "tier2_total_eur": 64500.0
+  "tier2_total_eur": 64500.0,
+  "term_lines": []
 }

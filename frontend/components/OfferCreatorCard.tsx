@@ -1,7 +1,8 @@
 import { cn } from "cn";
 import { formatViews } from "@/lib/creators";
 import { FORMAT_LABEL, type DeliverableFormat } from "@/lib/deliverables";
-import { buildLines, type PackageOnScreen } from "@/lib/offer-build";
+import type { TermLine } from "@/lib/deal-terms";
+import { buildLines, termBuildLines, type BuildLine, type PackageOnScreen } from "@/lib/offer-build";
 import { benchReasonLabel, type CreatorEdit, type OfferCreator } from "@/lib/offer-state";
 import { formatEur } from "@/lib/pricing";
 import { AudienceChips } from "./AudienceChips";
@@ -20,6 +21,10 @@ export type OfferCreatorCardProps =
       priceCents: number;
       /** The creator price, one post in the main format; the deliverables are shares of it. */
       unitPriceCents: number;
+      /** The package before the deal terms (#131); `priceCents` when none is set. */
+      packageCents?: number;
+      /** The deal terms set on screen, one build-up line each (#131). */
+      terms?: readonly TermLine[];
       edit: CreatorEdit;
       /** The run left this creator out: the card says why (`benchReasonLabel`). */
       benchedAtRun: boolean;
@@ -41,6 +46,10 @@ export function OfferCreatorCard(props: OfferCreatorCardProps) {
   const { creator, priceCents, variant } = props;
   const blocked = variant === "blocked";
   const included = !blocked && props.edit.included;
+  const terms = blocked ? [] : (props.terms ?? []);
+  const pkg: PackageOnScreen | undefined = blocked
+    ? undefined
+    : { quantities: props.edit.deliverables, totalCents: props.packageCents ?? priceCents };
 
   return (
     <article
@@ -112,14 +121,20 @@ export function OfferCreatorCard(props: OfferCreatorCardProps) {
           </div>
           {props.edit.feeEur !== null ? (
             props.edit.feeEur !== creator.price_build?.base_eur ? (
-              <p className="text-sm text-muted-foreground">Price edited with the fee</p>
+              <>
+                <p className="text-sm text-muted-foreground">Price edited with the fee</p>
+                <BuildList lines={termBuildLines(terms)} />
+              </>
             ) : (
-              <PriceBuildUp creator={creator} pkg={{ quantities: props.edit.deliverables, totalCents: priceCents }} />
+              <PriceBuildUp creator={creator} pkg={pkg} terms={terms} />
             )
           ) : props.edit.cpmEur !== creator.cpm_eur ? (
-            <p className="text-sm text-muted-foreground">Price edited with the slider</p>
+            <>
+              <p className="text-sm text-muted-foreground">Price edited with the slider</p>
+              <BuildList lines={termBuildLines(terms)} />
+            </>
           ) : (
-            <PriceBuildUp creator={creator} pkg={{ quantities: props.edit.deliverables, totalCents: priceCents }} />
+            <PriceBuildUp creator={creator} pkg={pkg} terms={terms} />
           )}
           {props.benchedAtRun && <p className="text-sm text-muted-foreground">{benchReasonLabel(creator)}</p>}
           {(creator.formats ?? []).length > 0 ? (
@@ -168,9 +183,23 @@ function BrandFit({ creator }: { creator: OfferCreator }) {
   );
 }
 
-/** The lines of the backend's price build-up; nothing for an offer saved before it existed. */
-function PriceBuildUp({ creator, pkg }: { creator: OfferCreator; pkg?: PackageOnScreen }) {
-  const lines = buildLines(creator, pkg);
+/**
+ * The lines of the backend's price build-up and the deal terms; only the terms for an offer saved
+ * before the build-up existed.
+ */
+function PriceBuildUp({
+  creator,
+  pkg,
+  terms = [],
+}: {
+  creator: OfferCreator;
+  pkg?: PackageOnScreen;
+  terms?: readonly TermLine[];
+}) {
+  return <BuildList lines={buildLines(creator, pkg, terms)} />;
+}
+
+function BuildList({ lines }: { lines: BuildLine[] }) {
   if (lines.length === 0) return null;
   return (
     <ul aria-label="How the price is built" className="flex flex-col gap-1 text-sm">
