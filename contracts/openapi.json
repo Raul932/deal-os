@@ -130,6 +130,21 @@
             ],
             "title": "Source",
             "type": "string"
+          },
+          "verified_via": {
+            "anyOf": [
+              {
+                "enum": [
+                  "oauth",
+                  "import"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified Via"
           }
         },
         "required": [
@@ -3444,17 +3459,9 @@
     },
     "/api/connect/youtube/callback": {
       "get": {
+        "description": "Google's redirect. A state that is unknown, used, expired, from another browser or\nfor another organization \u2192 400; otherwise back to the profile with `?connected=youtube`\nor `?connect_error=denied|wrong_channel|no_data|failed`.",
         "operationId": "finish_youtube_connect",
         "parameters": [
-          {
-            "in": "query",
-            "name": "code",
-            "required": true,
-            "schema": {
-              "title": "Code",
-              "type": "string"
-            }
-          },
           {
             "in": "query",
             "name": "state",
@@ -3462,6 +3469,54 @@
             "schema": {
               "title": "State",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Code"
+            }
+          },
+          {
+            "in": "query",
+            "name": "error",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "yt_oauth_nonce",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Yt Oauth Nonce"
             }
           }
         ],
@@ -3488,6 +3543,7 @@
     },
     "/api/connect/youtube/start": {
       "get": {
+        "description": "307 to Google's consent screen. A creator that is not in the organization \u2192 404, no\nOAuth client \u2192 503. Sets the HttpOnly cookie that ties the callback to this browser.",
         "operationId": "start_youtube_connect",
         "parameters": [
           {
@@ -3496,6 +3552,15 @@
             "required": true,
             "schema": {
               "title": "Creator Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "title": "Org Id",
               "type": "integer"
             }
           }

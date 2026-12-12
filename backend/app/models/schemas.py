@@ -21,6 +21,7 @@ InternalKind = Literal["music_sync", "owned_event", "cameo"]
 EntityKind = Literal["label", "agency", "production_company", "event"]
 BudgetTier = Literal["low", "mid", "high"]
 AudienceSource = Literal["verified", "estimated"]
+VerifiedVia = Literal["oauth", "import"]
 OfferSource = Literal["brief", "radar", "production"]
 RunStatus = Literal["running", "done", "error"]
 PreviewVariant = Literal["subtle", "hero"]
@@ -202,6 +203,7 @@ class Audience(BaseModel):
     gender_shares: Shares | None = None
     sentiment: float | None = None
     confidence: float | None = None
+    verified_via: VerifiedVia | None = None
 
 
 class Cooldown(BaseModel):

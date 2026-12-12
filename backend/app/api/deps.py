@@ -1,18 +1,21 @@
 """Request dependencies: the database connection, the organization in `X-Org-Id`, the LLM
-client and the clients a creator's indexing needs."""
+client, the clients a creator's indexing needs and the Google OAuth client."""
 
 import os
 import sqlite3
 from collections.abc import Generator, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from typing import Annotated
 
+import httpx2
 from fastapi import Depends, Header, HTTPException, UploadFile
 
 from app.config import load_env
 from app.models.db import connect
 from app.models.schemas import Organization
 from app.services.cache import CacheMissError
+from app.services.google_oauth import OAuthConfig, oauth_config
 from app.services.indexing import IndexDeps
 from app.services.llm import LlmConfigError, LlmError, ModelClient, client_for
 from app.services.orgs import YouTubeKeyMissingError, get_org
@@ -69,6 +72,22 @@ def index_deps() -> IndexDeps:
         youtube=YouTubeClient(key) if key else None,
         tiktok_token=os.environ.get("APIFY_TOKEN") or None,
     )
+
+
+@dataclass
+class GoogleDeps:
+    """The OAuth client (None when `.env` does not configure it) and the HTTP client for
+    Google's token, Data and Analytics endpoints."""
+
+    config: OAuthConfig | None
+    http: httpx2.Client
+
+
+_google_http = httpx2.Client(timeout=30)
+
+
+def google_deps() -> GoogleDeps:
+    return GoogleDeps(oauth_config(), _google_http)
 
 
 @contextmanager

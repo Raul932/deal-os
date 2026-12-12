@@ -479,6 +479,40 @@ def test_profile_shows_estimated_audience(
     assert profile["creator"]["audience_source"] == "estimated"
 
 
+def test_profile_serves_the_verified_audience(
+    client: TestClient, world: World, conn: sqlite3.Connection
+) -> None:
+    audience = Audience(
+        source="verified",
+        verified_via="import",
+        age_band_shares={"13-17": 0.1, "18-24": 0.5, "25-34": 0.3, "35+": 0.1},
+        country_shares={"RO": 1.0},
+        language_mix={},
+        gender_shares={"female": 0.6, "male": 0.4},
+    )
+    conn.execute(
+        "UPDATE creators SET verified_audience_json = ?, audience_source = 'verified' WHERE id = ?",
+        (audience.model_dump_json(), world.selly),
+    )
+    conn.commit()
+    profile = client.get(f"/api/creators/{world.selly}", headers=_h(world.org_a)).json()
+    assert profile["verified_audience"]["verified_via"] == "import"
+    assert profile["verified_audience"]["age_band_shares"]["13-17"] == 0.1
+    assert profile["creator"]["audience_source"] == "verified"
+
+
+def test_profile_ignores_a_malformed_verified_audience(
+    client: TestClient, world: World, conn: sqlite3.Connection
+) -> None:
+    conn.execute(
+        "UPDATE creators SET verified_audience_json = '{not json' WHERE id = ?", (world.selly,)
+    )
+    conn.commit()
+    r = client.get(f"/api/creators/{world.selly}", headers=_h(world.org_a))
+    assert r.status_code == 200
+    assert r.json()["verified_audience"] is None
+
+
 def test_paid_count_counts_video_and_brand_once(
     conn: sqlite3.Connection, client: TestClient, world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
