@@ -51,7 +51,7 @@
   - `function approvedCount(slots: readonly Slot[]): number`
   - `function slotNoun(n: number): "slot" | "slots"`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 it("parses whole and decimal prices with a dot or a comma", () => {
@@ -75,10 +75,10 @@ it("picks the noun by count", () => {
 });
 ```
 
-- [ ] **Step 2: Run them and check they fail.** `cd frontend; pnpm vitest run lib/slot-review.test.ts`. Expected: FAIL because the module isn't found.
-- [ ] **Step 3: Implement the five exports.** `parsePriceInput` trims the text, matches `/^\d+([.,]\d{1,2})?$/`, swaps `,` for `.`, converts with `Number`, and rejects anything that isn't above 0.
-- [ ] **Step 4: Run them and check they pass.** Run the same command. Expected: PASS.
-- [ ] **Step 5: Commit.** `git add frontend/lib/slot-review.ts frontend/lib/slot-review.test.ts`, then `git commit -m "Slot review rules: price input, reviewable statuses, counts (#29)"`.
+- [x] **Step 2: Run them and check they fail.** `cd frontend; pnpm vitest run lib/slot-review.test.ts`. Expected: FAIL because the module isn't found.
+- [x] **Step 3: Implement the five exports.** `parsePriceInput` trims the text, matches `/^\d+([.,]\d{1,2})?$/`, swaps `,` for `.`, converts with `Number`, and rejects anything that isn't above 0.
+- [x] **Step 4: Run them and check they pass.** Run the same command. Expected: PASS.
+- [x] **Step 5: Commit.** `git add frontend/lib/slot-review.ts frontend/lib/slot-review.test.ts`, then `git commit -m "Slot review rules: price input, reviewable statuses, counts (#29)"`.
 
 ### Task 2: Approve, reject and price edit on the slot card (`SlotActions`)
 
@@ -100,7 +100,7 @@ The behaviour, in the order the tests check it:
 - While a request is in flight, every action is disabled and a ref lock stops a second send.
 - When the props change after a refresh (new `slot.status` or `slot.value_eur`), the local state starts again from the props. Keying the component on both is enough.
 
-- [ ] **Step 1: Write the failing tests.** Mock `@/lib/api` (`api.PATCH`) and `next/navigation` the way `components/setup/AddBrandForm.test.tsx` does. Use draft, approved and published slots from `contracts/mocks/production_analysis.json`.
+- [x] **Step 1: Write the failing tests.** Mock `@/lib/api` (`api.PATCH`) and `next/navigation` the way `components/setup/AddBrandForm.test.tsx` does. Use draft, approved and published slots from `contracts/mocks/production_analysis.json`.
   - `approves a draft slot and refreshes`: expect `patch` called with `("/api/slots/{slot_id}", { params: { path: { slot_id: <id> } }, body: { status: "approved" } })`. Approve has `aria-pressed="true"` before the promise resolves, and `refresh` is called once.
   - `rejects an approved slot`: expect the body `{ status: "rejected" }`.
   - `sends one PATCH on a double click`: `patch` never resolves, `dblClick` Approve, and `patch` is called exactly once.
@@ -109,10 +109,10 @@ The behaviour, in the order the tests check it:
   - `shows the price error and sends nothing for an invalid price`: type `0{Enter}`. The alert text equals `PRICE_ERROR` and `patch` is not called.
   - `closes the price input on Escape without sending`.
   - `shows only the status for a published slot`: there are no Approve, Reject or Edit price buttons, and the text `Published` is shown.
-- [ ] **Step 2: Run them and check they fail.** `pnpm vitest run components/production/SlotActions.test.tsx`. Expected: FAIL because the module isn't found.
-- [ ] **Step 3: Implement `SlotActions` and wire it into `SlotCard`.**
-- [ ] **Step 4: Run the new tests, plus `components/production/ProductionResults.test.tsx` to catch regressions in the accordion and the unsafe-scene flag.** Expected: PASS. If `ProductionResults.test.tsx` fails only because the status text moved, update those assertions to the new location.
-- [ ] **Step 5: Commit.** Message: `Approve, reject and price edit on slot cards (#29)`.
+- [x] **Step 2: Run them and check they fail.** `pnpm vitest run components/production/SlotActions.test.tsx`. Expected: FAIL because the module isn't found.
+- [x] **Step 3: Implement `SlotActions` and wire it into `SlotCard`.**
+- [x] **Step 4: Run the new tests, plus `components/production/ProductionResults.test.tsx` to catch regressions in the accordion and the unsafe-scene flag.** Expected: PASS. If `ProductionResults.test.tsx` fails only because the status text moved, update those assertions to the new location.
+- [x] **Step 5: Commit.** Message: `Approve, reject and price edit on slot cards (#29)`.
 
 ### Task 3: Publish to Vault (`PublishToVault`)
 
@@ -127,17 +127,17 @@ The behaviour, in the order the tests check it:
 - Consumes: `api.POST("/api/productions/{production_id}/publish", { params: { path: { production_id } } })`, `unwrap`, `actionErrorMessage`, `slotNoun` and `approvedCount` (Task 1), `Dialog*` from `components/ui/dialog.tsx`, and `refresh`.
 - Produces: `function PublishToVault({ productionId, approved }: { productionId: number; approved: number }): JSX.Element`
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `is disabled with a reason when no slot is approved`: with `approved={0}`, the button `Publish to Vault` is disabled and the text `Approve a slot to publish it` is shown.
   - `asks for confirmation and sends nothing on Cancel`: with `approved={2}`, click the button. The dialog has the title `Publish to the Vault?` and the text `Publish 2 approved slots to the Inventory Vault.` Click Cancel, and `post` is not called.
   - `publishes on confirm, reports the count and refreshes`: `post` resolves `{ published_slot_ids: [3, 8] }`. Afterwards `post` was called with the path and `production_id: 1`, the text `Published 2 slots` is shown, the link `View in the Vault` has `href="/vault"`, and `refresh` was called.
   - `says nothing new when the backend publishes no slots`: `post` resolves `{ published_slot_ids: [] }`, and the text `Nothing new to publish` is shown.
   - `shows the error in the dialog and keeps it open when publishing fails`.
   - `publishes once on a double click of Publish`.
-- [ ] **Step 2: Run them and check they fail.**
-- [ ] **Step 3: Implement it and wire it into `ProductionResults`.** Add one test to `ProductionResults.test.tsx`: `shows Publish to Vault next to the bar with the approved count`, where the fixture has 2 approved slots and the button is enabled.
-- [ ] **Step 4: Run `components/production/` and check it passes.** `pnpm vitest run components/production`. Expected: PASS.
-- [ ] **Step 5: Commit.** Message: `Publish to Vault with confirmation (#29)`.
+- [x] **Step 2: Run them and check they fail.**
+- [x] **Step 3: Implement it and wire it into `ProductionResults`.** Add one test to `ProductionResults.test.tsx`: `shows Publish to Vault next to the bar with the approved count`, where the fixture has 2 approved slots and the button is enabled.
+- [x] **Step 4: Run `components/production/` and check it passes.** `pnpm vitest run components/production`. Expected: PASS.
+- [x] **Step 5: Commit.** Message: `Publish to Vault with confirmation (#29)`.
 
 ### Task 4: Inventory Vault list (`/vault`)
 
@@ -154,20 +154,22 @@ The behaviour, in the order the tests check it:
 
 Each row shows: the production title, `Scene {n} · {scene_heading}`, the category, the level (or `—`), the price as `formatEurWhole(toCents(value_eur))`, and the status label. It's a semantic `<table>` from `md` up and stacked rows below that.
 
-- [ ] **Step 1: Write the failing tests.** Mock `@/lib/api.server` and `next/cache` the way `ProductionResults.test.tsx` does, and use `contracts/mocks/vault.json`.
+- [x] **Step 1: Write the failing tests.** Mock `@/lib/api.server` and `next/cache` the way `ProductionResults.test.tsx` does, and use `contracts/mocks/vault.json`.
   - `lists every vault slot with production, scene, category, level, price and status`: one row per fixture slot, and the first row's cells match the fixture values.
   - `fetches the vault after io()`.
   - `shows the empty state with a link to Script-to-Sponsors`: `[]` shows `No published slots yet` and a link to `/script-to-sponsors`.
   - `shows LoadError when the backend fails`.
   - The route test `renders the Inventory Vault heading`.
-- [ ] **Step 2: Run them and check they fail.**
-- [ ] **Step 3: Implement it.**
-- [ ] **Step 4: Run `pnpm vitest run components/vault components/production` and check it passes.**
-- [ ] **Step 5: Commit.** Message: `Inventory Vault list on GET /api/vault (#29)`.
+- [x] **Step 2: Run them and check they fail.**
+- [x] **Step 3: Implement it.**
+- [x] **Step 4: Run `pnpm vitest run components/vault components/production` and check it passes.**
+- [x] **Step 5: Commit.** Message: `Inventory Vault list on GET /api/vault (#29)`.
 
 ### Task 5: Real data, banners off, checks and PR
 
 **Covers:** AC1 (no fixture, banner gone), AC2–AC5 on real data, and AC6 (`pnpm check:fe`).
+
+**Status (Dec 12):** Tasks 1–4 are done and in draft PR #98 (checks green). #25 is PR #87, still open.
 
 **Gate:** start this task only once backend #25 is merged into `main`. Check with `& "C:\Program Files\GitHub CLI\gh.exe" pr list --state merged --search "#25"`. Until then, open the PR from Tasks 1–4 as a **draft**, with this task's boxes unticked.
 
