@@ -1,13 +1,16 @@
+import asyncio
 import sqlite3
 
 import pytest
 
-from app.graphs.radar import build_counter_brief, run_scan
-from app.models.schemas import Audience, Opportunity, Organization, SponsorCreate
+from app.graphs.radar import BUILD_LOCKS, build_counter_brief, run_counter_campaign, run_scan
+from app.models.schemas import Audience, Opportunity, Organization, RunEvent, SponsorCreate
 from app.services.audience import combined_target, store_estimate
+from app.services.offers import get_offer, save_offer
 from app.services.orgs import add_sponsor, create_org
 from app.services.pricing import counter_budget
 from app.services.radar import list_campaigns, list_opportunities
+from tests.test_inbound import Unreachable
 from tests.test_llm import FakeClient
 from tests.test_radar import TODAY, paid
 from tests.test_radar_graph import ANSWER, seed_wolt_campaign
@@ -174,3 +177,58 @@ def test_hidden_campaign_raises(
     conn.commit()
     with pytest.raises(LookupError):
         build_counter_brief(conn, org.id, wolt.id, MEDIA)
+
+
+def collect_build(org: Organization, opportunity_id: int) -> list[RunEvent]:
+    async def run() -> list[RunEvent]:
+        async def one() -> list[RunEvent]:
+            return [
+                e
+                async for e in run_counter_campaign(
+                    org.id, opportunity_id, TODAY, MEDIA, Unreachable()
+                )
+            ]
+
+        first, second = await asyncio.gather(one(), one())
+        return [*first, *second]
+
+    return asyncio.run(run())
+
+
+def test_a_double_build_saves_one_offer(
+    conn: sqlite3.Connection, org: Organization, wolt: Opportunity
+) -> None:
+    events = collect_build(org, wolt.id)
+    ids = {e.result_id for e in events if e.result_id is not None}
+    assert len(ids) == 1
+    assert conn.execute("SELECT COUNT(*) FROM offers").fetchone()[0] == 1
+    assert sum(e.step == "save_offer" and e.status == "done" for e in events) == 2
+    assert not BUILD_LOCKS
+
+
+def test_save_fails_cleanly_when_a_scan_replaced_the_campaign(
+    conn: sqlite3.Connection, org: Organization, wolt: Opportunity
+) -> None:
+    collect_build(org, wolt.id)
+    offer_id = conn.execute("SELECT id FROM offers").fetchone()["id"]
+    offer = get_offer(conn, org.id, offer_id)
+    assert offer is not None and offer.source_campaign_id == wolt.campaign_id
+    conn.execute("DELETE FROM offers")
+    conn.execute("DELETE FROM opportunities")
+    conn.execute("DELETE FROM campaigns")
+    # A later scan reuses the freed id for another brand's campaign.
+    conn.execute(
+        "INSERT INTO campaigns (id, org_id, brand, is_current) VALUES (?, ?, 'Bolt', 1)",
+        (wolt.campaign_id, org.id),
+    )
+    conn.execute(
+        "INSERT INTO opportunities (org_id, campaign_id, brand, category, is_active, score,"
+        " why_now, est_budget_eur)"
+        " VALUES (?, ?, 'Uber', 'food_delivery', 1, 1.0, 'x', 1.0)",
+        (org.id, wolt.campaign_id),
+    )
+    conn.commit()
+    with pytest.raises(LookupError, match="scan replaced it"):
+        save_offer(conn, org.id, offer)
+    assert conn.execute("SELECT COUNT(*) FROM offers").fetchone()[0] == 0
+    assert not conn.in_transaction

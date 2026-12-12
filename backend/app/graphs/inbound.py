@@ -283,7 +283,9 @@ def force_blocks(
 ) -> dict[int, CreatorAudit]:
     """The audits with each blocked creator's finding put first and their severity set to
     `hard_block`, so `select_tier1` sets them aside with that evidence. Ids that were not
-    audited (not indexed) are ignored. The input audits are not changed."""
+    audited (not indexed) are ignored. The input audits are not changed. The forced finding
+    leads the audit's list, but later steps may reorder findings (an under-18 finding can come
+    before it on an excluded creator), so read all of a creator's findings for the evidence."""
     forced = dict(audits)
     for cid, finding in blocked.items():
         audit = audits.get(cid)

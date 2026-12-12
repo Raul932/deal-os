@@ -5,7 +5,7 @@ import pytest
 from app.api import creators as creators_api
 from app.api import deps
 from app.graphs.radar import run_scan
-from app.models.schemas import Organization
+from app.models.schemas import Finding, Organization
 from app.services.llm import Tier
 from app.services.offers import get_offer
 from app.services.radar import list_campaigns
@@ -74,4 +74,33 @@ def test_check_blocked_reports_a_rival_in_tier1(
     unblocked = offer.model_copy(update={"excluded": []})
     assert cli.check_blocked(conn, org.id, campaign, unblocked).endswith(
         "is indexed but not excluded"
+    )
+
+
+def test_check_blocked_accepts_evidence_that_is_not_the_first_finding(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    seed_wolt_campaign(conn, org)
+    run_scan(org.id, TODAY, FakeClient([ANSWER]))
+    assert cli.main(["--org", org.slug]) == 0
+    [campaign] = list_campaigns(conn, org.id, "/")
+    offer_id = conn.execute("SELECT id FROM offers").fetchone()["id"]
+    offer = get_offer(conn, org.id, offer_id)
+    assert offer is not None
+    under18 = Finding(severity="hard_block", reason="Under-18 audience over the limit")
+    reordered = [
+        c.model_copy(update={"findings": [under18, *c.findings]}) if c.name == "Ana" else c
+        for c in offer.excluded
+    ]
+    assert (
+        cli.check_blocked(conn, org.id, campaign, offer.model_copy(update={"excluded": reordered}))
+        == "OK"
+    )
+    bare = [
+        c.model_copy(update={"findings": [under18]}) if c.name == "Ana" else c
+        for c in offer.excluded
+    ]
+    assert (
+        cli.check_blocked(conn, org.id, campaign, offer.model_copy(update={"excluded": bare}))
+        == "FAIL Ana is blocked without evidence"
     )

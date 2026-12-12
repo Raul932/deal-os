@@ -2,6 +2,7 @@
 competitor of a campaign brand becomes a ranked opportunity. The step functions stay plain;
 `build_radar_graph` wires them into LangGraph as steps."""
 
+import asyncio
 import itertools
 import json
 import math
@@ -42,6 +43,7 @@ from app.services.audience import combined_target, creator_audience
 from app.services.cache import CacheMissError, JsonValue, cached
 from app.services.creators import local_day
 from app.services.llm import LlmValidationError, ModelClient, call_llm
+from app.services.offers import find_radar_offer
 from app.services.orgs import find_sponsor, fold
 from app.services.pricing import counter_budget, creator_cpm, creator_price, offer_total
 from app.services.radar import (
@@ -698,12 +700,50 @@ _PLACEHOLDER_BRIEF = ParsedBrief(
 )
 
 
-def run_counter_campaign(
+BUILD_LOCKS: dict[tuple[int, int], asyncio.Lock] = {}
+
+
+async def run_counter_campaign(
     org_id: int, opportunity_id: int, today: date, media_base: str, llm: ModelClient
 ) -> AsyncIterator[RunEvent]:
     """The inbound run on the opportunity's synthetic brief, with `build_synthetic_brief` in
     place of `parse_brief`: one running/done pair per step, the last carrying the offer id.
-    The offer is saved with `source = radar` and the rival campaign's id."""
+    The offer is saved with `source = radar` and the rival campaign's id.
+
+    Idempotent: builds of one opportunity run one at a time, and an opportunity that already
+    has a radar offer streams a single `save_offer` done event carrying that offer's id, so a
+    double click saves one offer. (One process: the lock is not shared between workers.)"""
+    key = (org_id, opportunity_id)
+    lock = BUILD_LOCKS.setdefault(key, asyncio.Lock())
+    try:
+        async with lock:
+            existing = _existing_offer_id(org_id, opportunity_id)
+            if existing is not None:
+                yield RunEvent(
+                    step="save_offer",
+                    status="done",
+                    detail=f"Offer {existing} was already built",
+                    result_id=existing,
+                )
+                return
+            async for event in _stream_counter_run(org_id, opportunity_id, today, media_base, llm):
+                yield event
+    finally:
+        if not lock.locked() and BUILD_LOCKS.get(key) is lock:
+            del BUILD_LOCKS[key]
+
+
+def _existing_offer_id(org_id: int, opportunity_id: int) -> int | None:
+    with closing(connect()) as conn:
+        opportunity = get_opportunity(conn, org_id, opportunity_id)
+        if opportunity is None:
+            return None
+        return find_radar_offer(conn, org_id, opportunity.campaign_id, opportunity.brand)
+
+
+def _stream_counter_run(
+    org_id: int, opportunity_id: int, today: date, media_base: str, llm: ModelClient
+) -> AsyncIterator[RunEvent]:
     first = _CounterFirstStep(opportunity_id)
     cancelled = threading.Event()
     state: dict[str, Any] = {

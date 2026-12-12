@@ -162,9 +162,7 @@ def test_build_streams_and_saves_a_radar_offer(
 def test_build_step_names_match_the_contract_mock() -> None:
     mock = json.loads((MOCKS_DIR / "events_radar_build.json").read_text(encoding="utf-8"))
     mocked = list(dict.fromkeys(e["step"] for e in mock))
-    # The mock predates #18's query_vault step; every mocked step is a real one, in order.
-    assert [s for s in COUNTER_STEPS if s in mocked] == mocked
-    assert set(COUNTER_STEPS) - set(mocked) == {"query_vault"}
+    assert mocked == list(COUNTER_STEPS)
 
 
 def test_build_unknown_opportunity_is_404(
@@ -201,3 +199,22 @@ def test_build_hidden_campaign_is_404(
     conn.commit()
     r = client.post(f"/api/radar/opportunities/{glovo['id']}/build", headers=org_headers)
     assert r.status_code == 404
+
+
+def test_build_twice_returns_the_same_offer(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    org_headers: dict[str, str],
+    use_llm: list[ModelClient],
+) -> None:
+    seed_wolt_campaign(conn, org)
+    glovo = scanned_glovo(client, org_headers, use_llm)
+    results: list[int] = []
+    for _ in range(2):
+        with build(client, org_headers, glovo["id"]) as r:
+            events = read_events(r)
+        assert events[-1]["step"] == "save_offer" and events[-1]["status"] == "done"
+        results.append(events[-1]["result_id"])
+    assert results[0] == results[1]
+    assert conn.execute("SELECT COUNT(*) FROM offers").fetchone()[0] == 1

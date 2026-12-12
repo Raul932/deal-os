@@ -45,7 +45,7 @@ def check_blocked(conn: sqlite3.Connection, org_id: int, campaign: Campaign, off
             continue
         if found.severity != "hard_block":
             return f"FAIL {creator.name} is {found.severity}, not hard_block"
-        if not found.findings or found.findings[0].exposure is None:
+        if not any(f.severity == "hard_block" and f.exposure for f in found.findings):
             return f"FAIL {creator.name} is blocked without evidence"
     return "OK"
 
