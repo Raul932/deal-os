@@ -6,6 +6,10 @@ import {
   formatDateRange,
   formatScore,
   groupOpportunities,
+  partnerWarning,
+  RADAR_BUILD_LIVE,
+  scanSummary,
+  SPEND_FORMULA,
   type Campaign,
   type Opportunity,
 } from "./radar";
@@ -48,5 +52,38 @@ describe("formatting", () => {
   it("labels the budget tier", () => {
     expect(BUDGET_TIER_LABEL.high).toBe("High budget");
     expect(BUDGET_TIER_LABEL.mid).toBe("Mid budget");
+  });
+});
+
+describe("partnerWarning", () => {
+  it("warns when the campaign brand is an ecosystem partner", () => {
+    const o = { ...opportunities[0]!, campaign_brand: "Acme", campaign_brand_is_partner: true };
+    expect(partnerWarning(o)).toBe(
+      "Acme is an ecosystem partner: pitching a competitor against them puts the partnership at risk.",
+    );
+  });
+
+  it("is null when the campaign brand is not a partner", () => {
+    expect(partnerWarning({ ...opportunities[0]!, campaign_brand_is_partner: false })).toBeNull();
+  });
+});
+
+describe("scanSummary", () => {
+  it("reads the scan counts", () => {
+    expect(scanSummary({ exposures_scanned: 42, campaigns: 3, opportunities: 7 })).toBe(
+      "Scanned 42 exposures: 3 campaigns, 7 opportunities.",
+    );
+  });
+});
+
+describe("Radar build", () => {
+  it("stays off while the build endpoint is a stub (#34)", () => {
+    expect(RADAR_BUILD_LIVE).toBe(false);
+  });
+
+  it("explains the spend estimate", () => {
+    expect(SPEND_FORMULA).toBe(
+      "Estimate: each creator's price (median views of their last 10 posts ÷ 1000 × CPM), counted once per creator, summed.",
+    );
   });
 });

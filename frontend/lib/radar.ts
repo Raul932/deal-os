@@ -57,3 +57,25 @@ export const BUDGET_TIER_LABEL: Record<Opportunity["budget_tier"], string> = {
   mid: "Mid budget",
   high: "High budget",
 };
+
+export type ScanCounts = components["schemas"]["ScanCounts"];
+
+/**
+ * Off while `POST /api/radar/opportunities/{id}/build` is a stub that always answers offer 1
+ * (#34): a Build button would show a fake counter-campaign as real. Flip it when #34 is live.
+ */
+export const RADAR_BUILD_LIVE = false;
+
+/** How the backend estimates a campaign's spend (`graphs/radar.py`, `pricing.creator_price`). */
+export const SPEND_FORMULA =
+  "Estimate: each creator's price (median views of their last 10 posts ÷ 1000 × CPM), counted once per creator, summed.";
+
+/** The warning for pitching a competitor of an ecosystem partner, or null. */
+export function partnerWarning(o: Opportunity): string | null {
+  if (!o.campaign_brand_is_partner) return null;
+  return `${o.campaign_brand} is an ecosystem partner: pitching a competitor against them puts the partnership at risk.`;
+}
+
+export function scanSummary(c: ScanCounts): string {
+  return `Scanned ${c.exposures_scanned} exposures: ${c.campaigns} campaigns, ${c.opportunities} opportunities.`;
+}
