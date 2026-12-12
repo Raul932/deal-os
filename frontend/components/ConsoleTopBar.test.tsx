@@ -5,6 +5,8 @@ const get = vi.fn();
 vi.mock("@/lib/api.server", () => ({ serverApi: { GET: (...args: unknown[]) => get(...args) } }));
 const orgId = vi.fn();
 vi.mock("@/lib/org.server", () => ({ getServerOrgId: () => orgId() }));
+const io = vi.fn(async () => {});
+vi.mock("next/cache", () => ({ io: () => io() }));
 
 import { ConsoleTopBar } from "./ConsoleTopBar";
 
@@ -27,6 +29,34 @@ describe("ConsoleTopBar", () => {
 
   it("says No organization when the cookie matches none", async () => {
     orgId.mockResolvedValue("9");
+    render(await ConsoleTopBar());
+    expect(screen.getByText("No organization")).toBeInTheDocument();
+  });
+
+  it("marks the fetch as request-time IO before calling the backend", async () => {
+    orgId.mockResolvedValue("1");
+    const order: string[] = [];
+    io.mockImplementationOnce(async () => {
+      order.push("io");
+    });
+    get.mockImplementationOnce(async () => {
+      order.push("get");
+      return { data: orgs, response: { ok: true, status: 200 } };
+    });
+    render(await ConsoleTopBar());
+    expect(order).toEqual(["io", "get"]);
+  });
+
+  it("falls back to No organization when the backend is unreachable", async () => {
+    orgId.mockResolvedValue("1");
+    get.mockRejectedValueOnce(new TypeError("fetch failed"));
+    render(await ConsoleTopBar());
+    expect(screen.getByText("No organization")).toBeInTheDocument();
+  });
+
+  it("falls back to No organization when the backend answers with an error", async () => {
+    orgId.mockResolvedValue("1");
+    get.mockResolvedValueOnce({ error: { detail: "boom" }, response: { ok: false, status: 500 } });
     render(await ConsoleTopBar());
     expect(screen.getByText("No organization")).toBeInTheDocument();
   });
