@@ -430,3 +430,16 @@ def test_demo_mode_run_completes_with_brand_fit_unknown(
     assert offer.tier1.creators
     assert all(c.brand_fit is None for c in [*offer.tier1.creators, *offer.excluded])
     assert "brand fit unavailable" in match_detail(events)
+
+
+def test_one_over_long_reason_is_trimmed_and_keeps_the_other_fits() -> None:
+    long_reason = "Natural home for this brand, " + "with a very loyal audience " * 10
+    answer = fits_answer((1, "Alpha", 4), (2, "Bravo", 8))
+    answer["fits"][1]["reason"] = long_reason  # type: ignore[index]
+    client = FitClient(answer)
+
+    fits = brand_fits(parsed(), {1: fit_input("Alpha"), 2: fit_input("Bravo")}, client=client)
+
+    assert fits is not None and {c: f.fit for c, f in fits.items()} == {1: 4, 2: 8}
+    assert len(fits[2].reason) <= 160 and fits[2].reason.endswith("…")
+    assert len(client.calls) == 1  # no retry for a long reason

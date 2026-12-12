@@ -305,3 +305,19 @@ def test_script_stops_at_its_call_cap(
     out = capsys.readouterr().out
     assert "call cap reached" in out
     assert "1 creators left: C" in out
+
+
+def test_unchanged_posts_are_not_sent_to_the_model_again(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    cid = creator(conn, org.id)
+    post(conn, cid, "p1", "Prima zi la facultate")
+    fake = FakeClient({"summary": PROFILE})
+
+    build_content_profile(conn, cid, client=fake)
+    build_content_profile(conn, cid, client=fake)  # a reindex with the same posts: cache hit
+    assert len(fake.users) == 1
+
+    post(conn, cid, "p2", "Un clip nou")
+    build_content_profile(conn, cid, client=fake)  # new content: asked again
+    assert len(fake.users) == 2

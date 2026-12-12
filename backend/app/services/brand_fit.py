@@ -21,13 +21,18 @@ from app.services.orgs import brand_key
 logger = logging.getLogger(__name__)
 
 
+REASON_MAX_CHARS = 160
+
+
 class BrandFit(BaseModel):
     creator_id: int
     # The creator's name as the model wrote it: the model can shift ids on a long list with
     # gaps, so the name decides which creator a fit belongs to (see `_resolve`).
     name: Annotated[str, StringConstraints(min_length=1, max_length=120)]
     fit: FitScore
-    reason: Annotated[str, StringConstraints(min_length=5, max_length=160)]
+    # No maximum here: one over-long reason would fail the whole batch's validation. `_place`
+    # trims it to `REASON_MAX_CHARS`.
+    reason: Annotated[str, StringConstraints(min_length=5)]
 
 
 class BrandFits(BaseModel):
@@ -79,6 +84,13 @@ def _resolve(
     return None
 
 
+def _trim(reason: str) -> str:
+    """The reason cut at a word boundary to `REASON_MAX_CHARS`, with an ellipsis."""
+    if len(reason) <= REASON_MAX_CHARS:
+        return reason
+    return reason[: REASON_MAX_CHARS - 1].rsplit(" ", 1)[0].rstrip(" ,;:.") + "…"
+
+
 def _place(
     answer: BrandFits, inputs: Mapping[int, FitInput]
 ) -> tuple[dict[int, BrandFit], list[int]]:
@@ -105,7 +117,7 @@ def _place(
             update={
                 "creator_id": cid,
                 "name": inputs[cid].name,
-                "reason": " ".join(fit.reason.split()),
+                "reason": _trim(" ".join(fit.reason.split())),
             }
         )
     return out, repeated
