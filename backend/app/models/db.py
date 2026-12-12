@@ -19,6 +19,8 @@ TABLES: tuple[str, ...] = (
     "campaigns",
     "opportunities",
     "offers",
+    "watch_candidates",
+    "watch_reasons",
 )
 
 SCHEMA = """
@@ -231,6 +233,33 @@ CREATE TABLE IF NOT EXISTS offers (
     total_eur REAL,
     share_token TEXT UNIQUE,
     created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS watch_candidates (
+    id INTEGER PRIMARY KEY,
+    org_id INTEGER NOT NULL REFERENCES organizations(id),
+    name TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    youtube_channel_id TEXT,
+    youtube_handle TEXT,
+    tiktok_handle TEXT,
+    instagram_handle TEXT,
+    avatar_url TEXT,
+    status TEXT NOT NULL DEFAULT 'candidate',
+    creator_id INTEGER REFERENCES creators(id),
+    first_seen TEXT NOT NULL,
+    last_seen TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS watch_reasons (
+    id INTEGER PRIMARY KEY,
+    candidate_id INTEGER NOT NULL REFERENCES watch_candidates(id),
+    source TEXT NOT NULL CHECK (length(trim(source)) > 0),
+    subject TEXT NOT NULL,
+    text TEXT NOT NULL CHECK (length(trim(text)) > 0),
+    evidence_url TEXT NOT NULL CHECK (length(trim(evidence_url)) > 0),
+    seen_on TEXT NOT NULL,
+    UNIQUE (candidate_id, source, subject)
 );
 """
 

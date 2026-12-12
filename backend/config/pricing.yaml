@@ -15,3 +15,6 @@ budget_tier_weight: { low: 0.5, mid: 0.75, high: 1.0 }
 counter_budget_steps: [5000, 10000, 25000, 50000, 100000]
 # creator tier by median views of the last 10 posts: micro below mid, mid below top, top from top
 creator_tier_min_views: { mid: 50000, top: 500000 }
+# Watchlist: discovery promotes candidates until this many are watched; YouTube trending chart size
+watchlist_auto_promote: 15
+watchlist_trending_results: 50
