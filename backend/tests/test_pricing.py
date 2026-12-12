@@ -19,11 +19,14 @@ from app.services.pricing import (
     estimated_post_views,
     format_share,
     internal_asset_price,
+    is_high_cpm,
+    offer_cpm,
     offer_price,
     offer_total,
     package_total,
     partner_factor,
     premium_price,
+    projected_views,
     slot_price,
     term_lines,
     tier2_cap,
@@ -260,3 +263,25 @@ def test_only_set_terms_give_lines() -> None:
         ("Usage rights", 1.3),
         ("Peak season", 1.2),
     ]
+
+
+# Reach (#131): the same cases as effectiveCpmCents and isHighCpm in frontend/lib/pricing.test.ts
+
+
+def test_projected_views_and_offer_cpm() -> None:
+    assert projected_views([100_000, 40_000]) == 140_000
+    assert projected_views([]) == 0
+    assert offer_cpm(3900.0, 140_000) == 27.86  # 27.857...
+    assert offer_cpm(0.0, 0) is None
+
+
+def test_effective_cpm_over_the_projected_views() -> None:
+    assert effective_cpm(3500.0, 140_000) == 25.0
+
+
+def test_high_cpm_at_three_times_the_offer_cpm() -> None:
+    assert is_high_cpm(448.43, 100.0) is True
+    assert is_high_cpm(300.0, 100.0) is True  # exactly 3x counts
+    assert is_high_cpm(83.58, 27.86) is True  # 3 x 27.86 in decimals, not 83.58000000000001
+    assert is_high_cpm(56.88, 24.25) is False
+    assert is_high_cpm(50.0, None) is False

@@ -7,8 +7,10 @@ float `Math.round(x * 100) / 100` gives 1.00 for 1.005). A change here must upda
 `frontend/lib/pricing.ts` and `frontend/lib/pricing.test.ts` too.
 
 The pricing-rule functions (`category_part`, `category_factor`, `partner_factor`,
-`brand_factor`, `premium_price`, `effective_cpm`) are not mirrored in `frontend/lib/pricing.ts`:
-the frontend shows the price and build-up the backend sent. `offer_price` (base x category
+`brand_factor`, `premium_price`) are not mirrored in `frontend/lib/pricing.ts`: the frontend
+shows the price and build-up the backend sent. `effective_cpm` is mirrored by
+`effectiveCpmCents` and `is_high_cpm` by `isHighCpm`, so the projected views and the offer CPM
+move at once when a creator is switched or repriced (#131); the same rule holds for them. `offer_price` (base x category
 multiplier x partner discount) is mirrored by `offerPriceCents`, for the fee editor preview only:
 the saved total comes from the backend (`current_total`). A change to `offer_price` must update
 `offerPriceCents` and the shared cases in both test files. `package_total` (with
@@ -170,6 +172,29 @@ def effective_cpm(price_eur: float, median_views_10: int) -> float:
     if median_views_10 <= 0:
         return 0.0
     return cents(price_eur / median_views_10 * 1000)
+
+
+def projected_views(views: Iterable[int]) -> int:
+    """An offer's projected views (#131): the sum of its included creators' median views."""
+    return sum(views)
+
+
+def offer_cpm(total_eur: float, views: int) -> float | None:
+    """The offer's CPM (#131): the creators' total over the projected views, in cents. None
+    without views."""
+    if views <= 0:
+        return None
+    return effective_cpm(total_eur, views)
+
+
+def is_high_cpm(creator_cpm: float, offer_cpm: float | None, cfg: PricingConfig | None = None) -> bool:
+    """A creator's CPM is high for the reach (#131) at `selection.high_cpm_ratio` × the offer's
+    CPM or more. Shown only: it never picks, prices or orders a creator. False with no offer CPM."""
+    if offer_cpm is None:
+        return False
+    ratio = (cfg or load_pricing()).selection.high_cpm_ratio
+    # Exact decimals, so 3 × 27.86 is 83.58 and not 83.58000000000001 (the mirror agrees).
+    return Decimal(repr(creator_cpm)) >= Decimal(repr(ratio)) * Decimal(repr(offer_cpm))
 
 
 def cast_reach_factor(cast_median_views: int | None, cfg: PricingConfig | None = None) -> float:

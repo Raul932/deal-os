@@ -5,6 +5,8 @@ import {
   applyTermsCents,
   cpmRange,
   creatorPriceCents,
+  effectiveCpmCents,
+  isHighCpm,
   offerPriceCents,
   formatEur,
   offerTotalCents,
@@ -132,5 +134,25 @@ describe("applyTermsCents, the same cases as the deal-term tests in test_pricing
 
   it("is offerPriceCents with two factors", () => {
     expect(applyTermsCents(33.35, [1.5, 1])).toBe(offerPriceCents(33.35, 1.5, 1));
+  });
+});
+
+describe("effectiveCpmCents and isHighCpm, the same cases as the reach tests in test_pricing.py", () => {
+  it("gives the offer CPM over the projected views", () => {
+    // 100,000 + 40,000 projected views at €3,900.00
+    expect(effectiveCpmCents(390000, 140_000)).toBe(2786); // 27.857…
+    expect(effectiveCpmCents(0, 0)).toBeNull();
+  });
+
+  it("gives €25.00 for €3,500.00 over 140,000 views", () => {
+    expect(effectiveCpmCents(350000, 140_000)).toBe(2500);
+  });
+
+  it("flags a creator at three times the offer CPM or more", () => {
+    expect(isHighCpm(44843, 10000, 3)).toBe(true);
+    expect(isHighCpm(30000, 10000, 3)).toBe(true); // exactly 3x counts
+    expect(isHighCpm(8358, 2786, 3)).toBe(true); // 3 × 27.86, exact
+    expect(isHighCpm(5688, 2425, 3)).toBe(false);
+    expect(isHighCpm(5000, null, 3)).toBe(false);
   });
 });
