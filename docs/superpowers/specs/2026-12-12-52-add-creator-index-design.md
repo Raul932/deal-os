@@ -91,3 +91,24 @@ What's true today (found while planning):
    - **Org B, through the API only:** `POST /api/orgs`; one own brand; two creators (YouTube faked, TikTok monkeypatched); sponsors Braun (beauty, competitors Remington, Philips) and Remington. Then a Braun brief through `POST /api/briefs/run` → an offer.
    - **Check:** every org-B response is collected, from those calls plus `GET /api/orgs/{B}`, `/api/entities`, `/api/creators`, `/api/creators/{id}` for each creator, `/api/sponsors` and `/api/offers/{id}`. None contains a demo creator name, entity name or sponsor brand, and no creator id in them belongs to the demo org. The reverse holds for the demo org's lists.
 
+
+---
+
+## Real runs (2026-12-12, real database, real `YOUTUBE_API_KEY` and `APIFY_TOKEN`)
+
+Backend from this branch on port 8052. A new organization, "Creator Check" (id 4).
+
+**No seed creator with handles was still `pending`.** In the demo org, every seed creator with a YouTube or TikTok handle is already `ready`, and the 20 `pending` ones have no handles. So the reindex check ran on a Creator Check creator, and the demo org was not touched.
+
+| Step | Result |
+|---|---|
+| `POST /api/creators` Theo Zeciu (`https://www.youtube.com/@theozeciu`, `theozeciu`) | 201 in 0.18 s, `pending`, handles `@theozeciu`, channel `UCWqGogE346kgF_RinYKtCtw` resolved. `ready` 3 s later, median views 129,937 (cached fetches) |
+| `POST /api/creators` `@this-handle-does-not-exist-52` | 422 `No YouTube channel has the handle @this-handle-does-not-exist-52`, nothing saved |
+| `POST /api/creators` MrBeast (`@MrBeast`, `https://www.tiktok.com/@mrbeast`): a creator never fetched before | 201 `pending`, channel `UCX6OQ3DkcsbYNE6H8uQQuVA`. 13:22:40 `indexing` → 13:22:42 `ready` with 10 YouTube posts in `content_items` → 13:23:08 10 TikTok posts too (live Apify run), still `ready`, no error |
+| `POST /api/creators/28/reindex` | 200 `pending` → `ready` |
+| `POST /api/creators/1/reindex` with `X-Org-Id: 4` (a demo creator) | 404 `Creator not found` |
+| `POST /api/creators/import` (Costi Max, Albert NBN) | `{"created":2,"updated":0,"skipped":0,"errors":[]}`. Both `ready` 4 s later (median views 10,382 and 1,320,141) |
+| `POST /api/sponsors/import` (Braun, Remington, a `furniture` row) | `{"created":2,"updated":0,"skipped":1,"errors":["row 3: unknown category furniture"]}` |
+| Demo org `GET /api/creators` | 27 creators, none of Creator Check's (ids 28–31) |
+
+The server log had no errors.
