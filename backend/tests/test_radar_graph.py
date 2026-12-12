@@ -6,8 +6,13 @@ from app.graphs.radar import STEPS, build_radar_graph, run_scan
 from app.models.schemas import Organization, ScanCounts, SponsorCreate
 from app.services.cache import JsonValue
 from app.services.llm import LlmConfigError
-from app.services.orgs import add_sponsor
-from app.services.radar import list_campaigns, list_opportunities
+from app.services.orgs import add_sponsor, create_org
+from app.services.radar import (
+    campaign_opportunity,
+    get_campaign,
+    list_campaigns,
+    list_opportunities,
+)
 from tests.test_llm import FakeClient
 from tests.test_radar import TODAY, creator, paid
 
@@ -83,3 +88,30 @@ def test_demo_mode_scan_replays_a_failed_summary(
     assert again.calls == []
     [found] = list_campaigns(conn, org.id, "/")
     assert found.angle_summary == ""
+
+
+def test_get_campaign_is_org_scoped(conn: sqlite3.Connection, org: Organization) -> None:
+    seed_wolt_campaign(conn, org)
+    run_scan(org.id, TODAY, FakeClient([ANSWER]))
+    [listed] = list_campaigns(conn, org.id, "/")
+    found = get_campaign(conn, org.id, listed.id, "/")
+    assert found == listed
+    assert found is not None and found.brand == "Wolt" and len(found.evidence) == 2
+    other = create_org(conn, "Other Org")
+    assert get_campaign(conn, other.id, listed.id, "/") is None
+    assert get_campaign(conn, org.id, listed.id + 99, "/") is None
+
+
+def test_campaign_opportunity_picks_best_or_named(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    seed_wolt_campaign(conn, org)
+    run_scan(org.id, TODAY, FakeClient([ANSWER]))
+    [campaign] = list_campaigns(conn, org.id, "/")
+    best = campaign_opportunity(conn, org.id, campaign.id, None)
+    assert best == list_opportunities(conn, org.id)[0]
+    named = campaign_opportunity(conn, org.id, campaign.id, "Bolt Food")
+    assert named is not None and named.brand == "Bolt Food"
+    assert campaign_opportunity(conn, org.id, campaign.id, "Pepsi") is None
+    other = create_org(conn, "Other Org")
+    assert campaign_opportunity(conn, other.id, campaign.id, None) is None
