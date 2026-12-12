@@ -62,3 +62,116 @@ What's true today (found while planning):
    `GET /api/offers/{id}` reads `WHERE id = ? AND org_id = ?`, and any miss is a 404.
 10. **Today and the media base**: the same values the creators API uses (its `today` and `media_base` from the request), passed in from the endpoint.
 
+
+## Real runs
+
+Recorded on 2026-12-12 against the demo organization (Global Records Group) with `uv run python -m scripts.run_brief`. The parse hits the Gemini cache (`DEMO_MODE=1`).
+
+The first run failed at `save_offer` with `table offers has no column named category`: the demo database was made before `offers` had its category and JSON columns. `ADDED_COLUMNS` in `models/db.py` now adds them (`test_old_offers_table_gets_the_offer_columns`).
+
+### Brief 3 (Pepsi)
+
+```text
+PARSED
+  {"brand": "Pepsi", "category": "soft_drinks", "budget_eur": 40000.0, "target_age_bands": ["13-17", "18-24"], "target_countries": ["RO"], "objectives": ["asociere cu momente de petrecere și muzică live"], "mandatory_messages": [], "exclusions": ["competitor_deals", "alcohol"], "timeline": "vară"}
+
+EVENTS
+  parse_brief | running | parse brief…
+  parse_brief | done | Pepsi · soft_drinks · budget €40,000.00 · exclusions: competitor_deals, alcohol
+  expand_competitors | running | expand competitors…
+  expand_competitors | done | 1 competitors from the catalog: Coca-Cola · 60-day cooldown
+  audit_exposures | running | audit exposures…
+  match_creators | running | match creators…
+  audit_exposures | done | 7 ledgers audited · 1 hard blocks · 0 soft warnings
+  match_creators | done | 7 candidates · 0 excluded by the brief · 20 not indexed
+  select_tiers | running | select tiers…
+  select_tiers | done | 6 in Tier 1 · 0 over budget · 1 hard-blocked
+  compute_pricing | running | compute pricing…
+  compute_pricing | done | Tier 1 €21,487.60 of €40,000.00
+  assemble_offer | running | assemble offer…
+  assemble_offer | done | 6 creators in Tier 1 · 1 excluded · total €21,487.60
+  save_offer | running | save offer…
+  save_offer | done | Offer 1 saved | offer 1
+
+OFFER 1 | Pepsi | soft_drinks | competitors: Coca-Cola | cooldown 60 days
+
+TIER 1
+  [in ] INNA | score 0.9000 | 54,850 views | CPM €10.00 | €548.50 | clean
+  [in ] Theo Zeciu | score 0.6699 | 129,937 views | CPM €10.00 | €1,299.37 | clean
+  [in ] Costi Max | score 0.6600 | 10,382 views | CPM €8.00 | €83.06 | clean
+  [in ] Carla's Dreams | score 0.5172 | 17,400 views | CPM €8.00 | €139.20 | clean
+  [in ] Erika Isac | score 0.3287 | 93,550 views | CPM €10.00 | €935.50 | clean
+  [in ] Albert NBN | score 0.0723 | 1,320,141 views | CPM €14.00 | €18,481.97 | clean
+  total: €21,487.60 of €40,000.00
+
+EXCLUDED
+  Selly | hard_block | Paid Coca-Cola post 4 days ago, inside the 60-day cooldown | https://www.tiktok.com/@selly/video/7716977966730759446
+
+recompute: OK
+```
+
+### Brief 2 (Glovo)
+
+```text
+PARSED
+  {"brand": "Glovo", "category": "food_delivery", "budget_eur": 60000.0, "target_age_bands": ["18-24", "25-34", "35+"], "target_countries": ["RO", "IT", "ES"], "objectives": [], "mandatory_messages": ["comenzi de la supermarket în sub 30 de minute"], "exclusions": ["competitor_deals", "alcohol", "gambling"], "timeline": "în următoarele 3 săptămâni"}
+
+EVENTS
+  parse_brief | running | parse brief…
+  parse_brief | done | Glovo · food_delivery · budget €60,000.00 · exclusions: competitor_deals, alcohol, gambling
+  expand_competitors | running | expand competitors…
+  expand_competitors | done | 3 competitors from the catalog: Bolt Food, Wolt, Uber Eats · 60-day cooldown
+  audit_exposures | running | audit exposures…
+  match_creators | running | match creators…
+  audit_exposures | done | 7 ledgers audited · 1 hard blocks · 0 soft warnings
+  match_creators | done | 7 candidates · 0 excluded by the brief · 20 not indexed
+  select_tiers | running | select tiers…
+  select_tiers | done | 6 in Tier 1 · 0 over budget · 1 hard-blocked
+  compute_pricing | running | compute pricing…
+  compute_pricing | done | Tier 1 €21,049.73 of €60,000.00
+  assemble_offer | running | assemble offer…
+  assemble_offer | done | 6 creators in Tier 1 · 1 excluded · total €21,049.73
+  save_offer | running | save offer…
+  save_offer | done | Offer 2 saved | offer 2
+
+OFFER 2 | Glovo | food_delivery | competitors: Bolt Food, Wolt, Uber Eats | cooldown 60 days
+
+TIER 1
+  [in ] INNA | score 0.9000 | 54,850 views | CPM €10.00 | €548.50 | clean
+  [in ] Costi Max | score 0.6600 | 10,382 views | CPM €8.00 | €83.06 | clean
+  [in ] Selly | score 0.6143 | 86,150 views | CPM €10.00 | €861.50 | clean
+  [in ] Carla's Dreams | score 0.5172 | 17,400 views | CPM €8.00 | €139.20 | clean
+  [in ] Erika Isac | score 0.3287 | 93,550 views | CPM €10.00 | €935.50 | clean
+  [in ] Albert NBN | score 0.0723 | 1,320,141 views | CPM €14.00 | €18,481.97 | clean
+  total: €21,049.73 of €60,000.00
+
+EXCLUDED
+  Theo Zeciu | hard_block | Paid Wolt post 3 days ago, inside the 60-day cooldown | https://www.tiktok.com/@theozeciu/video/7717343289766153494
+
+recompute: OK
+```
+
+### `curl -N` on the running backend
+
+Each line is stamped when it arrived: the events stream one by one, about 35 ms apart.
+
+```text
+12:40:31.012 data: {"step":"parse_brief","status":"running","detail":"parse brief…","result_id":null}
+12:40:31.044 data: {"step":"parse_brief","status":"done","detail":"Pepsi · soft_drinks · budget €40,000.00 · exclusions: competitor_deals, alcohol","result_id":null}
+12:40:31.083 data: {"step":"expand_competitors","status":"running","detail":"expand competitors…","result_id":null}
+12:40:31.118 data: {"step":"expand_competitors","status":"done","detail":"1 competitors from the catalog: Coca-Cola · 60-day cooldown","result_id":null}
+12:40:31.158 data: {"step":"audit_exposures","status":"running","detail":"audit exposures…","result_id":null}
+12:40:31.195 data: {"step":"match_creators","status":"running","detail":"match creators…","result_id":null}
+12:40:31.234 data: {"step":"audit_exposures","status":"done","detail":"7 ledgers audited · 1 hard blocks · 0 soft warnings","result_id":null}
+12:40:31.269 data: {"step":"match_creators","status":"done","detail":"7 candidates · 0 excluded by the brief · 20 not indexed","result_id":null}
+12:40:31.307 data: {"step":"select_tiers","status":"running","detail":"select tiers…","result_id":null}
+12:40:31.343 data: {"step":"select_tiers","status":"done","detail":"6 in Tier 1 · 0 over budget · 1 hard-blocked","result_id":null}
+12:40:31.379 data: {"step":"compute_pricing","status":"running","detail":"compute pricing…","result_id":null}
+12:40:31.414 data: {"step":"compute_pricing","status":"done","detail":"Tier 1 €21,487.60 of €40,000.00","result_id":null}
+12:40:31.458 data: {"step":"assemble_offer","status":"running","detail":"assemble offer…","result_id":null}
+12:40:31.499 data: {"step":"assemble_offer","status":"done","detail":"6 creators in Tier 1 · 1 excluded · total €21,487.60","result_id":null}
+12:40:31.536 data: {"step":"save_offer","status":"running","detail":"save offer…","result_id":null}
+12:40:31.570 data: {"step":"save_offer","status":"done","detail":"Offer 3 saved","result_id":3}
+```
+
+`GET /api/offers/3` with `X-Org-Id: 1` returns 200; with `X-Org-Id: 2` it returns 404 `{"detail":"Unknown offer: 3"}`.

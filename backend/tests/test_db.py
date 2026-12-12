@@ -103,3 +103,24 @@ def test_detector_column_and_index(conn: sqlite3.Connection, tmp_path: Path) -> 
     indexes = {r["name"] for r in old.execute("PRAGMA index_list(brand_exposures)")}
     assert "ux_exposure_detector" in indexes
     old.close()
+
+
+def test_old_offers_table_gets_the_offer_columns(tmp_path: Path) -> None:
+    """The demo database was made before `offers` had its category and JSON columns (#11)."""
+    from app.services.offers import get_offer, save_offer
+    from app.services.orgs import create_org
+    from tests.test_offers import sample_offer
+
+    old = sqlite3.connect(tmp_path / "old_offers.db")
+    old.row_factory = sqlite3.Row
+    old.execute(
+        "CREATE TABLE offers (id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL, source TEXT NOT"
+        " NULL, brand TEXT NOT NULL, parsed_brief_json TEXT, tier1_json TEXT, tier2_json TEXT,"
+        " total_eur REAL, share_token TEXT UNIQUE, created_at TEXT NOT NULL)"
+    )
+    old.commit()
+    create_tables(old)
+    org = create_org(old, "Old Org")
+    saved = save_offer(old, org.id, sample_offer())
+    assert get_offer(old, org.id, saved.id) == saved
+    old.close()
