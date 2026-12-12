@@ -21,6 +21,7 @@ InternalKind = Literal["music_sync", "owned_event", "cameo"]
 EntityKind = Literal["label", "agency", "production_company", "event"]
 BudgetTier = Literal["low", "mid", "high"]
 AudienceSource = Literal["verified", "estimated"]
+VerifiedVia = Literal["oauth", "import"]
 OfferSource = Literal["brief", "radar", "production"]
 RunStatus = Literal["running", "done", "error"]
 PreviewVariant = Literal["subtle", "hero"]
@@ -202,6 +203,7 @@ class Audience(BaseModel):
     gender_shares: Shares | None = None
     sentiment: float | None = None
     confidence: float | None = None
+    verified_via: VerifiedVia | None = None
 
 
 class Cooldown(BaseModel):
@@ -516,6 +518,7 @@ class Campaign(BaseModel):
     last_seen: date
     total_views: int
     est_spend_eur: float
+    est_spend_is_estimate: bool = True
     angle_summary: str
     key_messages: list[str]
     evidence: list[Exposure]
@@ -525,6 +528,7 @@ class Opportunity(BaseModel):
     id: int
     campaign_id: int
     campaign_brand: str
+    campaign_brand_is_partner: bool
     brand: str
     category: str
     is_active: bool
@@ -597,6 +601,13 @@ class AnalyzeUrlEvent(RunEvent):
     """A `RunEvent`; the final event of `/api/analyze-url` also carries the result."""
 
     result: UrlAnalysis | None = None
+
+
+class ProductionAnalyzeEvent(RunEvent):
+    """A `RunEvent`; the final `save_slots` event of `/api/productions/{id}/analyze` also
+    carries the full analysis."""
+
+    result: ProductionAnalysis | None = None
 
 
 class ProofRequest(BaseModel):

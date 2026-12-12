@@ -78,8 +78,10 @@ def active_cooldowns(
 def creator_summary(conn: sqlite3.Connection, creator_id: int, today: date) -> CreatorSummary:
     row = conn.execute(
         "SELECT c.*, e.name AS entity_name,"
-        " (SELECT COUNT(*) FROM brand_exposures b"
-        "   WHERE b.creator_id = c.id AND b.exposure_type = 'paid_ad') AS paid_exposures_count"
+        # A video and brand count once, whichever detectors found it (caption and speech).
+        " (SELECT COUNT(*) FROM (SELECT DISTINCT COALESCE(b.content_item_id, -b.id), b.brand"
+        "   FROM brand_exposures b WHERE b.creator_id = c.id AND b.exposure_type = 'paid_ad'))"
+        "   AS paid_exposures_count"
         " FROM creators c LEFT JOIN entities e ON e.id = c.entity_id WHERE c.id = ?",
         (creator_id,),
     ).fetchone()

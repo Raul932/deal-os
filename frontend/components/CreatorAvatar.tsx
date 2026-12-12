@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { cn } from "cn";
 import { initials } from "@/lib/creators";
 
-const SIZES = { md: "size-12 text-base", lg: "size-20 text-2xl" } as const;
+const SIZES = { sm: "size-8 text-xs", md: "size-12 text-base", lg: "size-20 text-2xl" } as const;
 
 /** The creator's avatar, or their initials when there is none or it fails to load. */
 export function CreatorAvatar({

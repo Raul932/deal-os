@@ -12,9 +12,11 @@ from app.graphs.inbound import (
     asking_brand,
     audit_exposures,
     expand_competitors,
+    force_blocks,
     match_creators,
     parse_brief,
     select_tier1,
+    select_tier2,
 )
 from app.models.schemas import (
     Audience,
@@ -22,10 +24,12 @@ from app.models.schemas import (
     CreatorCreate,
     ExposureType,
     Finding,
+    InternalAsset,
     Organization,
     ParsedBrief,
     ScoreParts,
     Severity,
+    Slot,
     SponsorCreate,
 )
 from app.services import contact_sheet
@@ -759,3 +763,81 @@ def test_organic_competitor_frame_gives_soft_warning_and_creator_stays(
     pick = select_tier1(cands, audits, 10_000)
     assert [p.candidate.creator_id for p in pick.picked] == [recent, old]
     assert pick.blocked == []
+
+
+# --- select_tier2 ------------------------------------------------------------------------
+# Budget €10,000 × 2.2 → cap €22,000; Tier 1 total €9,000.
+
+
+def vault_slot(slot_id: int, value: float, category: str = "soft_drinks") -> Slot:
+    return Slot(
+        id=slot_id,
+        production_id=1,
+        production_title="Film",
+        production_type="film",
+        scene_number=slot_id,
+        scene_heading="INT. KITCHEN - DAY",
+        category=category,
+        safety_flag=False,
+        value_eur=value,
+        status="published",
+        is_internal=False,
+        source_lines=[],
+        suggested_brands=[],
+        blocked_brands=[],
+        previews=[],
+        offer_ids=[],
+    )
+
+
+def owned_event(event_id: str, price: float) -> InternalAsset:
+    return InternalAsset(
+        id=event_id, kind="owned_event", name=event_id, description="d", price_eur=price
+    )
+
+
+def test_select_tier2_slots_then_events_within_cap() -> None:
+    pick = select_tier2(
+        9000.0, [vault_slot(1, 6000), vault_slot(2, 5000)], [owned_event("e", 2000)], 10_000
+    )
+    assert [s.id for s in pick.slots] == [1, 2]
+    assert [a.id for a in pick.internal_assets] == ["e"]
+    assert pick.total_eur == 22000.0 == pick.cap_eur
+
+
+def test_select_tier2_skips_what_does_not_fit() -> None:
+    pick = select_tier2(9000.0, [], [owned_event("big", 15000), owned_event("small", 4000)], 10_000)
+    assert [a.id for a in pick.internal_assets] == ["small"]
+    assert pick.total_eur == 13000.0
+
+
+def test_select_tier2_nothing_fits_equals_tier1() -> None:
+    pick = select_tier2(9000.0, [], [owned_event("big", 20000)], 10_000)
+    assert pick.slots == [] and pick.internal_assets == []
+    assert pick.total_eur == 9000.0
+
+
+def test_select_tier2_total_is_cent_exact() -> None:
+    pick = select_tier2(0.1, [vault_slot(1, 0.2)], [owned_event("e", 0.3)], 100)
+    assert pick.total_eur == 0.6
+
+
+FORCED = Finding(severity="hard_block", reason="Ran Wolt's paid campaign: blocked")
+
+
+def test_force_blocks_puts_the_finding_first_and_blocks() -> None:
+    warning = Finding(severity="soft_warning", reason="organic mention")
+    audits = {1: CreatorAudit(1, "soft_warning", [warning]), 2: CreatorAudit(2, "clean", [])}
+    forced = force_blocks(audits, {1: FORCED, 99: FORCED})
+    assert forced[1].severity == "hard_block"
+    assert forced[1].findings == [FORCED, warning]
+    assert forced[2] == audits[2]
+    assert set(forced) == {1, 2}
+    assert audits[1].severity == "soft_warning"  # the input is not changed
+
+
+def test_forced_block_leaves_tier1() -> None:
+    audits = force_blocks({1: CreatorAudit(1, "clean", [])}, {1: FORCED})
+    candidate = Candidate(1, "Ana", 100_000, 10.0, 0.9, ScoreParts())
+    pick = select_tier1([candidate], audits, 100_000)
+    assert pick.picked == [] and [p.candidate.creator_id for p in pick.blocked] == [1]

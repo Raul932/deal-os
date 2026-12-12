@@ -33,6 +33,7 @@ from app.services.detection import (
 )
 from app.services.llm import load_prompt
 from app.services.orgs import import_sponsors_csv
+from app.services.severity import matching_exclusion
 
 
 def _brand(name: str, category: str, *terms: tuple[str, MatchMode]) -> Brand:
@@ -262,12 +263,17 @@ def test_visual_risk_without_brand_uses_category(
     assert (other.brand, other.category) == ("Other", "other")
 
 
-def test_visual_risk_with_catalog_brand_uses_its_category(
+def test_visual_risk_with_catalog_brand_keeps_its_risk_category(  # I1
     conn: sqlite3.Connection, org: Organization
 ) -> None:
-    result = visual([seen("Ursus", kind="risk", risk="alcohol")], seeded_brands(conn, org.id))
-    (row,) = result.exposures
-    assert (row.brand, row.category, row.exposure_type) == ("Ursus", "beer", "safety_risk")
+    brands = seeded_brands(conn, org.id)
+    (row,) = visual([seen("Ursus", kind="risk", risk="alcohol")], brands).exposures
+    assert (row.brand, row.category, row.exposure_type) == ("Ursus", "alcohol", "safety_risk")
+    (lidl,) = visual([seen("Lidl", kind="risk", risk="alcohol")], brands).exposures
+    assert (lidl.brand, lidl.category) == ("Lidl", "alcohol")
+    assert matching_exclusion(lidl.category, ["alcohol"]) == "alcohol"
+    (no_risk,) = visual([seen("Ursus", kind="risk")], brands).exposures
+    assert no_risk.category == "beer"
 
 
 def test_visual_one_row_per_brand_best_tile(conn: sqlite3.Connection, org: Organization) -> None:
@@ -277,9 +283,25 @@ def test_visual_one_row_per_brand_best_tile(conn: sqlite3.Connection, org: Organ
     assert row.tile_index == 6
     tie = visual([seen("Pepsi", tile=5), seen("Pepsi", tile=1)], brands).exposures
     assert [r.tile_index for r in tie] == [1]
-    mixed = visual([seen("Ursus", confidence=0.95), seen("Ursus", kind="risk", tile=7)], brands)
-    (risk,) = mixed.exposures
-    assert (risk.exposure_type, risk.tile_index) == ("safety_risk", 7)
+
+
+def test_visual_risk_and_sighting_of_one_brand_both_kept(  # S1
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    brands = seeded_brands(conn, org.id)
+    findings = [
+        seen("Ursus", confidence=0.95),
+        seen("Ursus", kind="risk", risk="alcohol", tile=7),
+    ]
+    sighting, risk = visual(findings, brands).exposures
+    assert (sighting.brand, sighting.exposure_type, sighting.tile_index) == (
+        "Ursus",
+        "organic_visual",
+        4,
+    )
+    assert (risk.brand, risk.category, risk.exposure_type) == ("Alcohol", "alcohol", "safety_risk")
+    assert risk.tile_index == 7 and risk.matched_text.startswith("Ursus: ")
+    assert fold(sighting.brand) != fold(risk.brand)  # distinct unique-index keys
 
 
 def test_visual_skips_brand_already_paid(conn: sqlite3.Connection, org: Organization) -> None:

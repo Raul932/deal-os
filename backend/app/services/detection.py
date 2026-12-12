@@ -1,6 +1,11 @@
-"""Layer 1: rule-based detection of paid brand collaborations in a post's text. Layer 3: the
-mapping of contact-sheet sightings to ledger rows. Pure: no database writes and no network.
-`ledger.py` stores what this finds."""
+"""Brand detection. No database writes: `ledger.py` stores what this finds.
+
+- Layer 1: rule-based detection of paid brand collaborations in a post's text. Pure: no
+  network.
+- Layer 2 (audio): a dictionary match on each transcript chunk, then one model call per video
+  through `call_llm`, with only the matching chunks; every answer is checked against the
+  transcript and timed to the caption line where the quote begins.
+- Layer 3 (visual): the mapping of contact-sheet sightings to ledger rows."""
 
 import csv
 import json
@@ -8,15 +13,17 @@ import re
 import sqlite3
 import unicodedata
 from collections.abc import Collection, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal, cast
 
 from pydantic import BaseModel, Field
 
 from app.config import SEED_DIR
-from app.models.schemas import VisualDetection
+from app.models.schemas import AudioMention, VisualDetection
 from app.services.contact_sheet import tile_label
+from app.services.llm import ModelClient, call_llm
+from app.services.transcripts import Chunk
 
 MatchMode = Literal["word", "case", "tag", "exclude"]
 Strength = Literal["strong", "weak"]
@@ -403,9 +410,11 @@ def visual_exposures(
 ) -> VisualResult:
     """Layer 3 rows for one post (Design 6). Never `paid_ad`: a frame shows a brand, not a
     deal. Logos, products and text need a catalog brand; risks are stored either way. One row
-    per brand: a risk beats a sighting, then the highest confidence, then the lowest tile."""
+    per brand and kind: a risk on a brand that is also sighted is stored under its risk label.
+    Among rows of one name, the highest confidence wins, then the lowest tile."""
     paid = {" ".join(fold(b).split()) for b in paid_brands}
-    best: dict[str, VisualExposure] = {}
+    sightings: dict[str, VisualExposure] = {}
+    risks: dict[str, VisualExposure] = {}
     unknown: list[str] = []
     for raw in findings:
         finding = _apply_overrides(raw, external_id, overrides)
@@ -413,12 +422,12 @@ def visual_exposures(
             continue
         brand = resolve_brand(finding.brand, brands)
         if finding.kind == "risk":
-            if brand is not None:
-                name, category = brand.name, brand.category
-            else:
-                category = finding.risk_category or "other"
-                name = category.replace("_", " ").capitalize()
+            # A risk is stored under its risk category, never the brand's: alcohol on a Lidl
+            # bag is still `alcohol`, so it matches the brief's exclusion.
+            category = finding.risk_category or (brand.category if brand else "other")
+            name = brand.name if brand else _risk_label(category)
             kind: Literal["organic_visual", "safety_risk"] = "safety_risk"
+            target = risks
         else:
             if brand is None:
                 label = finding.brand.strip()
@@ -428,6 +437,7 @@ def visual_exposures(
             if " ".join(fold(brand.name).split()) in paid:
                 continue
             name, category, kind = brand.name, brand.category, "organic_visual"
+            target = sightings
         i = finding.tile_index
         where = f"{finding.kind}, tile {i}, {tile_label(times[i])}"
         exposure = VisualExposure(
@@ -440,13 +450,173 @@ def visual_exposures(
             confidence=finding.confidence,
             matched_text=f"{finding.description} [{where}]",
         )
-        key = fold(name)
-        current = best.get(key)
-        if current is None or _visual_rank(exposure) < _visual_rank(current):
-            best[key] = exposure
+        _keep_best(target, exposure)
+    best = dict(sightings)
+    for key, risk in risks.items():
+        if key in sightings:
+            # The ledger holds one row per (post, brand, detector): a risk on a brand that is
+            # also sighted keeps its own row under the risk's label, so neither is lost.
+            risk = replace(
+                risk,
+                brand=_risk_label(risk.category),
+                matched_text=f"{risk.brand}: {risk.matched_text}",
+            )
+        _keep_best(best, risk)
     ordered = sorted(best.values(), key=lambda e: (e.tile_index, e.brand))
     return VisualResult(ordered, unknown)
 
 
+def _risk_label(category: str) -> str:
+    return category.replace("_", " ").capitalize()
+
+
+def _keep_best(rows: dict[str, VisualExposure], exposure: VisualExposure) -> None:
+    key = fold(exposure.brand)
+    current = rows.get(key)
+    if current is None or _visual_rank(exposure) < _visual_rank(current):
+        rows[key] = exposure
+
+
 def _visual_rank(exposure: VisualExposure) -> tuple[int, float, int]:
     return (exposure.exposure_type != "safety_risk", -exposure.confidence, exposure.tile_index)
+
+
+# --- Layer 2: audio ----------------------------------------------------------------------
+
+
+def speech_brands(brands: Sequence[Brand]) -> list[Brand]:
+    """Auto captions are lower case with no `#` or `@`: `case` and `tag` terms become `word`
+    terms (a tag without its sign). `exclude` phrases still apply."""
+    out: list[Brand] = []
+    for brand in brands:
+        terms: list[BrandTerm] = []
+        for t in brand.terms:
+            if t.match == "case":
+                t = BrandTerm(t.brand, t.term, "word")
+            elif t.match == "tag":
+                t = BrandTerm(t.brand, t.term.lstrip("#@"), "word")
+            if t.term.strip() and t not in terms:
+                terms.append(t)
+        out.append(Brand(brand.name, brand.category, tuple(terms)))
+    return out
+
+
+@dataclass(frozen=True)
+class AudioCandidate:
+    chunk: Chunk
+    brands: tuple[str, ...]
+
+
+def match_chunks(chunks: Sequence[Chunk], brands: Sequence[Brand]) -> list[AudioCandidate]:
+    """The chunks that name at least one brand, with the names they matched."""
+    found: list[AudioCandidate] = []
+    for chunk in chunks:
+        names = sorted({hit.brand for hit in find_brand_hits(chunk.text, brands)})
+        if names:
+            found.append(AudioCandidate(chunk, tuple(names)))
+    return found
+
+
+class AudioMentionList(BaseModel):
+    """LLM schema (backend only): every brand mention the model confirms in one video."""
+
+    mentions: list[AudioMention]
+
+
+@dataclass(frozen=True)
+class AudioHit:
+    brand: str
+    category: str
+    is_sponsored: bool
+    quote: str
+    timestamp_sec: int
+    confidence: float
+
+
+def _normalize(text: str) -> str:
+    """Folded, only letters, digits and spaces, whitespace collapsed."""
+    kept = "".join(c if c.isalnum() or c.isspace() else " " for c in fold(text))
+    return " ".join(kept.split())
+
+
+def locate_quote(chunk: Chunk, quote: str) -> int | None:
+    """The second (floor) of the line where `quote` begins in the chunk, compared folded with
+    punctuation dropped and on word boundaries; `None` when it is not there."""
+    needle = _normalize(quote)
+    if not needle:
+        return None
+    joined = ""
+    starts: list[tuple[int, float]] = []
+    for line in chunk.lines:
+        text = _normalize(line.text)
+        if not text:
+            continue
+        starts.append((len(joined) + 1, line.start_sec))
+        joined += " " + text
+    at = (joined + " ").find(" " + needle + " ")
+    if at < 0:
+        return None
+    second = max((sec for offset, sec in starts if offset <= at + 1), default=starts[0][1])
+    return int(second)
+
+
+def _audio_user_text(title: str | None, candidates: Sequence[AudioCandidate]) -> str:
+    parts = [f"VIDEO: {title or '(no title)'}"]
+    for c in candidates:
+        parts.append(
+            f"\nPIECE {c.chunk.start_sec}s-{c.chunk.end_sec}s (matched: {', '.join(c.brands)})"
+        )
+        parts.extend(f"[{int(line.start_sec)}] {line.text}" for line in c.chunk.lines)
+    return "\n".join(parts)
+
+
+def verify_audio(
+    title: str | None,
+    candidates: Sequence[AudioCandidate],
+    brands: Sequence[Brand],
+    *,
+    client: ModelClient | None = None,
+) -> tuple[list[AudioHit], int]:
+    """One model call for the video's matching chunks; none when there are no candidates.
+    A mention is kept when its quote names its brand and is found in a piece that matched that
+    brand; its second is the caption line's in that piece (the one holding the model's
+    timestamp when the quote repeats), not the model's. Returns the kept hits
+    and the number dropped."""
+    if not candidates:
+        return [], 0
+    answer = call_llm(
+        "verify_audio_mention",
+        _audio_user_text(title, candidates),
+        AudioMentionList,
+        client=client,
+    )
+    by_name = {b.name.casefold(): b for b in brands}
+    spoken = {b.name.casefold(): b for b in speech_brands(brands)}
+    kept: list[AudioHit] = []
+    dropped = 0
+    for m in answer.mentions:
+        brand = by_name.get(m.brand.strip().casefold())
+        second = None
+        if brand is not None and find_brand_hits(m.quote, [spoken[brand.name.casefold()]]):
+            # Only the pieces that matched this brand, and only a quote that names it.
+            own = [c for c in candidates if brand.name in c.brands]
+            found = [(c.chunk, s) for c in own if (s := locate_quote(c.chunk, m.quote)) is not None]
+            if found:
+                in_range = [s for ch, s in found if ch.start_sec <= m.timestamp_sec < ch.end_sec]
+                second = in_range[0] if in_range else found[0][1]
+        if brand is None or second is None:
+            dropped += 1
+            continue
+        confidence = min(1.0, max(0.0, m.confidence))
+        kept.append(
+            AudioHit(brand.name, brand.category, m.is_sponsored, m.quote, second, confidence)
+        )
+    return kept, dropped
+
+
+def best_per_brand(hits: Sequence[AudioHit]) -> list[AudioHit]:
+    """One hit per brand: sponsored first, then the most confident, then the earliest."""
+    best: dict[str, AudioHit] = {}
+    for hit in sorted(hits, key=lambda h: (not h.is_sponsored, -h.confidence, h.timestamp_sec)):
+        best.setdefault(hit.brand, hit)
+    return sorted(best.values(), key=lambda h: (h.timestamp_sec, h.brand))

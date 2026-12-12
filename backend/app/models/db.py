@@ -17,6 +17,7 @@ TABLES: tuple[str, ...] = (
     "productions",
     "placement_slots",
     "campaigns",
+    "opportunities",
     "offers",
 )
 
@@ -73,6 +74,14 @@ CREATE TABLE IF NOT EXISTS platform_connections (
     connected_at TEXT,
     last_sync TEXT,
     revoked INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS oauth_states (
+    state TEXT PRIMARY KEY,
+    org_id INTEGER NOT NULL,
+    creator_id INTEGER NOT NULL,
+    nonce_hash TEXT NOT NULL,
+    expires_at REAL NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS content_items (
@@ -162,7 +171,16 @@ CREATE TABLE IF NOT EXISTS placement_slots (
     status TEXT NOT NULL DEFAULT 'draft',
     available_from TEXT,
     available_to TEXT,
-    offer_ids_json TEXT NOT NULL DEFAULT '[]'
+    offer_ids_json TEXT NOT NULL DEFAULT '[]',
+    price_edited INTEGER NOT NULL DEFAULT 0
+);
+
+-- The highest slot ID ever handed out by an analysis: `placement_slots.id` has no AUTOINCREMENT
+-- (a migration of a live table), so a re-analysis numbers new slots above this and a stale
+-- client never meets its old ID on a different spot.
+CREATE TABLE IF NOT EXISTS slot_id_floor (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    last_id INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS campaigns (
@@ -176,7 +194,25 @@ CREATE TABLE IF NOT EXISTS campaigns (
     total_views INTEGER,
     est_spend_eur REAL,
     angle_summary TEXT,
-    key_messages_json TEXT NOT NULL DEFAULT '[]'
+    key_messages_json TEXT NOT NULL DEFAULT '[]',
+    exposure_ids_json TEXT NOT NULL DEFAULT '[]',
+    creators_json TEXT NOT NULL DEFAULT '[]',
+    is_current INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS opportunities (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL REFERENCES organizations(id),
+    campaign_id INTEGER NOT NULL REFERENCES campaigns(id),
+    brand TEXT NOT NULL,
+    category TEXT NOT NULL,
+    is_active INTEGER NOT NULL DEFAULT 0,
+    budget_tier TEXT NOT NULL DEFAULT 'mid',
+    score REAL NOT NULL,
+    why_now TEXT NOT NULL,
+    est_budget_eur REAL NOT NULL,
+    campaign_brand_is_partner INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (campaign_id, brand)
 );
 
 CREATE TABLE IF NOT EXISTS offers (
@@ -219,6 +255,13 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("offers", "excluded_json", "TEXT NOT NULL DEFAULT '[]'"),
     ("offers", "source_campaign_id", "INTEGER REFERENCES campaigns(id)"),
     ("creators", "estimated_audience_json", "TEXT"),
+    ("platform_connections", "last_error", "TEXT"),
+    ("campaigns", "exposure_ids_json", "TEXT NOT NULL DEFAULT '[]'"),
+    ("campaigns", "creators_json", "TEXT NOT NULL DEFAULT '[]'"),
+    ("campaigns", "is_current", "INTEGER NOT NULL DEFAULT 1"),
+    ("placement_slots", "offer_ids_json", "TEXT NOT NULL DEFAULT '[]'"),
+    ("productions", "scenes_json", "TEXT"),
+    ("placement_slots", "price_edited", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 # Created after `_ensure_columns`, because they may index an added column.

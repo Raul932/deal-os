@@ -3,6 +3,7 @@ import {
   Handshake,
   Radar,
   ScrollText,
+  Settings,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -12,7 +13,8 @@ export type WorkspaceHref =
   | "/radar"
   | "/script-to-sponsors"
   | "/vault"
-  | "/creators";
+  | "/creators"
+  | "/setup";
 
 export interface Workspace {
   href: WorkspaceHref;
@@ -26,6 +28,7 @@ export const WORKSPACES: readonly Workspace[] = [
   { href: "/script-to-sponsors", label: "Script-to-Sponsors", icon: ScrollText },
   { href: "/vault", label: "Inventory Vault", icon: Boxes },
   { href: "/creators", label: "Creators", icon: Users },
+  { href: "/setup", label: "Setup", icon: Settings },
 ];
 
 /** Routes outside a workspace's own path that belong to it: an offer is opened from the Deal Room. */

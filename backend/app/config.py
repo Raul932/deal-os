@@ -15,6 +15,7 @@ MOCKS_DIR = REPO_ROOT / "contracts" / "mocks"
 SEED_DIR = BACKEND_ROOT / "seed"
 PRICING_PATH = BACKEND_ROOT / "config" / "pricing.yaml"
 CATEGORIES_PATH = BACKEND_ROOT / "config" / "categories.yaml"
+INTERNAL_ASSETS_PATH = BACKEND_ROOT / "config" / "internal_assets.yaml"
 FRONTEND_URL = "http://localhost:3000"
 
 
@@ -79,6 +80,11 @@ class PricingConfig(BaseModel):
     campaign_gap_days: int
     campaign_min_creators: int
     creator_tier_min_views: dict[str, int]
+    campaign_window_days: int
+    opportunity_active_days: int
+    opportunity_decay_days: int
+    budget_tier_weight: dict[str, float]
+    counter_budget_steps: list[float]
 
 
 def load_pricing(path: Path | None = None) -> PricingConfig:

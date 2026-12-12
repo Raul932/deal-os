@@ -1,17 +1,20 @@
 """Inbound Deal Room nodes: a pasted brief becomes a `ParsedBrief`, the brand's competitors
 come from the org's catalog, every candidate's ledger is audited for the brand, creators are
-ranked and Tier 1 is picked within budget, then the offer is assembled and saved. The
+ranked and Tier 1 is picked within budget, Tier 2 adds published Vault slots and the
+org's owned events within the Tier 2 cap, then the offer is assembled and saved. The
 functions stay plain; `build_inbound_graph` wires them into LangGraph as streamed steps."""
 
+import logging
 import re
 import sqlite3
 import threading
-from collections.abc import AsyncIterator, Collection, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, TypedDict
 
+import yaml
 from langgraph.graph import END, START, StateGraph  # pyright: ignore[reportMissingTypeStubs]
 from langgraph.graph.state import (  # pyright: ignore[reportMissingTypeStubs]
     CompiledStateGraph,
@@ -28,13 +31,16 @@ from app.models.schemas import (
     CompetitorExpansion,
     Exposure,
     Finding,
+    InternalAsset,
     Offer,
     OfferCreator,
+    OfferSource,
     OfferTier,
     ParsedBrief,
     RunEvent,
     ScoreParts,
     Severity,
+    Slot,
 )
 from app.services import offers
 from app.services.audience import (
@@ -52,9 +58,10 @@ from app.services.creators import (
     EXPOSURE_SELECT,
     exposure_from_row,
 )
+from app.services.internal_assets import OwnedEvents, owned_events
 from app.services.llm import ModelClient, call_llm
-from app.services.orgs import catalog_categories, find_sponsor, fold, suggest_sponsor
-from app.services.pricing import creator_cpm, creator_price, offer_total
+from app.services.orgs import catalog_categories, find_sponsor, fold, get_org, suggest_sponsor
+from app.services.pricing import creator_cpm, creator_price, offer_total, tier2_cap
 from app.services.severity import (
     SAFETY_HARD_CONFIDENCE,
     SAFETY_WINDOW_DAYS,
@@ -66,6 +73,9 @@ from app.services.severity import (
     matching_exclusion,
     severity,
 )
+from app.services.vault import query_vault
+
+logger = logging.getLogger(__name__)
 
 _NUMBER = re.compile(r"\d[\d.,]*\d|\d")
 _GROUPED = re.compile(r"\d{1,3}(?:[.,]\d{3})+")
@@ -266,6 +276,22 @@ def audit_exposures(
         found.sort(key=finding_order)
         audits[cid] = CreatorAudit(cid, creator_severity(found), found)
     return audits
+
+
+def force_blocks(
+    audits: Mapping[int, CreatorAudit], blocked: Mapping[int, Finding]
+) -> dict[int, CreatorAudit]:
+    """The audits with each blocked creator's finding put first and their severity set to
+    `hard_block`, so `select_tier1` sets them aside with that evidence. Ids that were not
+    audited (not indexed) are ignored. The input audits are not changed. The forced finding
+    leads the audit's list, but later steps may reorder findings (an under-18 finding can come
+    before it on an excluded creator), so read all of a creator's findings for the evidence."""
+    forced = dict(audits)
+    for cid, finding in blocked.items():
+        audit = audits.get(cid)
+        if audit is not None:
+            forced[cid] = CreatorAudit(cid, "hard_block", [finding, *audit.findings])
+    return forced
 
 
 @dataclass(frozen=True)
@@ -493,6 +519,41 @@ def select_tier1(
     return pick
 
 
+@dataclass
+class Tier2Pick:
+    slots: list[Slot]
+    internal_assets: list[InternalAsset]
+    total_eur: float  # offer_total of Tier 1's total and every picked price
+    cap_eur: float
+
+
+def select_tier2(
+    tier1_total: float,
+    slots: Sequence[Slot],
+    events: Sequence[InternalAsset],
+    budget_eur: float,
+    cfg: PricingConfig | None = None,
+) -> Tier2Pick:
+    """Tier 1 plus the group's own inventory, greedy: Vault slots in the given order, then
+    owned events. An item is added while the total stays within tier2_budget_multiplier ×
+    budget; one that does not fit is skipped and the walk goes on."""
+    cap = tier2_cap(budget_eur, cfg)
+    pick = Tier2Pick([], [], offer_total([tier1_total]), cap)
+    prices = [tier1_total]
+
+    def fits(price: float) -> bool:
+        total = offer_total([*prices, price])
+        if total > cap:
+            return False
+        prices.append(price)
+        pick.total_eur = total
+        return True
+
+    pick.slots = [s for s in slots if fits(s.value_eur)]
+    pick.internal_assets = [e for e in events if fits(e.price_eur)]
+    return pick
+
+
 # --- The run beyond #10: check the brief, price its exclusions, assemble the offer -------
 
 
@@ -647,13 +708,18 @@ def assemble_offer(
     now: datetime,
     chips: Sequence[str] | None = None,
     audience_exclusions: Sequence[PricedAudienceExclusion] = (),
+    *,
+    tier2: Tier2Pick,
+    source: OfferSource = "brief",
+    source_campaign_id: int | None = None,
 ) -> Offer:
     """The offer before it is saved (id 0, no share token). Tier 1 holds the picked creators
     then the ones over budget, each in rank order; `excluded` holds the hard-blocked ones, the
     brief's exclusion hits, then the creators over the brief's under-18 limit. Tier 1's total
-    is the sum of the included prices, to the cent. Tier 2 stays empty until #18. The offer
-    lists the user's competitor chips if sent, else the catalog's competitors:
-    `asking.competitors` also holds every spelling of each."""
+    is the sum of the included prices, to the cent. Tier 2 holds Tier 1's creators plus the
+    picked slots and owned events, at `tier2`'s total. The offer lists the user's competitor
+    chips if sent, else the catalog's competitors: `asking.competitors` also holds every
+    spelling of each."""
     ids = [
         *(p.candidate.creator_id for p in (*tier1.picked, *tier1.over_budget, *tier1.blocked)),
         *(x.excluded.creator_id for x in exclusions),
@@ -740,7 +806,7 @@ def assemble_offer(
     total = offer_total(c.price_eur for c in creators if c.included)
     return Offer(
         id=0,
-        source="brief",
+        source=source,
         brand=asking.brand,
         category=brief.category or (expansion.category if expansion else None) or "uncategorized",
         created_at=now,
@@ -750,13 +816,19 @@ def assemble_offer(
         ),
         cooldown_days=asking.cooldown_days,
         tier1=OfferTier(creators=creators, slots=[], internal_assets=[], total_eur=total),
-        tier2=OfferTier(creators=[], slots=[], internal_assets=[], total_eur=0),
+        tier2=OfferTier(
+            creators=creators,
+            slots=tier2.slots,
+            internal_assets=tier2.internal_assets,
+            total_eur=tier2.total_eur,
+        ),
         excluded=[
             *(from_pick(p, False) for p in tier1.blocked),
             *(from_exclusion(x) for x in exclusions),
             *(from_audience(x) for x in audience_exclusions),
         ],
         share_token="",
+        source_campaign_id=source_campaign_id,
     )
 
 
@@ -767,6 +839,7 @@ STEPS = (
     "expand_competitors",
     "match_creators",
     "audit_exposures",
+    "query_vault",
     "select_tiers",
     "compute_pricing",
     "assemble_offer",
@@ -775,8 +848,8 @@ STEPS = (
 
 
 class InboundState(TypedDict):
-    """The run's state. The run starts with `org_id`, `request`, `today`, `media_base`, `llm`
-    and `cancelled`; each step adds its own."""
+    """The run's state. The run starts with `org_id`, `request`, `today`, `media_base`, `llm`,
+    `cancelled`, `source`, `source_campaign_id` and `blocked`; each step adds its own."""
 
     org_id: int
     request: BriefRunRequest
@@ -789,13 +862,19 @@ class InboundState(TypedDict):
     asking: AskingBrand
     match: MatchResult
     audits: dict[int, CreatorAudit]
+    vault_slots: list[Slot]
+    events: OwnedEvents
     tier1: Tier1Pick
+    tier2: Tier2Pick
     exclusions: list[PricedExclusion]
     audience_exclusions: list[PricedAudienceExclusion]
     offer: Offer
     offer_id: int
     indexed_ids: list[int]
     cancelled: threading.Event
+    source: OfferSource  # "brief" unless the first step says otherwise
+    source_campaign_id: int | None
+    blocked: dict[int, Finding]  # creator id → forced hard_block finding (counter-campaign)
 
 
 def _budget(brief: ParsedBrief) -> float:
@@ -906,7 +985,7 @@ def _audit_node(state: InboundState) -> Update:
             state["today"],
             state["media_base"],
         )
-    return {"audits": audits}
+    return {"audits": force_blocks(audits, state["blocked"])}
 
 
 def _audit_detail(state: InboundState, update: Update) -> str:
@@ -916,16 +995,60 @@ def _audit_detail(state: InboundState, update: Update) -> str:
     return f"{len(audits)} ledgers audited · {hard} hard blocks · {soft} soft warnings"
 
 
+def _vault_node(state: InboundState) -> Update:
+    """Published Vault slots in the offer's category or an adjacent one, and the org's owned
+    events from config. Runs beside match and audit. A broken events file offers no events
+    and says so in the step detail: it never fails the run."""
+    expansion = state["expansion"]
+    asking = state["asking"]
+    category = state["brief"].category or (expansion.category if expansion else None)
+    with closing(connect()) as conn:
+        slots = query_vault(
+            conn,
+            state["org_id"],
+            category,
+            expansion.adjacent_categories if expansion else [],
+            asking,
+            state["today"],
+        )
+        org = get_org(conn, state["org_id"])
+    events = OwnedEvents([], [])
+    if org:
+        try:
+            events = owned_events(org.slug, asking)
+        except (ValueError, OSError, yaml.YAMLError) as error:
+            logger.warning("internal_assets.yaml unreadable, no owned events: %s", error)
+            events = OwnedEvents([], [], [f"internal_assets.yaml unreadable: {error}"])
+    for reason in events.skipped:
+        logger.warning("internal_assets.yaml: skipped %s", reason)
+    return {"vault_slots": slots, "events": events}
+
+
+def _vault_detail(state: InboundState, update: Update) -> str:
+    slots: list[Slot] = update["vault_slots"]
+    events: OwnedEvents = update["events"]
+    detail = f"{len(slots)} Vault slots · {len(events.offered)} owned events"
+    if events.left_out:
+        detail += f" · {len(events.left_out)} left out: a competitor is a partner"
+    if events.skipped:
+        detail += f" · {len(events.skipped)} skipped: {'; '.join(events.skipped)}"
+    return detail
+
+
 def _select_node(state: InboundState) -> Update:
-    tier1 = select_tier1(state["match"].candidates, state["audits"], _budget(state["brief"]))
-    return {"tier1": tier1}
+    budget = _budget(state["brief"])
+    tier1 = select_tier1(state["match"].candidates, state["audits"], budget)
+    tier2 = select_tier2(tier1.total_eur, state["vault_slots"], state["events"].offered, budget)
+    return {"tier1": tier1, "tier2": tier2}
 
 
 def _select_detail(state: InboundState, update: Update) -> str:
     tier1: Tier1Pick = update["tier1"]
+    tier2: Tier2Pick = update["tier2"]
     return (
         f"{len(tier1.picked)} in Tier 1 · {len(tier1.over_budget)} over budget"
         f" · {len(tier1.blocked)} hard-blocked"
+        f" · Tier 2: {len(tier2.slots)} slots, {len(tier2.internal_assets)} events"
     )
 
 
@@ -941,8 +1064,11 @@ def _price_node(state: InboundState) -> Update:
 
 
 def _price_detail(state: InboundState, update: Update) -> str:
-    total = state["tier1"].total_eur
-    return f"Tier 1 {_eur(total)} of {_eur(_budget(state['brief']))}"
+    tier2 = state["tier2"]
+    return (
+        f"Tier 1 {_eur(state['tier1'].total_eur)} of {_eur(_budget(state['brief']))}"
+        f" · Tier 2 {_eur(tier2.total_eur)} of {_eur(tier2.cap_eur)}"
+    )
 
 
 def _assemble_node(state: InboundState) -> Update:
@@ -960,6 +1086,9 @@ def _assemble_node(state: InboundState) -> Update:
             datetime.now(UTC),
             chips=state["request"].competitors,
             audience_exclusions=state["audience_exclusions"],
+            tier2=state["tier2"],
+            source=state["source"],
+            source_campaign_id=state["source_campaign_id"],
         )
     return {"offer": offer}
 
@@ -983,27 +1112,36 @@ def _save_detail(state: InboundState, update: Update) -> str:
     return f"Offer {update['offer_id']} saved"
 
 
-def build_inbound_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
-    """parse_brief → expand_competitors → {match_creators, audit_exposures} → select_tiers →
-    compute_pricing → assemble_offer → save_offer. No checkpointer."""
+FirstStep = tuple[str, Callable[[InboundState], Update], Callable[[InboundState, Update], str]]
+"""A run's first step: its name, its node and its detail. The node must return `brief`; it may
+also set `request`, `source`, `source_campaign_id` and `blocked`."""
+
+
+def build_inbound_graph(first: FirstStep | None = None) -> CompiledStateGraph[Any, Any, Any, Any]:
+    """first → expand_competitors → {match_creators, audit_exposures, query_vault} →
+    select_tiers → compute_pricing → assemble_offer → save_offer. `first` defaults to
+    parse_brief; the counter-campaign swaps in its own. No checkpointer."""
+    head, head_node, head_detail = first or ("parse_brief", _parse_node, _parse_detail)
     graph = StateGraph(InboundState)
     nodes = [
-        step("parse_brief", _parse_node, _parse_detail),
+        step(head, head_node, head_detail),
         step("expand_competitors", _expand_node, _expand_detail),
         step("match_creators", _match_node, _match_detail),
         step("audit_exposures", _audit_node, _audit_detail),
+        step("query_vault", _vault_node, _vault_detail),
         step("select_tiers", _select_node, _select_detail),
         step("compute_pricing", _price_node, _price_detail),
         step("assemble_offer", _assemble_node, _assemble_detail),
         step("save_offer", _save_node, _save_detail, result_id=lambda u: u["offer_id"]),
     ]
-    for name, node in zip(STEPS, nodes, strict=True):
+    for name, node in zip((head, *STEPS[1:]), nodes, strict=True):
         graph.add_node(name, node)  # pyright: ignore[reportUnknownMemberType]
-    graph.add_edge(START, "parse_brief")
-    graph.add_edge("parse_brief", "expand_competitors")
+    graph.add_edge(START, head)
+    graph.add_edge(head, "expand_competitors")
     graph.add_edge("expand_competitors", "match_creators")
     graph.add_edge("expand_competitors", "audit_exposures")
-    graph.add_edge(["match_creators", "audit_exposures"], "select_tiers")
+    graph.add_edge("expand_competitors", "query_vault")
+    graph.add_edge(["match_creators", "audit_exposures", "query_vault"], "select_tiers")
     graph.add_edge("select_tiers", "compute_pricing")
     graph.add_edge("compute_pricing", "assemble_offer")
     graph.add_edge("assemble_offer", "save_offer")
@@ -1024,5 +1162,8 @@ def run_inbound(
         "today": today,
         "media_base": media_base,
         "llm": llm,
+        "source": "brief",
+        "source_campaign_id": None,
+        "blocked": {},
     }
     return stream_events(build_inbound_graph(), state, cancelled)

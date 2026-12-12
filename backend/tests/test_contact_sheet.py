@@ -183,3 +183,19 @@ def test_make_contact_sheet_failure_leaves_no_sheet(
 def test_probe_duration_audio_only_is_a_slideshow(tmp_path: Path) -> None:
     with pytest.raises(MediaToolError, match="slideshow"):
         probe_duration(tmp_path / "v.mp4", run=lambda args: done(args, out=b"audio\n7.340408\n"))
+
+
+def test_probe_duration_uses_the_video_stream_not_the_container(tmp_path: Path) -> None:  # S2
+    calls: list[list[str]] = []
+
+    def fake(args: Sequence[str]) -> subprocess.CompletedProcess[bytes]:
+        calls.append(list(args))
+        return done(args, out=b"video\n15.000000\n16.500000\n")
+
+    assert probe_duration(tmp_path / "v.mp4", run=fake) == pytest.approx(15.0)
+    assert calls[0][calls[0].index("-select_streams") + 1] == "v:0"
+    assert frame_times(15.0)[8] < 15.0
+    # a stream with no duration (webm, mkv) falls back to the container's
+    assert probe_duration(
+        tmp_path / "v.mp4", run=lambda args: done(args, out=b"video\nN/A\n12.5\n")
+    ) == pytest.approx(12.5)

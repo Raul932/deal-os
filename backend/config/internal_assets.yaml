@@ -1,0 +1,17 @@
+# Owned events, catalog tracks and cameos per organization slug (plan: internal_assets.yaml).
+# base_price_eur values are placeholders, like pricing.yaml: tune in Phase 6.
+# partners: brands with a deal at the event; a competitor of one of them gets no offer.
+# Sources: docs/plan/prep-pack.md, the sponsor research table.
+global-records-group:
+  - id: owned-event-beach-please
+    kind: owned_event
+    name: "Beach, Please!"
+    description: "Stage branding and sampling at the group's own summer festival"
+    base_price_eur: 25000
+    partners: [Coca-Cola, eMAG, Lidl]
+  - id: owned-event-nibiru
+    kind: owned_event
+    name: "NIBIRU"
+    description: "Brand activation and on-site presence at the group's own festival"
+    base_price_eur: 20000
+    partners: [Coca-Cola, eMAG, KFC]
