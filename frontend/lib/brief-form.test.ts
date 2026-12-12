@@ -13,6 +13,7 @@ import {
   formFromVault,
   MAX_PDF_BYTES,
   missingToRun,
+  objectiveStage,
   parseBody,
   pdfProblem,
   removeChip,
@@ -247,6 +248,30 @@ describe("runRequest", () => {
     expect(runRequest(edited).brief.creators_wanted).toBe(3);
     const cleared = { ...form, brief: { ...form.brief, creators_wanted: creatorsWanted("") } };
     expect(runRequest(cleared).brief.creators_wanted).toBeNull();
+  });
+});
+
+describe("objectiveStage", () => {
+  it("reads each of the three stages, and Not set as null", () => {
+    expect(objectiveStage("awareness")).toBe("awareness");
+    expect(objectiveStage("consideration")).toBe("consideration");
+    expect(objectiveStage("conversion")).toBe("conversion");
+    expect(objectiveStage("")).toBeNull();
+    expect(objectiveStage("loyalty")).toBeNull();
+  });
+  it("round-trips through runRequest: parsed, changed, cleared", () => {
+    const form = formFromParse(parsed({ objective_stage: "awareness" }), CATALOG);
+    expect(runRequest(form).brief.objective_stage).toBe("awareness");
+    for (const stage of ["awareness", "consideration", "conversion"] as const) {
+      const edited = { ...form, brief: { ...form.brief, objective_stage: objectiveStage(stage) } };
+      expect(runRequest(edited).brief.objective_stage).toBe(stage);
+    }
+    const cleared = { ...form, brief: { ...form.brief, objective_stage: objectiveStage("") } };
+    expect(runRequest(cleared).brief.objective_stage).toBeNull();
+  });
+  it("comes back from an offer for Edit brief and run again", () => {
+    const offer = fixture as Offer;
+    expect(runRequest(formFromOffer(offer)).brief.objective_stage).toBe("awareness");
   });
 });
 

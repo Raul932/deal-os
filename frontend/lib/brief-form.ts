@@ -8,6 +8,7 @@
  */
 import { ApiError, BackendUnreachableError } from "./api";
 import { isUnknownOrgError, loadErrorMessage } from "./creators";
+import { FUNNEL_STAGES, type FunnelStage } from "./funnel";
 import { RunError } from "./sse";
 import type { components } from "./types";
 
@@ -187,6 +188,15 @@ export function creatorsWanted(raw: string): number | null {
   if (!raw.trim() || !Number.isFinite(value)) return null;
   const whole = Math.floor(value);
   return whole < 1 ? null : Math.min(whole, MAX_CREATORS_WANTED);
+}
+
+/**
+ * The "Stage" select's value as the brief's `objective_stage` (#131): one of the three funnel
+ * stages, or null for "Not set" (the empty value). Shown only: the run's creators, scores,
+ * prices and order do not depend on it.
+ */
+export function objectiveStage(raw: string): FunnelStage | null {
+  return FUNNEL_STAGES.find((stage) => stage === raw) ?? null;
 }
 
 /** A two-letter country code, upper-cased, or `null`. */
