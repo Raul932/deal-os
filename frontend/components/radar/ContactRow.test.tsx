@@ -10,6 +10,9 @@ vi.mock("@/lib/api", async (importOriginal) => ({
   api: { PATCH: (...args: unknown[]) => patch(...args) },
 }));
 
+const refresh = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+
 import { ContactRow } from "./ContactRow";
 
 afterEach(() => vi.clearAllMocks());
@@ -45,6 +48,20 @@ describe("ContactRow", () => {
     });
     expect(await screen.findByText("No contact found yet")).toBeInTheDocument();
     expect(screen.queryByText(contact.value)).toBeNull();
+  });
+
+  it("refreshes the page after a status change so every card with this contact updates", async () => {
+    patch.mockResolvedValue(ok({ ...contact, status: "opted_out" }));
+    render(<ContactRow contact={contact} />);
+    await mark("Mark opted out");
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes the new contact when the server sends one after a refresh", async () => {
+    const { rerender } = render(<ContactRow contact={contact} />);
+    expect(screen.getByText(contact.value)).toBeInTheDocument();
+    rerender(<ContactRow contact={null} />);
+    expect(screen.getByText("No contact found yet")).toBeInTheDocument();
   });
 
   it("Mark bounced also removes the contact", async () => {

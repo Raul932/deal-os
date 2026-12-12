@@ -40,7 +40,9 @@ export function OpportunityCard({ opportunity: o }: { opportunity: Opportunity }
         </span>
         <span>{BUDGET_TIER_LABEL[o.budget_tier]}</span>
         <span className="tabular-nums">
-          {`~${formatEurWhole(toCents(o.est_budget_eur))} budget (estimate)`}
+          {o.est_budget_eur == null
+            ? "Budget unknown"
+            : `~${formatEurWhole(toCents(o.est_budget_eur))} budget (estimate)`}
         </span>
       </p>
       <p className="text-sm">{o.why_now}</p>

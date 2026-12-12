@@ -1,6 +1,7 @@
 "use client";
 
 import { BadgeCheck, Check, Copy, ExternalLink, MoreHorizontal, ShieldQuestion } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { cn } from "cn";
 import {
@@ -47,7 +48,15 @@ export function ContactRow({
   contact: BrandContact | null | undefined;
   onStatusChange?: StatusChange;
 }) {
+  const router = useRouter();
   const [contact, setContact] = useState(initial ?? null);
+  // The same contact shows on several cards. After a status change the server re-reads every
+  // card (router.refresh), so new props replace this card's copy.
+  const [seen, setSeen] = useState(initial);
+  if (initial !== seen) {
+    setSeen(initial);
+    setContact(initial ?? null);
+  }
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -65,6 +74,7 @@ export function ContactRow({
     setError(null);
     try {
       setContact(await onStatusChange(contact.id, status));
+      router.refresh();
     } catch (e) {
       setError(briefErrorMessage(e));
     } finally {

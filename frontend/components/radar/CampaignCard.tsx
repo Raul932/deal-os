@@ -34,7 +34,13 @@ export function CampaignCard({ group: { campaign: c, opportunities } }: { group:
         <div>
           <dt className="sr-only">Spend</dt>
           <dd>
-            <SpendEstimate label={`~${formatEurWhole(toCents(c.est_spend_eur))} spend (estimate)`} />
+            {c.est_spend_eur == null ? (
+              "Spend unknown"
+            ) : (
+              <SpendEstimate
+                label={`~${formatEurWhole(toCents(c.est_spend_eur))} spend (estimate)`}
+              />
+            )}
           </dd>
         </div>
       </dl>
@@ -58,7 +64,7 @@ export function CampaignCard({ group: { campaign: c, opportunities } }: { group:
             <span className="flex flex-col">
               <span className="font-medium">{cr.name}</span>
               <span className="text-muted-foreground">
-                {`${c.views_estimated ? "~" : ""}${formatViews(cr.views)} views${cr.is_roster ? " · Roster" : ""}`}
+                {`${cr.views == null ? "Views unknown" : `${c.views_estimated ? "~" : ""}${formatViews(cr.views)} views`}${cr.is_roster ? " · Roster" : ""}`}
               </span>
             </span>
           </li>

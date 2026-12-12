@@ -19,6 +19,7 @@ export const LEAD_NOTICE = "Not confirmed: no paid label";
 
 /** A campaign's views; follower-based Instagram estimates are marked as such (#114). */
 export function formatCampaignViews(c: Campaign): string {
+  if (c.total_views == null) return "Views unknown";
   const views = `${formatViews(c.total_views)} views`;
   return c.views_estimated ? `~${views} (estimate)` : views;
 }

@@ -100,6 +100,36 @@ describe("RadarFeed", () => {
     expect(screen.queryByRole("article")).toBeNull();
   });
 
+  it("keeps the campaigns when only the leads request fails", async () => {
+    answer({
+      "/api/radar/campaigns": ok(campaigns),
+      "/api/radar/opportunities": ok(opportunities),
+      "/api/radar/leads": fail,
+    });
+    render(await RadarFeed());
+    expect(card("Wolt")).toBeInTheDocument();
+    const leadsSection = within(screen.getByRole("region", { name: "Unconfirmed leads" }));
+    expect(leadsSection.getByRole("alert")).toHaveTextContent(/Could not load the unconfirmed leads/);
+  });
+
+  it("shows unknown views and spend, never 0", async () => {
+    const unknown = [
+      {
+        ...campaigns[0]!,
+        total_views: null,
+        est_spend_eur: null,
+        creators: campaigns[0]!.creators.map((c) => ({ ...c, views: null })),
+      },
+    ];
+    const opps = opportunities.map((o) => ({ ...o, est_budget_eur: null }));
+    await renderFeed(unknown, opps);
+    const wolt = within(card(campaigns[0]!.brand));
+    expect(wolt.getAllByText("Views unknown").length).toBeGreaterThan(1);
+    expect(wolt.getByText("Spend unknown")).toBeInTheDocument();
+    expect(wolt.queryByText(/€0/)).toBeNull();
+    expect(wolt.getAllByText("Budget unknown").length).toBeGreaterThan(0);
+  });
+
   it("says when no campaigns are found", async () => {
     await renderFeed([], []);
     expect(screen.getByText("No campaigns found yet.")).toBeInTheDocument();

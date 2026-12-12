@@ -23,20 +23,25 @@ export async function RadarFeed() {
   await io();
   let campaigns: Campaign[];
   let opportunities: Opportunity[];
-  let leads: RadarLead[];
+  // The leads are extra: a failed leads request must not hide the confirmed campaigns.
+  const leadsRequest = unwrap(serverApi.GET("/api/radar/leads")).then(
+    (list): { leads: RadarLead[]; error: string | null } => ({ leads: list, error: null }),
+    (error: unknown) => ({ leads: [] as RadarLead[], error: loadErrorMessage(error) }),
+  );
   try {
-    [campaigns, opportunities, leads] = await Promise.all([
+    [campaigns, opportunities] = await Promise.all([
       unwrap(serverApi.GET("/api/radar/campaigns")),
       unwrap(serverApi.GET("/api/radar/opportunities")),
-      unwrap(serverApi.GET("/api/radar/leads")),
     ]);
   } catch (error) {
+    await leadsRequest;
     return <LoadError message={loadErrorMessage(error)} />;
   }
+  const { leads, error: leadsError } = await leadsRequest;
 
   const { groups, orphans } = groupOpportunities(campaigns, opportunities);
   const noCampaigns = groups.length === 0 && orphans.length === 0;
-  if (noCampaigns && leads.length === 0) {
+  if (noCampaigns && leads.length === 0 && leadsError === null) {
     return <NoCampaigns />;
   }
 
@@ -60,6 +65,14 @@ export async function RadarFeed() {
               <OpportunityCard key={o.id} opportunity={o} />
             ))}
           </ul>
+        </section>
+      )}
+      {leadsError !== null && (
+        <section aria-label="Unconfirmed leads" className="flex flex-col gap-1">
+          <h2 className="text-lg font-semibold">Unconfirmed leads</h2>
+          <p role="alert" className="text-sm text-destructive">
+            {`Could not load the unconfirmed leads: ${leadsError}`}
+          </p>
         </section>
       )}
       {leads.length > 0 && (
