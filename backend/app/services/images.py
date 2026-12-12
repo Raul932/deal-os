@@ -1,16 +1,32 @@
-"""Concept previews: the watermark stamped on every generated image and the brand packshot
-the image model gets as its reference."""
+"""Concept previews: the prompt, the Gemini image call with the brand packshot as its
+reference (cached under `data/cache/images`), and the watermark stamped on every image."""
 
+import base64
+import hashlib
 import io
+import os
 import re
+from functools import lru_cache
 from pathlib import Path
+from typing import Protocol, cast
 
+import httpx2
 from PIL import Image, ImageDraw, ImageFont
 
-from app.config import data_dir
+from app.config import data_dir, load_env
+from app.models.schemas import PreviewVariant, Scene
+from app.services.cache import JsonValue, as_dict, as_list, as_str, cached
+from app.services.llm import GEMINI_URL, LlmConfigError, LlmError, load_prompt
 from app.services.orgs import fold
 
 WATERMARK_TEXT = "Concept preview"
+DEFAULT_IMAGE_MODEL = "gemini-3.1-flash-image"
+MAX_SCENE_CHARS = 800
+DEFAULT_CHARACTERS = "two young adults"
+PLACEMENTS: dict[PreviewVariant, str] = {
+    "subtle": "in the background, on a table, partly out of focus",
+    "hero": "held by the main character, label readable, in focus",
+}
 
 
 def stamp_concept_preview(png: bytes) -> bytes:
@@ -48,3 +64,123 @@ def packshot_path(brand: str) -> Path | None:
         return None
     path = data_dir() / "packshots" / f"{slug}.png"
     return path if path.is_file() else None
+
+
+class ImageClient(Protocol):
+    @property
+    def model_id(self) -> str: ...
+
+    def generate_image(self, prompt: str, reference_png: bytes) -> bytes: ...
+
+
+class GeminiImageClient:
+    """Gemini `generateContent` over REST: a text prompt plus a reference PNG in, a PNG out."""
+
+    def __init__(
+        self, model_id: str, api_key: str | None, http: httpx2.Client | None = None
+    ) -> None:
+        self._model = model_id
+        self._key = api_key
+        self._http = http or httpx2.Client(timeout=60)
+
+    @property
+    def model_id(self) -> str:
+        return self._model
+
+    def generate_image(self, prompt: str, reference_png: bytes) -> bytes:
+        if not self._key:
+            raise LlmConfigError("GEMINI_API_KEY is not set")
+        reference = base64.b64encode(reference_png).decode("ascii")
+        body: dict[str, JsonValue] = {
+            "contents": [
+                {
+                    "role": "user",
+                    "parts": [
+                        {"text": prompt},
+                        {"inlineData": {"mimeType": "image/png", "data": reference}},
+                    ],
+                }
+            ],
+            "generationConfig": {"responseModalities": ["IMAGE"]},
+        }
+        try:
+            response = self._http.post(
+                f"{GEMINI_URL}/models/{self._model}:generateContent",
+                json=body,
+                headers={"x-goog-api-key": self._key},
+            )
+        except httpx2.HTTPError as error:
+            raise LlmError(f"Gemini image request failed: {type(error).__name__}") from None
+        if response.status_code == 429:
+            raise LlmError("Gemini image: rate limit, try again in a minute")
+        if response.status_code >= 300:
+            raise LlmError(f"Gemini image: returned {response.status_code}")
+        try:
+            data = cast(JsonValue, response.json())
+        except ValueError:
+            raise LlmError("Gemini image: the body is not JSON") from None
+        candidates = as_list(as_dict(data).get("candidates"))
+        parts = (
+            as_list(as_dict(as_dict(candidates[0]).get("content")).get("parts"))
+            if candidates
+            else []
+        )
+        for part in parts:
+            encoded = as_str(as_dict(as_dict(part).get("inlineData")).get("data"))
+            if encoded:
+                try:
+                    return base64.b64decode(encoded, validate=True)
+                except ValueError:
+                    raise LlmError("Gemini image: the image data is not base64") from None
+        raise LlmError("Gemini image: no image in the answer (blocked or empty)")
+
+
+@lru_cache(maxsize=1)
+def _shared_http() -> httpx2.Client:
+    return httpx2.Client(timeout=60)
+
+
+def image_client() -> ImageClient:
+    """The image client. A missing key surfaces at `generate_image`, not here."""
+    load_env()
+    model = os.environ.get("GEMINI_IMAGE_MODEL") or DEFAULT_IMAGE_MODEL
+    return GeminiImageClient(model, os.environ.get("GEMINI_API_KEY") or None, _shared_http())
+
+
+def _cut(text: str, limit: int) -> str:
+    """`text` on one line, cut at a word boundary to at most `limit` characters."""
+    flat = " ".join(text.split()).rstrip(" .")
+    if len(flat) <= limit:
+        return flat
+    head = flat[: limit + 1]
+    space = head.rfind(" ")
+    return (head[:space] if space > 0 else flat[:limit]).rstrip(" .,;:")
+
+
+def preview_prompt(scene: Scene, characters: list[str], variant: PreviewVariant) -> str:
+    """The image prompt for a product placed in `scene`, subtle or hero."""
+    names = [c for c in dict.fromkeys(c.strip() for c in characters) if c]
+    return load_prompt(
+        "placement_preview",
+        scene_heading=scene.heading,
+        scene_description=_cut(scene.text, MAX_SCENE_CHARS),
+        characters=", ".join(names) or DEFAULT_CHARACTERS,
+        placement=PLACEMENTS[variant],
+    )
+
+
+def generate_image_cached(prompt: str, packshot: bytes, client: ImageClient) -> bytes:
+    """The raw (unstamped) image for `prompt` and `packshot`, cached as base64."""
+    request: dict[str, JsonValue] = {
+        "model": client.model_id,
+        "prompt": prompt,
+        "packshot_sha256": hashlib.sha256(packshot).hexdigest(),
+    }
+
+    def fetch() -> JsonValue:
+        return base64.b64encode(client.generate_image(prompt, packshot)).decode("ascii")
+
+    encoded = as_str(cached("images", request, fetch))
+    if encoded is None:
+        raise LlmError("Gemini image: the cached answer is empty")
+    return base64.b64decode(encoded)
