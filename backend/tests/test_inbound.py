@@ -774,6 +774,19 @@ def test_select_tier2_total_is_cent_exact() -> None:
     assert pick.total_eur == 0.6
 
 
+def test_match_creators_uses_affinity_and_tone(conn: sqlite3.Connection, org: Organization) -> None:
+    a = _indexed(conn, org.id, "Alpha", 0.001, 3)
+    b = _indexed(conn, org.id, "Bravo", 0.001, 3)
+    result = match_creators(
+        conn, org.id, [], TODAY, affinities={a: 0.5, b: 0.5}, tone_fits={b: 1.0}
+    )
+    assert [c.name for c in result.candidates] == ["Bravo", "Alpha"]
+    by_name = {c.name: c for c in result.candidates}
+    assert by_name["Bravo"].score_parts.tone_fit == 1.0
+    assert by_name["Bravo"].score_parts.category_affinity == 0.5
+    assert by_name["Alpha"].score_parts.tone_fit is None
+
+
 FORCED = Finding(severity="hard_block", reason="Ran Wolt's paid campaign: blocked")
 
 

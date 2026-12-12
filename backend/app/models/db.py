@@ -243,6 +243,15 @@ CREATE TABLE IF NOT EXISTS url_analyses (
     result_json TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS voice_snippets (
+    id TEXT PRIMARY KEY,
+    creator_id INTEGER NOT NULL REFERENCES creators(id),
+    content_item_id INTEGER NOT NULL REFERENCES content_items(id),
+    start_sec INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    rank INTEGER NOT NULL
+);
 """
 
 
@@ -279,6 +288,7 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
 INDEXES = (
     "CREATE UNIQUE INDEX IF NOT EXISTS ux_exposure_detector"
     " ON brand_exposures (content_item_id, brand, detector)",
+    "CREATE INDEX IF NOT EXISTS ix_voice_snippets_creator ON voice_snippets (creator_id)",
 )
 
 
