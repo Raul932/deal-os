@@ -2,6 +2,7 @@ import pytest
 
 from app.config import load_pricing
 from app.services.pricing import (
+    budget_recovery_totals,
     cast_reach_factor,
     cents,
     counter_budget,
@@ -78,6 +79,13 @@ def test_cents_rounds_the_decimal_as_written() -> None:
     assert cents(1.005) == 1.01
     assert cents(0.285) == 0.29
     assert cents(10.075) == 10.08
+
+
+def test_budget_recovery_totals() -> None:
+    assert budget_recovery_totals(250000, [15000, 15000, 30000]) == (60000.0, 24.0)
+    assert budget_recovery_totals(3, [1]) == (1.0, 33.3)
+    assert budget_recovery_totals(0, [100]) == (100.0, 0.0)
+    assert budget_recovery_totals(1000, []) == (0.0, 0.0)
 
 
 @pytest.mark.parametrize(
