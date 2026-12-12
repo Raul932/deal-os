@@ -32,8 +32,8 @@ function run(o: Offer, ...actions: Parameters<ReturnType<typeof offerReducer>>[1
 describe("splitCreators", () => {
   it("keeps hard blocks out wherever they are listed", () => {
     const { editable, blocked } = splitCreators(offer);
-    expect(editable.map((c) => c.creator_id)).toEqual([2, 3, 4, 5]);
-    expect(blocked.map((c) => c.creator_id)).toEqual([ANDA]);
+    expect(editable.map((c) => c.creator_id)).toEqual([2, 3, 4, 5, 10]);
+    expect(blocked.map((c) => c.creator_id)).toEqual([ANDA, 11]);
 
     // A hard block inside Tier 1 (not where the backend puts it) is still blocked.
     const anda = offer.excluded[0] as OfferCreator;
@@ -43,7 +43,7 @@ describe("splitCreators", () => {
       excluded: [anda],
     };
     const split = splitCreators(inTier1);
-    expect(split.editable).toHaveLength(4);
+    expect(split.editable).toHaveLength(5);
     expect(split.blocked.map((c) => c.creator_id)).toEqual([ANDA]);
     expect(initialState(inTier1).creators[ANDA]).toBeUndefined();
   });
@@ -55,7 +55,7 @@ describe("totals", () => {
       tier: 1,
       totalCents: 3_190_000,
       includedCount: 4,
-      editableCount: 4,
+      editableCount: 5,
       budgetCents: 4_000_000,
       remainingCents: 810_000,
     });

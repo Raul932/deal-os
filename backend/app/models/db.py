@@ -61,6 +61,9 @@ CREATE TABLE IF NOT EXISTS creators (
     index_status TEXT NOT NULL DEFAULT 'pending',
     index_error TEXT,
     created_at TEXT NOT NULL,
+    is_premium INTEGER NOT NULL DEFAULT 0,
+    base_fee_eur REAL,
+    refused_categories_json TEXT NOT NULL DEFAULT '[]',
     UNIQUE (org_id, name)
 );
 
@@ -122,7 +125,8 @@ CREATE TABLE IF NOT EXISTS brand_exposures (
     evidence_frame_path TEXT,
     matched_text TEXT,
     confidence REAL,
-    posted_at TEXT NOT NULL
+    posted_at TEXT NOT NULL,
+    in_catalog INTEGER NOT NULL DEFAULT 1
 );
 
 CREATE TABLE IF NOT EXISTS sponsor_catalog (
@@ -275,6 +279,7 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
 ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("content_items", "hashtags_json", "TEXT NOT NULL DEFAULT '[]'"),
     ("brand_exposures", "detector", "TEXT"),
+    ("brand_exposures", "in_catalog", "INTEGER NOT NULL DEFAULT 1"),
     ("offers", "category", "TEXT NOT NULL DEFAULT 'uncategorized'"),
     ("offers", "competitors_json", "TEXT NOT NULL DEFAULT '[]'"),
     ("offers", "cooldown_days", "INTEGER NOT NULL DEFAULT 60"),
@@ -288,6 +293,9 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("placement_slots", "offer_ids_json", "TEXT NOT NULL DEFAULT '[]'"),
     ("productions", "scenes_json", "TEXT"),
     ("placement_slots", "price_edited", "INTEGER NOT NULL DEFAULT 0"),
+    ("creators", "is_premium", "INTEGER NOT NULL DEFAULT 0"),
+    ("creators", "base_fee_eur", "REAL"),
+    ("creators", "refused_categories_json", "TEXT NOT NULL DEFAULT '[]'"),
 )
 
 # Created after `_ensure_columns`, because they may index an added column.

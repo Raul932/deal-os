@@ -15,6 +15,8 @@ budget_tier_weight: { low: 0.5, mid: 0.75, high: 1.0 }
 counter_budget_steps: [5000, 10000, 25000, 50000, 100000]
 # creator tier by median views of the last 10 posts: micro below mid, mid below top, top from top
 creator_tier_min_views: { mid: 50000, top: 500000 }
+# premium creators: price = base fee × category factor × partner factor. Placeholders until the founder gives real values
+brand_factor: { default: 1.0, ecosystem_partner: 0.9, by_category: { betting: 1.8, beer: 1.4, energy_drinks: 1.15 } }
 # Future Stars (#96): momentum compares the median views of the newest window_posts posts with the window_posts before them; weights sum to 1
 future_stars:
   window_posts: 5

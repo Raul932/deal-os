@@ -20,7 +20,10 @@
     "index_status": "ready",
     "index_error": null,
     "paid_exposures_count": 1,
-    "active_cooldowns_count": 1
+    "active_cooldowns_count": 1,
+    "is_premium": false,
+    "base_fee_eur": null,
+    "refused_categories": []
   },
   {
     "id": 2,
@@ -43,7 +46,10 @@
     "index_status": "ready",
     "index_error": null,
     "paid_exposures_count": 0,
-    "active_cooldowns_count": 0
+    "active_cooldowns_count": 0,
+    "is_premium": false,
+    "base_fee_eur": null,
+    "refused_categories": []
   },
   {
     "id": 3,
@@ -66,7 +72,12 @@
     "index_status": "ready",
     "index_error": null,
     "paid_exposures_count": 1,
-    "active_cooldowns_count": 1
+    "active_cooldowns_count": 1,
+    "is_premium": true,
+    "base_fee_eur": 15000.0,
+    "refused_categories": [
+      "betting"
+    ]
   },
   {
     "id": 4,
@@ -89,7 +100,10 @@
     "index_status": "ready",
     "index_error": null,
     "paid_exposures_count": 1,
-    "active_cooldowns_count": 0
+    "active_cooldowns_count": 0,
+    "is_premium": false,
+    "base_fee_eur": null,
+    "refused_categories": []
   },
   {
     "id": 5,
@@ -112,7 +126,10 @@
     "index_status": "ready",
     "index_error": null,
     "paid_exposures_count": 0,
-    "active_cooldowns_count": 0
+    "active_cooldowns_count": 0,
+    "is_premium": false,
+    "base_fee_eur": null,
+    "refused_categories": []
   },
   {
     "id": 6,
@@ -135,7 +152,10 @@
     "index_status": "indexing",
     "index_error": null,
     "paid_exposures_count": 0,
-    "active_cooldowns_count": 0
+    "active_cooldowns_count": 0,
+    "is_premium": false,
+    "base_fee_eur": null,
+    "refused_categories": []
   },
   {
     "id": 7,
@@ -158,6 +178,9 @@
     "index_status": "failed",
     "index_error": "YouTube channel not found: @elena.mock",
     "paid_exposures_count": 0,
-    "active_cooldowns_count": 0
+    "active_cooldowns_count": 0,
+    "is_premium": false,
+    "base_fee_eur": null,
+    "refused_categories": []
   }
 ]

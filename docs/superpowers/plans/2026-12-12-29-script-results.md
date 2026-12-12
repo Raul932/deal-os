@@ -169,18 +169,19 @@ Each row shows: the production title, `Scene {n} · {scene_heading}`, the catego
 
 **Covers:** AC1 (no fixture, banner gone), AC2–AC5 on real data, and AC6 (`pnpm check:fe`).
 
-**Status (Dec 12):** Tasks 1–4 are done and in draft PR #98 (checks green). #25 is PR #87, still open.
+**Status (Dec 12):** Tasks 1–4 merged in PR #98, after #25 (PR #87). Rule #104 (CLAUDE.md) then forbade rebasing `main` into an open PR's branch and running full checks locally, so Task 5 became a follow-up branch `fe/29-real-data` from fresh `main`, and Steps 1, 2 and 5 changed as noted.
 
-**Gate:** start this task only once backend #25 is merged into `main`. Check with `& "C:\Program Files\GitHub CLI\gh.exe" pr list --state merged --search "#25"`. Until then, open the PR from Tasks 1–4 as a **draft**, with this task's boxes unticked.
-
-- [ ] **Step 1: Rebase onto the real backend.** `git fetch origin; git rebase origin/main`, then `pnpm install` in `frontend/` if the lockfile changed.
-- [ ] **Step 2: Remove the banners.** Delete `<MockDataBanner />` and its stub comments from `app/(console)/script-to-sponsors/page.tsx` and `[id]/page.tsx`. In `components/production/Page.test.tsx`, change both assertions to `expect(screen.queryByText("Mock data")).not.toBeInTheDocument()`. Run `pnpm vitest run components/production`. Expected: PASS.
-- [ ] **Step 3: Check it on real data with `pnpm dev`.** Upload Script A from the intake and open its results.
-  - Approve a slot. The bar's sentence and count change, and its `covered_eur` equals `GET /api/productions/{id}` → `budget_recovery.covered_eur` to the cent (compare in the browser's Network tab).
-  - Reject a slot, and edit a price to `2400,50`. Reload the page: both changes are still there.
-  - The unsafe scene shows its flag and no slot.
-  - Publish to Vault: confirm, and see `Published N slots`. Open `/vault`: those slots are listed with production, scene, category, level, price and `Published`.
-  - Run Publish again: `Nothing new to publish`.
-- [ ] **Step 4: Run the UI audit.** Run `/impeccable audit` on `/script-to-sponsors/[id]` and `/vault`, and fix the material findings with Apple HIG rules (44 px targets, contrast, focus rings).
-- [ ] **Step 5: Run the full frontend check.** `pnpm check:fe`. Expected: it exits 0.
-- [ ] **Step 6: Commit and finish.** Commit with the message `Script-to-Sponsors and Vault on real data: banners off (#29)`. Tick the boxes in this plan and in issue #29, fetch before pushing (Raul's pipeline may have committed to the branch), push, mark the PR ready (or run `gh pr create` with `Closes #29` and the ticked AC), then run `gh pr checks --watch`. Do not merge.
+- [x] **Step 1: Start from the real backend.** Branched `fe/29-real-data` from `main` at #98's merge (it already has #25). No rebase.
+- [x] **Step 2: Remove the banners.** Already done: the review pipeline removed both banners and changed `Page.test.tsx` to assert their absence when it merged #98.
+- [x] **Step 3: Check it on real data.** `pnpm dev`'s ports were in use, so the backend ran on 8001 (a scratch launcher adding CORS for 3001; no backend edit) against a copy of `data/`, and the frontend on 3001. Script A was uploaded as production 6 (6 slots, scene 5 unsafe).
+  - Approved food delivery and ride hailing, rejected tickets. The bar read `Budget €250,000 → €48,000 covered by 2 approved slots (19.2%)`, the same as `budget_recovery` (48000, 2, 19.2).
+  - Edited the ride-hailing price to `18500,50` and reloaded: the price `€18,500.50`, the approve/reject state and the bar `€42,500.50 … (17%)` all matched `budget_recovery` (42500.5, 17) to the cent.
+  - Scene 5 shows `Unsafe scene: Drunk driving` and no slot.
+  - Publish to Vault: the dialog said `Publish 2 approved slots to the Inventory Vault.` and then `Published 2 slots`. `/vault` listed both slots with production, scene, category, level, price and `Published`.
+  - A second publish returned `{"published_slot_ids":[]}` (the button is disabled at 0 approved, so the UI can't send it; the `Nothing new to publish` copy is covered by a test).
+- [x] **Step 4: Run the UI audit.** `/impeccable audit`: 18/20, no P0 or P1. The detector's only hit was the Next dev indicator (false positive). Three P2s were fixed test-first:
+  - The approve hint was shown next to the publish result → hidden while a result shows (`PublishToVault.test.tsx`: `shows only the result, not the approve hint, once the approved slots are published`).
+  - The price error wasn't tied to its input → `aria-describedby` (`ties the price error to the price input`).
+  - Focus fell to the page when the price editor closed → it returns to Edit price (`returns focus to Edit price when the price editor closes`).
+- [x] **Step 5: Scoped checks (rule #104 replaces `pnpm check:fe`).** `pnpm --dir frontend test components/production` (58 passed), `eslint` on the touched files and `pnpm --dir frontend typecheck`, all exit 0. CI runs the full suite.
+- [x] **Step 6: Open the PR.** `gh pr create` with `Closes #29`, then stop (rule #104: no `gh pr checks --watch`).

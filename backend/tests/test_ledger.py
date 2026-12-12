@@ -1,6 +1,7 @@
 import sqlite3
 import subprocess
 from collections.abc import Sequence
+from datetime import date
 from pathlib import Path
 
 import httpx2
@@ -12,11 +13,14 @@ from app.models.schemas import CreatorCreate, Organization
 from app.services import contact_sheet
 from app.services.cache import JsonValue
 from app.services.content import IngestedPost, upsert_content_items
+from app.services.creators import active_cooldowns, list_exposures
 from app.services.detection import BrandTerm, load_brand_terms, org_brands
+from app.services.instagram_import import parse_items as instagram_parse_items
 from app.services.ledger import detect_creator, detect_visual_creator, redetect_org
 from app.services.llm import LlmError
 from app.services.media import download_cover, frame_rel_path
 from app.services.orgs import add_creator, create_org, import_sponsors_csv
+from app.services.severity import AskingBrand, severity
 
 JPEG = b"\xff\xd8\xff\xe0fake-jpeg"
 
@@ -290,6 +294,53 @@ def test_redetect_org_covers_every_creator_in_the_org_only(
     assert all(r.written == 1 for r in reports)
 
 
+def test_instagram_paid_partnership_with_coauthor_brand(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    seed_sponsors(conn, org.id)
+    [post] = instagram_parse_items(
+        [
+            {
+                "shortCode": "DdIG001",
+                "url": "https://www.instagram.com/p/DdIG001/",
+                "caption": "Outfit-ul all-black avea nevoie de culoare",
+                "coauthors": ["pepsi"],
+                "timestamp": "2026-09-15T14:39:55.000Z",
+                "paidPartnershipLabel": True,
+            }
+        ]
+    )
+    creator_id = make_creator_with_posts(conn, org.id, [post])
+    detect_creator(conn, org.id, creator_id, http=transport()[0])
+    [row] = _rows(conn)
+    assert (row["brand"], row["exposure_type"]) == ("Pepsi", "paid_ad")
+    assert row["evidence_url"] == "https://www.instagram.com/p/DdIG001/"
+
+
+def test_instagram_paid_row_gets_screenshot(conn: sqlite3.Connection, org: Organization) -> None:
+    seed_sponsors(conn, org.id)
+    shot = data_dir() / "imports" / "chrome" / "instagram" / "screens" / "DdIG002.png"
+    shot.parent.mkdir(parents=True)
+    shot.write_bytes(b"\x89PNGfake")
+    post = IngestedPost(
+        platform="instagram",
+        external_id="DdIG002",
+        url="https://www.instagram.com/p/DdIG002/",
+        caption="Pepsi cu zmeură",
+        posted_at="2026-09-15T14:39:55.000Z",
+        views=None,
+        comments_count=3,
+        is_sponsored=True,
+    )
+    creator_id = make_creator_with_posts(conn, org.id, [post])
+    report = detect_creator(conn, org.id, creator_id, http=transport()[0])
+    [row] = _rows(conn)
+    assert row["evidence_frame_path"] == "media/frames/instagram-DdIG002.png"
+    assert (data_dir() / row["evidence_frame_path"]).read_bytes() == b"\x89PNGfake"
+    assert row["matched_text"].endswith("[Instagram paid partnership]")
+    assert report.covers_missing == []
+
+
 # --- Layer 3, visual ---------------------------------------------------------------------
 
 COKE_TILE_4 = (
@@ -512,3 +563,114 @@ def test_too_large_video_is_reported_with_its_reason(
     assert "too long" in report.failed[0][1]
     again = detect_visual_creator(conn, org.id, cid, client=FakeVision({}), run=no_tools)
     assert "too long" in again.failed[0][1]
+
+
+def _instagram(code: str, caption: str, **extra: JsonValue) -> IngestedPost:
+    [post] = instagram_parse_items(
+        [
+            {
+                "shortCode": code,
+                "url": f"https://www.instagram.com/p/{code}/",
+                "caption": caption,
+                "timestamp": "2026-09-15T14:39:55.000Z",
+                **extra,
+            }
+        ]
+    )
+    return post
+
+
+def test_out_of_catalog_paid_ad(conn: sqlite3.Connection, org: Organization) -> None:  # I1
+    seed_sponsors(conn, org.id)
+    post = _instagram(
+        "DdIG020", "Super colaborare", coauthors=["somebrandro"], paidPartnershipLabel=True
+    )
+    creator_id = make_creator_with_posts(conn, org.id, [post])
+    report = detect_creator(conn, org.id, creator_id, http=transport()[0])
+    [row] = _rows(conn)
+    assert (row["brand"], row["exposure_type"], row["in_catalog"]) == (
+        "somebrandro",
+        "paid_ad",
+        0,
+    )
+    assert row["category"] == "uncategorized"
+    assert row["evidence_url"] == post.url
+    assert report.brand_unknown == []
+    assert [p.brand for p in report.paid] == ["somebrandro"]
+
+
+def test_out_of_catalog_row_never_raises_a_severity(
+    conn: sqlite3.Connection, org: Organization
+) -> None:  # I1
+    seed_sponsors(conn, org.id)
+    creator_id = make_creator_with_posts(
+        conn,
+        org.id,
+        [_instagram("DdIG021", "Salut @coca_cola_fan #ad", coauthors=["Coca_Cola_Fan"])],
+    )
+    detect_creator(conn, org.id, creator_id, http=transport()[0])
+    [row] = _rows(conn)
+    assert row["in_catalog"] == 0
+    assert active_cooldowns(conn, org.id, creator_id, date(2026, 9, 20)) == []
+    [exposure] = list_exposures(conn, org.id, creator_id, "http://x/")
+    assert exposure.in_catalog is False
+    asking = AskingBrand("Pepsi", (), (exposure.brand,), 60, ())
+    assert severity(exposure, asking, date(2026, 9, 20)) is None
+
+
+def test_catalog_brand_row_is_in_catalog(conn: sqlite3.Connection, org: Organization) -> None:
+    seed_sponsors(conn, org.id)
+    creator_id = make_creator_with_posts(conn, org.id, [youtube_post("y9")])
+    detect_creator(conn, org.id, creator_id, http=transport()[0])
+    [row] = _rows(conn)
+    assert row["in_catalog"] == 1
+
+
+def test_undisclosed_post_with_a_tag_gives_nothing(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    creator_id = make_creator_with_posts(
+        conn, org.id, [_instagram("DdIG022", "Cu prietenii", coauthors=["somebrandro"])]
+    )
+    detect_creator(conn, org.id, creator_id, http=transport()[0])
+    assert _rows(conn) == []
+
+
+def test_sponsored_without_a_tag_is_brand_unknown(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    creator_id = make_creator_with_posts(
+        conn, org.id, [_instagram("DdIG023", "Fara tag", paidPartnershipLabel=True)]
+    )
+    report = detect_creator(conn, org.id, creator_id, http=transport()[0])
+    assert _rows(conn) == []
+    assert report.brand_unknown == ["https://www.instagram.com/p/DdIG023/"]
+
+
+def test_instagram_paid_without_screenshot_has_no_image(  # I5
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    seed_sponsors(conn, org.id)
+    post = _instagram("DdIG024", "Pepsi cu zmeură", paidPartnershipLabel=True)
+    creator_id = make_creator_with_posts(conn, org.id, [post])
+    detect_creator(conn, org.id, creator_id, http=transport()[0])
+    [row] = _rows(conn)
+    assert row["evidence_frame_path"] is None
+    [exposure] = list_exposures(conn, org.id, creator_id, "http://x/")
+    assert exposure.evidence_frame_url is None
+    assert exposure.evidence_url == post.url
+
+
+def test_stored_screenshot_survives_a_run_without_imports(  # S3
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    seed_sponsors(conn, org.id)
+    creator_id = make_creator_with_posts(conn, org.id, [tiktok_post("t3", "Pepsi #ad")])
+    shot = data_dir() / "imports" / "chrome" / "tiktok" / "screens" / "t3.png"
+    shot.parent.mkdir(parents=True)
+    shot.write_bytes(b"\x89PNGfake")
+    detect_creator(conn, org.id, creator_id, http=transport()[0])
+    assert _rows(conn)[0]["evidence_frame_path"] == "media/frames/tiktok-t3.png"
+    shot.unlink()  # a laptop after pnpm data:pull has no imports folder
+    detect_creator(conn, org.id, creator_id, http=transport()[0])
+    assert _rows(conn)[0]["evidence_frame_path"] == "media/frames/tiktok-t3.png"

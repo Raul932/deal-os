@@ -27,6 +27,8 @@ const CREATED: CreatorSummary = {
   index_status: "pending",
   paid_exposures_count: 0,
   active_cooldowns_count: 0,
+  is_premium: false,
+  refused_categories: [],
 };
 
 const field = (name: string) => screen.getByRole("textbox", { name });

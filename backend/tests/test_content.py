@@ -68,6 +68,15 @@ def test_median_uses_ten_most_recent_across_platforms(
     assert refresh_creator_metrics(conn, cid)[0] == 750
 
 
+def test_metrics_use_newest_ten(conn: sqlite3.Connection, org: Organization) -> None:
+    cid = _creator(conn, org)
+    posts = [_post(i, i + 1) for i in range(12)]  # views 1..12, newest has 12
+    posts.append(_post(20, None))  # newest of all, but no views: ignored
+    upsert_content_items(conn, cid, posts)
+    # Newest 10 with views are 3..12: middle values 7 and 8.
+    assert refresh_creator_metrics(conn, cid)[0] == 8
+
+
 def test_ratio_skips_missing_comments(conn: sqlite3.Connection, org: Organization) -> None:
     cid = _creator(conn, org)
     upsert_content_items(conn, cid, [_post(0, 1000, 10), _post(1, 1000, None), _post(2, 2000, 30)])

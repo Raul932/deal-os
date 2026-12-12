@@ -41,11 +41,17 @@ from app.models.schemas import (
 )
 from app.services.audience import combined_target, creator_audience
 from app.services.cache import CacheMissError, JsonValue, cached
-from app.services.creators import local_day
+from app.services.creators import PremiumTerms, local_day, premium_terms
 from app.services.llm import LlmValidationError, ModelClient, call_llm
 from app.services.offers import find_radar_offer
 from app.services.orgs import find_sponsor, fold
-from app.services.pricing import counter_budget, creator_cpm, creator_price, offer_total
+from app.services.pricing import (
+    counter_budget,
+    creator_cpm,
+    creator_price,
+    offer_total,
+    premium_price,
+)
 from app.services.radar import (
     CampaignDraft,
     OpportunityDraft,
@@ -148,9 +154,15 @@ def creator_spend(
     default_cpm_eur: float | None,
     post_views: Sequence[int],
     cfg: PricingConfig,
+    premium: PremiumTerms | None = None,
+    category: str | None = None,
+    is_partner: bool = False,
 ) -> float:
-    """The creator price formula on the creator's median views; with no `median_views_10`, on
-    the median views of their campaign posts (0 when there are none)."""
+    """A premium creator's price (`premium_price`: base fee × the brand's factors), the same
+    as in an offer. Anyone else: the creator price formula on the creator's median views; with
+    no `median_views_10`, on the median views of their campaign posts (0 when there are none)."""
+    if premium is not None:
+        return premium_price(premium.base_fee_eur, category, is_partner, cfg)
     if median_views_10 is not None:
         views = median_views_10
     else:
@@ -171,7 +183,8 @@ def describe_campaign(
     rows: dict[int, sqlite3.Row] = {
         r["id"]: r
         for r in conn.execute(
-            "SELECT id, name, avatar_url, is_roster, median_views_10, default_cpm_eur"
+            "SELECT id, name, avatar_url, is_roster, median_views_10, default_cpm_eur,"
+            " is_premium, base_fee_eur, refused_categories_json"
             f" FROM creators WHERE org_id = ? AND id IN ({marks})",
             (org_id, *ids),
         )
@@ -189,18 +202,24 @@ def describe_campaign(
         ),
         key=lambda c: (-c.views, c.name),
     )
-    spend = offer_total(
-        creator_spend(
-            rows[cid]["median_views_10"], rows[cid]["default_cpm_eur"], views_by_creator[cid], cfg
-        )
-        for cid in ids
-    )
     sponsor = find_sponsor(conn, org_id, cluster.brand)
     if sponsor is not None:
         category = sponsor.category
     else:
         counts = Counter(p.category for p in cluster.posts)
         category = min(counts, key=lambda c: (-counts[c], c))
+    spend = offer_total(
+        creator_spend(
+            rows[cid]["median_views_10"],
+            rows[cid]["default_cpm_eur"],
+            views_by_creator[cid],
+            cfg,
+            premium_terms(rows[cid]),
+            category,
+            bool(sponsor and sponsor.is_ecosystem_partner),
+        )
+        for cid in ids
+    )
     return CampaignDraft(
         brand=cluster.brand,
         category=category,

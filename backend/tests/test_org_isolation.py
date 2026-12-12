@@ -24,18 +24,18 @@ from tests.test_indexing import no_cover
 from tests.test_ledger import tiktok_post, youtube_post
 
 ORG_B_CREATORS = ("Zara Vlogs", "Tik Maker")
-ORG_B_NAMES = (*ORG_B_CREATORS, "Studio Nord", "Braun", "Remington", "Philips")
+ORG_B_NAMES = (*ORG_B_CREATORS, "Studio Nord", "Panasonic", "Remington", "Philips")
 
 
 def b_tiktok(*args: object, **kwargs: object) -> list[IngestedPost]:
-    return [tiktok_post("b1", "Vlog cu Braun #ad"), tiktok_post("b2", "Clip", posted_at=None)]
+    return [tiktok_post("b1", "Vlog cu Panasonic #ad"), tiktok_post("b2", "Clip", posted_at=None)]
 
 
 @pytest.fixture(autouse=True)
 def offline(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.delenv("DEMO_MODE", raising=False)
     cache.reset_stats()
-    monkeypatch.setattr(ledger, "download_cover", no_cover)
+    monkeypatch.setattr(ledger, "evidence_image", no_cover)
     monkeypatch.setattr(ingest, "latest_posts", b_tiktok)
     app.dependency_overrides[index_deps] = YouTubeFake().deps
     yield
@@ -124,16 +124,16 @@ def test_second_org_sees_nothing_of_the_demo_org(
         seen.append(_ok(client.post("/api/creators", json=body, headers=hb), 201))
     sponsors = (
         {
-            "brand": "Braun",
+            "brand": "Panasonic",
             "category": "beauty",
             "competitors": ["Remington", "Philips"],
-            "name_variants": ["Braun"],
+            "name_variants": ["Panasonic"],
         },
-        {"brand": "Remington", "category": "beauty", "competitors": ["Braun"]},
+        {"brand": "Remington", "category": "beauty", "competitors": ["Panasonic"]},
     )
     for body in sponsors:
         seen.append(_ok(client.post("/api/sponsors", json=body, headers=hb), 201))
-    events = run_brief(client, org_b["id"], brand="Braun", category="beauty")
+    events = run_brief(client, org_b["id"], brand="Panasonic", category="beauty")
     assert events[-1]["status"] == "done", events[-1]
     seen.append(events)
 
@@ -147,7 +147,7 @@ def test_second_org_sees_nothing_of_the_demo_org(
     seen.extend(profiles)
     seen.append(_ok(client.get("/api/sponsors", headers=hb)))
     offer = _ok(client.get(f"/api/offers/{events[-1]['result_id']}", headers=hb))
-    assert offer["brand"] == "Braun"
+    assert offer["brand"] == "Panasonic"
     seen.append(offer)
 
     assert _named(seen, demo_names) == set()
@@ -155,7 +155,7 @@ def test_second_org_sees_nothing_of_the_demo_org(
     b_ids = {c["id"] for c in creators}
     assert _creator_ids(seen) == b_ids  # ... and ids
     assert not b_ids & set(demo_creators)
-    assert "Braun" in {e["brand"] for p in profiles for e in p["exposures"]}
+    assert "Panasonic" in {e["brand"] for p in profiles for e in p["exposures"]}
 
     # The reverse: the demo org sees nothing of org B.
     hd = _h(demo_id)

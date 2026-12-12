@@ -134,3 +134,54 @@ Meze Audio,mezeaudio,word,handle
 Moxy Bucharest Old Town,Moxy Bucharest Old Town,word,
 Moxy Bucharest Old Town,Moxy Bucharest,word,
 Moxy Bucharest Old Town,Moxy,case,
+carVertical,carVertical,word,
+BYD,BYD,case,
+BYD,bydauto,word,handle
+Spartan,Spartan.Restaurant,word,handle; never bare Spartan (an adjective)
+Spartan,Spartan Restaurant,word,
+Spartan,spartanrestaurant,word,handle
+Happy Restaurants,Happy Restaurants,word,never bare Happy
+Happy Restaurants,Happy Restaurant,word,
+Happy Restaurants,happyrestaurants,word,handle
+VIWA,VIWA,case,
+Ape Cooler,Ape Cooler,word,
+Ape Cooler,ape.cooler,word,handle
+Burn,Burn Energy,word,never bare burn
+Oriflame,Oriflame,word,
+Garnier,Garnier,word,
+Syoss,Syoss,word,
+Victoria's Secret,Victoria's Secret,word,
+Victoria's Secret,Victoria’s Secret,word,typographic apostrophe
+Victoria's Secret,VictoriasSecret,word,hashtag
+MAC Cosmetics,MAC Cosmetics,word,
+MAC Cosmetics,maccosmetics,word,handle
+NYX,NYX,case,
+NYX,nyxcosmetics,word,handle
+Maybelline,Maybelline,word,
+Braun,Braun,word,
+Gillette,Gillette,word,
+Old Spice,Old Spice,word,
+Bile Negre,bilenegre,word,site
+DAAR,DAAR,case,
+DAAR,daar_labcreated_diamonds,word,handle
+Milka,Milka,word,
+Snickers,Snickers,word,
+Lay's,Lay's,word,
+Lay's,Lay’s,word,typographic apostrophe
+Lay's,lays_romania,word,handle
+Hochland,Hochland,word,
+Takko Fashion,Takko,word,
+Footshop,Footshop,word,
+GymGlamour,gymglamour,word,
+Nike,Nike,word,
+Nike,nikeromania,word,handle
+Tefal,Tefal,word,
+Mobilfox,Mobilfox,word,
+XTB,XTB,case,
+XTB,xtb.com,word,site
+Courvoisier,Courvoisier,word,
+Pepsi,pepsiromania,word,handle
+eMAG,emagromania,word,handle
+Tuborg,tuborgsound,word,handle
+Banca Transilvania,banca_transilvania,word,handle
+BRD,brd_groupesocietegenerale,word,handle

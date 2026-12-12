@@ -32,6 +32,7 @@ from app.services.detection import (
     VisualResult,
     audio_hits,
     detect_post,
+    detect_unknown_brand,
     load_brand_terms,
     load_disclosure_terms,
     load_visual_overrides,
@@ -45,8 +46,8 @@ from app.services.llm import LlmError, ModelClient, VisionClient, call_vision_ll
 from app.services.media import (
     MediaToolError,
     Runner,
-    download_cover,
     download_video,
+    evidence_image,
     run_tool,
     video_rejection,
 )
@@ -64,10 +65,12 @@ DETECTOR = "layer1_text"
 
 UPSERT_SQL = """
 INSERT INTO brand_exposures (creator_id, content_item_id, brand, category, exposure_type,
-    evidence_url, evidence_frame_path, matched_text, confidence, posted_at, detector)
-VALUES (?, ?, ?, ?, 'paid_ad', ?, ?, ?, ?, ?, ?)
+    evidence_url, evidence_frame_path, matched_text, confidence, posted_at, detector,
+    in_catalog)
+VALUES (?, ?, ?, ?, 'paid_ad', ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (content_item_id, brand, detector) DO UPDATE SET
     category = excluded.category,
+    in_catalog = excluded.in_catalog,
     matched_text = excluded.matched_text,
     confidence = excluded.confidence,
     posted_at = excluded.posted_at,
@@ -130,19 +133,29 @@ def detect_text_post(
     brands: Sequence[Brand],
     disclosures: Sequence[DisclosureTerm],
     http: httpx2.Client | None,
+    owner: str | None = None,
 ) -> TextPostResult:
-    """Layer 1 for one stored post: detect, download the TikTok cover, upsert, prune. A post
-    with detections and no date writes nothing. Does not commit."""
+    """Layer 1 for one stored post: detect, find the evidence image (an imported screenshot, or
+    the TikTok cover), upsert, prune. A disclosed Instagram post that names no catalog brand is
+    stored for the account it tags, with `in_catalog` false. `owner` is the creator's own
+    Instagram handle, never taken as the partner. A post with detections and no date writes
+    nothing. Does not commit."""
     hashtags = cast(list[str], json.loads(post["hashtags_json"] or "[]"))
     text = post_text(post["title"], post["caption"], hashtags)
-    found = detect_post(text, bool(post["is_sponsored"]), brands, disclosures)
+    found = detect_post(text, bool(post["is_sponsored"]), brands, disclosures, post["platform"])
+    in_catalog = bool(found)
+    if not found:
+        unknown = detect_unknown_brand(
+            text, bool(post["is_sponsored"]), disclosures, post["platform"], owner
+        )
+        found = [unknown] if unknown is not None else []
     if found and post["posted_at"] is None:
         # Not written; the post's Layer 1 rows are pruned, as for a post with no detections.
         removed = _prune(conn, post["id"], [])
         return TextPostResult(found, [], [], removed, undated=True)
     cover = None
-    if found and post["platform"] == "tiktok":
-        cover = download_cover(post["platform"], post["external_id"], post["cover_image_url"], http)
+    if found:
+        cover = evidence_image(post["platform"], post["external_id"], post["cover_image_url"], http)
     covers: list[str | None] = []
     for d in found:
         row = conn.execute(
@@ -158,6 +171,7 @@ def detect_text_post(
                 d.confidence,
                 post["posted_at"],
                 DETECTOR,
+                int(in_catalog),
             ),
         ).fetchone()
         covers.append(row["evidence_frame_path"])
@@ -177,7 +191,8 @@ def detect_creator(
     """Runs Layer 1 over every stored post of one creator of the org and updates the ledger.
     Raises `ValueError` when the creator is not in the org."""
     creator = conn.execute(
-        "SELECT id, name FROM creators WHERE id = ? AND org_id = ?", (creator_id, org_id)
+        "SELECT id, name, instagram_handle FROM creators WHERE id = ? AND org_id = ?",
+        (creator_id, org_id),
     ).fetchone()
     if creator is None:
         raise ValueError(f"creator {creator_id} is not in organization {org_id}")
@@ -193,7 +208,9 @@ def detect_creator(
     ).fetchall()
     for post in posts:
         report.scanned += 1
-        result = detect_text_post(conn, creator_id, post, brands, disclosures, http)
+        result = detect_text_post(
+            conn, creator_id, post, brands, disclosures, http, creator["instagram_handle"]
+        )
         if not result.found and post["is_sponsored"]:
             report.brand_unknown.append(post["url"])
         if result.undated:
@@ -414,6 +431,16 @@ def _detect_audio_video(
     conn.commit()
 
 
+AUDIO_NEWEST_VIDEOS = 10
+AUDIO_VIDEOS_SQL = """
+SELECT * FROM content_items WHERE creator_id = ? AND platform = 'youtube' AND (
+    is_sponsored = 1 OR id IN (
+        SELECT id FROM content_items WHERE creator_id = ? AND platform = 'youtube'
+        ORDER BY posted_at DESC, id LIMIT ?))
+ORDER BY posted_at DESC, id
+"""
+
+
 def detect_audio_creator(
     conn: sqlite3.Connection,
     org_id: int,
@@ -424,7 +451,9 @@ def detect_audio_creator(
     demo: frozenset[str] | None = None,
     refresh: bool = False,
 ) -> AudioReport:
-    """Transcripts and Layer 2 over every YouTube video of one creator of the org. A video
+    """Transcripts and Layer 2 over the creator's newest `AUDIO_NEWEST_VIDEOS` YouTube videos and
+    every video the Chrome export flags as paid (50 videos are stored, and each one costs a
+    download, a transcription and a model call). A video
     whose transcript or model answer is missing keeps its ledger rows. Raises `ValueError` when
     the creator is not in the org."""
     creator = conn.execute(
@@ -440,11 +469,7 @@ def detect_audio_creator(
     is_demo = str(creator["name"]).strip().casefold() in demo
 
     report = AudioReport(creator=creator["name"])
-    posts = conn.execute(
-        "SELECT * FROM content_items WHERE creator_id = ? AND platform = 'youtube'"
-        " ORDER BY posted_at DESC, id",
-        (creator_id,),
-    ).fetchall()
+    posts = conn.execute(AUDIO_VIDEOS_SQL, (creator_id, creator_id, AUDIO_NEWEST_VIDEOS)).fetchall()
     for post in posts:
         report.videos += 1
         try:

@@ -44,6 +44,8 @@ const profile: CreatorProfile = {
     index_status: "ready",
     paid_exposures_count: 2,
     active_cooldowns_count: 1,
+    is_premium: false,
+    refused_categories: [],
   },
   metrics: {
     median_views_10: 950000,

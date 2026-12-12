@@ -16,7 +16,8 @@ export type Severity = components["schemas"]["Finding"]["severity"];
 
 export type ExposureMedia =
   | { kind: "youtube"; videoId: string; startSeconds: number }
-  | { kind: "image"; src: string; alt: string };
+  | { kind: "image"; src: string; alt: string }
+  | { kind: "none" };
 
 export const EXPOSURE_TYPE_LABEL: Record<ExposureType, string> = {
   paid_ad: "Paid ad",
@@ -38,16 +39,18 @@ function youtubeVideoId(exposure: Exposure): string | null {
 
 /**
  * What the evidence viewer shows for an exposure: the YouTube video from `timestamp_sec`
- * when it is a YouTube post, otherwise the evidence frame (or the evidence URL).
+ * when it is a YouTube post, otherwise the evidence frame. With no frame there is no image:
+ * the evidence URL is a page, never an image source.
  */
 export function exposureMedia(exposure: Exposure): ExposureMedia {
   const videoId = exposure.platform === "youtube" ? youtubeVideoId(exposure) : null;
   if (videoId) {
     return { kind: "youtube", videoId, startSeconds: exposure.timestamp_sec ?? 0 };
   }
+  if (!exposure.evidence_frame_url) return { kind: "none" };
   return {
     kind: "image",
-    src: exposure.evidence_frame_url ?? exposure.evidence_url,
+    src: exposure.evidence_frame_url,
     alt: `Evidence from the ${exposure.brand} post`,
   };
 }

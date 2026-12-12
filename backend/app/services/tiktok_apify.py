@@ -11,14 +11,24 @@ from pathlib import Path
 import httpx2
 
 from app.config import data_dir
-from app.services.cache import JsonValue, as_dict, as_int, as_list, as_str, cached
-from app.services.content import IngestedPost
+from app.services.cache import (
+    CacheMissError,
+    JsonValue,
+    as_dict,
+    as_int,
+    as_list,
+    as_str,
+    cached,
+)
+from app.services.content import POSTS_KEPT, IngestedPost
 
 ACTOR = "clockworks~tiktok-profile-scraper"
 POST_ACTOR = "clockworks~tiktok-scraper"
 APIFY_URL = "https://api.apify.com/v2/acts/{actor}/run-sync-get-dataset-items"
-# 13 covers up to 3 pinned posts on top of the 10 newest.
-RESULTS_PER_PAGE = 13
+# The actor's page size is the posts we keep (50), pinned ones included.
+RESULTS_PER_PAGE = POSTS_KEPT
+# The page size cached before #93: under DEMO_MODE a profile cached with it keeps working.
+LEGACY_RESULTS_PER_PAGE = 13
 TIMEOUT_S = 300
 ANALYZER_TIMEOUT_S = 100  # the Live URL Analyzer waits less: its whole run has a limit
 
@@ -57,7 +67,7 @@ def _post(item: dict[str, JsonValue]) -> IngestedPost | None:
     )
 
 
-def parse_items(items: list[JsonValue], limit: int = 10) -> list[IngestedPost]:
+def parse_items(items: list[JsonValue], limit: int = POSTS_KEPT) -> list[IngestedPost]:
     """The `limit` newest posts by date: old pinned posts at the top of a profile drop out.
     Items that are not objects, or have no id or URL, are skipped."""
     posts = [p for item in items if isinstance(item, dict) and (p := _post(item))]
@@ -99,9 +109,22 @@ def fetch_profile(
     path = import_path(handle)
     if path.is_file():
         return as_list(json.loads(path.read_text(encoding="utf-8")))
+
+    def run(per_page: int) -> list[JsonValue]:
+        return _profile_items(handle, per_page, token, http, refresh)
+
+    try:
+        return run(RESULTS_PER_PAGE)
+    except CacheMissError:
+        return run(LEGACY_RESULTS_PER_PAGE)
+
+
+def _profile_items(
+    handle: str, per_page: int, token: str | None, http: httpx2.Client | None, refresh: bool
+) -> list[JsonValue]:
     run_input: dict[str, JsonValue] = {
         "profiles": [_clean(handle)],
-        "resultsPerPage": RESULTS_PER_PAGE,
+        "resultsPerPage": per_page,
         "profileSorting": "latest",
         "shouldDownloadVideos": False,
         "shouldDownloadCovers": False,

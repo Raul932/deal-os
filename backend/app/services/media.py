@@ -1,9 +1,12 @@
-"""Evidence images under `data/media`. A TikTok cover URL is signed and expires within a day,
+"""Evidence images under `data/media`. A screenshot from the Claude in Chrome export
+(`data/imports/chrome/<platform>/screens/<post id>.png`) shows the paid label and is used
+first, for any platform. Otherwise a TikTok cover: its URL is signed and expires within a day,
 so the cover is downloaded once, while the URL is fresh, and served from disk after that."""
 
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -15,6 +18,7 @@ import httpx2
 
 from app.config import data_dir
 from app.services.cache import demo_mode
+from app.services.import_files import path_under, safe_name
 
 COVER_TIMEOUT_S = 30.0
 USER_AGENT = "Mozilla/5.0 (compatible; deal-os/0.1)"
@@ -49,9 +53,49 @@ def post_key(platform: str, external_id: str) -> str:
     return re.sub(r"[^A-Za-z0-9_-]", "_", f"{platform}-{external_id}")
 
 
-def frame_rel_path(platform: str, external_id: str) -> str:
+def frame_rel_path(platform: str, external_id: str, suffix: str = ".jpg") -> str:
     """The path under `data/`, as stored in `brand_exposures.evidence_frame_path`."""
-    return f"media/frames/{post_key(platform, external_id)}.jpg"
+    return f"media/frames/{post_key(platform, external_id)}{suffix}"
+
+
+def screenshot_path(platform: str, external_id: str) -> Path:
+    return data_dir() / "imports" / "chrome" / platform / "screens" / f"{external_id}.png"
+
+
+def copy_screenshot(platform: str, external_id: str) -> str | None:
+    """The screenshot's relative path under `media/frames` once copied there, or `None` when
+    there is no screenshot. Never raises."""
+    if not safe_name(platform):
+        return None
+    folder = data_dir() / "imports" / "chrome" / platform / "screens"
+    source = path_under(folder, external_id, ".png")
+    if source is None or not source.is_file():
+        return None
+    rel = frame_rel_path(platform, external_id, ".png")
+    target = data_dir() / rel
+    try:
+        if not target.is_file() or target.stat().st_size != source.stat().st_size:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, target)
+    except OSError:
+        return None
+    return rel
+
+
+def evidence_image(
+    platform: str, external_id: str, cover_url: str | None, http: httpx2.Client | None = None
+) -> str | None:
+    """The post's evidence image under `data/`: its screenshot if there is one, else for
+    TikTok the downloaded cover, else `None`. A screenshot copied earlier is kept when the
+    export is gone. Never raises."""
+    if rel := copy_screenshot(platform, external_id):
+        return rel
+    kept = frame_rel_path(platform, external_id, ".png")
+    if (data_dir() / kept).is_file():  # copied earlier, the import folder is not here now
+        return kept
+    if platform == "tiktok":
+        return download_cover(platform, external_id, cover_url, http)
+    return None
 
 
 def _write_atomic(path: Path, data: bytes) -> None:
