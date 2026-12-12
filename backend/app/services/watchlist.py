@@ -28,7 +28,16 @@ from app.models.schemas import (
     WatchStatus,
 )
 from app.services.cache import CacheMissError
-from app.services.detection import PLATFORM_SIGNALS, load_disclosure_terms
+from app.services.content import IngestedPost
+from app.services.detection import (
+    PLATFORM_SIGNALS,
+    find_brand_hits,
+    load_brand_terms,
+    load_disclosure_terms,
+    org_brands,
+    post_text,
+    tagged_account,
+)
 from app.services.indexing import fail_handleless, needs_index
 from app.services.instagram_import import import_path as instagram_import_path
 from app.services.orgs import add_creator, brand_key, find_sponsor, fold, normalize_handle
@@ -389,6 +398,52 @@ def trending_found(videos: list[TrendingVideo], day: date) -> list[Found]:
     ]
 
 
+UNNAMED_BRAND = "a brand it does not name"
+
+
+def trending_paid_found(
+    conn: sqlite3.Connection,
+    org_id: int,
+    videos: list[TrendingVideo],
+    posts: Sequence[IngestedPost],
+) -> list[Found]:
+    """One `paid_post` per trending video whose creator declared paid promotion on YouTube
+    (the Data API flag in `posts`), in chart order. The brand is the first catalog brand in
+    the title or description, else the account the description tags, else unnamed."""
+    paid = {p.external_id: p for p in posts if p.is_sponsored}
+    brands = org_brands(conn, org_id, load_brand_terms())
+    found: list[Found] = []
+    for video in videos:
+        post = paid.get(video.video_id)
+        if post is None:
+            continue
+        text = post_text(post.title, post.caption, [])
+        hits = find_brand_hits(text, brands)
+        if hits:
+            brand = subject = hits[0].brand
+        elif account := tagged_account(text):
+            brand, subject = account, brand_key(account) or account.lower()
+        else:
+            brand, subject = UNNAMED_BRAND, "unnamed"
+        posted = date.fromisoformat(post.posted_at[:10]) if post.posted_at else None
+        on = posted.isoformat() if posted else "an unknown date"
+        found.append(
+            Found(
+                name=video.channel_title or video.channel_handle or video.channel_id,
+                platform="youtube",
+                source="paid_post",
+                subject=subject,
+                text=f"Paid post for {brand} on {on} (YouTube paid promotion label)",
+                evidence_url=video.url,
+                seen_on=posted or date.today(),
+                youtube_channel_id=video.channel_id,
+                youtube_handle=video.channel_handle,
+                avatar_url=video.avatar_url,
+            )
+        )
+    return found
+
+
 def discovery_dir() -> Path:
     return data_dir() / "imports" / "chrome" / "discovery"
 
@@ -607,17 +662,20 @@ def discover(
     for item in paid:
         _, created = record_found(conn, org_id, item, today)
         new += created
-    # Trending only adds evidence to people a paid post already found.
+    # A trending video with YouTube's paid flag is a paid post. Otherwise trending only adds
+    # evidence to people a paid post already found.
     if youtube is None:
         notes.append("YOUTUBE_API_KEY is not set: YouTube trending skipped")
     else:
         try:
-            trending = trending_found(youtube.trending(today, "RO", trending_results), today)
+            chart = youtube.trending(today, "RO", trending_results)
         except CacheMissError:
             notes.append("YouTube trending is not cached in demo mode: skipped")
         except YouTubeError as error:
             notes.append(f"YouTube trending skipped: {error}")
         else:
+            new += _record_trending_paid(conn, org_id, youtube, chart, today, notes)
+            trending = trending_found(chart, today)
             matched = sum(
                 record_found(conn, org_id, item, today)[0] is not None for item in trending
             )
@@ -661,6 +719,33 @@ def discover(
         candidates=list_candidates(conn, org_id),
     )
     return result, needs_index(conn, org_id, to_index)
+
+
+def _record_trending_paid(
+    conn: sqlite3.Connection,
+    org_id: int,
+    youtube: YouTubeClient,
+    chart: list[TrendingVideo],
+    today: date,
+    notes: list[str],
+) -> int:
+    """Reads the paid flag of the chart's videos (1 unit) and records the paid ones. Returns
+    how many candidates that created."""
+    try:
+        posts = youtube.videos([v.video_id for v in chart])
+    except CacheMissError:
+        notes.append("YouTube paid flags of trending are not cached in demo mode: skipped")
+        return 0
+    except YouTubeError as error:
+        notes.append(f"YouTube paid flags of trending skipped: {error}")
+        return 0
+    paid = trending_paid_found(conn, org_id, chart, posts)
+    created = sum(record_found(conn, org_id, item, today)[1] for item in paid)
+    notes.append(
+        f"YouTube trending: {len(paid)} paid video{'' if len(paid) == 1 else 's'}"
+        f" (paid promotion label), {created} new candidate{'' if created == 1 else 's'}"
+    )
+    return created
 
 
 # --- Hand-added watchlist creators -------------------------------------------------------
