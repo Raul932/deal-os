@@ -95,5 +95,7 @@ def latest_stories(
         return []
     items = as_list(read_json(path, warnings))
     return [
-        s for item in items if isinstance(item, dict) and (s := _story(platform, item, warnings, handle))
+        s
+        for item in items
+        if isinstance(item, dict) and (s := _story(platform, item, warnings, handle))
     ]

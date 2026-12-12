@@ -343,11 +343,14 @@ def test_person_notice_text() -> None:
     )
 
 
-def test_no_notice_for_generic_agency_or_verified() -> None:
+def test_notice_for_a_named_person_even_when_verified() -> None:  # review S7
+    assert person_notice(contact(status="verified")) == person_notice(contact())
+
+
+def test_no_notice_for_generic_or_agency() -> None:
     assert person_notice(None) is None
     assert person_notice(contact(kind="generic")) is None
     assert person_notice(contact(kind="agency")) is None
-    assert person_notice(contact(status="verified")) is None
 
 
 def test_with_notice_appends_a_paragraph() -> None:

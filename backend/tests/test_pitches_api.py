@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from app.graphs.radar import run_scan
 from app.models.schemas import Organization, PitchEmail
+from app.services.brand_contacts import best_contact
 from app.services.llm import ModelClient
 from app.services.offers import save_offer
 from app.services.orgs import create_org
@@ -309,3 +310,28 @@ def test_offer_pitch_ends_with_notice_for_person_contact(
     r = client.post("/api/pitches", headers=org_headers, json={"offer_id": saved.id})
     assert r.status_code == 200
     assert r.json()["body"].endswith("\n\n" + NOTICE)
+
+
+def test_pitch_skips_an_opted_out_or_bounced_contact(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    org_headers: dict[str, str],
+    use_llm: list[ModelClient],
+) -> None:  # review I4
+    cid = scanned_campaign_id(conn, org)
+    wolt_person(conn, org)
+    contact = best_contact(conn, org.id, "Wolt")
+    assert contact is not None
+    for status in ("opted_out", "bounced"):
+        r = client.patch(
+            f"/api/brand-contacts/{contact.id}", json={"status": status}, headers=org_headers
+        )
+        assert r.status_code == 200
+        assert best_contact(conn, org.id, "Wolt") is None
+        use_llm.append(FakeClient([SAME_BRAND_DRAFT]))
+        r = client.post(
+            "/api/pitches", headers=org_headers, json={"campaign_id": cid, "brand": "Wolt"}
+        )
+        assert r.status_code == 200
+        assert NOTICE not in r.json()["body"] and "ana@wolt.com" not in r.json()["body"]

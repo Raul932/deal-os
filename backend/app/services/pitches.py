@@ -170,9 +170,9 @@ NOTICE = "I found your address on {source_url}. Reply 'stop' and I won't write a
 
 
 def person_notice(contact: BrandContact | None) -> str | None:
-    """The transparency line for a named person whose address we found ourselves (GDPR): only
-    for a `person` contact a rep has not verified."""
-    if contact is None or contact.kind != "person" or contact.status == "verified":
+    """The transparency line for a named person whose address we found ourselves (GDPR): for
+    every `person` contact, verified or not (verified only means the address works)."""
+    if contact is None or contact.kind != "person":
         return None
     return NOTICE.format(source_url=contact.source_url)
 
