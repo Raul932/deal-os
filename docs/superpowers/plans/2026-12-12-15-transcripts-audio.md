@@ -269,3 +269,14 @@ def test_load_demo_creators_folds_case(tmp_path):
   Open three mentions' links (prefer a `paid_ad`) and write down, for each, the second in the link and the second you hear the brand. Each must be within a few seconds. If one is off, check the line timing in `locate_quote` before tuning the prompt.
 - [ ] **Step 7: Gate S2 again.** Rerun Brief 2 and Brief 3 with `scripts.run_brief`. Expected: Theo Zeciu (Wolt) is still the Hard Block for Brief 2 and Selly (Coca-Cola) for Brief 3, client totals equal backend totals, and any newly excluded or blocked creator traces to a new `layer2_audio` row (name it). Post the transcript run summary, the three hand checks, and the before/after of both briefs to issue #15; tick the AC boxes there.
 - [ ] **Step 8:** `pnpm check` green. Update this plan file with anything the build changed. Push, `gh pr create` with `Closes #15` and the AC ticked in the PR template. `gh pr checks --watch` until all three checks are green, fixing on the branch if one is red. **Stop: do not merge.**
+
+---
+
+## Build notes (what the build changed)
+
+- **Network errors** from youtube-transcript-api (`requests.RequestException`, e.g. DNS) are reported as `blocked` for that video (not cached, ledger rows kept). The first real run crashed on one before this.
+- **`AgeRestricted`, `VideoUnplayable`, `InvalidVideoId`** count as "no captions" (cached as none; a demo creator's video goes on to Whisper). They are states of the video, so retrying cannot help.
+- **`locate_quote`** matches on word boundaries, so a fragment inside a longer word is not evidence.
+- **`--refresh`** fetches transcripts again but reuses cached Gemini answers for an unchanged prompt (`verify_audio` takes no refresh flag, as planned).
+- **Real run (2026-12-12, `global-records-group`):** 27 videos with captions, 9 audio rows (1 `paid_ad`: Selly, eMAG, spoken sponsor read at 1295 s). YouTube answered `IpBlocked` after about 31 requests, so Theo Zeciu, Albert NBN and most of Costi Max are still to do. Rerun the command later from the laptop: cached videos make no calls. Whisper is not yet proven on real data: `GROQ_API_KEY` is not in `.env` and FFmpeg is not installed on this laptop.
+- **Gate S2:** Brief 2 is unchanged (Theo Zeciu / Wolt is the Hard Block, €21,049.73, recompute OK). Brief 3 keeps Selly / Coca-Cola as the Hard Block with the same total (€21,487.60, recompute OK). INNA goes from clean to `soft_warning` because of a new `layer2_audio` row: spoken "Coca-Cola" in a song lyric (`audio_mention`, video ClVwfK10nn4 at 2 s).
