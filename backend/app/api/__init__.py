@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends
 from app.api import (
     analyze_url,
     briefs,
+    categories,
     connect,
     creators,
     entities,
@@ -31,6 +32,7 @@ for module in (
     entities,
     sponsors,
     pricing_rules,
+    categories,
     creators,
     analyze_url,
     briefs,
