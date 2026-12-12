@@ -7,7 +7,7 @@ import re
 import sqlite3
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from app.config import PricingConfig, load_pricing
 from app.models.schemas import CompetitorExpansion, Finding, ParsedBrief, ScoreParts, Severity
@@ -15,12 +15,12 @@ from app.services.creators import (
     DEFAULT_COOLDOWN_DAYS,
     EXPOSURE_SELECT,
     exposure_from_row,
-    posts_per_week,
 )
 from app.services.llm import ModelClient, call_llm
-from app.services.orgs import catalog_categories, find_sponsor
+from app.services.orgs import catalog_categories, find_sponsor, fold
 from app.services.pricing import creator_cpm, creator_price, offer_total
 from app.services.severity import (
+    SAFETY_HARD_CONFIDENCE,
     SAFETY_WINDOW_DAYS,
     AskingBrand,
     age_days,
@@ -118,23 +118,39 @@ def expand_competitors(
 
 
 def asking_brand(
+    conn: sqlite3.Connection,
+    org_id: int,
     brief: ParsedBrief,
     expansion: CompetitorExpansion | None,
     competitors: Sequence[str] | None = None,
 ) -> AskingBrand:
     """The run's brand for severity. `competitors` (the user's chips) replaces the catalog's
-    list. An unknown brand has no competitors and the default cooldown."""
+    list. The brand and every competitor are resolved through the org's catalog, so their
+    canonical names and name variants all match the ledger's spelling. An unknown brand has
+    no competitors and the default cooldown."""
     if brief.brand is None:
         raise ValueError("the brief needs a brand")
     listed = (
         competitors if competitors is not None else (expansion.competitors if expansion else [])
     )
+    own = find_sponsor(conn, org_id, brief.brand)
+    brand = own.brand if own else brief.brand
+    names = [*(expansion.name_variants if expansion else []), *(own.name_variants if own else [])]
+    competitor_names: list[str] = []
+    cooldowns: dict[str, int] = {}
+    for listed_name in listed:
+        rival = find_sponsor(conn, org_id, listed_name)
+        spellings = [listed_name, *((rival.brand, *rival.name_variants) if rival else ())]
+        competitor_names.extend(spellings)
+        if rival:
+            cooldowns.update({fold(n): rival.cooldown_days for n in spellings})
     return AskingBrand(
-        brand=brief.brand,
-        name_variants=tuple(expansion.name_variants) if expansion else (),
-        competitors=tuple(listed),
+        brand=brand,
+        name_variants=tuple(dict.fromkeys(n for n in names if fold(n) != fold(brand))),
+        competitors=tuple(dict.fromkeys(competitor_names)),
         cooldown_days=expansion.cooldown_days if expansion else DEFAULT_COOLDOWN_DAYS,
         exclusions=tuple(brief.exclusions),
+        competitor_cooldowns=cooldowns,
     )
 
 
@@ -203,12 +219,29 @@ def _share(value: float | None, best: float) -> float:
     return (value or 0.0) / best if best > 0 else 0.0
 
 
+ACTIVITY_WINDOW_DAYS = 28
+
+
+def recent_posts_per_week(conn: sqlite3.Connection, creator_id: int, today: date) -> float:
+    """Posts per week over the 28 days ending `today`, so a creator gone quiet scores 0."""
+    start = (today - timedelta(days=ACTIVITY_WINDOW_DAYS - 1)).isoformat()
+    end = (today + timedelta(days=1)).isoformat()
+    row = conn.execute(
+        "SELECT COUNT(*) AS n FROM content_items"
+        " WHERE creator_id = ? AND posted_at >= ? AND posted_at < ?",
+        (creator_id, start, end),
+    ).fetchone()
+    return row["n"] / (ACTIVITY_WINDOW_DAYS / 7)
+
+
 def match_creators(
     conn: sqlite3.Connection, org_id: int, exclusions: Sequence[str], today: date
 ) -> MatchResult:
     """The org's indexed creators ranked on engagement momentum (first version of the match
-    score). A creator with any ledger exposure in an excluded category within 180 days is not
-    a candidate. Ties are broken by name, then id, so the ranking is deterministic."""
+    score). A creator with a ledger exposure in an excluded category within 180 days is not a
+    candidate, except for a `safety_risk` below the Hard Block confidence: that one stays a
+    candidate and the audit rates it a Soft Warning.
+    Ties are broken by name, then id, so the ranking is deterministic."""
     rows = conn.execute(
         "SELECT id, name, median_views_10, comments_to_views, default_cpm_eur FROM creators"
         " WHERE org_id = ? ORDER BY name COLLATE NOCASE, id",
@@ -226,8 +259,9 @@ def match_creators(
             "SELECT b.id, b.creator_id, c.name, b.category, b.posted_at"
             " FROM brand_exposures b JOIN creators c ON c.id = b.creator_id"
             f" WHERE c.org_id = ? AND LOWER(b.category) IN ({marks})"
+            " AND (b.exposure_type != 'safety_risk' OR COALESCE(b.confidence, 0) >= ?)"
             " ORDER BY b.posted_at DESC, b.id DESC",
-            (org_id, *categories),
+            (org_id, *categories, SAFETY_HARD_CONFIDENCE),
         ).fetchall()
         for r in exposure_rows:
             if r["creator_id"] in hits or r["creator_id"] not in indexed_ids:
@@ -239,7 +273,7 @@ def match_creators(
                 hits[r["creator_id"]] = ExcludedCreator(r["creator_id"], r["name"], tag, r["id"])
 
     pool = [r for r in indexed if r["id"] not in hits]
-    activity = {r["id"]: posts_per_week(conn, r["id"]) for r in pool}
+    activity = {r["id"]: recent_posts_per_week(conn, r["id"], today) for r in pool}
     best_er = max((r["comments_to_views"] or 0.0 for r in pool), default=0.0)
     best_ppw = max((p or 0.0 for p in activity.values()), default=0.0)
     candidates: list[Candidate] = []

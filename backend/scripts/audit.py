@@ -58,7 +58,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             exclusions=list(args.exclude),
         )
         expansion = expand_competitors(conn, org.id, brief.brand)
-        asking = asking_brand(brief, expansion)
+        asking = asking_brand(conn, org.id, brief, expansion)
         match = match_creators(conn, org.id, brief.exclusions, today)
         audits = audit_exposures(
             conn, org.id, [c.creator_id for c in match.candidates], asking, today, ""

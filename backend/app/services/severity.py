@@ -2,10 +2,11 @@
 Clean (with a note) or Prior partner. Pure functions; the plan's Severity rules table."""
 
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 
 from app.models.schemas import Exposure, Finding, Severity
+from app.services.creators import DEFAULT_COOLDOWN_DAYS
 from app.services.orgs import fold
 
 ORGANIC_WINDOW_DAYS = 90
@@ -37,6 +38,8 @@ class AskingBrand:
     competitors: tuple[str, ...]
     cooldown_days: int
     exclusions: tuple[str, ...]
+    # Folded competitor name -> that brand's own catalog cooldown, as the creator profile counts it.
+    competitor_cooldowns: dict[str, int] = field(default_factory=lambda: {})
 
 
 def excluded_categories(exclusions: Iterable[str]) -> frozenset[str]:
@@ -81,7 +84,12 @@ def severity(exposure: Exposure, asking: AskingBrand, today: date) -> Finding | 
                 "prior_partner", f"Paid {exposure.brand} post {age} days ago: prior partner"
             )
         if brand in competitors:
-            cooldown = asking.cooldown_days
+            # The stricter of the asking brand's and the exposed brand's catalog cooldown, so
+            # the audit is never cleaner than the creator profile's active cooldown.
+            cooldown = max(
+                asking.cooldown_days,
+                asking.competitor_cooldowns.get(brand, DEFAULT_COOLDOWN_DAYS),
+            )
             if age <= cooldown:
                 return found(
                     "hard_block",
