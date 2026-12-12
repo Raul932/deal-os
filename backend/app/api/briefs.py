@@ -34,10 +34,13 @@ def parse_brief(
 
 @router.post("/briefs/run", response_class=EventSourceResponse)
 async def run_brief(
-    body: BriefRunRequest, org: CurrentOrg, request: Request
+    body: BriefRunRequest,
+    org: CurrentOrg,
+    request: Request,
+    llm: Annotated[ModelClient, Depends(fast_llm)],
 ) -> AsyncIterator[RunEvent]:
     """SSE: one `RunEvent` per step; the last one carries the offer ID in `result_id`."""
     # Each graph step sends `running` then `done`; an `error` event ends the stream.
-    events = inbound.run_inbound(org.id, body, creators_api.today(), str(request.base_url))
+    events = inbound.run_inbound(org.id, body, creators_api.today(), str(request.base_url), llm)
     async for event in events:
         yield event

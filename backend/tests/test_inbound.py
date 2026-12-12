@@ -28,8 +28,9 @@ from app.models.schemas import (
 )
 from app.services.cache import JsonValue
 from app.services.creators import active_cooldowns
-from app.services.orgs import add_creator, add_sponsor, create_org
+from app.services.orgs import add_creator, add_sponsor, create_org, suggest_sponsor
 from app.services.severity import AskingBrand
+from tests.test_sponsors_api import BRAUN, ScriptedClient
 
 
 class FakeClient:
@@ -44,6 +45,17 @@ class FakeClient:
     def generate(self, system: str, user: str, schema: dict[str, JsonValue]) -> str:
         self.calls.append((system, user))
         return self.answer
+
+
+class Unreachable:
+    """A client for runs that must not call the LLM."""
+
+    @property
+    def model_id(self) -> str:
+        return "unreachable"
+
+    def generate(self, system: str, user: str, schema: dict[str, JsonValue]) -> str:
+        raise AssertionError("unreachable: this run must not call the LLM")
 
 
 def _brief(**fields: object) -> dict[str, object]:
@@ -91,18 +103,31 @@ def test_expand_folds_diacritics(conn: sqlite3.Connection, org: Organization) ->
     assert expand_competitors(conn, org.id, "ursus brasov") is not None
 
 
-def test_expand_unknown_or_missing_brand_is_none(
-    conn: sqlite3.Connection, org: Organization
-) -> None:
+def test_expand_missing_brand_is_none(conn: sqlite3.Connection, org: Organization) -> None:
+    assert expand_competitors(conn, org.id, None, client=Unreachable()) is None
+
+
+def test_expand_known_brand_makes_no_llm_call(conn: sqlite3.Connection, org: Organization) -> None:
     _pepsi(conn, org)
-    assert expand_competitors(conn, org.id, "Zzz Cola") is None
-    assert expand_competitors(conn, org.id, None) is None
+    found = expand_competitors(conn, org.id, "Pepsi", client=Unreachable())
+    assert found is not None and found.category == "soft_drinks"
+
+
+def test_expand_unknown_brand_uses_the_suggestion(
+    conn: sqlite3.Connection, org: Organization
+) -> None:  # #51 AC 4
+    _pepsi(conn, org)
+    found = expand_competitors(conn, org.id, "Braun", client=ScriptedClient(BRAUN))
+    assert found is not None
+    assert found.competitors == ["Philips", "Remington"]
+    assert found == suggest_sponsor("Braun", client=ScriptedClient(BRAUN))
 
 
 def test_expand_is_org_scoped(conn: sqlite3.Connection, org: Organization) -> None:
     _pepsi(conn, org)
     other = create_org(conn, "Other Org")
-    assert expand_competitors(conn, other.id, "Pepsi") is None
+    with pytest.raises(AssertionError, match="unreachable"):
+        expand_competitors(conn, other.id, "Pepsi", client=Unreachable())
 
 
 def test_parse_uses_catalog_spelling_and_category(
@@ -172,7 +197,8 @@ def test_product_line_brand_matches_catalog_sponsor(
     found = expand_competitors(conn, org.id, "Pepsi Max Zero")
     assert found is not None
     assert found.competitors == ["Coca-Cola"]
-    assert expand_competitors(conn, org.id, "Pepsiko") is None
+    with pytest.raises(AssertionError, match="unreachable"):
+        expand_competitors(conn, org.id, "Pepsiko", client=Unreachable())
 
 
 def test_parse_rejects_country_names(conn: sqlite3.Connection, org: Organization) -> None:

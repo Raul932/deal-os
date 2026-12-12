@@ -5,11 +5,13 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api import mocks
+from app.api import deps, mocks
 from app.api.deps import fast_llm
 from app.main import app
 from app.models.db import connect, create_tables
 from app.models.schemas import Organization
+from app.services import llm
+from app.services.cache import JsonValue
 from app.services.llm import ModelClient
 from app.services.orgs import create_org
 
@@ -18,6 +20,26 @@ from app.services.orgs import create_org
 def no_stub_delay(monkeypatch: pytest.MonkeyPatch) -> None:
     """SSE stubs stream without pauses in tests."""
     monkeypatch.setattr(mocks, "STUB_EVENT_DELAY_S", 0)
+
+
+class NoLlm:
+    """Stands in for the real client: a test that reaches the LLM without a fake fails."""
+
+    @property
+    def model_id(self) -> str:
+        return "no-llm"
+
+    def generate(self, system: str, user: str, schema: dict[str, JsonValue]) -> str:
+        raise AssertionError("a test reached the real LLM: inject a fake client")
+
+
+@pytest.fixture(autouse=True)
+def no_real_llm(monkeypatch: pytest.MonkeyPatch) -> None:
+    def client_for(tier: llm.Tier) -> ModelClient:
+        return NoLlm()
+
+    monkeypatch.setattr(llm, "client_for", client_for)
+    monkeypatch.setattr(deps, "client_for", client_for)
 
 
 @pytest.fixture
