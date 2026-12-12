@@ -134,3 +134,24 @@ def test_short_code_with_path_parts_is_skipped() -> None:  # S5
     }
     ok: dict[str, JsonValue] = {"shortCode": "_Ab-1", "url": "https://www.instagram.com/p/_Ab-1/"}
     assert [p.external_id for p in parse_items([bad, ok])] == ["_Ab-1"]
+
+
+def test_ad_decision_and_brand_kept() -> None:  # #114
+    item: dict[str, JsonValue] = {
+        "shortCode": "Dg1",
+        "url": "https://www.instagram.com/p/Dg1/",
+        "timestamp": "2026-12-10T10:00:00.000Z",
+        "ownerUsername": "legacy_med_aviatorilor",
+        "coauthors": ["biancadragusanu18"],
+        "caption": "Programari pe WhatsApp",
+        "adDecision": "suspected",
+        "adReason": "Clinic owns the collab post",
+    }
+    [post] = parse_items([item], owner="biancadragusanu18")
+    assert (post.ad_decision, post.ad_reason, post.ad_brand) == (
+        "suspected",
+        "Clinic owns the collab post",
+        "legacy_med_aviatorilor",
+    )
+    [plain] = parse_items([{**item, "adDecision": None}])
+    assert plain.ad_decision is None

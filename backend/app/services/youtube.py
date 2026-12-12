@@ -11,12 +11,25 @@ from typing import Literal
 
 import httpx2
 
-from app.services.cache import JsonValue, as_dict, as_int, as_list, as_str, cached
+from app.services.cache import (
+    CacheMissError,
+    JsonValue,
+    as_dict,
+    as_int,
+    as_list,
+    as_str,
+    cached,
+)
 from app.services.content import POSTS_KEPT, IngestedPost
 
 BASE_URL = "https://www.googleapis.com/youtube/v3"
 # The most IDs one `videos.list` call takes, and the most items one playlist page returns.
 PAGE_MAX = 50
+# `videos.list` parts for one post. `paidProductPlacementDetails` carries the creator's
+# paid-promotion declaration.
+VIDEO_PARTS = "snippet,statistics,paidProductPlacementDetails"
+# The parts before #114: a cached answer stored under these still serves the demo.
+LEGACY_VIDEO_PARTS = "snippet,statistics"
 Endpoint = Literal["channels", "playlistItems", "videos", "commentThreads", "search"]
 EMPTY: dict[str, JsonValue] = {"items": []}
 
@@ -104,10 +117,12 @@ class YouTubeClient:
         *,
         empty_on_missing: bool = False,
         tag: dict[str, JsonValue] | None = None,
+        demo_fallback: dict[str, str] | None = None,
     ) -> dict[str, JsonValue]:
         """With `empty_on_missing`, a 404 or a 403 `commentsDisabled` is an empty, cached answer.
         `tag` is added to the cache key only, never sent: it splits answers that change over
-        time, such as the trending chart of each day."""
+        time, such as the trending chart of each day. With `DEMO_MODE`, a miss on `params` falls
+        back to the answer cached under `demo_fallback` (the same request with its old parts)."""
 
         def fetch() -> JsonValue:
             try:
@@ -131,7 +146,13 @@ class YouTubeClient:
         request: dict[str, JsonValue] = {"endpoint": endpoint, "params": dict(params)}
         if tag:
             request["tag"] = tag
-        return as_dict(cached("youtube", request, fetch, refresh=self._refresh))
+        try:
+            return as_dict(cached("youtube", request, fetch, refresh=self._refresh))
+        except CacheMissError:
+            if demo_fallback is None:
+                raise
+            old: dict[str, JsonValue] = {"endpoint": endpoint, "params": dict(demo_fallback)}
+            return as_dict(cached("youtube", old, fetch))
 
     def resolve_channel_id(self, handle: str) -> str | None:
         """`@Handle` or `Handle` → channel ID (1 unit), or None if no channel has it."""
@@ -170,7 +191,12 @@ class YouTubeClient:
         by_id: dict[str, dict[str, JsonValue]] = {}
         for start in range(0, len(ids), PAGE_MAX):
             chunk = ids[start : start + PAGE_MAX]
-            body = self._get("videos", {"part": "snippet,statistics", "id": ",".join(chunk)})
+            ids_param = ",".join(chunk)
+            body = self._get(
+                "videos",
+                {"part": VIDEO_PARTS, "id": ids_param},
+                demo_fallback={"part": LEGACY_VIDEO_PARTS, "id": ids_param},
+            )
             for item in as_list(body.get("items")):
                 if vid := as_str(as_dict(item).get("id")):
                     by_id[vid] = as_dict(item)
@@ -312,7 +338,11 @@ class YouTubeClient:
     def video(self, video_id: str) -> VideoMeta | None:
         """One video's title, description, stats and channel (1 unit); None when it is missing
         or private."""
-        body = self._get("videos", {"part": "snippet,statistics", "id": video_id})
+        body = self._get(
+            "videos",
+            {"part": VIDEO_PARTS, "id": video_id},
+            demo_fallback={"part": LEGACY_VIDEO_PARTS, "id": video_id},
+        )
         items = as_list(body.get("items"))
         if not items:
             return None
@@ -370,6 +400,9 @@ def _is_missing(response: httpx2.Response) -> bool:
 def _post(video_id: str, item: dict[str, JsonValue]) -> IngestedPost:
     snippet = as_dict(item.get("snippet"))
     stats = as_dict(item.get("statistics"))
+    # The creator's paid-promotion declaration. Since 2026-11-16 a missing value means "not
+    # declared", so only `true` counts. `youtube_paid` adds the Chrome export as a fallback.
+    paid = as_dict(item.get("paidProductPlacementDetails")).get("hasPaidProductPlacement")
     thumbs = as_dict(snippet.get("thumbnails"))
     cover = next(
         (
@@ -389,6 +422,5 @@ def _post(video_id: str, item: dict[str, JsonValue]) -> IngestedPost:
         views=as_int(stats.get("viewCount")),
         comments_count=as_int(stats.get("commentCount")),
         cover_image_url=cover,
-        # The Data API exposes no paid-promotion flag: `youtube_paid` sets it from the export.
-        is_sponsored=False,
+        is_sponsored=paid is True,
     )

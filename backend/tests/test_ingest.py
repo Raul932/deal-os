@@ -12,6 +12,7 @@ from app.services import cache, ingest
 from app.services.content import IngestedPost
 from app.services.ingest import ingest_creator, select_creators
 from app.services.instagram_import import import_path as instagram_import_path
+from app.services.instagram_import import profiles_path
 from app.services.orgs import add_creator, create_org
 from app.services.tiktok_apify import import_path
 from app.services.youtube import YouTubeClient
@@ -205,7 +206,7 @@ def test_youtube_failure_still_tries_tiktok(conn: sqlite3.Connection, org: Organ
     assert _status(conn, row["id"])["median_views_10"] is not None
 
 
-def _video(vid: str) -> IngestedPost:
+def _video(vid: str, paid: bool = False) -> IngestedPost:
     return IngestedPost(
         platform="youtube",
         external_id=vid,
@@ -213,23 +214,26 @@ def _video(vid: str) -> IngestedPost:
         posted_at="2026-12-01T00:00:00Z",
         views=100,
         comments_count=1,
+        is_sponsored=paid,
     )
 
 
 class FlagYouTube(FakeYouTube):
-    """Latest uploads are a, b, c; `videos()` knows a few more IDs and records each call."""
+    """Latest uploads are a, b, c; `videos()` knows a few more IDs and records each call. The
+    API declares paid placement for the IDs in `api_paid`."""
 
-    def __init__(self, known: tuple[str, ...] = ()) -> None:
+    def __init__(self, known: tuple[str, ...] = (), api_paid: tuple[str, ...] = ()) -> None:
         super().__init__()
         self.known = known
+        self.api_paid = api_paid
         self.asked: list[list[str]] = []
 
     def latest_videos(self, channel_id: str, limit: int = 50) -> list[IngestedPost]:
-        return [_video(v) for v in ("a", "b", "c")]
+        return [_video(v, v in self.api_paid) for v in ("a", "b", "c")]
 
     def videos(self, ids: Sequence[str]) -> list[IngestedPost]:
         self.asked.append(list(ids))
-        return [_video(v) for v in ids if v in self.known]
+        return [_video(v, v in self.api_paid) for v in ids if v in self.known]
 
 
 def _flags(handle: str, rows: list[dict[str, object]]) -> None:
@@ -282,6 +286,27 @@ def test_flagged_video_missing_from_api_is_skipped(
     report = ingest_creator(conn, row, yt, None)
     assert (report.error, report.youtube) == (None, 3)
     assert _sponsored(conn, row["id"]) == {"a": 0, "b": 0, "c": 0}
+
+
+def test_api_paid_flag_marks_sponsored_without_a_chrome_file(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    row = _row(conn, org, youtube_channel_id="UCx", youtube_handle="@theo")
+    report = ingest_creator(conn, row, FlagYouTube(api_paid=("b",)), None)
+    assert report.error is None
+    assert _sponsored(conn, row["id"]) == {"a": 0, "b": 1, "c": 0}
+
+
+def test_chrome_flag_is_a_fallback_for_the_api_flag(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    """Paid = API true OR Chrome true: a Chrome `false` never clears an API `true`."""
+    row = _row(conn, org, youtube_channel_id="UCx", youtube_handle="@theo")
+    _flags(
+        "theo", [{"videoId": "a", "paidPromotion": True}, {"videoId": "b", "paidPromotion": False}]
+    )
+    ingest_creator(conn, row, FlagYouTube(api_paid=("b",)), None)
+    assert _sponsored(conn, row["id"]) == {"a": 1, "b": 1, "c": 0}
 
 
 INSTAGRAM_FIXTURE = Path(__file__).parent / "fixtures" / "instagram" / "profile.json"
@@ -373,3 +398,59 @@ def test_demo_mode_uses_the_cached_ten_upload_request(  # S1
     posts = ingest.fetch_youtube_posts(conn, row, YouTubeClient("KEY", offline.client()))
     assert len(posts) == 10
     assert offline.requests == []
+
+
+def test_ingest_stores_instagram_stories_with_screenshots(  # #114
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    from app.config import data_dir
+    from app.services.story_import import import_path as story_import_path
+
+    row = _row(conn, org, instagram_handle="@AndraGogan")
+    path = story_import_path("instagram", "andragogan")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    url = "https://www.instagram.com/stories/andragogan/{}/"
+    story: dict[str, str | bool] = {
+        "takenAt": "2026-12-11T18:20:00+02:00",
+        "paidPartnershipLabel": True,
+        "partnerBrand": "lidlromania",
+        "adDecision": "paid",
+        "adReason": "Paid partnership label",
+    }
+    items = [{**story, "storyId": sid, "url": url.format(sid)} for sid in ("1", "2")]
+    path.write_text(json.dumps(items), encoding="utf-8")
+    shot = data_dir() / "imports" / "chrome" / "instagram" / "screens" / "story-1.png"
+    shot.parent.mkdir(parents=True, exist_ok=True)
+    shot.write_bytes(b"\x89PNG")
+    report = ingest_creator(conn, row, None, None)
+    assert (report.stories, report.error) == (1, None)
+    assert any("story 2: no screenshot" in w for w in report.warnings)
+    stored = conn.execute(
+        "SELECT external_id, is_story FROM content_items WHERE creator_id = ?", (row["id"],)
+    ).fetchall()
+    assert [tuple(r) for r in stored] == [("story-1", 1)]
+
+
+def test_instagram_followers_from_profiles_file(  # #114
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    row = _row(conn, org, instagram_handle="@GinaPistol")
+    path = profiles_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(
+            [
+                {"handle": "@ginapistol", "followers": 1_200_000, "capturedAt": "2026-12-12"},
+                {"handle": "other", "followers": 5},
+            ]
+        ),
+        encoding="utf-8",
+    )
+    ingest_creator(conn, row, None, None)
+    assert _status(conn, row["id"])["instagram_followers"] == 1_200_000
+
+
+def test_instagram_followers_unknown_stay_null(conn: sqlite3.Connection, org: Organization) -> None:
+    row = _row(conn, org, instagram_handle="@nobody")
+    ingest_creator(conn, row, None, None)
+    assert _status(conn, row["id"])["instagram_followers"] is None

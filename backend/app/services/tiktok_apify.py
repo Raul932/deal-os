@@ -14,6 +14,7 @@ from typing import Literal
 import httpx2
 
 from app.config import data_dir
+from app.services.ad_decision import ad_fields, post_brand
 from app.services.cache import (
     CacheMissError,
     JsonValue,
@@ -48,7 +49,7 @@ def import_path(handle: str) -> Path:
     return data_dir() / "imports" / "apify" / "tiktok" / f"{_clean(handle)}.json"
 
 
-def _post(item: dict[str, JsonValue]) -> IngestedPost | None:
+def _post(item: dict[str, JsonValue], owner: str | None = None) -> IngestedPost | None:
     external_id = as_str(item.get("id"))
     url = as_str(item.get("webVideoUrl"))
     if external_id is None or url is None:
@@ -56,6 +57,7 @@ def _post(item: dict[str, JsonValue]) -> IngestedPost | None:
     hashtags = [
         name for tag in as_list(item.get("hashtags")) if (name := as_str(as_dict(tag).get("name")))
     ]
+    decision, reason = ad_fields(item)
     return IngestedPost(
         platform="tiktok",
         external_id=external_id,
@@ -67,13 +69,18 @@ def _post(item: dict[str, JsonValue]) -> IngestedPost | None:
         comments_count=as_int(item.get("commentCount")),
         cover_image_url=as_str(as_dict(item.get("videoMeta")).get("coverUrl")),
         is_sponsored=item.get("isSponsored") is True,
+        ad_decision=decision,
+        ad_reason=reason,
+        ad_brand=post_brand(item, owner),
     )
 
 
-def parse_items(items: list[JsonValue], limit: int = POSTS_KEPT) -> list[IngestedPost]:
+def parse_items(
+    items: list[JsonValue], limit: int = POSTS_KEPT, owner: str | None = None
+) -> list[IngestedPost]:
     """The `limit` newest posts by date: old pinned posts at the top of a profile drop out.
     Items that are not objects, or have no id or URL, are skipped."""
-    posts = [p for item in items if isinstance(item, dict) and (p := _post(item))]
+    posts = [p for item in items if isinstance(item, dict) and (p := _post(item, owner))]
     posts.sort(key=lambda p: p.posted_at or "", reverse=True)
     return posts[:limit]
 
@@ -151,7 +158,8 @@ def latest_posts(
     *,
     refresh: bool = False,
 ) -> list[IngestedPost]:
-    return parse_items(fetch_profile(handle, token, http, refresh=refresh))
+    owner = handle.strip().lstrip("@").lower()
+    return parse_items(fetch_profile(handle, token, http, refresh=refresh), owner=owner)
 
 
 @dataclass(frozen=True)

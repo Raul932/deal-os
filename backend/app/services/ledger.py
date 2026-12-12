@@ -133,20 +133,25 @@ def detect_text_post(
     brands: Sequence[Brand],
     disclosures: Sequence[DisclosureTerm],
     http: httpx2.Client | None,
-    owner: str | None = None,
+    owner: str | Sequence[str | None] | None = None,
 ) -> TextPostResult:
     """Layer 1 for one stored post: detect, find the evidence image (an imported screenshot, or
     the TikTok cover), upsert, prune. A disclosed Instagram post that names no catalog brand is
     stored for the account it tags, with `in_catalog` false. `owner` is the creator's own
-    Instagram handle, never taken as the partner. A post with detections and no date writes
-    nothing. Does not commit."""
+    handle, or every own handle across platforms, never taken as the partner. A post with
+    detections and no date writes nothing. Does not commit."""
     hashtags = cast(list[str], json.loads(post["hashtags_json"] or "[]"))
     text = post_text(post["title"], post["caption"], hashtags)
     found = detect_post(text, bool(post["is_sponsored"]), brands, disclosures, post["platform"])
     in_catalog = bool(found)
     if not found:
         unknown = detect_unknown_brand(
-            text, bool(post["is_sponsored"]), disclosures, post["platform"], owner
+            text,
+            bool(post["is_sponsored"]),
+            disclosures,
+            post["platform"],
+            owner,
+            is_story=bool(post["is_story"]),
         )
         found = [unknown] if unknown is not None else []
     if found and post["posted_at"] is None:
@@ -191,7 +196,8 @@ def detect_creator(
     """Runs Layer 1 over every stored post of one creator of the org and updates the ledger.
     Raises `ValueError` when the creator is not in the org."""
     creator = conn.execute(
-        "SELECT id, name, instagram_handle FROM creators WHERE id = ? AND org_id = ?",
+        "SELECT id, name, instagram_handle, tiktok_handle, youtube_handle FROM creators"
+        " WHERE id = ? AND org_id = ?",
         (creator_id, org_id),
     ).fetchone()
     if creator is None:
@@ -201,6 +207,11 @@ def detect_creator(
     if disclosures is None:
         disclosures = load_disclosure_terms()
 
+    own_handles = (
+        creator["instagram_handle"],
+        creator["tiktok_handle"],
+        creator["youtube_handle"],
+    )
     report = DetectReport(creator=creator["name"])
     posts = conn.execute(
         "SELECT * FROM content_items WHERE creator_id = ? ORDER BY posted_at DESC, id",
@@ -208,9 +219,7 @@ def detect_creator(
     ).fetchall()
     for post in posts:
         report.scanned += 1
-        result = detect_text_post(
-            conn, creator_id, post, brands, disclosures, http, creator["instagram_handle"]
-        )
+        result = detect_text_post(conn, creator_id, post, brands, disclosures, http, own_handles)
         if not result.found and post["is_sponsored"]:
             report.brand_unknown.append(post["url"])
         if result.undated:
@@ -452,9 +461,9 @@ def detect_audio_creator(
     refresh: bool = False,
 ) -> AudioReport:
     """Transcripts and Layer 2 over the creator's newest `AUDIO_NEWEST_VIDEOS` YouTube videos and
-    every video the Chrome export flags as paid (50 videos are stored, and each one costs a
-    download, a transcription and a model call). A video
-    whose transcript or model answer is missing keeps its ledger rows. Raises `ValueError` when
+    every video flagged paid, by YouTube's paid flag or the Chrome export (50 videos are stored,
+    and each one costs a download, a transcription and a model call). A video whose transcript
+    or model answer is missing keeps its ledger rows. Raises `ValueError` when
     the creator is not in the org."""
     creator = conn.execute(
         "SELECT id, name FROM creators WHERE id = ? AND org_id = ?", (creator_id, org_id)
@@ -659,7 +668,7 @@ def detect_visual_creator(
     report = VisualReport(creator=creator["name"])
     posts = conn.execute(
         "SELECT * FROM content_items WHERE creator_id = ? AND platform = 'tiktok'"
-        " AND posted_at IS NOT NULL ORDER BY posted_at DESC, id",
+        " AND posted_at IS NOT NULL AND is_story = 0 ORDER BY posted_at DESC, id",
         (creator_id,),
     ).fetchall()
     for post in posts:

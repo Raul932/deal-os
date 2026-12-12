@@ -11,7 +11,7 @@ from datetime import date
 
 from pydantic import BaseModel
 
-from app.models.schemas import Campaign, Offer, Opportunity, PitchEmail
+from app.models.schemas import BrandContact, Campaign, Offer, Opportunity, PitchEmail
 from app.services.llm import LlmValidationError, ModelClient, call_llm
 from app.services.offers import current_creators, current_total
 
@@ -136,9 +136,53 @@ def campaign_source(
         facts["total_views"] = fmt_int(campaign.total_views)
     if campaign.est_spend_eur:
         facts["estimated_competitor_spend_eur"] = fmt_eur(campaign.est_spend_eur)
-    if opportunity is not None:
+    if opportunity is not None and opportunity.est_budget_eur is not None:
         facts["budget_eur"] = fmt_eur(opportunity.est_budget_eur)
     return PitchSource(facts, campaign_evidence_bullets(campaign))
+
+
+def same_brand_source(
+    campaign: Campaign, opportunity: Opportunity | None, sender: str
+) -> PitchSource:
+    """Facts for pitching the campaign brand itself (#114): its own campaign and the budget
+    the sender proposes for its next wave. No competitor facts: the creators are the brand's
+    own partners, not a rival's."""
+    facts = {
+        "sender": sender,
+        "pitch_kind": "same_brand",
+        "brand": campaign.brand,
+        "category": campaign.category,
+        "creators": ", ".join(c.name for c in campaign.creators),
+        "creator_count": str(len(campaign.creators)),
+        "first_seen": fmt_date(campaign.first_seen),
+        "last_seen": fmt_date(campaign.last_seen),
+        "angle": campaign.angle_summary,
+        "key_messages": "; ".join(campaign.key_messages),
+    }
+    if campaign.total_views:
+        facts["total_views"] = fmt_int(campaign.total_views)
+    if opportunity is not None and opportunity.est_budget_eur:
+        facts["budget_eur"] = fmt_eur(opportunity.est_budget_eur)
+    return PitchSource(facts, campaign_evidence_bullets(campaign))
+
+
+NOTICE = "I found your address on {source_url}. Reply 'stop' and I won't write again."
+
+
+def person_notice(contact: BrandContact | None) -> str | None:
+    """The transparency line for a named person whose address we found ourselves (GDPR): for
+    every `person` contact, verified or not (verified only means the address works)."""
+    if contact is None or contact.kind != "person":
+        return None
+    return NOTICE.format(source_url=contact.source_url)
+
+
+def with_notice(pitch: PitchEmail, contact: BrandContact | None) -> PitchEmail:
+    """The pitch with the notice as its last paragraph, added by code and never by the model."""
+    notice = person_notice(contact)
+    if notice is None:
+        return pitch
+    return pitch.model_copy(update={"body": f"{pitch.body}\n\n{notice}"})
 
 
 def fill(text: str, facts: Mapping[str, str]) -> str:

@@ -70,6 +70,7 @@ CREATE TABLE IF NOT EXISTS creators (
     is_premium INTEGER NOT NULL DEFAULT 0,
     base_fee_eur REAL,
     refused_categories_json TEXT NOT NULL DEFAULT '[]',
+    instagram_followers INTEGER,
     category_factors_json TEXT NOT NULL DEFAULT '{}',
     UNIQUE (org_id, name)
 );
@@ -144,6 +145,10 @@ CREATE TABLE IF NOT EXISTS content_items (
     cover_image_url TEXT,
     is_sponsored INTEGER NOT NULL DEFAULT 0,
     hashtags_json TEXT NOT NULL DEFAULT '[]',
+    is_story INTEGER NOT NULL DEFAULT 0,
+    ad_decision TEXT,
+    ad_reason TEXT,
+    ad_brand TEXT,
     UNIQUE (creator_id, platform, external_id)
 );
 
@@ -249,7 +254,21 @@ CREATE TABLE IF NOT EXISTS campaigns (
     key_messages_json TEXT NOT NULL DEFAULT '[]',
     exposure_ids_json TEXT NOT NULL DEFAULT '[]',
     creators_json TEXT NOT NULL DEFAULT '[]',
-    is_current INTEGER NOT NULL DEFAULT 1
+    is_current INTEGER NOT NULL DEFAULT 1,
+    views_estimated INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS brand_contacts (
+    id INTEGER PRIMARY KEY,
+    org_id INTEGER NOT NULL REFERENCES organizations(id),
+    brand TEXT NOT NULL,
+    handles_json TEXT NOT NULL DEFAULT '[]',
+    value TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    source_url TEXT NOT NULL,
+    found_at TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'unverified',
+    UNIQUE (org_id, brand, value)
 );
 
 CREATE TABLE IF NOT EXISTS opportunities (
@@ -264,6 +283,7 @@ CREATE TABLE IF NOT EXISTS opportunities (
     why_now TEXT NOT NULL,
     est_budget_eur REAL NOT NULL,
     campaign_brand_is_partner INTEGER NOT NULL DEFAULT 0,
+    kind TEXT NOT NULL DEFAULT 'competitor',
     UNIQUE (campaign_id, brand)
 );
 
@@ -410,6 +430,13 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("creators", "is_premium", "INTEGER NOT NULL DEFAULT 0"),
     ("creators", "base_fee_eur", "REAL"),
     ("creators", "refused_categories_json", "TEXT NOT NULL DEFAULT '[]'"),
+    ("content_items", "is_story", "INTEGER NOT NULL DEFAULT 0"),
+    ("opportunities", "kind", "TEXT NOT NULL DEFAULT 'competitor'"),
+    ("creators", "instagram_followers", "INTEGER"),
+    ("campaigns", "views_estimated", "INTEGER NOT NULL DEFAULT 0"),
+    ("content_items", "ad_decision", "TEXT"),
+    ("content_items", "ad_reason", "TEXT"),
+    ("content_items", "ad_brand", "TEXT"),
     ("productions", "analysis_status", "TEXT NOT NULL DEFAULT 'ready'"),
     ("productions", "analysis_events_json", "TEXT NOT NULL DEFAULT '[]'"),
     ("productions", "analysis_error", "TEXT"),

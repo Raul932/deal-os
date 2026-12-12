@@ -25,6 +25,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/brand-contacts/{contact_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Contact Status */
+        patch: operations["update_contact_status"];
+        trace?: never;
+    };
     "/api/briefs/parse": {
         parameters: {
             query?: never;
@@ -751,6 +768,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/radar/leads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Radar Leads
+         * @description Unconfirmed leads: watchlist creators' suspected ads with no paid label, per brand,
+         *     newest first (#114). Read only: they never reach the audit, Build or a pitch.
+         */
+        get: operations["list_radar_leads"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/radar/opportunities": {
         parameters: {
             query?: never;
@@ -1292,6 +1330,37 @@ export interface components {
             /** Text */
             text?: string | null;
         };
+        /**
+         * BrandContact
+         * @description One public business contact for a brand, scraped and unverified until a rep says so.
+         */
+        BrandContact: {
+            /** Brand */
+            brand: string;
+            /**
+             * Found At
+             * Format: date
+             */
+            found_at: string;
+            /** Handles */
+            handles: string[];
+            /** Id */
+            id: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "generic" | "person" | "agency";
+            /** Source Url */
+            source_url: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "unverified" | "verified" | "bounced" | "opted_out";
+            /** Value */
+            value: string;
+        };
         /** BriefRunRequest */
         BriefRunRequest: {
             brief: components["schemas"]["ParsedBrief"];
@@ -1320,7 +1389,7 @@ export interface components {
             /** Creators */
             creators: components["schemas"]["CampaignCreator"][];
             /** Est Spend Eur */
-            est_spend_eur: number;
+            est_spend_eur: number | null;
             /**
              * Est Spend Is Estimate
              * @default true
@@ -1343,7 +1412,9 @@ export interface components {
              */
             last_seen: string;
             /** Total Views */
-            total_views: number;
+            total_views: number | null;
+            /** Views Estimated */
+            views_estimated?: boolean | null;
         };
         /** CampaignCreator */
         CampaignCreator: {
@@ -1356,7 +1427,7 @@ export interface components {
             /** Name */
             name: string;
             /** Views */
-            views: number;
+            views: number | null;
         };
         /** CastMember */
         CastMember: {
@@ -1432,6 +1503,14 @@ export interface components {
             cooldown_days: number;
             /** Name Variants */
             name_variants: string[];
+        };
+        /** ContactStatusUpdate */
+        ContactStatusUpdate: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "unverified" | "verified" | "bounced" | "opted_out";
         };
         /** Cooldown */
         Cooldown: {
@@ -1737,6 +1816,8 @@ export interface components {
             id: number;
             /** In Catalog */
             in_catalog?: boolean | null;
+            /** Is Story */
+            is_story?: boolean | null;
             /** Matched Text */
             matched_text?: string | null;
             /**
@@ -1870,6 +1951,36 @@ export interface components {
             name: string;
             /** Price Eur */
             price_eur: number;
+        };
+        /**
+         * LeadEvidence
+         * @description One suspected ad behind an unconfirmed lead: no paid label, so never in the ledger.
+         */
+        LeadEvidence: {
+            /** Content Item Id */
+            content_item_id: number;
+            /** Creator Id */
+            creator_id: number;
+            /** Creator Name */
+            creator_name: string;
+            /** Is Story */
+            is_story: boolean;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "youtube" | "tiktok" | "instagram";
+            /**
+             * Posted At
+             * Format: date-time
+             */
+            posted_at: string;
+            /** Reason */
+            reason: string | null;
+            /** Screenshot Url */
+            screenshot_url: string | null;
+            /** Url */
+            url: string;
         };
         /** MessageCheck */
         MessageCheck: {
@@ -2123,12 +2234,19 @@ export interface components {
             campaign_id: number;
             /** Category */
             category: string;
+            contact?: components["schemas"]["BrandContact"] | null;
             /** Est Budget Eur */
-            est_budget_eur: number;
+            est_budget_eur: number | null;
             /** Id */
             id: number;
             /** Is Active */
             is_active: boolean;
+            /**
+             * Kind
+             * @default competitor
+             * @enum {string}
+             */
+            kind: "same_brand" | "competitor";
             /** Score */
             score: number;
             /** Why Now */
@@ -2617,6 +2735,32 @@ export interface components {
         PublishResult: {
             /** Published Slot Ids */
             published_slot_ids: number[];
+        };
+        /**
+         * RadarLead
+         * @description A brand that watchlist creators seem to promote without a paid label (#114). Read only:
+         *     never a campaign, never in the conflict audit, Build or a pitch.
+         */
+        RadarLead: {
+            /** Brand */
+            brand: string;
+            /** Category */
+            category: string | null;
+            contact?: components["schemas"]["BrandContact"] | null;
+            /** Creators */
+            creators: string[];
+            /** Evidence */
+            evidence: components["schemas"]["LeadEvidence"][];
+            /**
+             * First Seen
+             * Format: date
+             */
+            first_seen: string;
+            /**
+             * Last Seen
+             * Format: date
+             */
+            last_seen: string;
         };
         /** RunEvent */
         RunEvent: {
@@ -3334,6 +3478,43 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_contact_status: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path: {
+                contact_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContactStatusUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrandContact"];
                 };
             };
             /** @description Validation Error */
@@ -4790,6 +4971,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FutureStars"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_radar_leads: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RadarLead"][];
                 };
             };
             /** @description Validation Error */

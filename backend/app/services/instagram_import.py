@@ -5,6 +5,7 @@ means no Instagram posts."""
 from pathlib import Path
 
 from app.config import data_dir
+from app.services.ad_decision import ad_fields, post_brand
 from app.services.cache import JsonValue, as_int, as_list, as_str
 from app.services.content import POSTS_KEPT, IngestedPost
 from app.services.import_files import path_under, read_json, safe_name
@@ -12,6 +13,26 @@ from app.services.import_files import path_under, read_json, safe_name
 
 def _clean(handle: str) -> str:
     return handle.strip().lstrip("@").lower()
+
+
+def profiles_path() -> Path:
+    """Follower counts the Chrome session read on each profile (#114):
+    `[{"handle", "followers", "capturedAt"}]`."""
+    return data_dir() / "imports" / "chrome" / "profiles" / "instagram.json"
+
+
+def profile_followers(handle: str, warnings: list[str] | None = None) -> int | None:
+    """The handle's follower count from the profiles file; `None` without a file or a row."""
+    path = profiles_path()
+    if not path.is_file():
+        return None
+    key = _clean(handle)
+    for item in as_list(read_json(path, warnings)):
+        if isinstance(item, dict) and _clean(as_str(item.get("handle")) or "") == key:
+            followers = as_int(item.get("followers"))
+            if followers is not None and followers >= 0:
+                return followers
+    return None
 
 
 def _folder() -> Path:
@@ -39,11 +60,12 @@ def _caption(item: dict[str, JsonValue]) -> str | None:
     return f"{caption}\n{line}" if caption else line
 
 
-def _post(item: dict[str, JsonValue]) -> IngestedPost | None:
+def _post(item: dict[str, JsonValue], owner: str | None) -> IngestedPost | None:
     external_id = as_str(item.get("shortCode"))
     url = as_str(item.get("url"))
     if external_id is None or url is None or not safe_name(external_id):
         return None
+    decision, reason = ad_fields(item)
     return IngestedPost(
         platform="instagram",
         external_id=external_id,
@@ -55,13 +77,18 @@ def _post(item: dict[str, JsonValue]) -> IngestedPost | None:
         comments_count=as_int(item.get("commentsCount")),
         cover_image_url=None,
         is_sponsored=item.get("paidPartnershipLabel") is True or item.get("isSponsored") is True,
+        ad_decision=decision,
+        ad_reason=reason,
+        ad_brand=post_brand(item, owner),
     )
 
 
-def parse_items(items: list[JsonValue], limit: int = POSTS_KEPT) -> list[IngestedPost]:
+def parse_items(
+    items: list[JsonValue], limit: int = POSTS_KEPT, owner: str | None = None
+) -> list[IngestedPost]:
     """The `limit` newest posts by date. Items that are not objects, or have no shortCode or
     URL, are skipped."""
-    posts = [p for item in items if isinstance(item, dict) and (p := _post(item))]
+    posts = [p for item in items if isinstance(item, dict) and (p := _post(item, owner))]
     posts.sort(key=lambda p: p.posted_at or "", reverse=True)
     return posts[:limit]
 
@@ -76,4 +103,4 @@ def latest_posts(handle: str, warnings: list[str] | None = None) -> list[Ingeste
         return []
     if not path.is_file():
         return []
-    return parse_items(as_list(read_json(path, warnings)))
+    return parse_items(as_list(read_json(path, warnings)), owner=_clean(handle))

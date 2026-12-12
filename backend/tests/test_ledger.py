@@ -674,3 +674,83 @@ def test_stored_screenshot_survives_a_run_without_imports(  # S3
     shot.unlink()  # a laptop after pnpm data:pull has no imports folder
     detect_creator(conn, org.id, creator_id, http=transport()[0])
     assert _rows(conn)[0]["evidence_frame_path"] == "media/frames/tiktok-t3.png"
+
+
+# --- Stories (#114) ----------------------------------------------------------------------
+
+
+def test_tiktok_story_for_unknown_brand_is_detected() -> None:
+    from app.services.detection import detect_unknown_brand, load_disclosure_terms
+
+    text = "@brandx\nPaid partnership with brandx"
+    terms = load_disclosure_terms()
+    found = detect_unknown_brand(text, True, terms, "tiktok", is_story=True)
+    assert found is not None and found.brand == "brandx"
+    assert detect_unknown_brand(text, True, terms, "tiktok", is_story=False) is None
+
+
+def test_story_exposure_has_screenshot_and_flag(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    seed_sponsors(conn, org.id)
+    shot = data_dir() / "imports" / "chrome" / "instagram" / "screens" / "story-777.png"
+    shot.parent.mkdir(parents=True)
+    shot.write_bytes(b"\x89PNGstory")
+    post = IngestedPost(
+        platform="instagram",
+        external_id="story-777",
+        url="https://www.instagram.com/stories/x/777/",
+        caption="@lidlromania\nPaid partnership with lidlromania",
+        posted_at="2026-12-11T18:20:00+02:00",
+        views=None,
+        comments_count=None,
+        is_sponsored=True,
+        is_story=True,
+    )
+    creator_id = make_creator_with_posts(conn, org.id, [post])
+    detect_creator(conn, org.id, creator_id, http=transport()[0])
+    [row] = _rows(conn)
+    assert row["brand"] == "Lidl"
+    assert row["evidence_frame_path"] == "media/frames/instagram-story-777.png"
+    [exposure] = list_exposures(conn, org.id, creator_id, "http://test/")
+    assert exposure.is_story is True
+
+
+def test_tiktok_story_tagging_the_creators_own_tiktok_is_not_a_brand(
+    conn: sqlite3.Connection, org: Organization
+) -> None:  # review I5
+    seed_sponsors(conn, org.id)
+    creator, _ = add_creator(
+        conn,
+        org.id,
+        CreatorCreate(name="Gina", tiktok_handle="@gina.tt", instagram_handle="ginapistol"),
+    )
+    story = IngestedPost(
+        platform="tiktok",
+        external_id="tt-story-1",
+        url="https://www.tiktok.com/@gina.tt/video/1",
+        caption="Paid partnership @gina.tt #ad",
+        posted_at="2026-12-11T18:20:00+02:00",
+        views=None,
+        comments_count=None,
+        is_sponsored=True,
+        is_story=True,
+    )
+    upsert_content_items(conn, creator.id, [story])
+    detect_creator(conn, org.id, creator.id, http=transport()[0])
+    assert _rows(conn) == []
+
+
+@pytest.mark.usefixtures("tools_on_path")
+def test_visual_layer_skips_stories_that_expire(
+    conn: sqlite3.Connection, org: Organization
+) -> None:  # review S2
+    seed_sponsors(conn, org.id)
+    story = tiktok_post("tt-story", caption="vlog").model_copy(update={"is_story": True})
+    cid = make_creator_with_posts(conn, org.id, [story, tiktok_post("t1", caption="vlog")])
+    tools = FakeTools()
+    report = detect_visual_creator(
+        conn, org.id, cid, client=FakeVision({"t1": COKE_TILE_4}), run=tools
+    )
+    assert (report.scanned, report.failed) == (1, [])
+    assert not any("tt-story" in str(call) for call in tools.calls)

@@ -309,14 +309,16 @@ _COAUTHOR_LINE = re.compile(r"^Co-authors:(.*)$", re.MULTILINE)
 _MENTION = re.compile(r"(?<![\w.@])@([A-Za-z0-9_](?:[A-Za-z0-9._]{0,28}[A-Za-z0-9_])?)")
 
 
-def tagged_account(text: str, owner: str | None = None) -> str | None:
+def tagged_account(text: str, owner: str | Sequence[str | None] | None = None) -> str | None:
     """The account a post tags as its partner: the first co-author, else the first @mention
-    (the creator's own handle left out). Without the `@`, as written."""
-    own = (owner or "").strip().lstrip("@").lower()
+    (the creator's own handle, or every own handle when a list, left out). Without the `@`,
+    as written."""
+    owners = [owner] if isinstance(owner, str) or owner is None else list(owner)
+    own = {(o or "").strip().lstrip("@").lower() for o in owners} - {""}
     lines = [m.group(1) for m in _COAUTHOR_LINE.finditer(text)]
     for source in (*lines, text):
         for m in _MENTION.finditer(source):
-            if m.group(1).lower() != own:
+            if m.group(1).lower() not in own:
                 return m.group(1)
     return None
 
@@ -326,12 +328,14 @@ def detect_unknown_brand(
     is_sponsored: bool,
     disclosures: Sequence[DisclosureTerm],
     platform: str,
-    owner: str | None = None,
+    owner: str | Sequence[str | None] | None = None,
+    *,
+    is_story: bool = False,
 ) -> Detection | None:
-    """For a disclosed Instagram post that names no catalog brand: the account it tags, as a
-    brand outside the catalog (#93). Disclosed means the platform's paid label or a strong
-    disclosure term. `None` when the post is not disclosed or tags nobody."""
-    if platform != "instagram":
+    """For a disclosed Instagram post or TikTok story that names no catalog brand: the account
+    it tags, as a brand outside the catalog (#93, #114). Disclosed means the platform's paid
+    label or a strong disclosure term. `None` when the post is not disclosed or tags nobody."""
+    if platform != "instagram" and not (platform == "tiktok" and is_story):
         return None
     strong = [d for d in find_disclosures(text, disclosures) if d.term.strength == "strong"]
     if not is_sponsored and not strong:

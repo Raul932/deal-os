@@ -1,5 +1,6 @@
 import json
 import sqlite3
+from collections.abc import Sequence
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -8,6 +9,7 @@ import pytest
 
 from app.models.schemas import CreatorCreate, Organization
 from app.services import watchlist
+from app.services.content import IngestedPost
 from app.services.orgs import add_creator
 from app.services.watchlist import ChromeDiscoveryRow, Found
 from app.services.youtube import TrendingVideo
@@ -305,10 +307,101 @@ def test_existing_watchlist_creator_is_linked_not_duplicated(
 
 
 class FakeTrending:
-    """A YouTube client whose trending chart is the recorded fixture."""
+    """A YouTube client whose trending chart is the recorded fixture. `videos()` returns the
+    posts in `paid` (video id -> description) with the API paid flag, and records each call."""
+
+    def __init__(self, paid: dict[str, str] | None = None) -> None:
+        self.paid = paid or {}
+        self.asked: list[list[str]] = []
 
     def trending(self, day: date, region: str = "RO", limit: int = 50) -> list[TrendingVideo]:
         return recorded_trending()
+
+    def videos(self, ids: Sequence[str]) -> list[IngestedPost]:
+        self.asked.append(list(ids))
+        return [paid_video(vid, self.paid[vid]) for vid in ids if vid in self.paid]
+
+
+def paid_video(video_id: str, description: str) -> IngestedPost:
+    return IngestedPost(
+        platform="youtube",
+        external_id=video_id,
+        url=f"https://www.youtube.com/watch?v={video_id}",
+        title="Vlog",
+        caption=description,
+        posted_at="2026-12-10T18:00:00Z",
+        views=None,
+        comments_count=None,
+        is_sponsored=True,
+    )
+
+
+def test_trending_paid_video_names_the_catalog_brand(
+    conn: sqlite3.Connection, seeded: Organization
+) -> None:
+    posts = [paid_video("trendvid0004", "Comanda pe eMAG, link in descriere")]
+    (found,) = watchlist.trending_paid_found(conn, seeded.id, recorded_trending(), posts)
+    assert (found.source, found.subject, found.platform) == ("paid_post", "eMAG", "youtube")
+    assert found.text == "Paid post for eMAG on 2026-12-10 (YouTube paid promotion label)"
+    assert found.evidence_url == "https://www.youtube.com/watch?v=trendvid0004"
+    assert found.seen_on == date(2026, 12, 10)
+    assert (found.youtube_channel_id, found.youtube_handle, found.name) == (
+        "UCoutsideone0000000000004",
+        "@outsideone",
+        "Outside One",
+    )
+
+
+def test_trending_paid_video_outside_the_catalog(
+    conn: sqlite3.Connection, seeded: Organization
+) -> None:
+    posts = [
+        paid_video("trendvid0006", "Multumim @NewBrandRo pentru sustinere"),
+        paid_video("trendvid0007", "Video sustinut de un partener"),
+    ]
+    found = watchlist.trending_paid_found(conn, seeded.id, recorded_trending(), posts)
+    assert [(f.subject, f.text) for f in found] == [
+        ("newbrandro", "Paid post for NewBrandRo on 2026-12-10 (YouTube paid promotion label)"),
+        (
+            "unnamed",
+            "Paid post for a brand it does not name on 2026-12-10 (YouTube paid promotion label)",
+        ),
+    ]
+
+
+def test_trending_paid_brand_is_never_a_link_or_the_channel_itself(
+    conn: sqlite3.Connection, seeded: Organization
+) -> None:
+    """Seen on 2026-12-12: a TikTok link in the description became the brand."""
+    posts = [
+        paid_video("trendvid0006", "Descopera Richer!\nTiktok: https://www.tiktok.com/@sixth"),
+        paid_video("trendvid0007", "Abonati-va la @seventhchannel"),
+    ]
+    found = watchlist.trending_paid_found(conn, seeded.id, recorded_trending(), posts)
+    assert [f.subject for f in found] == ["unnamed", "unnamed"]
+
+
+def test_trending_video_without_the_paid_flag_is_not_paid(
+    conn: sqlite3.Connection, seeded: Organization
+) -> None:
+    post = paid_video("trendvid0004", "eMAG").model_copy(update={"is_sponsored": False})
+    assert watchlist.trending_paid_found(conn, seeded.id, recorded_trending(), [post]) == []
+
+
+def test_discover_makes_candidates_from_paid_trending_videos(
+    conn: sqlite3.Connection, seeded: Organization, discovery_files: Path
+) -> None:
+    (discovery_files / "emag.json").unlink()
+    yt = FakeTrending({"trendvid0001": "eMAG", "trendvid0006": "Comanda pe eMAG"})
+    result, _ = watchlist.discover(conn, seeded.id, yt, DAY, 0)  # type: ignore[arg-type]
+    assert yt.asked == [[v.video_id for v in recorded_trending()]]
+    (sixth,) = result.candidates  # the roster channel (trendvid0001) never becomes one
+    assert sixth.name == "Sixth Channel"
+    assert {(r.source, r.text) for r in sixth.reasons} == {
+        ("paid_post", "Paid post for eMAG on 2026-12-10 (YouTube paid promotion label)"),
+        ("youtube_trending", "Trending in Romania, position 6 on 2026-12-12"),
+    }
+    assert any("2 paid videos (paid promotion label), 1 new candidate" in n for n in result.notes)
 
 
 @pytest.fixture

@@ -1,6 +1,7 @@
-"""YouTube paid-promotion flags. The Data API exposes none, so they come from the Claude in
-Chrome export `data/imports/chrome/youtube/<key>.json`: rows of `{videoId, url, paidPromotion,
-evidence}`, read from the player response of each video page."""
+"""YouTube paid-promotion flags from the Claude in Chrome export
+`data/imports/chrome/youtube/<key>.json`: rows of `{videoId, url, paidPromotion, evidence}`,
+read from the player response of each video page. The Data API flag
+(`paidProductPlacementDetails`) is read by `youtube`; this export is the fallback."""
 
 from collections.abc import Sequence
 from pathlib import Path
@@ -51,5 +52,9 @@ def _flags(path: Path, warnings: list[str] | None) -> dict[str, bool]:
 
 
 def apply_paid_flags(posts: Sequence[IngestedPost], flags: dict[str, bool]) -> list[IngestedPost]:
-    """Copies of the posts with `is_sponsored` set from the flags (False when not flagged)."""
-    return [p.model_copy(update={"is_sponsored": flags.get(p.external_id, False)}) for p in posts]
+    """Copies of the posts, paid when the API flag or the export flag says so. An export
+    `false` never clears an API `true`."""
+    return [
+        p.model_copy(update={"is_sponsored": p.is_sponsored or flags.get(p.external_id, False)})
+        for p in posts
+    ]

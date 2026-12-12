@@ -8,9 +8,17 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.api.deps import CurrentOrg, Db, llm_http_errors, strong_llm
 from app.models.schemas import PitchEmail, PitchRequest
+from app.services.brand_contacts import best_contact
 from app.services.llm import ModelClient
 from app.services.offers import get_offer
-from app.services.pitches import PitchSource, campaign_source, generate_pitch, offer_source
+from app.services.pitches import (
+    PitchSource,
+    campaign_source,
+    generate_pitch,
+    offer_source,
+    same_brand_source,
+    with_notice,
+)
 from app.services.radar import campaign_opportunity, get_campaign
 
 router = APIRouter(tags=["pitches"])
@@ -43,6 +51,7 @@ def create_pitch(
             else None
         )
         source = offer_source(offer, org.name, campaign)
+        brand = offer.brand
     else:
         assert body.campaign_id is not None
         campaign = get_campaign(conn, org.id, body.campaign_id, media_base)
@@ -52,6 +61,10 @@ def create_pitch(
         brand = body.brand or (opportunity.brand if opportunity else None)
         if brand is None:
             raise HTTPException(422, "brand is required: the campaign has no opportunity")
-        source = campaign_source(campaign, brand, opportunity, org.name)
+        if opportunity is not None and opportunity.kind == "same_brand":
+            source = same_brand_source(campaign, opportunity, org.name)
+        else:
+            source = campaign_source(campaign, brand, opportunity, org.name)
     with llm_http_errors():
-        return generate_pitch(source, llm)
+        pitch = generate_pitch(source, llm)
+    return with_notice(pitch, best_contact(conn, org.id, brand))

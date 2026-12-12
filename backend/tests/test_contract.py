@@ -257,6 +257,17 @@ REAL_CASES: list[Case] = [
     Case("POST", "/api/radar/scan", "/api/radar/scan", 200, None),
     Case("GET", "/api/radar/campaigns", "/api/radar/campaigns", 200, None),
     Case("GET", "/api/radar/opportunities", "/api/radar/opportunities", 200, None),
+    # Unconfirmed leads and the contact status: tested in test_radar_leads.py and
+    # test_brand_contacts_api.py.
+    Case("GET", "/api/radar/leads", "/api/radar/leads", 200, None),
+    Case(
+        "PATCH",
+        "/api/brand-contacts/999",
+        "/api/brand-contacts/{contact_id}",
+        404,
+        None,
+        json={"status": "verified"},
+    ),
     # Cooldowns: tested in test_cooldowns.py and test_radar_api.py; empty database → [].
     Case("GET", "/api/radar/cooldowns", "/api/radar/cooldowns", 200, None),
     # Future Stars: tested in test_future_stars.py and test_radar_api.py; an empty database
@@ -358,9 +369,9 @@ def declared_operations() -> set[tuple[str, str]]:
     }
 
 
-def test_the_contract_has_65_operations_and_each_one_has_a_test() -> None:  # AC 1
+def test_the_contract_has_67_operations_and_each_one_has_a_test() -> None:  # AC 1
     covered = {(c.method, c.template) for c in JSON_CASES + REAL_CASES} | UNSCOPED
-    assert declared_operations() == covered and len(covered) == 65
+    assert declared_operations() == covered and len(covered) == 67
 
 
 def test_operation_ids_are_unique_function_names() -> None:  # Decision 9
