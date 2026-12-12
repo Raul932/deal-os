@@ -38,6 +38,8 @@ function editable(
     packageCents?: number;
     terms?: TermLine[];
     cpmEur?: number;
+    cpmCents?: number | null;
+    highCpm?: boolean;
   } = {},
 ) {
   const onToggle = vi.fn();
@@ -51,6 +53,8 @@ function editable(
       unitPriceCents={unitCents}
       packageCents={over.packageCents}
       terms={over.terms}
+      cpmCents={over.cpmCents}
+      highCpm={over.highCpm}
       edit={{
         included: over.included ?? true,
         cpmEur: over.cpmEur ?? creator.cpm_eur,
@@ -357,6 +361,25 @@ describe("OfferCreatorCard", () => {
       editable(TUDOR, { cpmEur: TUDOR.cpm_eur + 1, terms: [{ label: "Peak season", factor: 1.2 }] });
       expect(screen.getByText("Price edited with the slider")).toBeInTheDocument();
       expect(screen.getByText("× 1.2 peak season")).toBeInTheDocument();
+    });
+  });
+
+  describe("reach (#131)", () => {
+    it("shows the CPM its price works out to", () => {
+      editable(TUDOR, { cpmCents: 3500 });
+      expect(screen.getByText("€35.00 CPM at this price")).toBeInTheDocument();
+      expect(screen.queryByText("High price for the reach")).toBeNull();
+    });
+
+    it("says High price for the reach only when flagged", () => {
+      editable(TUDOR, { cpmCents: 3500, highCpm: true });
+      expect(screen.getByText("High price for the reach")).toBeInTheDocument();
+    });
+
+    it("shows no CPM line without views", () => {
+      editable(TUDOR, { cpmCents: null, highCpm: true });
+      expect(screen.queryByText(/CPM at this price/)).toBeNull();
+      expect(screen.queryByText("High price for the reach")).toBeNull();
     });
   });
 });

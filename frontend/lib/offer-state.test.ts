@@ -6,8 +6,10 @@ import fixture from "../../contracts/mocks/offer.json";
 import {
   benchEffectCents,
   benchReasonLabel,
+  creatorCpmCents,
   differsFromRun,
   editsBody,
+  highCpm,
   initialState,
   offerReducer,
   packageCents,
@@ -90,6 +92,9 @@ describe("totals", () => {
       editableCount: 5,
       budgetCents: 4_000_000,
       remainingCents: 810_000,
+      // Tudor 820K + Mara 450K + Vlad 1.2M + Ioana 300K at €31,900.00
+      projectedViews: 2_770_000,
+      cpmCents: 1152, // 11.516…
     });
   });
 
@@ -131,6 +136,65 @@ describe("totals", () => {
       budgetCents: null,
       remainingCents: null,
     });
+  });
+});
+
+describe("reach (#131)", () => {
+  it("switching a creator off lowers the projected views by its median views, and the CPM follows", () => {
+    const before = totals(offer, initialState(offer));
+    const off = totals(offer, run(offer, { type: "toggle", id: MARA }));
+    expect(before.projectedViews - off.projectedViews).toBe(450_000); // Mara's median views
+    expect(off.projectedViews).toBe(2_320_000);
+    expect(off.cpmCents).toBe(1181); // €27,400.00 over 2,320,000 = 11.810…
+  });
+
+  it("a repriced creator moves the CPM, not the views", () => {
+    const edited = totals(offer, run(offer, { type: "setCpm", id: TUDOR, cpmEur: 12.5 }));
+    expect(edited.projectedViews).toBe(2_770_000);
+    expect(edited.cpmCents).toBe(1226); // €33,950.00 over 2,770,000 = 12.256…
+  });
+
+  it("no included creator gives 0 views and no CPM", () => {
+    const none = run(
+      offer,
+      { type: "toggle", id: TUDOR },
+      { type: "toggle", id: MARA },
+      { type: "toggle", id: 4 },
+      { type: "toggle", id: IOANA },
+    );
+    expect(totals(offer, none)).toMatchObject({ projectedViews: 0, cpmCents: null });
+  });
+
+  it("shows the backend's reach with nothing unsaved", () => {
+    const read: Offer = { ...saved, current_total: 29_500 };
+    expect(read.reach).toEqual({ projected_views: 2_470_000, cpm_eur: 11.94, high_cpm_ratio: 3 });
+    expect(totals(read, initialState(read))).toMatchObject({ projectedViews: 2_470_000, cpmCents: 1194 });
+    // The mirror gives the same figures for the saved state.
+    const mirror = totals(saved, initialState(saved));
+    expect(mirror).toMatchObject({ projectedViews: 2_470_000, cpmCents: 1194 });
+  });
+
+  it("Tier 2 changes neither figure", () => {
+    const state = initialState(offer);
+    const one = totals(offer, state, 1);
+    const two = totals(offer, state, 2);
+    expect(two.totalCents).toBeGreaterThan(one.totalCents);
+    expect([two.projectedViews, two.cpmCents]).toEqual([one.projectedViews, one.cpmCents]);
+  });
+
+  it("gives a creator's CPM at its price on screen", () => {
+    expect(creatorCpmCents(offer, initialState(offer), TUDOR)).toBe(1000); // €8,200 over 820,000
+    const edited = run(offer, { type: "setCpm", id: TUDOR, cpmEur: 35 });
+    expect(creatorCpmCents(offer, edited, TUDOR)).toBe(3500);
+    expect(creatorCpmCents(offer, edited, ANDA)).toBeNull(); // blocked: not on screen as editable
+  });
+
+  it("flags a creator at three times the offer CPM or more", () => {
+    expect(highCpm(offer, 3456, 1152)).toBe(true);
+    expect(highCpm(offer, 3455, 1152)).toBe(false);
+    expect(highCpm(offer, 5000, null)).toBe(false);
+    expect(highCpm(offer, null, 1152)).toBe(false);
+    expect(highCpm({ ...offer, reach: null }, 5000, 1000)).toBe(false);
   });
 });
 

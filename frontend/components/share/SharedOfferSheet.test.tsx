@@ -143,6 +143,24 @@ describe("SharedOfferSheet", () => {
     expect(screen.queryByRole("region", { name: "Terms included in the prices" })).not.toBeInTheDocument();
   });
 
+  it("shows the projected views and the offer CPM with the projection label (#131)", () => {
+    render(<SharedOfferSheet offer={{ ...offer, projected_views: 140_000, cpm_eur: 27.86 }} />);
+    const reach = screen.getByRole("group", { name: "Reach" });
+    expect(reach).toHaveTextContent("Projected views140K");
+    expect(reach).toHaveTextContent("Offer CPM€27.86");
+    expect(
+      within(reach).getByText("A projection from the median of each creator's last 10 posts. Creators only."),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the fixture's figures, and no CPM without views", () => {
+    const { unmount } = render(<SharedOfferSheet offer={offer} />);
+    expect(screen.getByRole("group", { name: "Reach" })).toHaveTextContent("Offer CPM€11.94");
+    unmount();
+    render(<SharedOfferSheet offer={{ ...offer, creators: [], projected_views: 0, cpm_eur: null }} />);
+    expect(screen.getByRole("group", { name: "Reach" })).toHaveTextContent("Offer CPMno CPM");
+  });
+
   it("never shows scores, findings or prices of creators left out", () => {
     render(<SharedOfferSheet offer={offer} />);
     expect(screen.queryByText(/match/i)).not.toBeInTheDocument();

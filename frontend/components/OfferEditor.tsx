@@ -13,8 +13,10 @@ import { termLines } from "@/lib/deal-terms";
 import type { OfferStatus } from "@/lib/deals";
 import {
   benchEffectCents,
+  creatorCpmCents,
   differsFromRun,
   editsBody,
+  highCpm,
   initialState,
   offerReducer,
   packageCents,
@@ -93,6 +95,12 @@ export function OfferEditor({ offer: loaded }: { offer: Offer }) {
   const unsaved = unsavedCount(offer, state);
   const status = pendingStatus ?? offer.status;
   const terms = termLines(state.terms, offer.term_options);
+  const shown = totals(offer, state, tier);
+  // A creator's CPM against the offer CPM on screen (#131): shown only, never used to pick.
+  const cpmOf = (id: number) => {
+    const cpm = creatorCpmCents(offer, state, id);
+    return { cpmCents: cpm, highCpm: highCpm(offer, cpm, shown.cpmCents) };
+  };
 
   // A new offer from the server (router.refresh, or coming back to a page kept alive in
   // Activity) replaces the page, but never over unsaved edits or a request in flight.
@@ -268,6 +276,7 @@ export function OfferEditor({ offer: loaded }: { offer: Offer }) {
                       unitPriceCents={unitPriceCents(offer, state, id)}
                       packageCents={packageCents(offer, state, id)}
                       terms={terms}
+                      {...cpmOf(id)}
                       edit={edit}
                       benchedAtRun={!c.included}
                       onToggle={() => dispatch({ type: "toggle", id })}
@@ -346,6 +355,7 @@ export function OfferEditor({ offer: loaded }: { offer: Offer }) {
                         creator={c}
                         priceCents={priceCents(offer, state, id)}
                         effectCents={benchEffectCents(offer, state, id)}
+                        {...cpmOf(id)}
                         onAdd={() => dispatch({ type: "toggle", id })}
                       />
                     );
@@ -373,7 +383,7 @@ export function OfferEditor({ offer: loaded }: { offer: Offer }) {
             grid so the totals can stick to the bottom of the viewport. */}
         <div className="contents lg:sticky lg:top-6 lg:flex lg:flex-col lg:gap-6">
           <OfferTotals
-            totals={totals(offer, state, tier)}
+            totals={shown}
             blockedCount={blocked.length}
             unsaved={unsaved}
             saving={saving}
