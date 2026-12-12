@@ -19,6 +19,11 @@ What the facts mean:
   `estimated_competitor_spend_eur`, when present, is our estimate of what the competitor spent,
   not a published figure: always call it estimated ("estimat", "aproximativ"), never state it
   as what the competitor paid. `total_views` may be absent: then do not mention views.
+- When `pitch_kind` is `same_brand`: the brand itself paid `creators` for its own campaign.
+  Congratulate the brand on the campaign and its angle, and propose the sender's creators for
+  the next wave. You may name `creators` as the brand's partners, but never say the sender
+  represents them or can book them. `budget_eur`, when present, is the budget the sender
+  proposes for the next wave. `total_views` may be absent: then do not mention views.
 
 Use only the facts. Never invent names, numbers, results or promises. Do not write links: the
 evidence is attached to the email separately.

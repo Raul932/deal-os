@@ -231,3 +231,81 @@ def test_offer_from_campaign_pitch_carries_campaign_evidence(
     assert [b.rsplit(" · ", 1)[1] for b in bullets] == [
         e["evidence_url"] for e in campaign["evidence"]
     ]
+
+
+# --- "Pitch this brand" and the named-person notice (#114) --------------------------------
+
+SAME_BRAND_DRAFT = json.dumps(
+    {
+        "subject": "Urmatorul val pentru {brand}",
+        "body": "Campania cu {creators} a mers. Propunem creatorii nostri, buget {budget_eur}.",
+    }
+)
+NOTICE = "I found your address on https://wolt.com/ro/press. Reply 'stop' and I won't write again."
+
+
+def wolt_person(conn: sqlite3.Connection, org: Organization) -> None:
+    from app.services.brand_contacts import import_contacts
+
+    import_contacts(
+        conn,
+        org.id,
+        [
+            {
+                "brand": "Wolt",
+                "handles": ["adorpewolt"],
+                "value": "ana@wolt.com",
+                "kind": "person",
+                "sourceUrl": "https://wolt.com/ro/press",
+                "foundAt": "2026-12-12",
+            }
+        ],
+        [],
+    )
+
+
+def test_same_brand_pitch_uses_same_brand_source(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    org_headers: dict[str, str],
+    use_llm: list[ModelClient],
+) -> None:
+    cid = scanned_campaign_id(conn, org)
+    fake = FakeClient([SAME_BRAND_DRAFT])
+    use_llm.append(fake)
+    r = client.post("/api/pitches", headers=org_headers, json={"campaign_id": cid, "brand": "Wolt"})
+    assert r.status_code == 200
+    facts = facts_of(fake)
+    assert (facts["pitch_kind"], facts["brand"]) == ("same_brand", "Wolt")
+    assert "competitor_brand" not in facts
+    assert NOTICE not in r.json()["body"]
+
+
+def test_pitch_body_ends_with_notice_for_person_contact(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    org_headers: dict[str, str],
+    use_llm: list[ModelClient],
+) -> None:
+    cid = scanned_campaign_id(conn, org)
+    wolt_person(conn, org)
+    use_llm.append(FakeClient([SAME_BRAND_DRAFT]))
+    r = client.post("/api/pitches", headers=org_headers, json={"campaign_id": cid, "brand": "Wolt"})
+    assert r.json()["body"].endswith("\n\n" + NOTICE)
+
+
+def test_offer_pitch_ends_with_notice_for_person_contact(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    org_headers: dict[str, str],
+    use_llm: list[ModelClient],
+) -> None:
+    saved = save_offer(conn, org.id, sample_offer().model_copy(update={"brand": "Wolt"}))
+    wolt_person(conn, org)
+    use_llm.append(FakeClient([OFFER_DRAFT]))
+    r = client.post("/api/pitches", headers=org_headers, json={"offer_id": saved.id})
+    assert r.status_code == 200
+    assert r.json()["body"].endswith("\n\n" + NOTICE)
