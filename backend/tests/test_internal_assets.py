@@ -130,5 +130,7 @@ demo-org:
 
 def test_shipped_internal_assets_file_loads() -> None:
     assets = load_internal_assets()
-    names = [a.name for a in assets["global-records-group"] if a.kind == "owned_event"]
+    entries = assets["global-records-group"]
+    names = [a.name for a in entries if a.kind == "owned_event"]
     assert names == ["Beach, Please!", "NIBIRU"]
+    assert {a.kind for a in entries} == {"owned_event", "music_sync", "cameo"}

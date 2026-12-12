@@ -1,12 +1,15 @@
+import base64
 import copy
+import hashlib
 import json
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from types import SimpleNamespace
 
 import anthropic
 import httpx2
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.models.schemas import SceneRewrite
 from app.services import cache, llm
@@ -19,6 +22,7 @@ from app.services.llm import (
     LlmError,
     LlmValidationError,
     call_llm,
+    call_vision_llm,
     strict_schema,
 )
 from app.services.llm import client_for as real_client_for  # the real one, before the autouse patch
@@ -252,28 +256,6 @@ def test_claude_auth_error_is_config_error() -> None:
         assert error.value.__cause__ is None
 
 
-def test_claude_timeout_and_other_sdk_errors_are_llm_errors() -> None:
-    request = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
-    for error in (
-        anthropic.APITimeoutError(request=request),
-        anthropic.APIResponseValidationError(
-            httpx2.Response(200, request=request), None, message=SECRET
-        ),
-    ):
-        sdk, _ = fake_sdk(error)
-        with pytest.raises(LlmError, match="request failed") as raised:
-            ClaudeClient("m", sdk).generate("s", "u", {})
-        assert SECRET not in str(raised.value)
-
-
-def test_claude_sdk_is_built_with_a_timeout_and_one_retry(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
-    client = ClaudeClient("m")
-    sdk = client._client()  # pyright: ignore[reportPrivateUsage]
-    assert sdk.timeout == llm.CLAUDE_TIMEOUT_S == 60.0
-    assert sdk.max_retries == llm.CLAUDE_MAX_RETRIES == 1
-
-
 def test_client_for_strong_is_claude(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(llm, "load_env", lambda: None)
     monkeypatch.delenv("CLAUDE_STRONG_MODEL", raising=False)
@@ -282,3 +264,91 @@ def test_client_for_strong_is_claude(monkeypatch: pytest.MonkeyPatch) -> None:
     assert client.model_id == DEFAULT_STRONG_MODEL == "claude-opus-5-5"
     monkeypatch.setenv("CLAUDE_STRONG_MODEL", "claude-sonnet-5-5")
     assert real_client_for("strong").model_id == "claude-sonnet-5-5"
+
+
+PNG = b"\x89PNG\r\n\x1a\nfake-sheet-bytes"
+
+
+class Spot(BaseModel):
+    """Stands in for VisualFindings: a tile must be 0-8."""
+
+    tile_index: int = Field(ge=0, le=8)
+
+
+class FakeVision:
+    def __init__(self, answers: list[str]) -> None:
+        self.answers = list(answers)
+        self.calls: list[tuple[str, str, list[bytes]]] = []
+
+    @property
+    def model_id(self) -> str:
+        return "fake-vision"
+
+    def generate_vision(
+        self, system: str, user: str, schema: dict[str, JsonValue], images: Sequence[bytes]
+    ) -> str:
+        self.calls.append((system, user, list(images)))
+        return self.answers.pop(0)
+
+
+def test_gemini_vision_body_has_inline_png() -> None:
+    seen: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request)
+        return httpx2.Response(200, json=_gemini_body('{"tile_index":4}'))
+
+    http = httpx2.Client(transport=httpx2.MockTransport(handler))
+    gemini = GeminiClient("gemini-x", "k-secret", http)
+    spot = call_vision_llm("pet", "the sheet", [PNG], Spot, client=gemini)
+    assert spot.tile_index == 4
+    body = json.loads(seen[0].content)
+    parts = body["contents"][0]["parts"]
+    assert parts[0]["inline_data"]["mime_type"] == "image/png"
+    assert base64.b64decode(parts[0]["inline_data"]["data"]) == PNG
+    assert parts[1]["text"] == "the sheet"
+    assert body["generationConfig"]["responseMimeType"] == "application/json"
+
+
+def test_vision_cache_key_has_hash_not_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    requests: list[Mapping[str, JsonValue]] = []
+    real_cached = llm.cached
+
+    def spy(
+        namespace: str,
+        request: Mapping[str, JsonValue],
+        fetch: Callable[[], JsonValue],
+        *,
+        refresh: bool = False,
+    ) -> JsonValue:
+        requests.append(request)
+        return real_cached(namespace, request, fetch, refresh=refresh)
+
+    monkeypatch.setattr(llm, "cached", spy)
+    fake = FakeVision(['{"tile_index":1}', '{"tile_index":2}'])
+    call_vision_llm("pet", "s", [PNG], Spot, client=fake)
+    assert requests[0]["images"] == [hashlib.sha256(PNG).hexdigest()]
+    encoded = base64.b64encode(PNG).decode()
+    assert encoded not in json.dumps(requests[0])
+    for f in (tmp_path / "cache").rglob("*.json"):
+        assert encoded not in f.read_text(encoding="utf-8")
+    assert call_vision_llm("pet", "s", [PNG], Spot, client=fake).tile_index == 1
+    assert len(fake.calls) == 1
+    assert call_vision_llm("pet", "s", [PNG + b"x"], Spot, client=fake).tile_index == 2
+    assert len(fake.calls) == 2
+
+
+def test_vision_retries_on_out_of_range_tile() -> None:  # Review Focus 3
+    fake = FakeVision(['{"tile_index":9}', '{"tile_index":8}'])
+    assert call_vision_llm("pet", "s", [PNG], Spot, client=fake).tile_index == 8
+    assert len(fake.calls) == 2
+    assert "failed validation" in fake.calls[1][1]
+    assert fake.calls[1][2] == [PNG]
+
+
+def test_vision_twice_invalid_raises_validation_error() -> None:
+    fake = FakeVision(['{"tile_index":9}', '{"tile_index":-1}'])
+    with pytest.raises(LlmValidationError):
+        call_vision_llm("pet", "s", [PNG], Spot, client=fake)

@@ -48,6 +48,14 @@ class TrendingVideo:
         return f"https://www.youtube.com/watch?v={self.video_id}"
 
 
+@dataclass(frozen=True)
+class VideoMeta:
+    """One video and the channel that posted it."""
+
+    post: IngestedPost
+    channel_id: str | None
+
+
 class YouTubeClient:
     def __init__(
         self, api_key: str, http: httpx2.Client | None = None, *, refresh: bool = False
@@ -176,6 +184,17 @@ class YouTubeClient:
                 )
             )
         return videos
+
+    def video(self, video_id: str) -> VideoMeta | None:
+        """One video's title, description, stats and channel (1 unit); None when it is missing
+        or private."""
+        body = self._get("videos", {"part": "snippet,statistics", "id": video_id})
+        items = as_list(body.get("items"))
+        if not items:
+            return None
+        item = as_dict(items[0])
+        channel_id = as_str(as_dict(item.get("snippet")).get("channelId"))
+        return VideoMeta(_post(video_id, item), channel_id)
 
     def top_comments(self, video_id: str, limit: int = 100) -> list[Comment]:
         """The video's `limit` most relevant top-level comments: one page, 1 unit. Empty when

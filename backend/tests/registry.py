@@ -10,6 +10,7 @@ from app.models.schemas import (
     CreatorProfile,
     CreatorSummary,
     Entity,
+    FutureStars,
     ImportCounts,
     Offer,
     Opportunity,
@@ -61,4 +62,5 @@ FIXTURES: dict[str, tuple[type[BaseModel], bool]] = {
     "proof_report": (ProofReport, False),
     "watch_candidates": (WatchCandidate, True),
     "chrome_discovery": (ChromeDiscoveryRow, True),
+    "future_stars": (FutureStars, False),
 }

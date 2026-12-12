@@ -1,5 +1,6 @@
 import sqlite3
-from collections.abc import Callable, Iterator
+import subprocess
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 
 import httpx2
@@ -7,16 +8,27 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api import deps, mocks
-from app.api.deps import GoogleDeps, fast_llm, google_deps, index_deps, strong_llm
+from app.api.deps import (
+    GoogleDeps,
+    analyze_deps,
+    fast_llm,
+    google_deps,
+    image_gen,
+    index_deps,
+    strong_llm,
+)
+from app.graphs.url_analysis import AnalyzeDeps
 from app.main import app
 from app.models.db import connect, create_tables
 from app.models.schemas import Organization
-from app.services import llm
+from app.services import images, llm
 from app.services.cache import JsonValue
 from app.services.google_oauth import OAuthConfig
 from app.services.indexing import IndexDeps
-from app.services.llm import ModelClient
+from app.services.ledger import AudioDeps
+from app.services.llm import ModelClient, VisionClient
 from app.services.orgs import create_org
+from app.services.transcripts import TranscriptSources
 
 
 @pytest.fixture(autouse=True)
@@ -35,14 +47,35 @@ class NoLlm:
     def generate(self, system: str, user: str, schema: dict[str, JsonValue]) -> str:
         raise AssertionError("a test reached the real LLM: inject a fake client")
 
+    def generate_vision(
+        self, system: str, user: str, schema: dict[str, JsonValue], images: Sequence[bytes]
+    ) -> str:
+        raise AssertionError("a test reached the real LLM: inject a fake client")
+
+
+class NoImages:
+    """Stands in for the real image client: a test that reaches it without a fake fails."""
+
+    @property
+    def model_id(self) -> str:
+        return "no-images"
+
+    def generate_image(self, prompt: str, reference_png: bytes) -> bytes:
+        raise AssertionError("a test reached the real image model: inject a fake client")
+
 
 @pytest.fixture(autouse=True)
 def no_real_llm(monkeypatch: pytest.MonkeyPatch) -> None:
     def client_for(tier: llm.Tier) -> ModelClient:
         return NoLlm()
 
+    def vision_client_for(tier: llm.Tier) -> VisionClient:
+        return NoLlm()
+
     monkeypatch.setattr(llm, "client_for", client_for)
+    monkeypatch.setattr(llm, "vision_client_for", vision_client_for)
     monkeypatch.setattr(deps, "client_for", client_for)
+    monkeypatch.setattr(images, "image_client", NoImages)
 
 
 @pytest.fixture(autouse=True)
@@ -52,6 +85,44 @@ def no_real_index_clients() -> Iterator[None]:
     app.dependency_overrides[index_deps] = lambda: IndexDeps(None, None)
     yield
     app.dependency_overrides.pop(index_deps, None)
+
+
+def _no_network(request: httpx2.Request) -> httpx2.Response:
+    raise AssertionError(f"a test reached the network: {request.url}")
+
+
+def _no_captions(video_id: str, languages: Sequence[str]) -> JsonValue:
+    raise AssertionError("a test reached YouTube captions: override analyze_deps")
+
+
+def _no_audio(video_id: str, dest_dir: Path) -> Path:
+    raise AssertionError("a test downloaded audio: override analyze_deps")
+
+
+def _no_tools(args: Sequence[str]) -> subprocess.CompletedProcess[bytes]:
+    raise AssertionError("a test ran a media tool: override analyze_deps")
+
+
+def offline_analyze_deps() -> AnalyzeDeps:
+    """No YouTube client, no Apify token, no model, no tools, no network."""
+    offline = httpx2.Client(transport=httpx2.MockTransport(_no_network))
+    sources = TranscriptSources(_no_captions, _no_audio, offline, None)
+    return AnalyzeDeps(
+        youtube=None,
+        tiktok_token=None,
+        audio=AudioDeps(sources=sources, collection=None, client=NoLlm()),
+        vision=NoLlm(),
+        run=_no_tools,
+        http=offline,
+    )
+
+
+@pytest.fixture(autouse=True)
+def no_real_analyze_clients() -> Iterator[None]:
+    """`/api/analyze-url` reaches no real service unless a test overrides `analyze_deps`."""
+    app.dependency_overrides[analyze_deps] = offline_analyze_deps
+    yield
+    app.dependency_overrides.pop(analyze_deps, None)
 
 
 def _no_google(request: httpx2.Request) -> httpx2.Response:
@@ -131,3 +202,12 @@ def use_strong_llm() -> Iterator[list[ModelClient]]:
     app.dependency_overrides[strong_llm] = lambda: clients[-1]
     yield clients
     app.dependency_overrides.pop(strong_llm, None)
+
+
+@pytest.fixture
+def use_image() -> Iterator[list[images.ImageClient]]:
+    """Set `use_image.append(fake)`; the route gets the last one."""
+    clients: list[images.ImageClient] = []
+    app.dependency_overrides[image_gen] = lambda: clients[-1]
+    yield clients
+    app.dependency_overrides.pop(image_gen, None)

@@ -5,9 +5,10 @@ import pytest
 import yaml
 
 from app.config import PRICING_PATH, data_dir, db_path, load_pricing
+from app.services.severity import EXCLUSION_CATEGORIES
 
 
-def test_pricing_yaml_has_the_seventeen_keys() -> None:
+def test_pricing_yaml_has_the_eighteen_keys() -> None:
     raw = cast(dict[str, Any], yaml.safe_load(PRICING_PATH.read_text(encoding="utf-8")))
     assert set(raw) == {
         "creator_cpm_eur",
@@ -27,6 +28,7 @@ def test_pricing_yaml_has_the_seventeen_keys() -> None:
         "watchlist_trending_results",
         "watchlist_non_creator_names",
         "watchlist_non_creator_words",
+        "future_stars",
     }
 
 
@@ -76,3 +78,11 @@ def test_shared_root_ignores_git_dir_without_checkout(monkeypatch: pytest.Monkey
         assert config.shared_root() == config.REPO_ROOT
     finally:
         config.shared_root.cache_clear()
+
+
+def test_future_stars_config() -> None:
+    fs = load_pricing().future_stars
+    assert fs.min_posts == 10
+    assert fs.window_posts * 2 <= fs.min_posts
+    assert fs.weights.growth + fs.weights.cadence + fs.weights.engagement == pytest.approx(1.0)
+    assert set(fs.restricted_categories) <= set(EXCLUSION_CATEGORIES)

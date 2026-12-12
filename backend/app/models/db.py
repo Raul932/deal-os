@@ -86,6 +86,12 @@ CREATE TABLE IF NOT EXISTS oauth_states (
     expires_at REAL NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS future_star_runs (
+    org_id INTEGER PRIMARY KEY REFERENCES organizations(id),
+    ran_at TEXT NOT NULL,
+    result_json TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS content_items (
     id INTEGER PRIMARY KEY,
     creator_id INTEGER NOT NULL REFERENCES creators(id),
@@ -261,6 +267,26 @@ CREATE TABLE IF NOT EXISTS watch_reasons (
     seen_on TEXT NOT NULL,
     UNIQUE (candidate_id, source, subject)
 );
+
+CREATE TABLE IF NOT EXISTS url_analyses (
+    id INTEGER PRIMARY KEY,
+    org_id INTEGER NOT NULL REFERENCES organizations(id),
+    url TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    creator_id INTEGER REFERENCES creators(id),
+    result_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS voice_snippets (
+    id TEXT PRIMARY KEY,
+    creator_id INTEGER NOT NULL REFERENCES creators(id),
+    content_item_id INTEGER NOT NULL REFERENCES content_items(id),
+    start_sec INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    rank INTEGER NOT NULL
+);
 """
 
 
@@ -297,6 +323,7 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
 INDEXES = (
     "CREATE UNIQUE INDEX IF NOT EXISTS ux_exposure_detector"
     " ON brand_exposures (content_item_id, brand, detector)",
+    "CREATE INDEX IF NOT EXISTS ix_voice_snippets_creator ON voice_snippets (creator_id)",
 )
 
 

@@ -156,3 +156,17 @@ def test_watch_reason_rejects_blank_evidence(conn: sqlite3.Connection) -> None:
             " VALUES (1, 'paid_post', 'eMAG', 'Paid post for eMAG on 2026-12-12', '  ',"
             " '2026-12-12')"
         )
+
+
+def test_create_tables_adds_url_analyses(conn: sqlite3.Connection) -> None:
+    columns = [r["name"] for r in conn.execute("PRAGMA table_info(url_analyses)")]
+    assert columns == [
+        "id",
+        "org_id",
+        "url",
+        "platform",
+        "external_id",
+        "creator_id",
+        "result_json",
+        "created_at",
+    ]

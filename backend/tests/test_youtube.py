@@ -245,3 +245,23 @@ def test_trending_never_calls_search() -> None:
     rec = Recorder()
     YouTubeClient("KEY", rec.client()).trending(DAY)
     assert all(r.url.path.endswith(("/videos", "/channels")) for r in rec.requests)
+
+
+def test_video_returns_post_and_channel() -> None:
+    rec = Recorder(lambda _: httpx2.Response(200, json=_fixture("video.json")))
+    meta = YouTubeClient("KEY", rec.client()).video("dQw4w9WgXcQ")
+    assert meta is not None
+    assert meta.post.external_id == "dQw4w9WgXcQ"
+    assert meta.post.title == "Vlog la mare #ad"
+    assert meta.post.caption == "Multumim Red Bull pentru sustinere"
+    assert meta.post.posted_at == "2026-12-10T18:00:00Z"
+    assert meta.channel_id == "UC1"
+    (request,) = rec.requests
+    assert request.url.path.endswith("/videos")
+    assert request.url.params["part"] == "snippet,statistics"
+    assert request.url.params["id"] == "dQw4w9WgXcQ"
+
+
+def test_video_missing_returns_none() -> None:
+    rec = Recorder(lambda _: httpx2.Response(200, json={"items": []}))
+    assert YouTubeClient("KEY", rec.client()).video("dQw4w9WgXcQ") is None
