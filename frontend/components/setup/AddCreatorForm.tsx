@@ -33,7 +33,7 @@ export function AddCreatorForm({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(false);
-  const ids = { name: useId(), belongs: useId(), youtube: useId(), tiktok: useId(), error: useId() };
+  const ids = { name: useId(), belongs: useId(), youtube: useId(), tiktok: useId(), error: useId(), hint: useId() };
 
   // An own brand deleted since the page loaded falls back to the default.
   const selected = options.find((o) => o.value === belongs) ?? options[0];
@@ -60,7 +60,15 @@ export function AddCreatorForm({
     }
   }
 
-  function text(id: string, label: string, value: string, set: (v: string) => void, placeholder: string) {
+  function text(
+    id: string,
+    label: string,
+    value: string,
+    set: (v: string) => void,
+    placeholder: string,
+    hint?: string,
+  ) {
+    const describedBy = [hint, error ? ids.error : undefined].filter(Boolean).join(" ");
     return (
       <div className="flex min-w-44 flex-1 flex-col gap-2">
         <label htmlFor={id} className={LABEL}>
@@ -72,7 +80,7 @@ export function AddCreatorForm({
           value={value}
           placeholder={placeholder}
           aria-invalid={error ? true : undefined}
-          aria-describedby={error ? ids.error : undefined}
+          aria-describedby={describedBy || undefined}
           onChange={(e) => {
             set(e.target.value);
             setError(null);
@@ -106,13 +114,16 @@ export function AddCreatorForm({
         </div>
       </div>
       <div className="flex flex-wrap items-end gap-3">
-        {text(ids.youtube, "YouTube handle", youtube, setYoutube, "@handle")}
-        {text(ids.tiktok, "TikTok handle", tiktok, setTiktok, "@handle")}
+        {text(ids.youtube, "YouTube handle", youtube, setYoutube, "@handle", ids.hint)}
+        {text(ids.tiktok, "TikTok handle", tiktok, setTiktok, "@handle", ids.hint)}
         <Button type="submit" className="min-h-11 gap-2 px-4" disabled={pending || !body}>
           <Plus aria-hidden />
           {pending ? "Adding…" : "Add creator"}
         </Button>
       </div>
+      <p id={ids.hint} className="text-sm text-muted-foreground">
+        Give a YouTube or TikTok handle, or both.
+      </p>
       {error ? (
         <p id={ids.error} role="alert" className="text-sm text-destructive">
           {error}

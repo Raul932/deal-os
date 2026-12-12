@@ -82,3 +82,11 @@ describe("AddCreatorForm", () => {
     expect(field("Name")).toHaveValue("Nope");
   });
 });
+
+describe("AddCreatorForm hint", () => {
+  it("says a handle is needed, tied to the handle fields", () => {
+    render(<AddCreatorForm entities={ENTITIES} onAdded={vi.fn()} />);
+    expect(field("YouTube handle")).toHaveAccessibleDescription("Give a YouTube or TikTok handle, or both.");
+    expect(field("TikTok handle")).toHaveAccessibleDescription("Give a YouTube or TikTok handle, or both.");
+  });
+});
