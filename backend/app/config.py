@@ -69,6 +69,30 @@ class CastReachConfig(BaseModel):
     max: float
 
 
+class FutureStarsWeights(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    growth: float
+    cadence: float
+    engagement: float
+
+
+class FutureStarsConfig(BaseModel):
+    """Future Stars (#96): momentum windows, model-check caps and score weights."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    window_posts: int
+    min_posts: int
+    min_post_age_days: int
+    max_llm_creators: int
+    check_posts: int
+    cadence_target_per_week: float
+    engagement_target: float
+    weights: FutureStarsWeights
+    restricted_categories: list[str]
+
+
 class PricingConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -85,6 +109,7 @@ class PricingConfig(BaseModel):
     opportunity_decay_days: int
     budget_tier_weight: dict[str, float]
     counter_budget_steps: list[float]
+    future_stars: FutureStarsConfig
 
 
 def load_pricing(path: Path | None = None) -> PricingConfig:
