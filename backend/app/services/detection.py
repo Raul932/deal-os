@@ -304,6 +304,51 @@ def detect_post(
     ]
 
 
+UNKNOWN_CATEGORY = "uncategorized"
+_COAUTHOR_LINE = re.compile(r"^Co-authors:(.*)$", re.MULTILINE)
+_MENTION = re.compile(r"(?<![\w.@])@([A-Za-z0-9_](?:[A-Za-z0-9._]{0,28}[A-Za-z0-9_])?)")
+
+
+def tagged_account(text: str, owner: str | None = None) -> str | None:
+    """The account a post tags as its partner: the first co-author, else the first @mention
+    (the creator's own handle left out). Without the `@`, as written."""
+    own = (owner or "").strip().lstrip("@").lower()
+    lines = [m.group(1) for m in _COAUTHOR_LINE.finditer(text)]
+    for source in (*lines, text):
+        for m in _MENTION.finditer(source):
+            if m.group(1).lower() != own:
+                return m.group(1)
+    return None
+
+
+def detect_unknown_brand(
+    text: str,
+    is_sponsored: bool,
+    disclosures: Sequence[DisclosureTerm],
+    platform: str,
+    owner: str | None = None,
+) -> Detection | None:
+    """For a disclosed Instagram post that names no catalog brand: the account it tags, as a
+    brand outside the catalog (#93). Disclosed means the platform's paid label or a strong
+    disclosure term. `None` when the post is not disclosed or tags nobody."""
+    if platform != "instagram":
+        return None
+    strong = [d for d in find_disclosures(text, disclosures) if d.term.strength == "strong"]
+    if not is_sponsored and not strong:
+        return None
+    account = tagged_account(text, owner)
+    if account is None:
+        return None
+    if is_sponsored:
+        confidence, signal = CONFIDENCE["platform"], PLATFORM_SIGNALS[platform]
+        at = text.find(f"@{account}")
+        start, end = (at, at + len(account) + 1) if at >= 0 else (0, 0)
+    else:
+        confidence, signal = CONFIDENCE["strong"], text[strong[0].start : strong[0].end]
+        start, end = strong[0].start, strong[0].end
+    return Detection(account, UNKNOWN_CATEGORY, confidence, snippet(text, start, end, signal))
+
+
 # --- Layer 2: audio ----------------------------------------------------------------------
 
 

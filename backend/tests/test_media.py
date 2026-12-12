@@ -215,3 +215,23 @@ def test_download_video_over_limit_is_not_downloaded_and_is_cached(
     again = FakeYtDlp(info=info)
     assert download_video("123", "https://x", run=again) is None
     assert again.calls == []
+
+
+def test_screenshot_id_with_path_parts_is_never_read(data: Path) -> None:  # S5
+    secret = data / "secret.png"
+    secret.write_bytes(PNG)
+    folder = data / "imports" / "chrome" / "instagram" / "screens"
+    folder.mkdir(parents=True)
+    for bad in ("../../../../secret", "..", "a/b", "a\\b"):
+        assert evidence_image("instagram", bad, None, _refusing_client()) is None
+    assert not (data / "media").exists()
+    assert evidence_image("../instagram", "x", None, _refusing_client()) is None
+
+
+def test_screenshot_copied_earlier_survives_without_the_import_folder(data: Path) -> None:  # S3
+    _screenshot("tiktok", "7402")
+    rel = evidence_image("tiktok", "7402", "https://cdn/c.jpg", _refusing_client())
+    assert rel == "media/frames/tiktok-7402.png"
+    screenshot_path("tiktok", "7402").unlink()
+    again = evidence_image("tiktok", "7402", "https://cdn/c.jpg", _refusing_client())
+    assert again == rel

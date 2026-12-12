@@ -18,6 +18,7 @@ import httpx2
 
 from app.config import data_dir
 from app.services.cache import demo_mode
+from app.services.import_files import path_under, safe_name
 
 COVER_TIMEOUT_S = 30.0
 USER_AGENT = "Mozilla/5.0 (compatible; deal-os/0.1)"
@@ -55,8 +56,11 @@ def screenshot_path(platform: str, external_id: str) -> Path:
 def copy_screenshot(platform: str, external_id: str) -> str | None:
     """The screenshot's relative path under `media/frames` once copied there, or `None` when
     there is no screenshot. Never raises."""
-    source = screenshot_path(platform, external_id)
-    if not source.is_file():
+    if not safe_name(platform):
+        return None
+    folder = data_dir() / "imports" / "chrome" / platform / "screens"
+    source = path_under(folder, external_id, ".png")
+    if source is None or not source.is_file():
         return None
     rel = frame_rel_path(platform, external_id, ".png")
     target = data_dir() / rel
@@ -73,9 +77,13 @@ def evidence_image(
     platform: str, external_id: str, cover_url: str | None, http: httpx2.Client | None = None
 ) -> str | None:
     """The post's evidence image under `data/`: its screenshot if there is one, else for
-    TikTok the downloaded cover, else `None`. Never raises."""
+    TikTok the downloaded cover, else `None`. A screenshot copied earlier is kept when the
+    export is gone. Never raises."""
     if rel := copy_screenshot(platform, external_id):
         return rel
+    kept = frame_rel_path(platform, external_id, ".png")
+    if (data_dir() / kept).is_file():  # copied earlier, the import folder is not here now
+        return kept
     if platform == "tiktok":
         return download_cover(platform, external_id, cover_url, http)
     return None

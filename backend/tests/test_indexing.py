@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from collections.abc import Callable
 from pathlib import Path
@@ -17,9 +18,11 @@ from app.services.indexing import (
     claim,
     index_creator,
     index_creators,
+    needs_index,
     release,
     sweep_interrupted,
 )
+from app.services.instagram_import import import_path as instagram_import_path
 from app.services.orgs import add_creator
 from app.services.tiktok_apify import ApifyError
 from app.services.vectors import comments_collection
@@ -222,7 +225,7 @@ def test_no_handle_is_failed(conn: sqlite3.Connection, org: Organization) -> Non
     after = row(conn, cid)
     assert (after["index_status"], after["index_error"]) == (
         "failed",
-        "No YouTube or TikTok handle",
+        "No YouTube, TikTok or Instagram handle",
     )
 
 
@@ -364,3 +367,75 @@ def test_tiktok_only_creator_gets_no_audience_run(
     index_creators(org.id, [cid], deps_with_comments())
     assert row(conn, cid)["index_status"] == "ready"
     assert fake.users == []
+
+
+def _instagram_file(handle: str, items: list[dict[str, object]] | str) -> Path:
+    path = instagram_import_path(handle)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(items if isinstance(items, str) else json.dumps(items), encoding="utf-8")
+    return path
+
+
+def _instagram_item(code: str = "DdIG010") -> dict[str, object]:
+    return {
+        "shortCode": code,
+        "url": f"https://www.instagram.com/p/{code}/",
+        "caption": "Cu Pepsi",
+        "timestamp": "2026-12-01T10:00:00.000Z",
+        "paidPartnershipLabel": True,
+    }
+
+
+def test_instagram_only_creator_is_indexed(  # I3
+    conn: sqlite3.Connection, org: Organization, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    seed_sponsors(conn, org.id)
+    _instagram_file("@ana_ig", [_instagram_item()])
+    cid = creator(conn, org, instagram_handle="@ana_ig")
+    index_creators(org.id, [cid], IndexDeps(None, None))
+    after = row(conn, cid)
+    assert (after["index_status"], after["index_error"]) == ("ready", None)
+    assert items(conn, cid, "instagram") == 1
+    paid = conn.execute("SELECT brand, exposure_type FROM brand_exposures").fetchall()
+    assert [tuple(r) for r in paid] == [("Pepsi", "paid_ad")]
+
+
+def test_instagram_only_without_file_is_ready(
+    conn: sqlite3.Connection, org: Organization, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    cid = creator(conn, org, instagram_handle="@nofile")
+    index_creators(org.id, [cid], IndexDeps(None, None))
+    assert row(conn, cid)["index_status"] == "ready"
+    assert items(conn, cid, "instagram") == 0
+
+
+def test_instagram_malformed_file_is_noted_not_failed(  # S4
+    conn: sqlite3.Connection, org: Organization, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    _instagram_file("@bad_ig", '[{"shortCode": "x"')
+    cid = creator(conn, org, instagram_handle="@bad_ig")
+    index_creators(org.id, [cid], IndexDeps(None, None))
+    after = row(conn, cid)
+    assert after["index_status"] == "ready"
+    assert "not valid JSON" in after["index_error"]
+
+
+@pytest.mark.usefixtures("set_tiktok")
+def test_instagram_added_to_tiktok_creator(
+    conn: sqlite3.Connection, org: Organization, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    _instagram_file("@both_ig", [_instagram_item("DdIG011")])
+    cid = creator(conn, org, tiktok_handle="@ana", instagram_handle="@both_ig")
+    index_creators(org.id, [cid], IndexDeps(None, "TOKEN"))
+    assert row(conn, cid)["index_status"] == "ready"
+    assert items(conn, cid, "tiktok") == 10
+    assert items(conn, cid, "instagram") == 1
+
+
+def test_needs_index_counts_instagram_handle(conn: sqlite3.Connection, org: Organization) -> None:
+    cid = creator(conn, org, instagram_handle="@only_ig")
+    assert needs_index(conn, org.id, [cid]) == [cid]

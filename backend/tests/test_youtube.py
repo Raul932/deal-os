@@ -212,3 +212,12 @@ def test_latest_videos_asks_for_fifty() -> None:
     YouTubeClient("KEY", rec.client()).latest_videos(CHANNEL)
     page = next(r for r in rec.requests if r.url.path.endswith("/playlistItems"))
     assert page.url.params["maxResults"] == "50"
+
+
+def test_cache_key_of_the_ten_upload_request_is_unchanged(tmp_path: Path) -> None:  # S1
+    """Demo data cached before #93 asked for 10 uploads: that request keeps its key."""
+    YouTubeClient("KEY", Recorder().client()).latest_videos(CHANNEL, 10)
+    legacy = (
+        "c8b25eefb0bea9448a108bcc04ebfeeb3e6b06e07fc48910c580f660a009492c"  # recorded before #93
+    )
+    assert (tmp_path / "cache" / "youtube" / f"{legacy}.json").is_file()

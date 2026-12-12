@@ -312,3 +312,64 @@ def test_ingest_instagram_twice_same_rows(conn: sqlite3.Connection, org: Organiz
     assert tuple(rows) == (6, 2)
     # Reel views count toward the median.
     assert _status(conn, row["id"])["median_views_10"] is not None
+
+
+def _flags_file(key: str, content: str) -> Path:
+    path = paid_import_path(key)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+    return path
+
+
+@pytest.fixture
+def data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    return tmp_path
+
+
+def test_malformed_paid_flags_file_keeps_the_videos(  # S4
+    conn: sqlite3.Connection, org: Organization, data: Path
+) -> None:
+    _flags_file("selly", '[{"videoId": "youtube-1", "paidPromotion": tr')
+    row = _row(conn, org, youtube_channel_id="UCx", youtube_handle="@selly")
+    report = ingest_creator(conn, row, FakeYouTube(), None)
+    assert (report.youtube, report.error) == (10, None)
+    assert len(report.warnings) == 1 and "selly.json" in report.warnings[0]
+    assert _status(conn, row["id"])["index_status"] == "ready"
+
+
+def test_paid_flags_found_by_channel_id(  # S6
+    conn: sqlite3.Connection, org: Organization, data: Path
+) -> None:
+    _flags_file("UCchan", json.dumps([{"videoId": "youtube-2", "paidPromotion": True}]))
+    row = _row(conn, org, youtube_channel_id="UCchan")
+    ingest_creator(conn, row, FakeYouTube(), None)
+    sponsored = conn.execute(
+        "SELECT external_id FROM content_items WHERE is_sponsored = 1"
+    ).fetchall()
+    assert [r["external_id"] for r in sponsored] == ["youtube-2"]
+
+
+def test_instagram_malformed_file_is_reported_and_other_platforms_ingest(  # S4
+    conn: sqlite3.Connection, org: Organization, data: Path
+) -> None:
+    path = instagram_import_path("@selly_ig")
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"\xff\xfe not utf-8")
+    row = _row(conn, org, youtube_channel_id="UCx", instagram_handle="@selly_ig")
+    report = ingest_creator(conn, row, FakeYouTube(), None)
+    assert (report.youtube, report.instagram, report.error) == (10, 0, None)
+    assert "not UTF-8" in report.warnings[0]
+
+
+def test_demo_mode_uses_the_cached_ten_upload_request(  # S1
+    conn: sqlite3.Connection, org: Organization, data: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rec = Recorder()
+    YouTubeClient("KEY", rec.client()).latest_videos(CHANNEL, 10)  # cached before #93
+    monkeypatch.setenv("DEMO_MODE", "1")
+    offline = Recorder(lambda _: httpx2.Response(500))
+    row = _row(conn, org, youtube_channel_id=CHANNEL)
+    posts = ingest.fetch_youtube_posts(conn, row, YouTubeClient("KEY", offline.client()))
+    assert len(posts) == 10
+    assert offline.requests == []

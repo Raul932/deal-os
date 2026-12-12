@@ -116,7 +116,8 @@ CREATE TABLE IF NOT EXISTS brand_exposures (
     evidence_frame_path TEXT,
     matched_text TEXT,
     confidence REAL,
-    posted_at TEXT NOT NULL
+    posted_at TEXT NOT NULL,
+    in_catalog INTEGER NOT NULL DEFAULT 1
 );
 
 CREATE TABLE IF NOT EXISTS sponsor_catalog (
@@ -249,6 +250,7 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
 ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("content_items", "hashtags_json", "TEXT NOT NULL DEFAULT '[]'"),
     ("brand_exposures", "detector", "TEXT"),
+    ("brand_exposures", "in_catalog", "INTEGER NOT NULL DEFAULT 1"),
     ("offers", "category", "TEXT NOT NULL DEFAULT 'uncategorized'"),
     ("offers", "competitors_json", "TEXT NOT NULL DEFAULT '[]'"),
     ("offers", "cooldown_days", "INTEGER NOT NULL DEFAULT 60"),

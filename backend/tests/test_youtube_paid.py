@@ -60,3 +60,46 @@ def test_apply_paid_flags() -> None:
     ]
     flagged = apply_paid_flags(posts, load_paid_flags("theozeciu"))
     assert [p.is_sponsored for p in flagged] == [True, False, False]
+
+
+def test_flags_by_channel_id_when_no_handle_file() -> None:  # S6
+    path = paid_import_path("UCchan123")
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps([{"videoId": "v1", "paidPromotion": True}]), encoding="utf-8")
+    assert load_paid_flags(None, "UCchan123") == {"v1": True}
+    assert load_paid_flags("@nofile", "UCchan123") == {"v1": True}
+    assert load_paid_flags("@nofile", "UCother") == {}
+
+
+def test_handle_file_wins_over_channel_file() -> None:
+    for key, vid in (("selly", "fromhandle"), ("UCchan", "fromchannel")):
+        path = paid_import_path(key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps([{"videoId": vid, "paidPromotion": True}]), encoding="utf-8")
+    assert load_paid_flags("@selly", "UCchan") == {"fromhandle": True}
+
+
+def test_malformed_file_gives_no_flags_and_a_warning() -> None:  # S4
+    path = paid_import_path("@trunc")
+    path.parent.mkdir(parents=True)
+    path.write_text('[{"videoId": "a", "paidPro', encoding="utf-8")
+    warnings: list[str] = []
+    assert load_paid_flags("@trunc", None, warnings) == {}
+    assert len(warnings) == 1 and "trunc.json" in warnings[0]
+
+
+def test_oversized_file_gives_no_flags(monkeypatch: pytest.MonkeyPatch) -> None:  # S4
+    monkeypatch.setattr("app.services.import_files.MAX_IMPORT_BYTES", 10)
+    path = paid_import_path("@big")
+    path.parent.mkdir(parents=True)
+    shutil.copy(FIXTURE, path)
+    warnings: list[str] = []
+    assert load_paid_flags("@big", None, warnings) == {}
+    assert "over" in warnings[0]
+
+
+def test_handle_with_path_parts_reads_nothing(tmp_path: Path) -> None:  # S5
+    (tmp_path / "imports").mkdir()
+    (tmp_path / "imports" / "x.json").write_text("[]", encoding="utf-8")
+    assert load_paid_flags("../../x") == {}
+    assert load_paid_flags("a/b", "../x") == {}

@@ -30,6 +30,7 @@ from app.services.detection import (
     VisualOverride,
     best_per_brand,
     detect_post,
+    detect_unknown_brand,
     load_brand_terms,
     load_disclosure_terms,
     load_visual_overrides,
@@ -63,10 +64,12 @@ DETECTOR = "layer1_text"
 
 UPSERT_SQL = """
 INSERT INTO brand_exposures (creator_id, content_item_id, brand, category, exposure_type,
-    evidence_url, evidence_frame_path, matched_text, confidence, posted_at, detector)
-VALUES (?, ?, ?, ?, 'paid_ad', ?, ?, ?, ?, ?, ?)
+    evidence_url, evidence_frame_path, matched_text, confidence, posted_at, detector,
+    in_catalog)
+VALUES (?, ?, ?, ?, 'paid_ad', ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (content_item_id, brand, detector) DO UPDATE SET
     category = excluded.category,
+    in_catalog = excluded.in_catalog,
     matched_text = excluded.matched_text,
     confidence = excluded.confidence,
     posted_at = excluded.posted_at,
@@ -122,7 +125,8 @@ def detect_creator(
     """Runs Layer 1 over every stored post of one creator of the org and updates the ledger.
     Raises `ValueError` when the creator is not in the org."""
     creator = conn.execute(
-        "SELECT id, name FROM creators WHERE id = ? AND org_id = ?", (creator_id, org_id)
+        "SELECT id, name, instagram_handle FROM creators WHERE id = ? AND org_id = ?",
+        (creator_id, org_id),
     ).fetchone()
     if creator is None:
         raise ValueError(f"creator {creator_id} is not in organization {org_id}")
@@ -141,8 +145,19 @@ def detect_creator(
         hashtags = cast(list[str], json.loads(post["hashtags_json"] or "[]"))
         text = post_text(post["title"], post["caption"], hashtags)
         found = detect_post(text, bool(post["is_sponsored"]), brands, disclosures, post["platform"])
-        if not found and post["is_sponsored"]:
-            report.brand_unknown.append(post["url"])
+        in_catalog = bool(found)
+        if not found:
+            unknown = detect_unknown_brand(
+                text,
+                bool(post["is_sponsored"]),
+                disclosures,
+                post["platform"],
+                creator["instagram_handle"],
+            )
+            if unknown is not None:
+                found = [unknown]
+            elif post["is_sponsored"]:
+                report.brand_unknown.append(post["url"])
         if found and post["posted_at"] is None:
             report.undated.append(post["url"])
             found = []
@@ -166,6 +181,7 @@ def detect_creator(
                     d.confidence,
                     post["posted_at"],
                     DETECTOR,
+                    int(in_catalog),
                 ),
             ).fetchone()
             stored_cover = row["evidence_frame_path"]
@@ -386,6 +402,16 @@ def _detect_audio_video(
     conn.commit()
 
 
+AUDIO_NEWEST_VIDEOS = 10
+AUDIO_VIDEOS_SQL = """
+SELECT * FROM content_items WHERE creator_id = ? AND platform = 'youtube' AND (
+    is_sponsored = 1 OR id IN (
+        SELECT id FROM content_items WHERE creator_id = ? AND platform = 'youtube'
+        ORDER BY posted_at DESC, id LIMIT ?))
+ORDER BY posted_at DESC, id
+"""
+
+
 def detect_audio_creator(
     conn: sqlite3.Connection,
     org_id: int,
@@ -396,7 +422,9 @@ def detect_audio_creator(
     demo: frozenset[str] | None = None,
     refresh: bool = False,
 ) -> AudioReport:
-    """Transcripts and Layer 2 over every YouTube video of one creator of the org. A video
+    """Transcripts and Layer 2 over the creator's newest `AUDIO_NEWEST_VIDEOS` YouTube videos and
+    every video the Chrome export flags as paid (50 videos are stored, and each one costs a
+    download, a transcription and a model call). A video
     whose transcript or model answer is missing keeps its ledger rows. Raises `ValueError` when
     the creator is not in the org."""
     creator = conn.execute(
@@ -412,11 +440,7 @@ def detect_audio_creator(
     is_demo = str(creator["name"]).strip().casefold() in demo
 
     report = AudioReport(creator=creator["name"])
-    posts = conn.execute(
-        "SELECT * FROM content_items WHERE creator_id = ? AND platform = 'youtube'"
-        " ORDER BY posted_at DESC, id",
-        (creator_id,),
-    ).fetchall()
+    posts = conn.execute(AUDIO_VIDEOS_SQL, (creator_id, creator_id, AUDIO_NEWEST_VIDEOS)).fetchall()
     for post in posts:
         report.videos += 1
         try:

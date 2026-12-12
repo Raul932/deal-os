@@ -25,10 +25,11 @@ def _line(r: IngestReport) -> str:
     if r.error:
         return f"{r.creator}: FAILED: {r.error}"
     ratio = f"{r.comments_to_views:.4f}" if r.comments_to_views is not None else "-"
-    return (
+    line = (
         f"{r.creator}: youtube {r.youtube}, tiktok {r.tiktok}, instagram {r.instagram}, "
         f"median_views_10 {r.median_views_10}, comments_to_views {ratio}"
     )
+    return "".join([line, *(f"\n  WARNING: {w}" for w in r.warnings)])
 
 
 def main(argv: Sequence[str] | None = None) -> int:

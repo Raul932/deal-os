@@ -9,13 +9,23 @@ from pathlib import Path
 import httpx2
 
 from app.config import data_dir
-from app.services.cache import JsonValue, as_dict, as_int, as_list, as_str, cached
+from app.services.cache import (
+    CacheMissError,
+    JsonValue,
+    as_dict,
+    as_int,
+    as_list,
+    as_str,
+    cached,
+)
 from app.services.content import POSTS_KEPT, IngestedPost
 
 ACTOR = "clockworks~tiktok-profile-scraper"
 APIFY_URL = "https://api.apify.com/v2/acts/{actor}/run-sync-get-dataset-items"
-# 13 covers up to 3 pinned posts on top of the 10 newest.
-RESULTS_PER_PAGE = 13
+# The actor's page size is the posts we keep (50), pinned ones included.
+RESULTS_PER_PAGE = POSTS_KEPT
+# The page size cached before #93: under DEMO_MODE a profile cached with it keeps working.
+LEGACY_RESULTS_PER_PAGE = 13
 TIMEOUT_S = 300
 
 
@@ -72,9 +82,22 @@ def fetch_profile(
     path = import_path(handle)
     if path.is_file():
         return as_list(json.loads(path.read_text(encoding="utf-8")))
+
+    def run(per_page: int) -> list[JsonValue]:
+        return _run_actor(handle, per_page, token, http, refresh)
+
+    try:
+        return run(RESULTS_PER_PAGE)
+    except CacheMissError:
+        return run(LEGACY_RESULTS_PER_PAGE)
+
+
+def _run_actor(
+    handle: str, per_page: int, token: str | None, http: httpx2.Client | None, refresh: bool
+) -> list[JsonValue]:
     run_input: dict[str, JsonValue] = {
         "profiles": [_clean(handle)],
-        "resultsPerPage": RESULTS_PER_PAGE,
+        "resultsPerPage": per_page,
         "profileSorting": "latest",
         "shouldDownloadVideos": False,
         "shouldDownloadCovers": False,

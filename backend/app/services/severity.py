@@ -78,7 +78,10 @@ def age_days(posted_at: datetime, today: date) -> int:
 
 
 def severity(exposure: Exposure, asking: AskingBrand, today: date) -> Finding | None:
-    """The exposure's finding for the asking brand, or None when it is not relevant."""
+    """The exposure's finding for the asking brand, or None when it is not relevant. A row for a
+    brand outside the catalog never raises a severity."""
+    if exposure.in_catalog is False:
+        return None
     age = age_days(exposure.posted_at, today)
     brand = fold(exposure.brand)
     own = {fold(n) for n in (asking.brand, *asking.name_variants)}

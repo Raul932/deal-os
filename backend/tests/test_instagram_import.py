@@ -88,3 +88,49 @@ def test_latest_posts_reads_file() -> None:
     path.parent.mkdir(parents=True)
     shutil.copy(FIXTURE, path)
     assert len(latest_posts("@AlinaEremia")) == 6
+
+
+def test_malformed_file_is_skipped_with_a_reason() -> None:  # S4
+    path = import_path("@trunc")
+    path.parent.mkdir(parents=True)
+    path.write_text('[{"shortCode": "A1", "url"', encoding="utf-8")
+    warnings: list[str] = []
+    assert latest_posts("@trunc", warnings) == []
+    assert len(warnings) == 1 and "trunc.json" in warnings[0] and "JSON" in warnings[0]
+
+
+def test_non_utf8_file_is_skipped() -> None:  # S4
+    path = import_path("@latin")
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"[\xe9]")
+    warnings: list[str] = []
+    assert latest_posts("@latin", warnings) == []
+    assert "UTF-8" in warnings[0]
+
+
+def test_oversized_file_is_skipped(monkeypatch: pytest.MonkeyPatch) -> None:  # S4
+    monkeypatch.setattr("app.services.import_files.MAX_IMPORT_BYTES", 10)
+    path = import_path("@big")
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps(_items()), encoding="utf-8")
+    warnings: list[str] = []
+    assert latest_posts("@big", warnings) == []
+    assert "over" in warnings[0]
+
+
+def test_handle_with_path_parts_reads_nothing(tmp_path: Path) -> None:  # S5
+    (tmp_path / "imports").mkdir()
+    (tmp_path / "imports" / "x.json").write_text(json.dumps(_items()), encoding="utf-8")
+    warnings: list[str] = []
+    assert latest_posts("../../x", warnings) == []
+    assert latest_posts("a/b", warnings) == []
+    assert len(warnings) == 2
+
+
+def test_short_code_with_path_parts_is_skipped() -> None:  # S5
+    bad: dict[str, JsonValue] = {
+        "shortCode": "../../../secret",
+        "url": "https://www.instagram.com/p/x/",
+    }
+    ok: dict[str, JsonValue] = {"shortCode": "_Ab-1", "url": "https://www.instagram.com/p/_Ab-1/"}
+    assert [p.external_id for p in parse_items([bad, ok])] == ["_Ab-1"]

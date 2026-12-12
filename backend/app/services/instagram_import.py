@@ -2,20 +2,24 @@
 (collected with Claude in Chrome, no Apify credits). Files only: no network call, and no file
 means no Instagram posts."""
 
-import json
 from pathlib import Path
 
 from app.config import data_dir
 from app.services.cache import JsonValue, as_int, as_list, as_str
 from app.services.content import POSTS_KEPT, IngestedPost
+from app.services.import_files import path_under, read_json, safe_name
 
 
 def _clean(handle: str) -> str:
     return handle.strip().lstrip("@").lower()
 
 
+def _folder() -> Path:
+    return data_dir() / "imports" / "apify" / "instagram"
+
+
 def import_path(handle: str) -> Path:
-    return data_dir() / "imports" / "apify" / "instagram" / f"{_clean(handle)}.json"
+    return _folder() / f"{_clean(handle)}.json"
 
 
 def _caption(item: dict[str, JsonValue]) -> str | None:
@@ -38,7 +42,7 @@ def _caption(item: dict[str, JsonValue]) -> str | None:
 def _post(item: dict[str, JsonValue]) -> IngestedPost | None:
     external_id = as_str(item.get("shortCode"))
     url = as_str(item.get("url"))
-    if external_id is None or url is None:
+    if external_id is None or url is None or not safe_name(external_id):
         return None
     return IngestedPost(
         platform="instagram",
@@ -62,8 +66,14 @@ def parse_items(items: list[JsonValue], limit: int = POSTS_KEPT) -> list[Ingeste
     return posts[:limit]
 
 
-def latest_posts(handle: str) -> list[IngestedPost]:
-    path = import_path(handle)
+def latest_posts(handle: str, warnings: list[str] | None = None) -> list[IngestedPost]:
+    """The handle's posts; [] without a file. A bad name or a malformed or oversized file gives
+    [] and a reason in `warnings`."""
+    path = path_under(_folder(), _clean(handle), ".json")
+    if path is None:
+        if warnings is not None:
+            warnings.append(f"instagram handle {handle!r} is not a plain name, skipped")
+        return []
     if not path.is_file():
         return []
-    return parse_items(as_list(json.loads(path.read_text(encoding="utf-8"))))
+    return parse_items(as_list(read_json(path, warnings)))
