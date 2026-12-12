@@ -2667,6 +2667,30 @@
             ],
             "title": "Avatar Url"
           },
+          "brand_fit": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Fit"
+          },
+          "brand_fit_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Fit Reason"
+          },
           "concepts": {
             "items": {
               "$ref": "#/components/schemas/InVoiceConcept"
@@ -4805,6 +4829,17 @@
               }
             ],
             "title": "Audience Fit"
+          },
+          "brand_fit": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Fit"
           },
           "category_affinity": {
             "anyOf": [

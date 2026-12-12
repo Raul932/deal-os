@@ -54,7 +54,9 @@ from app.services.audience import (
     creator_audience,
     under18_share,
 )
+from app.services.brand_fit import BrandFit, brand_fits
 from app.services.concepts import generate_concepts
+from app.services.content_profile import profile_inputs
 from app.services.creator_pricing import (
     NO_BRAND,
     BrandPricing,
@@ -330,6 +332,7 @@ class Candidate:
     audience: Audience | None = None
     notes: tuple[str, ...] = ()  # Soft Warning texts from the audience check
     terms: CreatorTerms = NO_TERMS
+    brand_fit: BrandFit | None = None  # the model's judgement against the brief (#131)
 
 
 @dataclass(frozen=True)
@@ -407,14 +410,16 @@ def match_creators(
     category: str | None = None,
     affinities: Mapping[int, float] | None = None,
     tone_fits: Mapping[int, float] | None = None,
+    brand_fits: Mapping[int, BrandFit] | None = None,
 ) -> MatchResult:
-    """The org's indexed creators ranked on audience fit (0.40), engagement momentum (0.25),
-    category affinity (0.20, from `affinities`) and tone fit (0.15, from `tone_fits`),
-    scaled to 0-1 by the weights in use (`match_score`). A creator missing from either map
-    is scored without that part. A creator without audience data counts as fit 0.5; a
-    verified audience beats the estimate. A creator with a ledger exposure in an excluded
-    category within 180 days is not a candidate, except for a `safety_risk` below the Hard
-    Block confidence: that one stays a candidate and the audit rates it a Soft Warning. With
+    """The org's indexed creators ranked on brand fit (0.35, from `brand_fits`), audience fit
+    (0.30), engagement momentum (0.15), category affinity (0.10, from `affinities`) and tone
+    fit (0.10, from `tone_fits`), scaled to 0-1 by the weights in use (`match_score`). A
+    creator missing from one of the maps is scored without that part. A creator without
+    audience data counts as fit 0.5; a verified audience beats the estimate. A creator with a
+    ledger exposure in an excluded category within 180 days is not a candidate, except for a
+    `safety_risk` below the Hard Block confidence: that one stays a candidate and the audit
+    rates it a Soft Warning. With
     `under18_limit`, a creator whose audience data puts more than that share under 18 is not a
     candidate either; no audience data never excludes.
     A creator who refuses `category` is not a candidate: they go to `refused`, unless a ledger
@@ -517,6 +522,7 @@ def match_creators(
     best_ppw = max((p or 0.0 for p in activity.values()), default=0.0)
     candidates: list[Candidate] = []
     for r in pool:
+        fit = (brand_fits or {}).get(r["id"])
         momentum = round(
             0.5 * _share(r["comments_to_views"], best_er)
             + 0.5 * _share(activity[r["id"]], best_ppw),
@@ -527,6 +533,7 @@ def match_creators(
             engagement_momentum=momentum,
             category_affinity=(affinities or {}).get(r["id"]),
             tone_fit=(tone_fits or {}).get(r["id"]),
+            brand_fit=fit.fit / 10 if fit is not None else None,
         )
         candidates.append(
             Candidate(
@@ -539,6 +546,7 @@ def match_creators(
                 audience=audiences[r["id"]],
                 notes=notes.get(r["id"], ()),
                 terms=terms[r["id"]],
+                brand_fit=fit,
             )
         )
     candidates.sort(key=lambda c: (-c.match_score, c.name.casefold(), c.creator_id))
@@ -827,6 +835,7 @@ def assemble_offer(
     source: OfferSource = "brief",
     source_campaign_id: int | None = None,
     refusals: Sequence[PricedRefusal] = (),
+    brand_fits: Mapping[int, BrandFit] | None = None,
 ) -> Offer:
     """The offer before it is saved (id 0, no share token). Tier 1 holds the picked creators
     then the ones over budget, each in rank order; `excluded` holds the hard-blocked ones, the
@@ -836,7 +845,8 @@ def assemble_offer(
     picked slots and owned events, at `tier2`'s total. The offer lists the user's competitor
     chips if sent, else the catalog's competitors: `asking.competitors` also holds every
     spelling of each. Included Tier 1 creators carry their `concepts`; every other creator has
-    none."""
+    none. Every creator carries the model's brand fit and reason when it has one: a candidate
+    its own, any other creator the one in `brand_fits`."""
     ids = [
         *(p.candidate.creator_id for p in (*tier1.picked, *tier1.over_budget, *tier1.blocked)),
         *(x.excluded.creator_id for x in exclusions),
@@ -844,6 +854,12 @@ def assemble_offer(
         *(x.refused.creator_id for x in refusals),
     ]
     profiles = _profiles(conn, org_id, ids)
+
+    def fit_of(creator_id: int, fit: BrandFit | None = None) -> dict[str, Any]:
+        found = fit or (brand_fits or {}).get(creator_id)
+        if found is None:
+            return {}
+        return {"brand_fit": found.fit, "brand_fit_reason": found.reason}
 
     def from_pick(p: PricedCandidate, included: bool) -> OfferCreator:
         c = p.candidate
@@ -869,6 +885,7 @@ def assemble_offer(
             concepts=list((concepts or {}).get(c.creator_id, [])) if included else [],
             pricing_mode=p.build.mode if p.build else "cpm",
             price_build=p.build,
+            **fit_of(c.creator_id, c.brand_fit),
         )
 
     def from_exclusion(x: PricedExclusion) -> OfferCreator:
@@ -897,6 +914,7 @@ def assemble_offer(
             concepts=[],
             pricing_mode=x.build.mode if x.build else "cpm",
             price_build=x.build,
+            **fit_of(e.creator_id),
         )
 
     def from_refusal(x: PricedRefusal) -> OfferCreator:
@@ -923,6 +941,7 @@ def assemble_offer(
             concepts=[],
             pricing_mode=x.price.build.mode,
             price_build=x.price.build,
+            **fit_of(r.creator_id),
         )
 
     def from_audience(x: PricedAudienceExclusion) -> OfferCreator:
@@ -947,6 +966,7 @@ def assemble_offer(
             concepts=[],
             pricing_mode=x.build.mode if x.build else "cpm",
             price_build=x.build,
+            **fit_of(e.creator_id),
         )
 
     creators = [
@@ -1033,6 +1053,8 @@ class InboundState(TypedDict):
     offer_id: int
     indexed_ids: list[int]
     tone_fit_unavailable: bool
+    brand_fit_unavailable: bool
+    brand_fits: dict[int, BrandFit]  # creator id → the model's brand fit; {} when unavailable
     cancelled: threading.Event
     source: OfferSource  # "brief" unless the first step says otherwise
     source_campaign_id: int | None
@@ -1141,6 +1163,15 @@ def _match_node(state: InboundState) -> Update:
         pricing = brand_pricing(conn, state["org_id"], brief.brand, category)
         summaries = tone_summaries(conn, state["org_id"], ids)
         tones = tone_fits(brief, summaries, client=state["llm"])
+        # Brand fit judges the creators with a content profile: without one the model would
+        # guess. The counter-campaign runs without a strong client: it scores without it.
+        strong: ModelClient | None = state.get("strong")
+        judged = {
+            cid: x
+            for cid, x in profile_inputs(conn, state["org_id"], ids).items()
+            if x.content_profile
+        }
+        fits = brand_fits(brief, judged, client=strong) if strong is not None else None
         return {
             "pricing": pricing,
             "price_cfg": org_pricing(conn, state["org_id"]),
@@ -1156,8 +1187,11 @@ def _match_node(state: InboundState) -> Update:
                 category=pricing.category,
                 affinities=_affinities(state["org_id"], ids, brief_query(brief)),
                 tone_fits=tones or {},
+                brand_fits=fits or {},
             ),
             "tone_fit_unavailable": tones is None,
+            "brand_fit_unavailable": fits is None,
+            "brand_fits": fits or {},
         }
 
 
@@ -1169,6 +1203,8 @@ def _match_detail(state: InboundState, update: Update) -> str:
         f" · {len(match.not_indexed)} not indexed"
         + (f" · {len(match.refused)} refused the category" if match.refused else "")
     )
+    if update["brand_fit_unavailable"]:
+        detail += " · brand fit unavailable"
     return detail + (" · tone fit unavailable" if update["tone_fit_unavailable"] else "")
 
 
@@ -1354,6 +1390,7 @@ def _assemble_node(state: InboundState) -> Update:
             source=state["source"],
             source_campaign_id=state["source_campaign_id"],
             refusals=state["refusals"],
+            brand_fits=state.get("brand_fits"),
         )
     return {"offer": offer}
 
@@ -1435,7 +1472,7 @@ def run_inbound(
 ) -> AsyncIterator[RunEvent]:
     """The run's events, one running/done pair per step; the last carries the offer id. `llm`
     (fast tier) suggests competitors for a brand outside the catalog and rates tone fit;
-    `strong` writes the in-voice concepts, within the run's deadline."""
+    `strong` judges brand fit and writes the in-voice concepts, within the run's deadline."""
     cancelled = threading.Event()
     state: dict[str, Any] = {
         "cancelled": cancelled,

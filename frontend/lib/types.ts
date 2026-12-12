@@ -2179,6 +2179,10 @@ export interface components {
             audience?: components["schemas"]["Audience"] | null;
             /** Avatar Url */
             avatar_url?: string | null;
+            /** Brand Fit */
+            brand_fit?: number | null;
+            /** Brand Fit Reason */
+            brand_fit_reason?: string | null;
             /** Concepts */
             concepts: components["schemas"]["InVoiceConcept"][];
             /** Cpm Eur */
@@ -2932,6 +2936,8 @@ export interface components {
         ScoreParts: {
             /** Audience Fit */
             audience_fit?: number | null;
+            /** Brand Fit */
+            brand_fit?: number | null;
             /** Category Affinity */
             category_affinity?: number | null;
             /** Engagement Momentum */

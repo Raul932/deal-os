@@ -403,6 +403,7 @@ class ScoreParts(BaseModel):
     engagement_momentum: float | None = None
     category_affinity: float | None = None
     tone_fit: float | None = None
+    brand_fit: float | None = None  # the model's 1-10 brand fit / 10; None when unavailable
 
 
 class Finding(BaseModel):
@@ -453,6 +454,10 @@ class OfferCreator(BaseModel):
     concepts: list[InVoiceConcept]
     pricing_mode: PricingMode = "cpm"
     price_build: PriceBuild | None = None  # None on an offer saved before #117
+    # The model's judgement of the creator against the brief (#131): 1-10 and one sentence.
+    # None on an offer saved before it, or when the model was unavailable.
+    brand_fit: FitScore | None = None
+    brand_fit_reason: str | None = None
 
 
 class InternalAsset(BaseModel):

@@ -454,13 +454,13 @@ def test_match_scores_engagement_and_activity(conn: sqlite3.Connection, org: Org
     _indexed(conn, org.id, "Alpha", 0.001, 5)  # 5 posts
     _indexed(conn, org.id, "Charlie", 0.002, 5)
     result = match_creators(conn, org.id, [], TODAY)
-    # No audience data: fit counts as 0.5, so score = (0.4 × 0.5 + 0.25 × momentum) / 0.65.
-    # Charlie 1.0 → 0.45 / 0.65 = 0.6923; Bravo 0.8 → 0.4 / 0.65 = 0.6154;
-    # Alpha 0.75 → 0.3875 / 0.65 = 0.5962.
+    # No audience data: fit counts as 0.5, so score = (0.30 × 0.5 + 0.15 × momentum) / 0.45.
+    # Charlie 1.0 → 0.30 / 0.45 = 0.6667; Bravo 0.8 → 0.27 / 0.45 = 0.6;
+    # Alpha 0.75 → 0.2625 / 0.45 = 0.5833.
     assert [(c.name, c.match_score) for c in result.candidates] == [
-        ("Charlie", 0.6923),
-        ("Bravo", 0.6154),
-        ("Alpha", 0.5962),
+        ("Charlie", 0.6667),
+        ("Bravo", 0.6),
+        ("Alpha", 0.5833),
     ]
     assert [c.score_parts for c in result.candidates] == [
         ScoreParts(audience_fit=None, engagement_momentum=m) for m in (1.0, 0.8, 0.75)
@@ -487,8 +487,8 @@ def test_match_missing_metrics_count_as_zero(conn: sqlite3.Connection, org: Orga
     cid = _indexed(conn, org.id, "Bare", 0.0, 0)
     conn.execute("UPDATE creators SET comments_to_views = NULL WHERE id = ?", (cid,))
     conn.commit()
-    # momentum 0, fit unknown: 0.4 × 0.5 / 0.65 = 0.3077
-    assert match_creators(conn, org.id, [], TODAY).candidates[0].match_score == 0.3077
+    # momentum 0, fit unknown: 0.30 × 0.5 / 0.45 = 0.3333
+    assert match_creators(conn, org.id, [], TODAY).candidates[0].match_score == 0.3333
 
 
 def test_exclusion_hit_is_not_a_candidate(conn: sqlite3.Connection, org: Organization) -> None:
@@ -524,9 +524,9 @@ def test_stale_creator_has_no_activity_share(conn: sqlite3.Connection, org: Orga
         add_post(conn, stale, datetime(2025, 12, 12) - timedelta(days=i % 7))
     conn.commit()
     result = match_creators(conn, org.id, [], TODAY)
-    # momentum 1.0 → 0.6923; momentum 0.5 → (0.2 + 0.125) / 0.65 = 0.5
+    # momentum 1.0 → 0.6667; momentum 0.5 → (0.15 + 0.075) / 0.45 = 0.5
     assert [(c.name, c.match_score) for c in result.candidates] == [
-        ("Steady", 0.6923),
+        ("Steady", 0.6667),
         ("Stale", 0.5),
     ]
     assert steady
@@ -649,10 +649,10 @@ def test_match_score_blend(conn: sqlite3.Connection, org: Organization) -> None:
         conn, org.id, [], TODAY, target_age_bands=["18-24", "25-34"], target_countries=["RO"]
     )
     scores = {c.name: (c.match_score, c.score_parts) for c in result.candidates}
-    # round((0.4 × 0.56 + 0.25 × 1.0) / 0.65, 4) = 0.7292; unknown: 0.45 / 0.65 = 0.6923
-    assert scores["Fit"][0] == 0.7292
+    # round((0.30 × 0.56 + 0.15 × 1.0) / 0.45, 4) = 0.7067; unknown: 0.30 / 0.45 = 0.6667
+    assert scores["Fit"][0] == 0.7067
     assert scores["Fit"][1].audience_fit == pytest.approx(0.56)
-    assert scores["Unknown"] == (0.6923, ScoreParts(audience_fit=None, engagement_momentum=1.0))
+    assert scores["Unknown"] == (0.6667, ScoreParts(audience_fit=None, engagement_momentum=1.0))
     assert [c.name for c in result.candidates] == ["Fit", "Unknown"]
 
 
