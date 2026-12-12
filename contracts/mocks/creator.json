@@ -1,0 +1,22 @@
+{
+  "id": 6,
+  "name": "Radu Marin (mock)",
+  "entity_id": null,
+  "entity_name": null,
+  "is_roster": false,
+  "handles": {
+    "youtube_channel_id": "UCmockradu",
+    "youtube_handle": "@radu.mock",
+    "tiktok_handle": "@radu.mock",
+    "instagram_handle": "@radu.mock"
+  },
+  "avatar_url": null,
+  "median_views_10": null,
+  "comments_to_views": null,
+  "default_cpm_eur": null,
+  "audience_source": null,
+  "index_status": "indexing",
+  "index_error": null,
+  "paid_exposures_count": 0,
+  "active_cooldowns_count": 0
+}

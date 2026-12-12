@@ -1,0 +1,45 @@
+{
+  "offer_id": 1,
+  "creator_id": 2,
+  "url": "https://example.com/mock/post/9",
+  "messages": [
+    {
+      "message": "Pepsi Max: gust maxim, zero zahăr",
+      "found": true,
+      "quote": "Gust maxim, zero zahăr, serios!",
+      "timestamp_sec": 23
+    }
+  ],
+  "disclosure_found": true,
+  "disclosure_term": "#ad",
+  "sponsor_sentiment": {
+    "comments": 120,
+    "positive": 0.58,
+    "neutral": 0.3,
+    "negative": 0.12
+  },
+  "creator_sentiment": {
+    "comments": 120,
+    "positive": 0.71,
+    "neutral": 0.22,
+    "negative": 0.07
+  },
+  "new_exposure": {
+    "id": 30,
+    "creator_id": 2,
+    "creator_name": "Tudor Pavel (mock)",
+    "content_item_id": 130,
+    "brand": "Pepsi",
+    "category": "soft_drinks",
+    "exposure_type": "paid_ad",
+    "platform": "youtube",
+    "post_url": "https://example.com/mock/youtube/post/30",
+    "external_id": "mock-30",
+    "posted_at": "2026-12-10T18:00:00Z",
+    "timestamp_sec": 23,
+    "evidence_url": "https://example.com/mock/youtube/post/30",
+    "evidence_frame_url": "https://placehold.co/640x360?text=Pepsi+frame",
+    "matched_text": "#ad Pepsi Max",
+    "confidence": 0.98
+  }
+}

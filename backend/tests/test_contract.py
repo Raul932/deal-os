@@ -1,0 +1,225 @@
+"""Every row of the API contract: one case per operation (SSE cases live in test_sse.py)."""
+
+from dataclasses import dataclass, field
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import TypeAdapter
+
+from app.config import MOCKS_DIR
+from app.main import app
+from app.models.schemas import Organization
+from tests.registry import FIXTURES
+from tests.test_sse import SSE_CASES
+
+
+@dataclass(frozen=True)
+class Case:
+    method: str
+    path: str
+    template: str
+    status: int
+    fixture: str | None
+    json: Any = None
+    data: dict[str, str] | None = None
+    files: dict[str, tuple[str, bytes, str]] | None = None
+    params: dict[str, str] | None = None
+    kwargs: dict[str, Any] = field(init=False)
+
+    def __post_init__(self) -> None:
+        extra = {"json": self.json, "data": self.data, "files": self.files, "params": self.params}
+        object.__setattr__(self, "kwargs", {k: v for k, v in extra.items() if v is not None})
+
+
+CSV = {"file": ("x.csv", b"name\nA\n", "text/csv")}
+PRODUCTION_FORM = {
+    "title": "Weekend la mare",
+    "type": "film",
+    "budget_eur": "250000",
+    "cast": '[{"creator_id": 1, "character": "ANDA"}]',
+}
+JSON_CASES: list[Case] = [
+    Case("GET", "/api/orgs/1", "/api/orgs/{org_id}", 200, "setup_status"),
+    Case("GET", "/api/entities", "/api/entities", 200, "entities"),
+    Case(
+        "POST",
+        "/api/entities",
+        "/api/entities",
+        201,
+        "entity",
+        json={"name": "Vidra Productions", "kind": "production_company"},
+    ),
+    Case("DELETE", "/api/entities/1", "/api/entities/{entity_id}", 204, None),
+    Case(
+        "POST",
+        "/api/sponsors/suggest",
+        "/api/sponsors/suggest",
+        200,
+        "sponsor_suggestion",
+        json={"brand": "Pepsi"},
+    ),
+    Case("GET", "/api/sponsors", "/api/sponsors", 200, "sponsors"),
+    Case(
+        "POST",
+        "/api/sponsors",
+        "/api/sponsors",
+        201,
+        "sponsor",
+        json={"brand": "Pepsi", "category": "soft_drinks"},
+    ),
+    Case(
+        "PATCH",
+        "/api/sponsors/1",
+        "/api/sponsors/{sponsor_id}",
+        200,
+        "sponsor",
+        json={"cooldown_days": 90},
+    ),
+    Case("DELETE", "/api/sponsors/1", "/api/sponsors/{sponsor_id}", 204, None),
+    Case("POST", "/api/sponsors/import", "/api/sponsors/import", 200, "import_counts", files=CSV),
+    Case("POST", "/api/creators", "/api/creators", 201, "creator", json={"name": "New One"}),
+    Case("POST", "/api/creators/import", "/api/creators/import", 200, "import_counts", files=CSV),
+    Case("POST", "/api/creators/1/reindex", "/api/creators/{creator_id}/reindex", 200, "creator"),
+    Case(
+        "POST",
+        "/api/briefs/parse",
+        "/api/briefs/parse",
+        200,
+        "parsed_brief",
+        data={"text": "Buget: 40.000 EUR"},
+    ),
+    Case("GET", "/api/offers/1", "/api/offers/{offer_id}", 200, "offer"),
+    Case(
+        "POST",
+        "/api/productions",
+        "/api/productions",
+        201,
+        "production_created",
+        data=PRODUCTION_FORM,
+        files={"file": ("a.pdf", b"%PDF-1.4", "application/pdf")},
+    ),
+    Case(
+        "GET",
+        "/api/productions/1",
+        "/api/productions/{production_id}",
+        200,
+        "production_analysis",
+    ),
+    Case(
+        "POST",
+        "/api/productions/1/publish",
+        "/api/productions/{production_id}/publish",
+        200,
+        "publish_result",
+    ),
+    Case("PATCH", "/api/slots/1", "/api/slots/{slot_id}", 200, "slot", json={"status": "approved"}),
+    Case(
+        "POST",
+        "/api/slots/1/preview",
+        "/api/slots/{slot_id}/preview",
+        200,
+        "slot_preview",
+        json={"brand": "Pepsi", "variant": "hero"},
+    ),
+    Case("GET", "/api/vault", "/api/vault", 200, "vault", params={"category": "soft_drinks"}),
+    Case("POST", "/api/radar/scan", "/api/radar/scan", 200, "scan_counts"),
+    Case("GET", "/api/radar/campaigns", "/api/radar/campaigns", 200, "campaigns"),
+    Case("GET", "/api/radar/opportunities", "/api/radar/opportunities", 200, "opportunities"),
+    Case("GET", "/api/radar/cooldowns", "/api/radar/cooldowns", 200, "cooldowns"),
+    Case("POST", "/api/pitches", "/api/pitches", 200, "pitch_email", json={"offer_id": 1}),
+    Case(
+        "POST",
+        "/api/proof",
+        "/api/proof",
+        200,
+        "proof_report",
+        json={"offer_id": 1, "creator_id": 2, "url": "https://example.com/mock/post/9"},
+    ),
+]
+
+# Real routes: their behaviour is tested in test_creators_api.py. They still need the org.
+REAL_CASES: list[Case] = [
+    Case("GET", "/api/creators", "/api/creators", 200, None),
+    Case("GET", "/api/creators/1", "/api/creators/{creator_id}", 200, None),
+]
+
+
+def case_id(case: Case) -> str:
+    return f"{case.method} {case.template}"
+
+
+def fixture_as_json(name: str) -> Any:
+    """The fixture re-serialised through its model, as the API would send it."""
+    model, is_list = FIXTURES[name]
+    adapter: TypeAdapter[Any] = TypeAdapter(list[model] if is_list else model)  # pyright: ignore[reportInvalidTypeForm]
+    return adapter.dump_python(
+        adapter.validate_json((MOCKS_DIR / f"{name}.json").read_bytes()), mode="json"
+    )
+
+
+@pytest.mark.parametrize("case", JSON_CASES, ids=case_id)
+def test_stub_answers_with_its_fixture(
+    client: TestClient, org_headers: dict[str, str], case: Case
+) -> None:  # AC 1, AC 3
+    r = client.request(case.method, case.path, headers=org_headers, **case.kwargs)
+    assert r.status_code == case.status, r.text
+    if case.fixture is None:
+        assert r.content == b""
+    else:
+        assert r.json() == fixture_as_json(case.fixture)
+
+
+@pytest.mark.parametrize("case", JSON_CASES + REAL_CASES, ids=case_id)
+def test_scoped_route_rejects_missing_and_unknown_org(
+    client: TestClient, org: Organization, case: Case
+) -> None:  # AC 9
+    assert client.request(case.method, case.path, **case.kwargs).status_code == 400
+    unknown = {"X-Org-Id": "9999"}
+    assert client.request(case.method, case.path, headers=unknown, **case.kwargs).status_code == 404
+
+
+def test_parse_brief_needs_text_or_file(client: TestClient, org_headers: dict[str, str]) -> None:
+    r = client.post("/api/briefs/parse", headers=org_headers)
+    assert r.status_code == 400 and r.json()["detail"] == "Send text or a file"
+
+
+UNSCOPED = {
+    ("GET", "/api/orgs"),
+    ("POST", "/api/orgs"),
+    ("GET", "/api/connect/youtube/start"),
+    ("GET", "/api/connect/youtube/callback"),
+}
+
+
+def declared_operations() -> set[tuple[str, str]]:
+    """Every operation under /api, read from the OpenAPI document: FastAPI 0.168 keeps
+    included routers nested, so `app.routes` does not list their routes flat."""
+    paths: dict[str, dict[str, Any]] = app.openapi()["paths"]
+    return {
+        (method.upper(), path)
+        for path, operations in paths.items()
+        if path.startswith("/api")
+        for method in operations
+    }
+
+
+def test_the_contract_has_37_operations_and_each_one_has_a_test() -> None:  # AC 1
+    covered = (
+        {(c.method, c.template) for c in JSON_CASES + REAL_CASES}
+        | {("POST", template) for _, template, _, _ in SSE_CASES}
+        | UNSCOPED
+    )
+    assert declared_operations() == covered and len(covered) == 37
+
+
+def test_operation_ids_are_unique_function_names() -> None:  # Decision 9
+    paths: dict[str, dict[str, Any]] = app.openapi()["paths"]
+    ids = [op["operationId"] for path in paths.values() for op in path.values()]
+    assert len(ids) == len(set(ids))
+    assert {"get_offer", "run_brief", "list_organizations"} <= set(ids)
+
+
+def test_every_response_model_is_in_the_openapi_document() -> None:  # AC 11
+    names = set(app.openapi()["components"]["schemas"])
+    assert {model.__name__ for model, _ in FIXTURES.values()} <= names

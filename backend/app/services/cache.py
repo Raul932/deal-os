@@ -1,0 +1,112 @@
+"""Disk cache for every external call: `data/cache/<namespace>/<sha256>.json`, keyed by a hash
+of the namespace and the request. Secrets are never part of the request: callers add them at
+send time only. With `DEMO_MODE=1` a miss raises instead of going over the network."""
+
+import hashlib
+import json
+import os
+import tempfile
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import cast
+
+from app.config import data_dir
+
+JsonValue = None | bool | int | float | str | list["JsonValue"] | dict[str, "JsonValue"]
+
+
+# Readers for untrusted API JSON: a wrong type gives an empty value, never a crash.
+
+
+def as_dict(value: JsonValue) -> dict[str, JsonValue]:
+    return value if isinstance(value, dict) else {}
+
+
+def as_list(value: JsonValue) -> list[JsonValue]:
+    return value if isinstance(value, list) else []
+
+
+def as_str(value: JsonValue) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
+def as_int(value: JsonValue) -> int | None:
+    """Ints, and the digit strings the Data API uses for counts."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value)
+    if isinstance(value, str) and value.strip().isdigit():
+        return int(value)
+    return None
+
+
+class CacheMissError(RuntimeError):
+    """DEMO_MODE is on and the request is not in the cache."""
+
+
+@dataclass
+class CacheStats:
+    hits: int = 0
+    misses: int = 0
+
+
+stats = CacheStats()
+
+
+def reset_stats() -> None:
+    stats.hits = 0
+    stats.misses = 0
+
+
+def request_key(namespace: str, request: Mapping[str, JsonValue]) -> str:
+    canonical = json.dumps(
+        {"namespace": namespace, "request": dict(request)},
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _path(namespace: str, request: Mapping[str, JsonValue]) -> Path:
+    return data_dir() / "cache" / namespace / f"{request_key(namespace, request)}.json"
+
+
+def demo_mode() -> bool:
+    return os.environ.get("DEMO_MODE", "").strip().lower() in {"1", "true", "yes"}
+
+
+def _write_atomic(path: Path, value: JsonValue) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(value, f, ensure_ascii=False)
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def cached(
+    namespace: str,
+    request: Mapping[str, JsonValue],
+    fetch: Callable[[], JsonValue],
+    *,
+    refresh: bool = False,
+) -> JsonValue:
+    """Returns the cached response for `request`, or calls `fetch` and stores its result."""
+    path = _path(namespace, request)
+    if not refresh and path.is_file():
+        stats.hits += 1
+        return cast(JsonValue, json.loads(path.read_text(encoding="utf-8")))
+    if demo_mode():
+        raise CacheMissError(f"{namespace}: not cached and DEMO_MODE is on")
+    stats.misses += 1
+    value = fetch()
+    _write_atomic(path, value)
+    return value

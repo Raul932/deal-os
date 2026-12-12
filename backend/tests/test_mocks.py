@@ -1,0 +1,157 @@
+import asyncio
+import json
+from collections.abc import Iterator
+from typing import Any
+from urllib.parse import urlparse
+
+import pytest
+
+from app.api import mocks
+from app.api.mocks import mock, mock_events, mock_list
+from app.config import MOCKS_DIR
+from app.models.schemas import (
+    AnalyzeUrlEvent,
+    CreatorSummary,
+    Offer,
+    ProductionAnalysis,
+    RunEvent,
+    UrlAnalysis,
+)
+from tests.registry import FIXTURES
+
+EVENT_FIXTURES = [
+    "events_brief_run",
+    "events_production_analyze",
+    "events_radar_build",
+    "events_analyze_url",
+]
+PLACEHOLDER_HOSTS = {"example.com", "placehold.co"}
+
+
+def raw(name: str) -> Any:
+    return json.loads((MOCKS_DIR / f"{name}.json").read_text(encoding="utf-8"))
+
+
+def walk(value: Any) -> Iterator[Any]:
+    """Every value inside a JSON document, depth first."""
+    yield value
+    if isinstance(value, dict):
+        for item in value.values():  # pyright: ignore[reportUnknownVariableType]
+            yield from walk(item)
+    elif isinstance(value, list):
+        for item in value:  # pyright: ignore[reportUnknownVariableType]
+            yield from walk(item)
+
+
+def test_every_fixture_file_is_registered_and_none_is_missing() -> None:
+    assert {p.stem for p in MOCKS_DIR.glob("*.json")} == set(FIXTURES)
+    assert len(FIXTURES) == 28
+
+
+@pytest.mark.parametrize("name", FIXTURES)
+def test_fixture_validates_against_its_model(name: str) -> None:
+    model, is_list = FIXTURES[name]
+    if is_list:
+        mock_list(name, model)
+    else:
+        mock(name, model)
+
+
+def test_list_fixtures_are_not_empty() -> None:
+    for name, (model, is_list) in FIXTURES.items():
+        if is_list:
+            assert mock_list(name, model), name
+
+
+def test_creators_cover_every_index_status() -> None:
+    creators = mock_list("creators", CreatorSummary)
+    assert len(creators) == 7
+    assert {"ready", "indexing", "failed"} <= {c.index_status for c in creators}
+    assert all(c.index_error for c in creators if c.index_status == "failed")
+    assert [c.name for c in creators if not c.is_roster] == [
+        "Radu Marin (mock)",
+        "Elena Voicu (mock)",
+    ]
+
+
+def test_offer_prices_add_up_to_the_cent() -> None:
+    offer = mock("offer", Offer)
+    for tier in (offer.tier1, offer.tier2):
+        for c in tier.creators:
+            assert c.price_eur == round(c.median_views_10 / 1000 * c.cpm_eur, 2)
+        assert tier.total_eur == round(
+            sum(c.price_eur for c in tier.creators if c.included)
+            + sum(s.value_eur for s in tier.slots)
+            + sum(a.price_eur for a in tier.internal_assets),
+            2,
+        )
+    assert (offer.tier1.total_eur, offer.tier2.total_eur) == (31900, 66900)
+    assert offer.tier1.total_eur <= offer.parsed_brief.budget_eur
+    assert [f.severity for c in offer.excluded for f in c.findings] == ["hard_block"]
+    severities = {f.severity for c in offer.tier1.creators for f in c.findings}
+    assert {"soft_warning", "prior_partner"} <= severities
+
+
+def test_budget_recovery_matches_the_approved_slots() -> None:
+    a = mock("production_analysis", ProductionAnalysis)
+    approved = [s for s in a.slots if s.status == "approved"]
+    assert a.budget_recovery.covered_eur == sum(s.value_eur for s in approved) == 45000
+    assert a.budget_recovery.approved_slots == len(approved) == 2
+    assert a.budget_recovery.percent == round(45000 / 250000 * 100, 1)
+    unsafe = {s.scene_number for s in a.scenes if s.safety_flag}
+    assert unsafe == {5} and not [s for s in a.slots if s.scene_number in unsafe]
+    assert len(a.slots) == 8 and len(a.scenes) == 7
+    assert {(s.internal_kind, s.scene_number) for s in a.internal_slots} == {
+        ("music_sync", 6),
+        ("owned_event", 3),
+    }
+
+
+@pytest.mark.parametrize("name", EVENT_FIXTURES)
+def test_event_streams_end_with_the_result_id(name: str) -> None:
+    events = mock_list(name, RunEvent)
+    assert events[-1].status == "done" and events[-1].result_id == 1
+    assert all(e.result_id is None for e in events[:-1])
+
+
+def test_analyze_url_last_event_carries_the_result() -> None:
+    events = mock_list("events_analyze_url", AnalyzeUrlEvent)
+    assert isinstance(events[-1].result, UrlAnalysis)
+    assert all(e.result is None for e in events[:-1])
+
+
+def test_mock_urls_point_only_at_placeholder_hosts() -> None:  # Decision 7
+    for name in FIXTURES:
+        for value in walk(raw(name)):
+            if isinstance(value, str) and value.startswith("http"):
+                assert urlparse(value).hostname in PLACEHOLDER_HOSTS, (name, value)
+
+
+def test_mock_creator_names_say_mock() -> None:  # Decision 7
+    checked = 0
+    for name in FIXTURES:
+        for value in walk(raw(name)):
+            if not isinstance(value, dict):
+                continue
+            obj: dict[str, Any] = value  # pyright: ignore[reportUnknownVariableType]
+            if "creator_name" in obj:
+                assert obj["creator_name"].endswith(" (mock)"), (name, obj["creator_name"])
+                checked += 1
+            if "name" in obj and ("creator_id" in obj or "handles" in obj):
+                assert obj["name"].endswith(" (mock)"), (name, obj["name"])
+                checked += 1
+    assert checked > 0
+
+
+def test_mock_events_yields_in_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mocks, "STUB_EVENT_DELAY_S", 0)
+
+    async def collect() -> list[RunEvent]:
+        return [e async for e in mock_events("events_brief_run", RunEvent)]
+
+    assert asyncio.run(collect()) == mock_list("events_brief_run", RunEvent)
+
+
+def test_unknown_fixture_raises_file_not_found() -> None:
+    with pytest.raises(FileNotFoundError):
+        mock("no_such_fixture", Offer)

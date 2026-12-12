@@ -1,0 +1,632 @@
+"""The API contract: every request and response shape, plus the LLM-only schemas.
+
+Shared file (see CLAUDE.md, Lanes). Money is float euros; timestamps are `datetime`;
+day-level dates are `date`. Optional fields default to `None`; list fields on request models
+default to empty.
+"""
+
+from datetime import date, datetime
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, Field
+
+IndexStatus = Literal["pending", "indexing", "ready", "failed"]
+Platform = Literal["youtube", "tiktok", "instagram"]
+ExposureType = Literal["paid_ad", "organic_visual", "audio_mention", "safety_risk"]
+Severity = Literal["hard_block", "soft_warning", "clean", "prior_partner"]
+IntegrationLevel = Literal["subtle", "prop", "hero"]
+ProductionType = Literal["film", "youtube_show", "music_video"]
+SlotStatus = Literal["draft", "approved", "rejected", "published", "reserved", "sold"]
+InternalKind = Literal["music_sync", "owned_event", "cameo"]
+EntityKind = Literal["label", "agency", "production_company", "event"]
+BudgetTier = Literal["low", "mid", "high"]
+AudienceSource = Literal["verified", "estimated"]
+OfferSource = Literal["brief", "radar", "production"]
+RunStatus = Literal["running", "done", "error"]
+PreviewVariant = Literal["subtle", "hero"]
+DetectionKind = Literal["logo", "product", "text", "risk"]
+Shares = dict[str, float]  # label → share between 0 and 1
+FitScore = Annotated[int, Field(ge=1, le=10)]
+
+
+# --- Organizations and setup -------------------------------------------------------------
+
+
+class Organization(BaseModel):
+    id: int
+    name: str
+    slug: str
+    created_at: datetime
+
+
+class OrganizationCreate(BaseModel):
+    name: str = Field(min_length=1)
+
+
+class SetupStatus(BaseModel):
+    organization: Organization
+    entities_count: int
+    creators_count: int
+    sponsors_count: int
+    creators_indexing: int
+
+
+class Entity(BaseModel):
+    id: int
+    name: str
+    kind: EntityKind
+
+
+class EntityCreate(BaseModel):
+    name: str
+    kind: EntityKind
+
+
+class Sponsor(BaseModel):
+    id: int
+    brand: str
+    category: str
+    competitors: list[str]
+    adjacent_categories: list[str]
+    cooldown_days: int
+    budget_tier: BudgetTier
+    age_restriction: str | None = None
+    is_ecosystem_partner: bool
+    name_variants: list[str]
+    notes: str | None = None
+
+
+class SponsorCreate(BaseModel):
+    brand: str
+    category: str
+    competitors: list[str] = []
+    adjacent_categories: list[str] = []
+    cooldown_days: int = 60
+    budget_tier: BudgetTier = "mid"
+    age_restriction: str | None = None
+    is_ecosystem_partner: bool = False
+    name_variants: list[str] = []
+    notes: str | None = None
+
+
+class SponsorUpdate(BaseModel):
+    """Every field optional: `None` leaves the stored value unchanged."""
+
+    brand: str | None = None
+    category: str | None = None
+    competitors: list[str] | None = None
+    adjacent_categories: list[str] | None = None
+    cooldown_days: int | None = None
+    budget_tier: BudgetTier | None = None
+    age_restriction: str | None = None
+    is_ecosystem_partner: bool | None = None
+    name_variants: list[str] | None = None
+    notes: str | None = None
+
+
+class SponsorSuggestRequest(BaseModel):
+    brand: str
+
+
+class CompetitorExpansion(BaseModel):
+    """LLM schema: the competitor set for a brand."""
+
+    category: str
+    competitors: list[str]
+    adjacent_categories: list[str]
+    cooldown_days: int
+    name_variants: list[str]
+
+
+class ImportCounts(BaseModel):
+    created: int
+    updated: int
+    skipped: int
+    errors: list[str]
+
+
+# --- Creators and the ledger -------------------------------------------------------------
+
+
+class Handles(BaseModel):
+    youtube_channel_id: str | None = None
+    youtube_handle: str | None = None
+    tiktok_handle: str | None = None
+    instagram_handle: str | None = None
+
+
+class CreatorSummary(BaseModel):
+    id: int
+    name: str
+    entity_id: int | None = None
+    entity_name: str | None = None
+    is_roster: bool
+    handles: Handles
+    avatar_url: str | None = None
+    median_views_10: int | None = None
+    comments_to_views: float | None = None
+    default_cpm_eur: float | None = None
+    audience_source: AudienceSource | None = None
+    index_status: IndexStatus
+    index_error: str | None = None
+    paid_exposures_count: int
+    active_cooldowns_count: int
+
+
+class CreatorCreate(BaseModel):
+    name: str
+    is_roster: bool = True
+    entity_id: int | None = None
+    youtube_channel_id: str | None = None
+    youtube_handle: str | None = None
+    tiktok_handle: str | None = None
+    instagram_handle: str | None = None
+    notes: str | None = None
+
+
+class Exposure(BaseModel):
+    id: int
+    creator_id: int
+    creator_name: str
+    content_item_id: int | None = None
+    brand: str
+    category: str
+    exposure_type: ExposureType
+    platform: Platform
+    post_url: str
+    external_id: str | None = None
+    posted_at: datetime
+    timestamp_sec: int | None = None
+    evidence_url: str
+    evidence_frame_url: str | None = None
+    matched_text: str | None = None
+    confidence: float | None = None
+
+
+class AudienceEstimate(BaseModel):
+    """LLM schema: an audience estimated from comments and content."""
+
+    age_band_shares: Shares
+    confidence: float
+    country_shares: Shares
+    language_mix: Shares
+    sentiment: float
+
+
+class Audience(BaseModel):
+    source: AudienceSource
+    age_band_shares: Shares
+    country_shares: Shares
+    language_mix: Shares
+    gender_shares: Shares | None = None
+    sentiment: float | None = None
+    confidence: float | None = None
+
+
+class Cooldown(BaseModel):
+    creator_id: int
+    creator_name: str
+    brand: str
+    category: str
+    started_at: date
+    ends_at: date
+    days_left: int
+    exposure_id: int | None = None
+
+
+class CreatorMetrics(BaseModel):
+    median_views_10: int | None = None
+    comments_to_views: float | None = None
+    posts_per_week: float | None = None
+    content_items_count: int
+
+
+class CreatorProfile(BaseModel):
+    creator: CreatorSummary
+    metrics: CreatorMetrics
+    estimated_audience: Audience | None = None
+    verified_audience: Audience | None = None
+    tone_summary: str | None = None
+    exposures: list[Exposure]
+    cooldowns: list[Cooldown]
+
+
+# --- Inbound -----------------------------------------------------------------------------
+
+
+class ParsedBrief(BaseModel):
+    """LLM schema: a brand brief parsed from text or a PDF."""
+
+    brand: str
+    category: str
+    budget_eur: float
+    target_age_bands: list[str]
+    target_countries: list[str]
+    objectives: list[str]
+    mandatory_messages: list[str]
+    exclusions: list[str]
+    timeline: str | None = None
+
+
+class BriefRunRequest(BaseModel):
+    brief: ParsedBrief
+    competitors: list[str] | None = None  # None = use the catalog
+
+
+class RunEvent(BaseModel):
+    step: str
+    status: RunStatus
+    detail: str
+    result_id: int | None = None
+
+
+class ScoreParts(BaseModel):
+    audience_fit: float | None = None
+    engagement_momentum: float | None = None
+    category_affinity: float | None = None
+    tone_fit: float | None = None
+
+
+class Finding(BaseModel):
+    severity: Severity
+    reason: str
+    exposure: Exposure | None = None
+
+
+class InVoiceConcept(BaseModel):
+    """LLM schema: an integration idea written in the creator's own voice."""
+
+    title: str
+    hook: str
+    format: str
+    beats: list[str]
+    quoted_snippet_id: str
+
+
+class OfferCreator(BaseModel):
+    creator_id: int
+    name: str
+    avatar_url: str | None = None
+    entity_name: str | None = None
+    match_score: float
+    score_parts: ScoreParts
+    severity: Severity
+    findings: list[Finding]
+    audience: Audience | None = None
+    median_views_10: int
+    cpm_eur: float
+    price_eur: float
+    included: bool
+    concepts: list[InVoiceConcept]
+
+
+class InternalAsset(BaseModel):
+    id: str
+    kind: InternalKind
+    name: str
+    description: str
+    price_eur: float
+
+
+class OfferTier(BaseModel):
+    creators: list[OfferCreator]
+    slots: "list[Slot]"
+    internal_assets: list[InternalAsset]
+    total_eur: float
+
+
+class Offer(BaseModel):
+    id: int
+    source: OfferSource
+    brand: str
+    category: str
+    created_at: datetime
+    parsed_brief: ParsedBrief
+    competitors: list[str]
+    cooldown_days: int
+    tier1: OfferTier
+    tier2: OfferTier
+    excluded: list[OfferCreator]
+    share_token: str
+    source_campaign_id: int | None = None
+
+
+# --- Production and the Vault ------------------------------------------------------------
+
+
+class CastMemberInput(BaseModel):
+    creator_id: int
+    character: str | None = None
+
+
+class CastMember(BaseModel):
+    creator_id: int
+    name: str
+    character: str | None = None
+
+
+class Production(BaseModel):
+    id: int
+    title: str
+    type: ProductionType
+    entity_id: int | None = None
+    entity_name: str | None = None
+    budget_eur: float
+    cast: list[CastMember]
+    created_at: datetime
+
+
+class ProductionCreated(BaseModel):
+    production_id: int
+
+
+class Scene(BaseModel):
+    """LLM schema: one scene of a script."""
+
+    scene_number: int
+    heading: str
+    text: str
+
+
+class SceneList(BaseModel):
+    """LLM schema: a script split into scenes."""
+
+    scenes: list[Scene]
+
+
+class SceneOpportunity(BaseModel):
+    """LLM schema: one placement opportunity in a scene."""
+
+    scene_number: int
+    source_lines: list[str]
+    category: str
+    integration_level: IntegrationLevel
+    character: str | None = None
+    fit_score: FitScore
+    fit_reason: str
+    safety_flag: bool
+    safety_reason: str | None = None
+
+
+class SceneRewrite(BaseModel):
+    """LLM schema: the scene's lines rewritten for a subtle and a hero integration."""
+
+    original_lines: list[str]
+    subtle_lines: list[str]
+    hero_lines: list[str]
+
+
+class SuggestedBrand(BaseModel):
+    brand: str
+    reason: str
+    is_affinity: bool
+
+
+class BlockedBrand(BaseModel):
+    brand: str
+    reason: str
+    exposure: Exposure | None = None
+
+
+class SlotPreview(BaseModel):
+    slot_id: int
+    brand: str
+    variant: PreviewVariant
+    image_url: str
+
+
+class Slot(BaseModel):
+    id: int
+    production_id: int
+    production_title: str
+    production_type: ProductionType
+    scene_number: int
+    scene_heading: str
+    category: str
+    integration_level: IntegrationLevel | None = None
+    character: str | None = None
+    fit_score: FitScore | None = None
+    fit_reason: str | None = None
+    safety_flag: bool
+    safety_reason: str | None = None
+    value_eur: float
+    status: SlotStatus
+    is_internal: bool
+    internal_kind: InternalKind | None = None
+    source_lines: list[str]
+    suggested_brands: list[SuggestedBrand]
+    blocked_brands: list[BlockedBrand]
+    rewrite: SceneRewrite | None = None
+    previews: list[SlotPreview]
+    available_from: date | None = None
+    available_to: date | None = None
+    offer_ids: list[int]
+
+
+class SlotUpdate(BaseModel):
+    status: Literal["approved", "rejected"] | None = None
+    value_eur: float | None = None
+
+
+class PreviewRequest(BaseModel):
+    brand: str
+    variant: PreviewVariant
+
+
+class SceneAnalysis(BaseModel):
+    scene_number: int
+    heading: str
+    text: str
+    safety_flag: bool
+    safety_reason: str | None = None
+
+
+class BudgetRecovery(BaseModel):
+    budget_eur: float
+    covered_eur: float
+    approved_slots: int
+    percent: float
+
+
+class ProductionAnalysis(BaseModel):
+    production: Production
+    scenes: list[SceneAnalysis]
+    slots: list[Slot]
+    internal_slots: list[Slot]
+    budget_recovery: BudgetRecovery
+
+
+class PublishResult(BaseModel):
+    published_slot_ids: list[int]
+
+
+# --- Market Radar and pitches ------------------------------------------------------------
+
+
+class ScanCounts(BaseModel):
+    exposures_scanned: int
+    campaigns: int
+    opportunities: int
+
+
+class CampaignCreator(BaseModel):
+    creator_id: int
+    name: str
+    avatar_url: str | None = None
+    is_roster: bool
+    views: int
+
+
+class CampaignSummary(BaseModel):
+    """LLM schema: a competitor campaign's angle and key messages."""
+
+    angle: str
+    key_messages: list[str]
+
+
+class Campaign(BaseModel):
+    id: int
+    brand: str
+    category: str
+    creators: list[CampaignCreator]
+    first_seen: date
+    last_seen: date
+    total_views: int
+    est_spend_eur: float
+    angle_summary: str
+    key_messages: list[str]
+    evidence: list[Exposure]
+
+
+class Opportunity(BaseModel):
+    id: int
+    campaign_id: int
+    campaign_brand: str
+    brand: str
+    category: str
+    is_active: bool
+    budget_tier: BudgetTier
+    score: float
+    why_now: str
+    est_budget_eur: float
+
+
+class PitchRequest(BaseModel):
+    offer_id: int | None = None
+    campaign_id: int | None = None
+    production_id: int | None = None
+    brand: str | None = None
+
+
+class PitchEmail(BaseModel):
+    """LLM schema: a pitch email to a brand."""
+
+    subject: str
+    body: str
+    evidence_bullets: list[str]
+
+
+# --- Live URL and proof ------------------------------------------------------------------
+
+
+class AnalyzeUrlRequest(BaseModel):
+    url: str
+
+
+class TranscriptChunk(BaseModel):
+    start_sec: int
+    text: str
+
+
+class AudioMention(BaseModel):
+    """LLM schema: a brand mentioned in the transcript."""
+
+    brand: str
+    is_sponsored: bool
+    quote: str
+    timestamp_sec: int
+    confidence: float
+
+
+class VisualDetection(BaseModel):
+    """LLM schema: a brand seen on one tile of the contact sheet."""
+
+    brand: str
+    tile_index: int
+    kind: DetectionKind
+    description: str
+    confidence: float
+
+
+class UrlAnalysis(BaseModel):
+    id: int
+    url: str
+    platform: Platform
+    title: str | None = None
+    transcript: list[TranscriptChunk]
+    contact_sheet_url: str | None = None
+    audio_mentions: list[AudioMention]
+    visual_detections: list[VisualDetection]
+    exposures: list[Exposure]
+
+
+class AnalyzeUrlEvent(RunEvent):
+    """A `RunEvent`; the final event of `/api/analyze-url` also carries the result."""
+
+    result: UrlAnalysis | None = None
+
+
+class ProofRequest(BaseModel):
+    offer_id: int
+    creator_id: int
+    url: str
+
+
+class MessageCheck(BaseModel):
+    message: str
+    found: bool
+    quote: str | None = None
+    timestamp_sec: int | None = None
+
+
+class SentimentSplit(BaseModel):
+    comments: int
+    positive: float
+    neutral: float
+    negative: float
+
+
+class ProofReport(BaseModel):
+    offer_id: int
+    creator_id: int
+    url: str
+    messages: list[MessageCheck]
+    disclosure_found: bool
+    disclosure_term: str | None = None
+    sponsor_sentiment: SentimentSplit
+    creator_sentiment: SentimentSplit
+    new_exposure: Exposure
+
+
+OfferTier.model_rebuild()
+Offer.model_rebuild()

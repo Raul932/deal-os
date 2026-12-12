@@ -62,11 +62,13 @@ For run progress there is one sensible way: the long runs are POSTs with a JSON 
 - **Errors:** `unwrap(call)` returns the data or throws `ApiError(status, body)` carrying the
   backend's `detail`. A network failure (backend stopped) surfaces as its own error so the
   page can say "backend unreachable".
-- **SSE wire format** (proposed, to confirm with Raul before his stub is written):
-  `event: step` with `{step, status, detail}`; `event: result` with the final payload
-  (`{offer_id}`); `event: error` with `{detail}`. A message without `event:` counts as
-  `step`. `streamRun(path, {body, onEvent, signal})` resolves with the result payload and
-  throws on `error` or on a stream that ends without a result.
+- **SSE wire format** (as shipped by #2, updated 2026-12-12): data-only messages, one
+  `RunEvent` `{step, status, detail, result_id}` each (type generated in `lib/types.ts`);
+  the last event carries the result ID (an integer) in `result_id`.
+  `streamRun(path, {body, onEvent, signal})` reports every event and resolves with that
+  `result_id`; it throws on an event with status `error`, on a named `event: error`
+  message, or on a stream that ends without a result. (The first draft proposed named
+  `step`/`result`/`error` events; the backend chose the simpler shape.)
 - **Gate G0 page at `/dev`**, a client component, so its requests show in the browser's
   network tab (criterion 3). It loads the stub offer and shows brand, creators and total;
   shows an error when the backend is down; and has a "Run stub brief" button that drives

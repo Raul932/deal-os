@@ -1,0 +1,84 @@
+"""Paths and the pricing config. No secrets: those are read from the environment."""
+
+import os
+import subprocess
+from functools import cache
+from pathlib import Path
+
+import yaml
+from dotenv import load_dotenv
+from pydantic import BaseModel, ConfigDict
+
+BACKEND_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = BACKEND_ROOT.parent
+MOCKS_DIR = REPO_ROOT / "contracts" / "mocks"
+SEED_DIR = BACKEND_ROOT / "seed"
+PRICING_PATH = BACKEND_ROOT / "config" / "pricing.yaml"
+FRONTEND_URL = "http://localhost:3000"
+
+
+@cache
+def shared_root() -> Path:
+    """The main checkout: the parent of git's common dir, so every worktree shares one `.env`
+    and one `data/`. Falls back to this checkout when git is unavailable."""
+    try:
+        out = subprocess.run(
+            ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return REPO_ROOT
+    root = Path(out).parent if out else REPO_ROOT
+    # Only a real checkout counts: a bare clone or a separate git dir has no `backend/`.
+    return root if (root / "backend").is_dir() else REPO_ROOT
+
+
+def load_env() -> None:
+    """Loads `.env` from the main checkout. Variables already set win."""
+    load_dotenv(shared_root() / ".env", override=False, encoding="utf-8")
+
+
+def data_dir() -> Path:
+    """Runtime data directory. `DATA_DIR` is read on every call so tests can redirect it."""
+    configured = os.environ.get("DATA_DIR")
+    path = Path(configured) if configured else shared_root() / "data"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def db_path() -> Path:
+    return data_dir() / "deal_os.db"
+
+
+class CpmConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    default: float
+    by_tier: dict[str, float]
+
+
+class CastReachConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    per_million_median_views: float
+    max: float
+
+
+class PricingConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    creator_cpm_eur: CpmConfig
+    slot_base_eur: dict[str, float]
+    integration_multiplier: dict[str, float]
+    cast_reach_factor: CastReachConfig
+    tier2_budget_multiplier: float
+    campaign_gap_days: int
+    campaign_min_creators: int
+
+
+def load_pricing(path: Path | None = None) -> PricingConfig:
+    source = path or PRICING_PATH
+    return PricingConfig.model_validate(yaml.safe_load(source.read_text(encoding="utf-8")))

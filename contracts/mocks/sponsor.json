@@ -1,0 +1,21 @@
+{
+  "id": 1,
+  "brand": "Pepsi",
+  "category": "soft_drinks",
+  "competitors": [
+    "Coca-Cola"
+  ],
+  "adjacent_categories": [
+    "energy_drinks"
+  ],
+  "cooldown_days": 60,
+  "budget_tier": "high",
+  "age_restriction": null,
+  "is_ecosystem_partner": false,
+  "name_variants": [
+    "Pepsi",
+    "Pepsi Max",
+    "PepsiCo"
+  ],
+  "notes": null
+}
