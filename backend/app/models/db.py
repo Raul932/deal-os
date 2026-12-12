@@ -17,6 +17,7 @@ TABLES: tuple[str, ...] = (
     "productions",
     "placement_slots",
     "campaigns",
+    "opportunities",
     "offers",
 )
 
@@ -176,7 +177,25 @@ CREATE TABLE IF NOT EXISTS campaigns (
     total_views INTEGER,
     est_spend_eur REAL,
     angle_summary TEXT,
-    key_messages_json TEXT NOT NULL DEFAULT '[]'
+    key_messages_json TEXT NOT NULL DEFAULT '[]',
+    exposure_ids_json TEXT NOT NULL DEFAULT '[]',
+    creators_json TEXT NOT NULL DEFAULT '[]',
+    is_current INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS opportunities (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL REFERENCES organizations(id),
+    campaign_id INTEGER NOT NULL REFERENCES campaigns(id),
+    brand TEXT NOT NULL,
+    category TEXT NOT NULL,
+    is_active INTEGER NOT NULL DEFAULT 0,
+    budget_tier TEXT NOT NULL DEFAULT 'mid',
+    score REAL NOT NULL,
+    why_now TEXT NOT NULL,
+    est_budget_eur REAL NOT NULL,
+    campaign_brand_is_partner INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (campaign_id, brand)
 );
 
 CREATE TABLE IF NOT EXISTS offers (
@@ -219,6 +238,9 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("offers", "excluded_json", "TEXT NOT NULL DEFAULT '[]'"),
     ("offers", "source_campaign_id", "INTEGER REFERENCES campaigns(id)"),
     ("creators", "estimated_audience_json", "TEXT"),
+    ("campaigns", "exposure_ids_json", "TEXT NOT NULL DEFAULT '[]'"),
+    ("campaigns", "creators_json", "TEXT NOT NULL DEFAULT '[]'"),
+    ("campaigns", "is_current", "INTEGER NOT NULL DEFAULT 1"),
 )
 
 # Created after `_ensure_columns`, because they may index an added column.
