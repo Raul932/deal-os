@@ -8,9 +8,9 @@ default to empty.
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from app.config import Factor
+from app.config import MAX_BRAND_FACTOR, Factor
 
 IndexStatus = Literal["pending", "indexing", "ready", "failed"]
 Platform = Literal["youtube", "tiktok", "instagram"]
@@ -124,6 +124,26 @@ class CompetitorExpansion(BaseModel):
     adjacent_categories: list[str]
     cooldown_days: int
     name_variants: list[str]
+
+
+# An organization's default multiplier: 0.01 to the shared maximum (Setup's editor says so).
+RuleFactor = Annotated[float, Field(ge=0.01, le=MAX_BRAND_FACTOR, allow_inf_nan=False)]
+
+
+class PricingRules(BaseModel):
+    """The organization's default price multipliers (#117): per category, for all other
+    categories, and for a brand that is one of its ecosystem partners. An organization that
+    never saved its own uses the values of `pricing.yaml`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    other_factor: RuleFactor  # all other categories, and a brief with no category
+    partner_factor: RuleFactor  # ecosystem-partner discount
+    category_factors: dict[str, RuleFactor]  # the categories with their own default
+
+
+class PricingRulesView(PricingRules):
+    categories: list[str]  # every shared category, for "Add a category"
 
 
 class ImportCounts(BaseModel):

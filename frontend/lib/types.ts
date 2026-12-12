@@ -326,6 +326,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/pricing-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Pricing Rules */
+        get: operations["get_pricing_rules"];
+        /**
+         * Save Pricing Rules
+         * @description Saves the rules. 422 for an unknown category or a multiplier outside (0, 10].
+         */
+        put: operations["save_pricing_rules"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/productions": {
         parameters: {
             query?: never;
@@ -1742,6 +1763,35 @@ export interface components {
             /** Partner Factor */
             partner_factor: number;
         };
+        /**
+         * PricingRules
+         * @description The organization's default price multipliers (#117): per category, for all other
+         *     categories, and for a brand that is one of its ecosystem partners. An organization that
+         *     never saved its own uses the values of `pricing.yaml`.
+         */
+        PricingRules: {
+            /** Category Factors */
+            category_factors: {
+                [key: string]: number;
+            };
+            /** Other Factor */
+            other_factor: number;
+            /** Partner Factor */
+            partner_factor: number;
+        };
+        /** PricingRulesView */
+        PricingRulesView: {
+            /** Categories */
+            categories: string[];
+            /** Category Factors */
+            category_factors: {
+                [key: string]: number;
+            };
+            /** Other Factor */
+            other_factor: number;
+            /** Partner Factor */
+            partner_factor: number;
+        };
         /** Production */
         Production: {
             /** Budget Eur */
@@ -2910,6 +2960,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PitchEmail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_pricing_rules: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PricingRulesView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_pricing_rules: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PricingRules"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PricingRulesView"];
                 };
             };
             /** @description Validation Error */

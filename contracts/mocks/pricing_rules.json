@@ -1,0 +1,32 @@
+{
+  "other_factor": 1.0,
+  "partner_factor": 0.9,
+  "category_factors": { "energy_drinks": 1.15, "beer": 1.4, "betting": 1.8 },
+  "categories": [
+    "telecom",
+    "banking",
+    "ecommerce",
+    "grocery_retail",
+    "food_delivery",
+    "quick_service_restaurants",
+    "soft_drinks",
+    "energy_drinks",
+    "beer",
+    "betting",
+    "ride_hailing",
+    "cars",
+    "coffee",
+    "tickets",
+    "smartphones",
+    "beauty",
+    "audio",
+    "hotels",
+    "jewelry",
+    "snacks",
+    "packaged_food",
+    "fashion",
+    "home_appliances",
+    "investing",
+    "spirits"
+  ]
+}

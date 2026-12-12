@@ -2673,6 +2673,81 @@
         "title": "PriceBuild",
         "type": "object"
       },
+      "PricingRules": {
+        "additionalProperties": false,
+        "description": "The organization's default price multipliers (#117): per category, for all other\ncategories, and for a brand that is one of its ecosystem partners. An organization that\nnever saved its own uses the values of `pricing.yaml`.",
+        "properties": {
+          "category_factors": {
+            "additionalProperties": {
+              "maximum": 10.0,
+              "minimum": 0.01,
+              "type": "number"
+            },
+            "title": "Category Factors",
+            "type": "object"
+          },
+          "other_factor": {
+            "maximum": 10.0,
+            "minimum": 0.01,
+            "title": "Other Factor",
+            "type": "number"
+          },
+          "partner_factor": {
+            "maximum": 10.0,
+            "minimum": 0.01,
+            "title": "Partner Factor",
+            "type": "number"
+          }
+        },
+        "required": [
+          "other_factor",
+          "partner_factor",
+          "category_factors"
+        ],
+        "title": "PricingRules",
+        "type": "object"
+      },
+      "PricingRulesView": {
+        "additionalProperties": false,
+        "properties": {
+          "categories": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "category_factors": {
+            "additionalProperties": {
+              "maximum": 10.0,
+              "minimum": 0.01,
+              "type": "number"
+            },
+            "title": "Category Factors",
+            "type": "object"
+          },
+          "other_factor": {
+            "maximum": 10.0,
+            "minimum": 0.01,
+            "title": "Other Factor",
+            "type": "number"
+          },
+          "partner_factor": {
+            "maximum": 10.0,
+            "minimum": 0.01,
+            "title": "Partner Factor",
+            "type": "number"
+          }
+        },
+        "required": [
+          "other_factor",
+          "partner_factor",
+          "category_factors",
+          "categories"
+        ],
+        "title": "PricingRulesView",
+        "type": "object"
+      },
       "Production": {
         "properties": {
           "budget_eur": {
@@ -5390,6 +5465,113 @@
         "summary": "Create Pitch",
         "tags": [
           "pitches"
+        ]
+      }
+    },
+    "/api/pricing-rules": {
+      "get": {
+        "operationId": "get_pricing_rules",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PricingRulesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Pricing Rules",
+        "tags": [
+          "pricing-rules"
+        ]
+      },
+      "put": {
+        "description": "Saves the rules. 422 for an unknown category or a multiplier outside (0, 10].",
+        "operationId": "save_pricing_rules",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PricingRules"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PricingRulesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Pricing Rules",
+        "tags": [
+          "pricing-rules"
         ]
       }
     },

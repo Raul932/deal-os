@@ -15,6 +15,7 @@ from app.api import (
     offers,
     orgs,
     pitches,
+    pricing_rules,
     productions,
     proof,
     radar,
@@ -29,6 +30,7 @@ scoped = APIRouter(dependencies=[Depends(current_org)])
 for module in (
     entities,
     sponsors,
+    pricing_rules,
     creators,
     analyze_url,
     briefs,
