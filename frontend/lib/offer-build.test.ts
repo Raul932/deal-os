@@ -72,3 +72,25 @@ describe("buildLines", () => {
     expect(buildLines(old as OfferCreator)).toEqual([]);
   });
 });
+
+describe("buildLines with deliverables (#131)", () => {
+  const TUDOR = byId(2); // YouTube formats, default package: 1 integration
+
+  it("adds the deliverables line when the package is not the default", () => {
+    const lines = buildLines(TUDOR, {
+      quantities: { youtube_integration: 1, youtube_short: 1 },
+      totalCents: 1_025_000,
+    });
+    expect(lines.at(-1)).toEqual({
+      what: "× 1.25 deliverables = €10,250.00",
+      why: "1 integration + 1 Short",
+      own: false,
+    });
+  });
+
+  it("adds nothing for the default package or without one", () => {
+    const plain = buildLines(TUDOR);
+    expect(buildLines(TUDOR, { quantities: { youtube_integration: 1 }, totalCents: 820_000 })).toEqual(plain);
+    expect(plain.some((l) => l.what.includes("deliverables"))).toBe(false);
+  });
+});

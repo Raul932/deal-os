@@ -1,10 +1,12 @@
 /**
  * How an offer creator's price was built, as lines for the card: the base, the category
- * multiplier and where it comes from, and the partner discount. Display only: the figures
- * are the backend's `price_build`.
+ * multiplier and where it comes from, the partner discount, and the deliverables beyond the
+ * default package (#131). Display only: the figures are the backend's `price_build`, and the
+ * package total is the card's price.
  */
 import { categoryLabel } from "./creator-pricing";
 import { formatViews } from "./creators";
+import { packageLines, packageWhy, runPackage, samePackage, type Quantities } from "./deliverables";
 import type { OfferCreator } from "./offer-state";
 import { formatEur, toCents } from "./pricing";
 
@@ -14,8 +16,17 @@ export interface BuildLine {
   own: boolean;
 }
 
-/** `[]` for an offer saved before the build-up existed. */
-export function buildLines(c: OfferCreator): BuildLine[] {
+/** The package on screen and what it costs, for the deliverables line. */
+export interface PackageOnScreen {
+  quantities: Quantities;
+  totalCents: number;
+}
+
+/**
+ * `[]` for an offer saved before the build-up existed. With `pkg` not the run's package, a last
+ * line "× 1.25 deliverables = €4,375.00", the sum of the shares times their quantities.
+ */
+export function buildLines(c: OfferCreator, pkg?: PackageOnScreen): BuildLine[] {
   const build = c.price_build;
   if (!build) return [];
   const lines: BuildLine[] = [];
@@ -45,6 +56,17 @@ export function buildLines(c: OfferCreator): BuildLine[] {
     lines.push({
       what: `× ${build.partner_factor} ecosystem partner`,
       why: "partner discount",
+      own: false,
+    });
+  }
+
+  if (pkg && !samePackage(pkg.quantities, runPackage(c))) {
+    const items = packageLines(c, pkg.quantities);
+    // Shares are quarters, halves and wholes: the float sum is exact; two decimals at most.
+    const factor = Number(items.reduce((sum, i) => sum + i.share * i.quantity, 0).toFixed(2));
+    lines.push({
+      what: `× ${factor} deliverables = ${formatEur(pkg.totalCents)}`,
+      why: packageWhy(items),
       own: false,
     });
   }

@@ -1211,7 +1211,10 @@
       },
       "brand_fit": 8,
       "brand_fit_reason": "Anda's pop audience fits Pepsi, but she ran a Coca-Cola campaign recently.",
-      "bench_reason": null
+      "bench_reason": null,
+      "main_platform": null,
+      "formats": [],
+      "deliverables": []
     },
     {
       "creator_id": 11,
@@ -1272,7 +1275,10 @@
       },
       "brand_fit": 2,
       "brand_fit_reason": "Cristi's late-night comedy leans on alcohol brands, a poor fit for a soft-drink launch.",
-      "bench_reason": null
+      "bench_reason": null,
+      "main_platform": null,
+      "formats": [],
+      "deliverables": []
     }
   ],
   "share_token": "mock-share-token-1",
