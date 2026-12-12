@@ -20,6 +20,7 @@ import {
   nextTitle,
   PRODUCTION_TYPES,
   productionFormData,
+  titleFromFileName,
   type IntakeForm,
 } from "@/lib/script-intake";
 import { ENTITY_KINDS, type Entity } from "@/lib/setup";
@@ -87,6 +88,7 @@ export function ScriptIntake({ entities, roster }: { entities: Entity[]; roster:
             cast: String(body.get("cast")),
           },
           bodySerializer: () => body,
+          signal: controller.signal,
         }),
       );
       if (controller.signal.aborted) return;
@@ -122,7 +124,12 @@ export function ScriptIntake({ entities, roster }: { entities: Entity[]; roster:
             setForm((current) => ({
               ...current,
               file,
-              title: file ? nextTitle(current.title, current.file?.name ?? null, file.name) : current.title,
+              title: file
+                ? nextTitle(current.title, current.file?.name ?? null, file.name)
+                : // Remove clears only a title filled from the removed file, never a typed one.
+                  current.file && current.title === titleFromFileName(current.file.name)
+                  ? ""
+                  : current.title,
             }))
           }
         />

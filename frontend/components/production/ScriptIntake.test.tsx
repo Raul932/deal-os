@@ -80,6 +80,25 @@ describe("ScriptIntake: the form", () => {
     expect(screen.getByLabelText("Title")).toHaveValue("weekend la mare");
   });
 
+  it("clears a title filled from a removed file, so the next file names it", async () => {
+    render(<ScriptIntake entities={ENTITIES} roster={ROSTER} />);
+    await userEvent.upload(screen.getByLabelText("Script file"), new File(["x"], "old_draft.txt", { type: "text/plain" }));
+    expect(screen.getByLabelText("Title")).toHaveValue("old draft");
+    await userEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(screen.getByLabelText("Title")).toHaveValue("");
+    await userEvent.upload(screen.getByLabelText("Script file"), SCRIPT);
+    expect(screen.getByLabelText("Title")).toHaveValue("weekend la mare");
+  });
+
+  it("keeps a typed title after Remove", async () => {
+    render(<ScriptIntake entities={ENTITIES} roster={ROSTER} />);
+    await userEvent.upload(screen.getByLabelText("Script file"), SCRIPT);
+    await userEvent.clear(screen.getByLabelText("Title"));
+    await userEvent.type(screen.getByLabelText("Title"), "My film");
+    await userEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(screen.getByLabelText("Title")).toHaveValue("My film");
+  });
+
   it("points to Setup when there are no own brands or roster creators", () => {
     render(<ScriptIntake entities={[]} roster={[]} />);
     expect(screen.getByRole("link", { name: "Add an own brand in Setup" })).toHaveAttribute("href", "/setup");
@@ -146,6 +165,23 @@ describe("ScriptIntake: Analyze", () => {
     await userEvent.dblClick(analyze());
     await waitFor(() => expect(push).toHaveBeenCalled());
     expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it("aborts the upload when the page is left mid-upload", async () => {
+    let signal: AbortSignal | undefined;
+    post.mockImplementation(
+      (_path: string, options: { signal: AbortSignal }) =>
+        new Promise(() => {
+          signal = options.signal;
+        }),
+    );
+    const { unmount } = render(<ScriptIntake entities={ENTITIES} roster={ROSTER} />);
+    await fill();
+    await userEvent.click(analyze());
+    await waitFor(() => expect(signal).toBeDefined());
+    expect(signal?.aborted).toBe(false);
+    unmount();
+    expect(signal?.aborted).toBe(true);
   });
 
   it("aborts the stream and does not navigate after unmount", async () => {
