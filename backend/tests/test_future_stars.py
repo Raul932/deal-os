@@ -5,13 +5,16 @@ import sqlite3
 from datetime import date, datetime, timedelta
 
 from app.config import load_pricing
-from app.models.schemas import CreatorCreate, Organization, Platform
+from app.models.schemas import CreatorCreate, FutureStar, FutureStars, Organization, Platform
+from app.services.creators import creator_summary, posts_per_week
 from app.services.future_stars import (
     AdFriendlinessCheck,
     check_creator,
     compute_momentum,
     ledger_reasons,
+    load_future_stars,
     momentum_views,
+    run_future_stars,
 )
 from app.services.orgs import add_creator, create_org
 from tests.test_inbound import add_exposure
@@ -255,3 +258,138 @@ def test_second_check_is_a_cache_hit(conn: sqlite3.Connection, org: Organization
 def test_no_numeric_fields_in_llm_schema() -> None:
     schema = json.dumps(AdFriendlinessCheck.model_json_schema())
     assert '"integer"' not in schema and '"number"' not in schema
+
+
+# --- The run --------------------------------------------------------------------------
+
+NOW = datetime(2026, 12, 12, 9, 30)
+RISING = [200_000] * 5 + [100_000] * 5
+STEADY = [110_000] * 5 + [100_000] * 5
+
+
+def ranked(conn: sqlite3.Connection, org: Organization, name: str, views: list[int]) -> int:
+    """An outside creator with `views` (newest first) on TikTok, the newest post captioned."""
+    c = outside(conn, org, name)
+    add_series(conn, c, views)
+    conn.execute(
+        "UPDATE content_items SET caption = ? WHERE id ="
+        " (SELECT id FROM content_items WHERE creator_id = ? ORDER BY posted_at DESC LIMIT 1)",
+        (f"Vlog cu {name} si prafuri", c),
+    )
+    conn.commit()
+    return c
+
+
+def newest_url(conn: sqlite3.Connection, creator_id: int) -> str:
+    row = conn.execute(
+        "SELECT url FROM content_items WHERE creator_id = ? ORDER BY posted_at DESC LIMIT 1",
+        (creator_id,),
+    ).fetchone()
+    return str(row["url"])
+
+
+def names(stars: list[FutureStar]) -> list[str]:
+    return [s.creator.name for s in stars]
+
+
+def run(conn: sqlite3.Connection, org: Organization, client: FakeClient, **cfg: int) -> FutureStars:
+    return run_future_stars(conn, org.id, TODAY, NOW, client, CFG.model_copy(update=cfg))
+
+
+def test_flagged_top_momentum_creator_is_never_recommended(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    a = ranked(conn, org, "Ana", RISING)
+    b = ranked(conn, org, "Bia", STEADY)
+    client = FakeClient([flags((newest_url(conn, a), "prafuri", "drugs", "severe")), flags()])
+    result = run(conn, org, client)
+    assert names(result.recommended) == ["Bia"]
+    [held] = result.not_recommended
+    assert held.creator.name == "Ana" and held.rating == "no"
+    assert (held.reasons[0].post_url, held.reasons[0].quote) == (newest_url(conn, a), "prafuri")
+    assert result.recommended[0].rating == "yes" and b == result.recommended[0].creator.id
+
+
+def test_fewer_than_ten_posts_listed_as_not_enough_data(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    ranked(conn, org, "Ana", [100] * 9)
+    result = run(conn, org, FakeClient([]))
+    [entry] = result.not_enough_data
+    assert (entry.creator.name, entry.posts_count, entry.needed) == ("Ana", 9, 10)
+    assert result.recommended == [] and result.not_recommended == []
+
+
+def test_roster_creators_never_listed(conn: sqlite3.Connection, org: Organization) -> None:
+    star = outside(conn, org, "Roster Star", roster=True)
+    add_series(conn, star, RISING)
+    roster_few = outside(conn, org, "Roster Few", roster=True)
+    add_series(conn, roster_few, [100] * 3)
+    result = run(conn, org, FakeClient([]))
+    assert result.recommended == result.not_recommended == result.not_enough_data == []
+
+
+def test_creators_past_the_cap_are_caution_not_checked(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    ranked(conn, org, "Ana", RISING)
+    ranked(conn, org, "Bia", STEADY)
+    client = FakeClient([flags()])
+    result = run(conn, org, client, max_llm_creators=1)
+    first, second = result.recommended
+    assert (first.creator.name, first.rating, first.model_checked) == ("Ana", "yes", True)
+    assert (second.creator.name, second.rating, second.model_checked) == ("Bia", "caution", False)
+    assert [r.kind for r in second.reasons] == ["not_checked"]
+    assert len(client.calls) == 1
+
+
+def test_failed_check_is_caution_not_checked(conn: sqlite3.Connection, org: Organization) -> None:
+    ranked(conn, org, "Ana", RISING)
+    bad = flags(("https://www.tiktok.com/post/none", "x", "drugs", "severe"))
+    [star] = run(conn, org, FakeClient([bad, bad])).recommended
+    assert (star.rating, star.model_checked) == ("caution", False)
+
+
+def test_numbers_match_deterministic_momentum(conn: sqlite3.Connection, org: Organization) -> None:
+    ids = [ranked(conn, org, "Ana", RISING), ranked(conn, org, "Bia", STEADY)]
+    conn.execute("UPDATE creators SET comments_to_views = 0.004 WHERE id = ?", (ids[0],))
+    conn.commit()
+    result = run(conn, org, FakeClient([flags(), flags()]))
+    for star in result.recommended:
+        _, views = momentum_views(conn, star.creator.id, TODAY, CFG)
+        ctv = creator_summary(conn, star.creator.id, TODAY).comments_to_views
+        expected = compute_momentum(views, posts_per_week(conn, star.creator.id), ctv, CFG)
+        assert star.momentum == expected
+    assert names(result.recommended) == ["Ana", "Bia"]
+
+
+def test_second_run_makes_no_llm_call(conn: sqlite3.Connection, org: Organization) -> None:
+    a = ranked(conn, org, "Ana", RISING)
+    ranked(conn, org, "Bia", STEADY)
+    client = FakeClient([flags((newest_url(conn, a), "prafuri", "drugs", "mild")), flags()])
+    first = run(conn, org, client)
+    second = run(conn, org, client)
+    assert len(client.calls) == 2
+    assert first.recommended == second.recommended
+    assert first.not_recommended == second.not_recommended
+
+
+def test_run_is_stored_and_replaced(conn: sqlite3.Connection, org: Organization) -> None:
+    empty = load_future_stars(conn, org.id)
+    assert empty.ran_at is None and empty.recommended == empty.not_enough_data == []
+    ranked(conn, org, "Ana", [100] * 9)
+    run(conn, org, FakeClient([]))
+    ranked(conn, org, "Bia", RISING)
+    last = run(conn, org, FakeClient([flags()]))
+    assert load_future_stars(conn, org.id) == last
+    assert names(last.recommended) == ["Bia"] and last.ran_at is not None
+
+
+def test_runs_are_org_scoped(conn: sqlite3.Connection, org: Organization) -> None:
+    ranked(conn, org, "Ana", RISING)
+    run(conn, org, FakeClient([flags()]))
+    other = create_org(conn, "Other Org")
+    assert load_future_stars(conn, other.id) == FutureStars()
+    assert run_future_stars(conn, other.id, TODAY, NOW, FakeClient([]), CFG) == FutureStars(
+        ran_at=NOW
+    )

@@ -8,14 +8,29 @@ import sqlite3
 import statistics
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Literal, cast
 
 from pydantic import BaseModel
 
-from app.config import FutureStarsConfig
-from app.models.schemas import AdReason, Momentum, Platform
-from app.services.creators import EXPOSURE_SELECT, exposure_from_row, local_day
+from app.config import FutureStarsConfig, load_pricing
+from app.models.schemas import (
+    AdRating,
+    AdReason,
+    CreatorSummary,
+    FutureStar,
+    FutureStars,
+    Momentum,
+    NotEnoughData,
+    Platform,
+)
+from app.services.creators import (
+    EXPOSURE_SELECT,
+    creator_summary,
+    exposure_from_row,
+    local_day,
+    posts_per_week,
+)
 from app.services.detection import post_text
 from app.services.llm import LlmValidationError, ModelClient, call_llm
 from app.services.severity import SAFETY_HARD_CONFIDENCE, SAFETY_WINDOW_DAYS, age_days
@@ -262,3 +277,88 @@ def check_creator(
         )
         for flag in answer.flags
     ]
+
+
+# --- The run --------------------------------------------------------------------------
+
+NOT_CHECKED = AdReason(
+    kind="not_checked", level="caution", text="Not checked by the brand-safety model yet"
+)
+
+
+def rating(reasons: Sequence[AdReason]) -> AdRating:
+    levels = {r.level for r in reasons}
+    if "no" in levels:
+        return "no"
+    if "caution" in levels:
+        return "caution"
+    return "yes"
+
+
+def run_future_stars(
+    conn: sqlite3.Connection,
+    org_id: int,
+    today: date,
+    now: datetime,
+    client: ModelClient,
+    cfg: FutureStarsConfig | None = None,
+) -> FutureStars:
+    """Ranks the org's outside creators by momentum, checks the top `max_llm_creators` with the
+    model, rates every one and stores the snapshot (replacing the last). A `no` creator is
+    never recommended. LLM errors other than a twice-failed validation propagate."""
+    cfg = cfg or load_pricing().future_stars
+    ids = [
+        int(r["id"])
+        for r in conn.execute(
+            "SELECT id FROM creators WHERE org_id = ? AND is_roster = 0 ORDER BY id", (org_id,)
+        ).fetchall()
+    ]
+    candidates: list[tuple[CreatorSummary, Platform, Momentum]] = []
+    not_enough: list[NotEnoughData] = []
+    for creator_id in ids:
+        summary = creator_summary(conn, creator_id, today)
+        platform, views = momentum_views(conn, creator_id, today, cfg)
+        momentum = compute_momentum(
+            views, posts_per_week(conn, creator_id), summary.comments_to_views, cfg
+        )
+        if platform is None or momentum is None:
+            not_enough.append(
+                NotEnoughData(creator=summary, posts_count=len(views), needed=cfg.min_posts)
+            )
+        else:
+            candidates.append((summary, platform, momentum))
+    candidates.sort(key=lambda c: (-c[2].score, c[0].name.casefold(), c[0].id))
+
+    result = FutureStars(ran_at=now, not_enough_data=not_enough)
+    for position, (summary, platform, momentum) in enumerate(candidates):
+        against, favour = ledger_reasons(conn, org_id, summary.id, today, cfg)
+        flags = (
+            check_creator(conn, summary.id, cfg, client)
+            if position < cfg.max_llm_creators
+            else None
+        )
+        reasons = against + (flags if flags is not None else [NOT_CHECKED])
+        star = FutureStar(
+            creator=summary,
+            platform=platform,
+            momentum=momentum,
+            rating=rating(reasons),
+            reasons=reasons,
+            in_favour=favour,
+            model_checked=flags is not None,
+        )
+        (result.not_recommended if star.rating == "no" else result.recommended).append(star)
+    conn.execute(
+        "INSERT OR REPLACE INTO future_star_runs (org_id, ran_at, result_json) VALUES (?, ?, ?)",
+        (org_id, now.isoformat(), result.model_dump_json()),
+    )
+    conn.commit()
+    return result
+
+
+def load_future_stars(conn: sqlite3.Connection, org_id: int) -> FutureStars:
+    """The org's last stored run; empty lists and `ran_at = None` before the first."""
+    row = conn.execute(
+        "SELECT result_json FROM future_star_runs WHERE org_id = ?", (org_id,)
+    ).fetchone()
+    return FutureStars.model_validate_json(row["result_json"]) if row else FutureStars()
