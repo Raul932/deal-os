@@ -370,7 +370,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Publish Production */
+        /**
+         * Publish Production
+         * @description Publishes the approved slots to the Vault and returns their IDs. Draft, rejected and
+         *     unsafe slots stay where they are; a second call returns no IDs. 404 for another
+         *     organization's production.
+         */
         post: operations["publish_production"];
         delete?: never;
         options?: never;
@@ -500,7 +505,13 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Update Slot */
+        /**
+         * Update Slot
+         * @description Approves, rejects or reprices a slot; the change is saved. A price is rounded to cents.
+         *     Errors: 422 for an empty body or a price that is not above 0, 409 for a slot that is no
+         *     longer in review (published, reserved, sold) or for approving an unsafe slot, 404 for
+         *     another organization's slot.
+         */
         patch: operations["update_slot"];
         trace?: never;
     };

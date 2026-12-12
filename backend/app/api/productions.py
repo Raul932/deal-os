@@ -1,5 +1,4 @@
-"""Productions: script upload, analysis and publishing to the Vault. Publishing stays a stub
-until its task lands."""
+"""Productions: script upload, analysis and publishing to the Vault."""
 
 from collections.abc import AsyncIterator
 from typing import Annotated
@@ -9,7 +8,6 @@ from fastapi.sse import EventSourceResponse
 from pydantic import TypeAdapter, ValidationError
 
 from app.api.deps import CurrentOrg, Db, fast_llm
-from app.api.mocks import mock
 from app.graphs import production as production_graph
 from app.models.schemas import (
     CastMemberInput,
@@ -78,8 +76,14 @@ def get_production(production_id: int, org: CurrentOrg, conn: Db) -> ProductionA
 
 
 @router.post("/productions/{production_id}/publish", response_model=PublishResult)
-def publish_production(production_id: int) -> PublishResult:
-    return mock("publish_result", PublishResult)
+def publish_production(production_id: int, org: CurrentOrg, conn: Db) -> PublishResult:
+    """Publishes the approved slots to the Vault and returns their IDs. Draft, rejected and
+    unsafe slots stay where they are; a second call returns no IDs. 404 for another
+    organization's production."""
+    published = slots.publish_production(conn, org.id, production_id)
+    if published is None:
+        raise HTTPException(404, f"Unknown production: {production_id}")
+    return PublishResult(published_slot_ids=published)
 
 
 def org_production(production_id: int, org: CurrentOrg, conn: Db) -> int:

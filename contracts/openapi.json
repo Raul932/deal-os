@@ -4542,6 +4542,7 @@
     },
     "/api/productions/{production_id}/publish": {
       "post": {
+        "description": "Publishes the approved slots to the Vault and returns their IDs. Draft, rejected and\nunsafe slots stay where they are; a second call returns no IDs. 404 for another\norganization's production.",
         "operationId": "publish_production",
         "parameters": [
           {
@@ -4949,6 +4950,7 @@
     },
     "/api/slots/{slot_id}": {
       "patch": {
+        "description": "Approves, rejects or reprices a slot; the change is saved. A price is rounded to cents.\nErrors: 422 for an empty body or a price that is not above 0, 409 for a slot that is no\nlonger in review (published, reserved, sold) or for approving an unsafe slot, 404 for\nanother organization's slot.",
         "operationId": "update_slot",
         "parameters": [
           {

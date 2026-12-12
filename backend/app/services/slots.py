@@ -3,6 +3,7 @@ publishing the approved ones to the Vault. Slots have no `org_id`: every org che
 `productions.org_id`."""
 
 import json
+import math
 import sqlite3
 from typing import TYPE_CHECKING
 
@@ -13,6 +14,7 @@ from app.models.schemas import (
     ProductionAnalysis,
     SceneAnalysis,
     Slot,
+    SlotUpdate,
 )
 from app.services.productions import get_production
 from app.services.vault import SLOT_SELECT, slot_from_row
@@ -128,3 +130,79 @@ def get_analysis(
         internal_slots=[],
         budget_recovery=budget_recovery(production.budget_eur, slots),
     )
+
+
+class SlotConflict(Exception):
+    """The slot's status does not allow the change (409)."""
+
+
+class SlotInvalid(Exception):
+    """The update itself is not valid (422)."""
+
+
+def _slot_row(conn: sqlite3.Connection, org_id: int, slot_id: int) -> sqlite3.Row | None:
+    row: sqlite3.Row | None = conn.execute(
+        f"{SLOT_SELECT} WHERE s.id = ? AND p.org_id = ?", (slot_id, org_id)
+    ).fetchone()
+    return row
+
+
+def get_slot(conn: sqlite3.Connection, org_id: int, slot_id: int) -> Slot | None:
+    """The organization's slot; None when it is unknown or belongs to another organization."""
+    row = _slot_row(conn, org_id, slot_id)
+    return slot_from_row(row) if row else None
+
+
+def update_slot(
+    conn: sqlite3.Connection, org_id: int, slot_id: int, update: SlotUpdate
+) -> Slot | None:
+    """Approves, rejects or reprices a slot in review (draft, approved or rejected). None when
+    the slot is not the organization's. `SlotInvalid` for an empty update or a price that is
+    not a positive finite number; `SlotConflict` for a slot out of review or for approving an
+    unsafe slot. A price is rounded to cents."""
+    if update.status is None and update.value_eur is None:
+        raise SlotInvalid("Send a status, a value_eur or both")
+    value = update.value_eur
+    if value is not None:
+        if not math.isfinite(value) or value <= 0:
+            raise SlotInvalid("value_eur must be a positive number")
+        value = round(value, 2)
+    slot = get_slot(conn, org_id, slot_id)
+    if slot is None:
+        return None
+    if slot.status not in REVIEWABLE:
+        raise SlotConflict(f"A {slot.status} slot can no longer be reviewed")
+    if update.status == "approved" and slot.safety_flag:
+        raise SlotConflict("Unsafe slots can't be approved")
+    with conn:
+        conn.execute(
+            "UPDATE placement_slots SET status = COALESCE(?, status),"
+            " value_eur = COALESCE(?, value_eur) WHERE id = ? AND status IN (?, ?, ?)",
+            (update.status, value, slot_id, *REVIEWABLE),
+        )
+    return get_slot(conn, org_id, slot_id)
+
+
+def publish_production(
+    conn: sqlite3.Connection, org_id: int, production_id: int
+) -> list[int] | None:
+    """Publishes the production's approved, safe slots to the Vault and returns their IDs,
+    sorted; a second call returns `[]`. None when the production is not the organization's."""
+    if not conn.execute(
+        "SELECT 1 FROM productions WHERE id = ? AND org_id = ?", (production_id, org_id)
+    ).fetchone():
+        return None
+    with conn:
+        ids = [
+            row["id"]
+            for row in conn.execute(
+                "SELECT id FROM placement_slots WHERE production_id = ?"
+                " AND status = 'approved' AND safety_flag = 0 ORDER BY id",
+                (production_id,),
+            )
+        ]
+        conn.executemany(
+            "UPDATE placement_slots SET status = 'published' WHERE id = ? AND status = 'approved'",
+            [(i,) for i in ids],
+        )
+    return ids

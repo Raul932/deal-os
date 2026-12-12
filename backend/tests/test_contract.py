@@ -42,14 +42,6 @@ PRODUCTION_FORM = {
 JSON_CASES: list[Case] = [
     Case(
         "POST",
-        "/api/productions/1/publish",
-        "/api/productions/{production_id}/publish",
-        200,
-        "publish_result",
-    ),
-    Case("PATCH", "/api/slots/1", "/api/slots/{slot_id}", 200, "slot", json={"status": "approved"}),
-    Case(
-        "POST",
         "/api/slots/1/preview",
         "/api/slots/{slot_id}/preview",
         200,
@@ -71,7 +63,8 @@ JSON_CASES: list[Case] = [
 
 # Real routes: their behaviour is tested in test_creators_api.py, test_briefs_api.py,
 # test_offers.py, test_briefs_run.py, test_entities_api.py, test_sponsors_api.py and
-# test_radar_api.py, test_productions_api.py and test_production_analyze.py.
+# test_radar_api.py, test_productions_api.py, test_production_analyze.py and
+# test_slots_api.py.
 # They still need the org.
 REAL_CASES: list[Case] = [
     Case("GET", "/api/creators", "/api/creators", 200, None),
@@ -146,6 +139,15 @@ REAL_CASES: list[Case] = [
         404,
         None,
     ),
+    # Slot review and publishing: tested in test_slots_api.py. 404 on the empty database.
+    Case(
+        "POST",
+        "/api/productions/1/publish",
+        "/api/productions/{production_id}/publish",
+        404,
+        None,
+    ),
+    Case("PATCH", "/api/slots/1", "/api/slots/{slot_id}", 404, None, json={"status": "approved"}),
     # The suggestion calls the LLM: tested with a fake in test_sponsors_api.py.
     Case("POST", "/api/sponsors/suggest", "/api/sponsors/suggest", 422, None, json={"brand": " "}),
     # Market Radar: an empty database scans to zero counts and an empty feed.
