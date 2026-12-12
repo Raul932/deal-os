@@ -34,6 +34,11 @@ class LlmError(RuntimeError):
     """An LLM call failed. Messages name the provider and status only, never a key."""
 
 
+class LlmQuotaError(LlmError):
+    """The provider answered 429: the rate limit or the daily quota is used up. Callers that
+    make many calls stop at the first one instead of asking again."""
+
+
 class LlmConfigError(LlmError):
     """The API key for the tier is not set."""
 
@@ -108,7 +113,7 @@ class GeminiClient:
         except httpx2.HTTPError as error:
             raise LlmError(f"Gemini request failed: {type(error).__name__}") from None
         if response.status_code == 429:
-            raise LlmError("Gemini rate limit: try again in a minute")
+            raise LlmQuotaError("Gemini rate limit: try again in a minute")
         if response.status_code >= 300:
             raise LlmError(f"Gemini returned {response.status_code}")
         try:
@@ -205,7 +210,7 @@ class ClaudeClient:
         except anthropic.AuthenticationError:
             raise LlmConfigError("ANTHROPIC_API_KEY is not set or invalid") from None
         except anthropic.RateLimitError:
-            raise LlmError("Claude rate limit: try again in a minute") from None
+            raise LlmQuotaError("Claude rate limit: try again in a minute") from None
         except anthropic.APIStatusError as error:
             raise LlmError(f"Claude returned {error.status_code}") from None
         except anthropic.APIConnectionError:
@@ -292,13 +297,16 @@ def call_llm(
     variables: Mapping[str, str] | None = None,
     refresh: bool = False,
     check: Callable[[M], None] | None = None,
+    prompt_file: str | None = None,
 ) -> M:
     """Asks the model for a `schema` instance. One retry on a validation failure; only a valid
     answer is cached. `check` runs after the schema validation: it raises `ValueError` to
     reject an answer, which then retries and is not cached; an older cached answer that fails
-    it is asked for again. `DEMO_MODE=1` with a cache miss raises `CacheMissError`."""
+    it is asked for again. `DEMO_MODE=1` with a cache miss raises `CacheMissError`.
+    `prompt_file` reads the system prompt from another file while the cache key keeps `prompt`:
+    it rebuilds the request an older version of the prompt cached (a DEMO_MODE fallback)."""
     model = client or client_for(tier)
-    system = load_prompt(prompt, **dict(variables or {}))
+    system = load_prompt(prompt_file or prompt, **dict(variables or {}))
     json_schema = cast(dict[str, JsonValue], schema.model_json_schema())
 
     def parse(answer: str) -> M:

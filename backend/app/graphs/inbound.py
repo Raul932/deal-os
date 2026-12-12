@@ -56,6 +56,7 @@ from app.services.audience import (
     under18_share,
 )
 from app.services.brand_fit import BrandFit, brand_fits
+from app.services.cache import CacheMissError
 from app.services.concepts import generate_concepts
 from app.services.content_profile import profile_inputs
 from app.services.creator_pricing import (
@@ -81,7 +82,7 @@ from app.services.internal_assets import (
     owned_events,
 )
 from app.services.llm import ModelClient, call_llm
-from app.services.match_score import match_score
+from app.services.match_score import UNKNOWN_FIT, match_score
 from app.services.orgs import catalog_categories, find_sponsor, fold, suggest_sponsor
 from app.services.own_assets import list_assets
 from app.services.pricing import (
@@ -152,6 +153,17 @@ _LlmBrief: type[BaseModel] = create_model(  # pyright: ignore[reportCallIssue, r
     },
 )
 
+# The request before #131 added `creators_wanted`: its prompt (`parse_brief_legacy.md`) and
+# schema. A brief parse cached then still replays under DEMO_MODE (`parse_brief`).
+LegacyBrief: type[BaseModel] = create_model(  # pyright: ignore[reportCallIssue, reportUnknownVariableType]
+    "ParsedBrief",
+    **{  # pyright: ignore[reportArgumentType]
+        name: (info.annotation, info)
+        for name, info in ParsedBrief.model_fields.items()
+        if name not in ("max_under18_share", "creators_wanted")
+    },
+)
+
 _UNDER18_LIMIT = re.compile(
     r"(?:under[\s-]?18|below 18|minors)[^.%\d]{0,60}?"
     r"(?:below|under|less than|at most|no more than|max(?:imum)?(?: of)?|up to|<=?|≤)\s*"
@@ -177,13 +189,21 @@ def parse_brief(
     text does not state in euros becomes null. A pattern, not the model, reads the under-18
     limit, so the model's request and its cache key stay as they were."""
     categories = catalog_categories(conn, org_id)
-    answer: BaseModel = call_llm(
-        "parse_brief",
-        text,
-        _LlmBrief,
-        client=client,
-        variables={"categories": ", ".join(categories) or "(none)"},
-    )
+    variables = {"categories": ", ".join(categories) or "(none)"}
+    answer: BaseModel
+    try:
+        answer = call_llm("parse_brief", text, _LlmBrief, client=client, variables=variables)
+    except CacheMissError:
+        # DEMO_MODE: a parse cached before #131 asked for no creator count. Replay it, with
+        # `creators_wanted` left empty. Without it the miss stands (503).
+        answer = call_llm(
+            "parse_brief",
+            text,
+            LegacyBrief,
+            client=client,
+            variables=variables,
+            prompt_file="parse_brief_legacy",
+        )
     brief = ParsedBrief.model_validate(
         {**answer.model_dump(), "max_under18_share": _under18_limit_in(text)}
     )
@@ -416,13 +436,14 @@ def match_creators(
     """The org's indexed creators ranked on brand fit (0.35, from `brand_fits`), audience fit
     (0.30), engagement momentum (0.15), category affinity (0.10, from `affinities`) and tone
     fit (0.10, from `tone_fits`), scaled to 0-1 by the weights in use (`match_score`). A
-    creator missing from one of the maps is scored without that part. A creator without
-    audience data counts as fit 0.5; a verified audience beats the estimate. A creator with a
-    ledger exposure in an excluded category within 180 days is not a candidate, except for a
-    `safety_risk` below the Hard Block confidence: that one stays a candidate and the audit
-    rates it a Soft Warning. With
-    `under18_limit`, a creator whose audience data puts more than that share under 18 is not a
-    candidate either; no audience data never excludes.
+    creator missing from `affinities` or `tone_fits` is scored without that part; one missing
+    from a non-empty `brand_fits` scores a neutral brand fit of `UNKNOWN_FIT` (its parts keep
+    it unknown), and with `brand_fits` empty (the judge unavailable) nobody has the part. A
+    creator without audience data counts as fit 0.5; a verified audience beats the estimate. A
+    creator with a ledger exposure in an excluded category within 180 days is not a candidate,
+    except for a `safety_risk` below the Hard Block confidence: that one stays a candidate and
+    the audit rates it a Soft Warning. With `under18_limit`, a creator whose audience data puts
+    more than that share under 18 is not a candidate either; no audience data never excludes.
     A creator who refuses `category` is not a candidate: they go to `refused`, unless a ledger
     exclusion already rules them out.
     Ties are broken by name, then id, so the ranking is deterministic.
@@ -536,13 +557,21 @@ def match_creators(
             tone_fit=(tone_fits or {}).get(r["id"]),
             brand_fit=fit.fit / 10 if fit is not None else None,
         )
+        # Once the judge has answered, a creator it did not judge (no content profile, or left
+        # out of its answer) scores a neutral brand fit, so the missing 0.35 part cannot lift
+        # it above a creator the model rated below average. The card still shows "unknown".
+        scored = (
+            parts.model_copy(update={"brand_fit": UNKNOWN_FIT})
+            if brand_fits and fit is None
+            else parts
+        )
         candidates.append(
             Candidate(
                 creator_id=r["id"],
                 name=r["name"],
                 median_views_10=r["median_views_10"],
                 default_cpm_eur=r["default_cpm_eur"],
-                match_score=match_score(parts),
+                match_score=match_score(scored),
                 score_parts=parts,
                 audience=audiences[r["id"]],
                 notes=notes.get(r["id"], ()),
@@ -625,8 +654,9 @@ def select_tier1(
     With `wanted` (the brief's number) the limit is that number and everyone is eligible; when
     fewer fit, the pick says so. Without it, only good fits (match score at least
     `selection.good_fit_min`) are eligible, at most `selection.max_creators`; when no candidate
-    is a good fit, the top `selection.fallback_creators` are picked with the note "No strong
-    fit: these are the closest". A candidate with no audit raises KeyError: never clean by
+    is a good fit within the budget (none at that score, or only over-budget ones), the top
+    `selection.fallback_creators` affordable are picked with the note "No strong fit: these are
+    the closest". A candidate with no audit raises KeyError: never clean by
     default."""
     cfg = cfg or load_pricing()
     sel = cfg.selection
@@ -646,12 +676,15 @@ def select_tier1(
                 f"Only {len(pick.picked)} of the {wanted} creators wanted fit this brief and budget"
             )
         return pick
-    open_ = [p for p in priced if p.audit.severity != "hard_block"]
-    if open_ and all(p.candidate.match_score < sel.good_fit_min for p in open_):
-        pick = _walk(priced, budget_eur, sel.fallback_creators, None, fallback=True)
-        pick.note = NO_STRONG_FIT
-        return pick
-    return _walk(priced, budget_eur, sel.max_creators, sel.good_fit_min)
+    pick = _walk(priced, budget_eur, sel.max_creators, sel.good_fit_min)
+    if not pick.picked and any(p.audit.severity != "hard_block" for p in priced):
+        # No good fit, or the good fits are all over budget: the closest within budget, so the
+        # offer is never empty while someone affordable exists.
+        closest = _walk(priced, budget_eur, sel.fallback_creators, None, fallback=True)
+        if closest.picked:
+            closest.note = NO_STRONG_FIT
+            return closest
+    return pick
 
 
 @dataclass
@@ -1209,6 +1242,14 @@ def _affinities(org_id: int, ids: Sequence[int], query: str) -> dict[int, float]
     return out
 
 
+BRAND_FIT_BUDGET_S = 25.0
+"""The longest the brand-fit call may take. It runs in the match step, before the concepts, so it
+also stops `CONCEPTS_RESERVE_S` before the point where concepts' own budget would end: a slow
+call leaves brand fit unknown for every creator and the run goes on."""
+CONCEPTS_RESERVE_S = 15.0
+"""What the run keeps for the steps after the match, concepts included."""
+
+
 def _match_node(state: InboundState) -> Update:
     brief = state["brief"]
     expansion = state["expansion"]
@@ -1226,7 +1267,18 @@ def _match_node(state: InboundState) -> Update:
             for cid, x in profile_inputs(conn, state["org_id"], ids).items()
             if x.content_profile
         }
-        fits = brand_fits(brief, judged, client=strong) if strong is not None else None
+        started: float = state.get("started") or time.monotonic()
+        window = started + RUN_TIMEOUT_S - CONCEPTS_MARGIN_S - CONCEPTS_RESERVE_S
+        fits = (
+            brand_fits(
+                brief,
+                judged,
+                client=strong,
+                timeout_s=min(BRAND_FIT_BUDGET_S, window - time.monotonic()),
+            )
+            if strong is not None
+            else None
+        )
         return {
             "pricing": pricing,
             "price_cfg": org_pricing(conn, state["org_id"]),

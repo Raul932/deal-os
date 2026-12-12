@@ -331,6 +331,21 @@ def test_a_different_under18_limit_or_cooldown_is_another_brief(
     assert all(row.earlier_runs == [] for row in rows)
 
 
+def test_a_different_creators_wanted_is_another_brief(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    base = sample_offer()
+    wanting_five = base.model_copy(
+        update={"parsed_brief": base.parsed_brief.model_copy(update={"creators_wanted": 5})}
+    )
+    save_offer(conn, org.id, base)
+    save_offer(conn, org.id, wanting_five)
+    save_offer(conn, org.id, base)  # a rerun of the first brief still folds with it
+    rows = list_offers(conn, org.id)
+    assert len(rows) == 2
+    assert sorted(len(row.earlier_runs) for row in rows) == [0, 1]
+
+
 def test_list_row_has_counts_and_total(conn: sqlite3.Connection, org: Organization) -> None:
     saved = save_offer(conn, org.id, sample_offer())
     [row] = list_offers(conn, org.id)

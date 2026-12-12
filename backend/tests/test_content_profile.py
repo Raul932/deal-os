@@ -6,14 +6,20 @@ from pathlib import Path
 import pytest
 
 from app.models.schemas import CreatorCreate, Organization
-from app.services import cache, ingest, ledger, llm
+from app.services import cache, indexing, ingest, ledger, llm
 from app.services.cache import JsonValue
 from app.services.content import IngestedPost
-from app.services.content_profile import FitInput, build_content_profile, profile_inputs
+from app.services.content_profile import (
+    FitInput,
+    ProfileBudget,
+    build_content_profile,
+    profile_inputs,
+)
 from app.services.creators import creator_summary
 from app.services.indexing import IndexDeps, index_creators
-from app.services.llm import LlmError
+from app.services.llm import LlmError, LlmQuotaError
 from app.services.orgs import add_creator, create_org
+from scripts import content_profiles
 from tests.test_indexing import no_cover
 from tests.test_ledger import tiktok_post
 
@@ -172,3 +178,130 @@ def test_profile_inputs_count_paid_posts_by_category(
             top_age_band=None,
         )
     }
+
+
+class QuotaClient:
+    """Answers the profile prompt, or raises a 429 after `ok` answers; records every call."""
+
+    def __init__(self, ok: int = 0) -> None:
+        self.ok = ok
+        self.users: list[str] = []
+
+    @property
+    def model_id(self) -> str:
+        return "quota-fake"
+
+    def generate(self, system: str, user: str, schema: dict[str, JsonValue]) -> str:
+        self.users.append(user)
+        if len(self.users) > self.ok:
+            raise LlmQuotaError("Gemini rate limit: try again in a minute")
+        return json.dumps({"summary": PROFILE})
+
+
+def nothing(*args: object, **kwargs: object) -> None:
+    """Stands in for an indexing step: the creators are already ready."""
+
+
+def three_ready_creators(conn: sqlite3.Connection, org_id: int) -> list[int]:
+    ids = [creator(conn, org_id, name, tiktok_handle=f"@{name}") for name in ("A", "B", "C")]
+    for cid in ids:
+        post(conn, cid, f"p{cid}", f"Clip {cid}")
+    return ids
+
+
+def ready(conn: sqlite3.Connection, ids: list[int]) -> None:
+    for cid in ids:
+        conn.execute("UPDATE creators SET index_status = 'ready' WHERE id = ?", (cid,))
+    conn.commit()
+
+
+def test_indexing_stops_profile_calls_at_the_first_429(
+    conn: sqlite3.Connection, org: Organization, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[int] = []
+
+    def build(conn: sqlite3.Connection, creator_id: int, **kwargs: object) -> None:
+        calls.append(creator_id)
+        raise LlmQuotaError("Gemini rate limit: try again in a minute")
+
+    ids = three_ready_creators(conn, org.id)
+    ready(conn, ids)
+    monkeypatch.setattr(indexing, "build_content_profile", build)
+    monkeypatch.setattr(indexing, "_run", nothing)
+    monkeypatch.setattr(indexing, "_estimate_audience", nothing)
+
+    index_creators(org.id, ids, IndexDeps(None, "TOKEN"))
+
+    assert calls == [ids[0]]  # the second and third creator made no call
+    states = [
+        conn.execute("SELECT index_status FROM creators WHERE id = ?", (cid,)).fetchone()[0]
+        for cid in ids
+    ]
+    assert states == ["ready", "ready", "ready"]
+
+
+def test_indexing_caps_profile_calls_per_run(
+    conn: sqlite3.Connection, org: Organization, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[int] = []
+
+    def build(conn: sqlite3.Connection, creator_id: int, **kwargs: object) -> str:
+        calls.append(creator_id)
+        return PROFILE
+
+    ids = three_ready_creators(conn, org.id)
+    ready(conn, ids)
+    monkeypatch.setattr(indexing, "build_content_profile", build)
+    monkeypatch.setattr(indexing, "ProfileBudget", lambda: ProfileBudget(cap=2))
+    monkeypatch.setattr(indexing, "_run", nothing)
+    monkeypatch.setattr(indexing, "_estimate_audience", nothing)
+
+    index_creators(org.id, ids, IndexDeps(None, "TOKEN"))
+
+    assert calls == ids[:2]
+
+
+def test_script_stops_at_the_first_429_and_lists_what_is_left(
+    conn: sqlite3.Connection, org: Organization, capsys: pytest.CaptureFixture[str]
+) -> None:
+    three_ready_creators(conn, org.id)
+    fake = QuotaClient(ok=1)
+
+    code = content_profiles.main(["--org", org.slug], client=fake)
+
+    out = capsys.readouterr().out
+    assert code == 1
+    assert len(fake.users) == 2  # one answer, then the 429: the third creator was never asked
+    assert "2 creators left: B, C" in out
+    assert "quota is used up" in out
+    assert stored(conn, 1) == PROFILE  # what was done is saved
+
+
+def test_script_resumes_with_the_creators_still_without_a_profile(
+    conn: sqlite3.Connection, org: Organization, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ids = three_ready_creators(conn, org.id)
+    conn.execute("UPDATE creators SET content_profile = ? WHERE id = ?", (PROFILE, ids[0]))
+    conn.commit()
+    fake = QuotaClient(ok=5)
+
+    code = content_profiles.main(["--org", org.slug], client=fake)
+
+    assert code == 0
+    assert len(fake.users) == 2  # A has one already
+    assert "A: has a profile already" in capsys.readouterr().out
+
+
+def test_script_stops_at_its_call_cap(
+    conn: sqlite3.Connection, org: Organization, capsys: pytest.CaptureFixture[str]
+) -> None:
+    three_ready_creators(conn, org.id)
+    fake = QuotaClient(ok=5)
+
+    code = content_profiles.main(["--org", org.slug, "--max-calls", "2"], client=fake)
+
+    assert code == 1
+    assert len(fake.users) == 2
+    out = capsys.readouterr().out
+    assert "call cap reached" in out
+    assert "1 creators left: C" in out
