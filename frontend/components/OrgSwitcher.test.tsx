@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -9,6 +9,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/org", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/org")>()),
   setOrgId: (id: string) => calls.push(`setOrgId:${id}`),
+  reloadForOrg: (path?: string) => calls.push(path ? `reload:${path}` : "reload"),
 }));
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
@@ -53,11 +54,18 @@ describe("OrgSwitcher", () => {
     expect(screen.getByRole("menuitem", { name: "New organization" })).toBeInTheDocument();
   });
 
-  it("switches: selects the org, then refreshes", async () => {
+  it("switches: selects the org, then reloads the app", async () => {
     render(<OrgSwitcher orgs={ORGS} currentOrgId="2" />);
     await userEvent.click(trigger());
     await userEvent.click(await screen.findByRole("menuitemradio", { name: "Global Records Group" }));
-    expect(calls).toEqual(["setOrgId:1", "refresh"]);
+    expect(calls).toEqual(["setOrgId:1", "reload"]);
+  });
+
+  it("closes the menu after picking an org", async () => {
+    render(<OrgSwitcher orgs={ORGS} currentOrgId="2" />);
+    await userEvent.click(trigger());
+    await userEvent.click(await screen.findByRole("menuitemradio", { name: "Global Records Group" }));
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
   });
 
   it("does nothing when the current org is chosen", async () => {

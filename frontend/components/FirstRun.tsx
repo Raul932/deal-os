@@ -1,20 +1,17 @@
 "use client";
 
 import { Building2 } from "lucide-react";
-import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
-import { setOrgId } from "@/lib/org";
+import { reloadForOrg, setOrgId } from "@/lib/org";
 import type { Organization } from "@/lib/setup";
 import { CreateOrgForm } from "./CreateOrgForm";
 
 /** Shown in place of a workspace while no organization is selected. */
 export function FirstRun({ orgs }: { orgs: Organization[] }) {
-  const router = useRouter();
-
   function open(org: Organization) {
     setOrgId(String(org.id));
-    router.refresh();
+    reloadForOrg();
   }
 
   return (

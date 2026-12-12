@@ -1,17 +1,15 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useId, useRef, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { api, unwrap } from "@/lib/api";
-import { setOrgId } from "@/lib/org";
+import { reloadForOrg, setOrgId } from "@/lib/org";
 import { actionErrorMessage, type Organization } from "@/lib/setup";
 import { INPUT, LABEL } from "./setup/styles";
 
 /** Creates an organization, selects it and opens Setup. */
 export function CreateOrgForm({ onCreated }: { onCreated?: (org: Organization) => void }) {
-  const router = useRouter();
   const [name, setName] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -31,8 +29,7 @@ export function CreateOrgForm({ onCreated }: { onCreated?: (org: Organization) =
       const org = await unwrap(api.POST("/api/orgs", { body: { name: trimmed } }));
       setOrgId(String(org.id));
       onCreated?.(org);
-      router.push("/setup");
-      router.refresh();
+      reloadForOrg("/setup");
     } catch (err) {
       setError(actionErrorMessage(err));
     } finally {

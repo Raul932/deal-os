@@ -102,6 +102,14 @@ describe("AddSponsor: edit and save", () => {
     expect(brand()).not.toHaveAttribute("readonly");
   });
 
+  it("saves chip text typed but not yet committed when Save is clicked", async () => {
+    await suggestFor("Pepsi");
+    await screen.findByText("Suggested details. Check them before saving.");
+    await userEvent.type(screen.getByRole("textbox", { name: "Add to Competitors" }), "Coca-Cola");
+    await userEvent.click(saveButton());
+    expect(saveBody().body.competitors).toContain("Coca-Cola");
+  });
+
   it("works for a brand that is not in the seed catalog", async () => {
     suggest = () => ok({ ...suggestion, category: "home_decor", competitors: ["IKEA"], name_variants: ["Zara Home"] });
     await suggestFor("Zara Home");

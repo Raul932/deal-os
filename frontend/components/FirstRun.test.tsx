@@ -9,6 +9,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/org", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/org")>()),
   setOrgId: (id: string) => calls.push(`setOrgId:${id}`),
+  reloadForOrg: (path?: string) => calls.push(path ? `reload:${path}` : "reload"),
 }));
 
 import { FirstRun } from "./FirstRun";
@@ -19,9 +20,9 @@ const ORGS = [
 ];
 
 describe("FirstRun", () => {
-  it("opens an existing org: selects it, then refreshes", async () => {
+  it("opens an existing org: selects it, then reloads the app", async () => {
     render(<FirstRun orgs={ORGS} />);
     await userEvent.click(screen.getByRole("button", { name: "Studio Two" }));
-    expect(calls).toEqual(["setOrgId:2", "refresh"]);
+    expect(calls).toEqual(["setOrgId:2", "reload"]);
   });
 });

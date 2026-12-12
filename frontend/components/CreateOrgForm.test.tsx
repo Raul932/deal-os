@@ -3,8 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const post = vi.fn();
-const push = vi.fn();
-const refresh = vi.fn();
+const reload = vi.fn();
 const setOrgId = vi.fn();
 const calls: string[] = [];
 
@@ -12,23 +11,15 @@ vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
   return { ...actual, api: { POST: (...args: unknown[]) => post(...args) } };
 });
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({
-    push: (...a: unknown[]) => {
-      calls.push("push");
-      push(...a);
-    },
-    refresh: () => {
-      calls.push("refresh");
-      refresh();
-    },
-  }),
-}));
 vi.mock("@/lib/org", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/org")>()),
   setOrgId: (...a: unknown[]) => {
     calls.push("setOrgId");
     setOrgId(...a);
+  },
+  reloadForOrg: (...a: unknown[]) => {
+    calls.push("reload");
+    reload(...a);
   },
 }));
 
@@ -61,8 +52,8 @@ describe("CreateOrgForm", () => {
     await userEvent.click(submit());
     expect(post).toHaveBeenCalledWith("/api/orgs", { body: { name: "Studio Two" } });
     expect(setOrgId).toHaveBeenCalledWith("7");
-    expect(push).toHaveBeenCalledWith("/setup");
-    expect(calls).toEqual(["setOrgId", "push", "refresh"]);
+    expect(reload).toHaveBeenCalledWith("/setup");
+    expect(calls).toEqual(["setOrgId", "reload"]);
     expect(onCreated).toHaveBeenCalledWith(ORG);
   });
 

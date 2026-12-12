@@ -1,7 +1,6 @@
 "use client";
 
 import { Building2, ChevronsUpDown, Plus } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -14,21 +13,20 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { setOrgId } from "@/lib/org";
+import { reloadForOrg, setOrgId } from "@/lib/org";
 import { resolveOrg, type Organization } from "@/lib/setup";
 import { CreateOrgForm } from "./CreateOrgForm";
 
 /** The selected organization in the top bar: switch to another, or create a new one. */
 export function OrgSwitcher({ orgs, currentOrgId }: { orgs: Organization[]; currentOrgId: string | null }) {
-  const router = useRouter();
   const [creating, setCreating] = useState(false);
   const current = resolveOrg(orgs, currentOrgId);
 
   function choose(value: string) {
     if (value === currentOrgId) return;
     setOrgId(value);
-    // Server components read the cookie: re-render them for the new organization.
-    router.refresh();
+    // Start afresh: no page, cached route or form state of the old organization may survive.
+    reloadForOrg();
   }
 
   return (
@@ -51,7 +49,7 @@ export function OrgSwitcher({ orgs, currentOrgId }: { orgs: Organization[]; curr
             <>
               <DropdownMenuRadioGroup value={current ? String(current.id) : ""} onValueChange={choose}>
                 {orgs.map((org) => (
-                  <DropdownMenuRadioItem key={org.id} value={String(org.id)} className="min-h-11">
+                  <DropdownMenuRadioItem key={org.id} value={String(org.id)} closeOnClick className="min-h-11">
                     {org.name}
                   </DropdownMenuRadioItem>
                 ))}
