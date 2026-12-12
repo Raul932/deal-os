@@ -457,9 +457,9 @@ def detect_audio_creator(
     refresh: bool = False,
 ) -> AudioReport:
     """Transcripts and Layer 2 over the creator's newest `AUDIO_NEWEST_VIDEOS` YouTube videos and
-    every video the Chrome export flags as paid (50 videos are stored, and each one costs a
-    download, a transcription and a model call). A video
-    whose transcript or model answer is missing keeps its ledger rows. Raises `ValueError` when
+    every video flagged paid, by YouTube's paid flag or the Chrome export (50 videos are stored,
+    and each one costs a download, a transcription and a model call). A video whose transcript
+    or model answer is missing keeps its ledger rows. Raises `ValueError` when
     the creator is not in the org."""
     creator = conn.execute(
         "SELECT id, name FROM creators WHERE id = ? AND org_id = ?", (creator_id, org_id)
