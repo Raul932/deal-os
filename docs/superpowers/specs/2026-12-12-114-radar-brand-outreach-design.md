@@ -256,6 +256,35 @@ one. The Radar screens show nothing from the mocks when the backend runs on real
 3. Run the contact scrape for the brands of the detected campaigns; write `brands.json`.
 4. Ingest, scan, and `pnpm data:push`.
 
+### 8. Unconfirmed leads and the Instagram reach estimate (added 2026-12-12)
+
+The first real run showed two gaps. Most ads from outside creators carry no paid label: all
+11 stories and Andra Gogan's posts were judged `suspected` or `none` by the Chrome session,
+so nothing reached the ledger. The "ads only" exports also carry no views or comments for
+Instagram photos, so spend, score and budget came out at €0. Emanuel asked to solve both in
+#114.
+
+**Unconfirmed leads.** The importers keep the export's `adDecision`, `adReason` and a brand
+handle guess on `content_items` (`ad_decision`, `ad_reason`, `ad_brand`). The guess, in
+order: a story's `partnerBrand`, then its first mention; a post's first co-author that is not
+the creator, then its owner when the owner is not the creator (a collab the brand posted),
+then the first `@mention` in the caption. `GET /api/radar/leads` lists, per brand, the
+`suspected` items of outside creators (`is_roster = 0`) posted in the last
+`campaign_window_days`, that have a brand guess and no `brand_exposures` row. A brand in the
+catalog shows its catalog name and category; any other shows its handle. Each lead carries
+its evidence (link, reason, story screenshot) and the brand's best contact. Leads are read
+only: they never enter the conflict audit, the campaigns, Build or a pitch email, because a
+pitch that says "you paid X" for a post with no label could be wrong. The UI labels them "Not
+confirmed: no paid label".
+
+**Instagram reach estimate.** The Chrome session exports follower counts to
+`data/imports/chrome/profiles/instagram.json` (`[{handle, followers, capturedAt}]`), stored as
+`creators.instagram_followers` at ingest. When a paid Instagram item has no views, the Radar
+uses `estimated_post_views(followers, is_story)` from `pricing.py`: followers ×
+`instagram_reach_rate` (`post: 0.10`, `story: 0.05` in `pricing.yaml`, a rule of thumb for
+organic reach). The campaign is flagged `views_estimated`, and the UI shows "~N views
+(estimate)". Without a follower count the views stay 0.
+
 ## Left to the builder
 
 - How story import plugs into the ingest script (flag or always on).

@@ -242,3 +242,46 @@ No code. Proves #114's acceptance criteria on real data.
 - [ ] **Step 4:** Ingest, Layer 1, `POST /api/radar/scan`. Check in the UI: ≥1 Instagram story campaign whose screenshot opens; ≥3 campaigns from one creator; each with "This brand" first; "Build pitch" opens a Deal Room in under 60 s; ≥5 brands show an unverified contact with a working source link; opting one out hides it after reload.
 - [ ] **Step 5:** `SELECT source_url FROM brand_contacts` shows no LinkedIn URL. `pnpm data:push`.
 - [ ] **Step 6:** Tick #114's checklist (`gh issue edit`), open the PR with `Closes #114`, report the link and stop.
+
+---
+
+Tasks 9–11 were added after the first real run (spec section 8). Task 8's acceptance run
+finishes after them.
+
+### Task 9: Instagram reach estimate
+
+**Files:** `config/pricing.yaml`, `app/services/pricing.py` (+ `app/config.py` model),
+`app/models/db.py` (`creators.instagram_followers`, `campaigns.views_estimated`),
+`app/services/ingest.py` (profiles file), `app/graphs/radar.py`, `app/services/radar.py`,
+`app/models/schemas.py` (`Campaign.views_estimated: bool | None = None`), `pnpm types`.
+Tests: `test_pricing.py`, `test_ingest.py`, `test_radar.py`.
+
+- [ ] `estimated_post_views(12_000, is_story=False) == 1_200`, story `== 600`; 0 followers → 0.
+- [ ] Ingest reads `profiles/instagram.json` and sets `instagram_followers` for the handle.
+- [ ] A paid Instagram post with no views and a creator with followers clusters with
+  estimated views, a non-zero spend and `views_estimated` true; with views, unchanged.
+- [ ] `why_now` says "on <day>" when the first and last day are the same.
+
+### Task 10: Unconfirmed leads (backend)
+
+**Files:** `app/services/content.py` (`ad_decision`, `ad_reason`, `ad_brand`),
+`app/models/db.py`, `app/services/instagram_import.py`, `app/services/story_import.py`,
+`app/services/tiktok_apify.py`, new `app/services/radar_leads.py`, `app/api/radar.py`
+(`GET /api/radar/leads`), schemas `LeadEvidence`, `RadarLead`, mock
+`contracts/mocks/radar_leads.json`, `pnpm types`. Tests: `test_radar_leads.py`,
+`test_story_import.py`, `test_instagram_import.py`.
+
+- [ ] `lead_brand` follows the spec order for stories and posts.
+- [ ] A suspected story of an outside creator is a lead with its screenshot URL and contact.
+- [ ] Not a lead: a roster creator's item, an item with a ledger row, `none`, no brand guess,
+  older than the window, another org's item.
+- [ ] Two creators' items for one brand group into one lead; a catalog brand shows its name.
+
+### Task 11: Unconfirmed leads and estimates (frontend)
+
+**Files:** `frontend/lib/radar.ts`, `frontend/components/radar/LeadCard.tsx`,
+`RadarFeed.tsx`, `CampaignCard.tsx`, tests beside them.
+
+- [ ] The feed shows an "Unconfirmed leads" section with "Not confirmed: no paid label", the
+  evidence links, story screenshots and the contact row; no Build or pitch button.
+- [ ] A campaign with `views_estimated` shows "~N views (estimate)".
