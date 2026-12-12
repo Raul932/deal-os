@@ -1,5 +1,6 @@
 import json
 import sqlite3
+from collections.abc import Sequence
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -30,11 +31,15 @@ from app.models.schemas import (
     Slot,
     SponsorCreate,
 )
+from app.services import contact_sheet
 from app.services.audience import store_estimate
 from app.services.cache import JsonValue
 from app.services.creators import active_cooldowns
+from app.services.detection import Brand, BrandTerm
+from app.services.ledger import detect_visual_creator
 from app.services.orgs import add_creator, add_sponsor, create_org, suggest_sponsor
 from app.services.severity import AskingBrand
+from tests.test_ledger import COKE_TILE_4, FakeTools
 from tests.test_sponsors_api import BRAUN, ScriptedClient
 
 
@@ -766,3 +771,51 @@ def test_select_tier2_nothing_fits_equals_tier1() -> None:
 def test_select_tier2_total_is_cent_exact() -> None:
     pick = select_tier2(0.1, [vault_slot(1, 0.2)], [owned_event("e", 0.3)], 100)
     assert pick.total_eur == 0.6
+
+
+# --- Layer 3: an organic competitor sighting in an offer (AC-04, second half) --------------
+
+
+class AlwaysCoke:
+    @property
+    def model_id(self) -> str:
+        return "fake-vision"
+
+    def generate_vision(
+        self, system: str, user: str, schema: dict[str, JsonValue], images: Sequence[bytes]
+    ) -> str:
+        return COKE_TILE_4
+
+
+def test_organic_competitor_frame_gives_soft_warning_and_creator_stays(
+    conn: sqlite3.Connection, org: Organization, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def which(name: str) -> str:
+        return f"/bin/{name}"
+
+    monkeypatch.setattr(contact_sheet.shutil, "which", which)
+    coke = [Brand("Coca-Cola", "soft_drinks", (BrandTerm("Coca-Cola", "Coca-Cola", "word"),))]
+    recent, old = _creator(conn, org.id, "Selly"), _creator(conn, org.id, "Theo")
+    add_post(conn, recent, _days_ago(10))
+    add_post(conn, old, _days_ago(91))
+    conn.commit()
+    for cid in (recent, old):
+        detect_visual_creator(conn, org.id, cid, brands=coke, client=AlwaysCoke(), run=FakeTools())
+
+    audits = audit_exposures(conn, org.id, [recent, old], PEPSI, TODAY, "http://x/")
+    assert audits[recent].severity == "soft_warning"
+    (finding,) = audits[recent].findings
+    assert finding.exposure is not None
+    assert finding.exposure.exposure_type == "organic_visual"
+    frame = finding.exposure.evidence_frame_url
+    assert frame is not None
+    assert frame.startswith("http://x/media/sheets/tiktok-v") and frame.endswith("/frame_4.jpg")
+    assert audits[old].findings == [] and audits[old].severity == "clean"
+
+    cands = [
+        Candidate(recent, "Selly", 10_000, 10.0, 0.9, ScoreParts()),
+        Candidate(old, "Theo", 10_000, 10.0, 0.8, ScoreParts()),
+    ]
+    pick = select_tier1(cands, audits, 10_000)
+    assert [p.candidate.creator_id for p in pick.picked] == [recent, old]
+    assert pick.blocked == []
