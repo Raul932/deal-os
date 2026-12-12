@@ -258,6 +258,11 @@ def fold(text: str) -> str:
     return "".join(c for c in decomposed if not unicodedata.combining(c)).casefold()
 
 
+def brand_key(name: str) -> str:
+    """A brand name with case, diacritics, spaces and punctuation ignored: Coca Cola = Coca-Cola."""
+    return re.sub(r"[\W_]+", "", fold(name))
+
+
 def find_sponsor(conn: sqlite3.Connection, org_id: int, brand: str) -> Sponsor | None:
     """The org's catalog entry whose brand or a name variant matches `brand`, ignoring case
     and diacritics. Failing an exact match, the longest catalog name that opens `brand` at a
