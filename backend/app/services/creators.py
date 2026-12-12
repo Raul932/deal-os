@@ -48,7 +48,7 @@ def active_cooldowns(
         " s.cooldown_days"
         " FROM brand_exposures b JOIN creators c ON c.id = b.creator_id"
         " LEFT JOIN sponsor_catalog s ON s.org_id = c.org_id AND s.brand = b.brand"
-        " WHERE c.org_id = ? AND b.exposure_type = 'paid_ad'"
+        " WHERE c.org_id = ? AND b.exposure_type = 'paid_ad' AND b.in_catalog = 1"
     )
     params: list[int] = [org_id]
     if creator_id is not None:
@@ -172,6 +172,7 @@ def exposure_from_row(r: sqlite3.Row, media_base: str) -> Exposure:
         ),
         matched_text=r["matched_text"],
         confidence=r["confidence"],
+        in_catalog=bool(r["in_catalog"]),
     )
 
 

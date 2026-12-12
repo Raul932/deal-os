@@ -185,6 +185,9 @@ class Exposure(BaseModel):
     evidence_frame_url: str | None = None
     matched_text: str | None = None
     confidence: float | None = None
+    # False: a brand named by a disclosed post that matches no catalog brand: never a severity.
+    # Optional so older clients and mocks need no value (None counts as in the catalog).
+    in_catalog: bool | None = None
 
 
 class AudienceEstimate(BaseModel):

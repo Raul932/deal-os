@@ -9,6 +9,9 @@ from pydantic import BaseModel
 
 from app.models.schemas import Platform
 
+# Posts kept per creator and platform. Metrics still use the newest 10 (METRICS_SQL).
+POSTS_KEPT = 50
+
 
 class IngestedPost(BaseModel):
     """One post as a platform client returns it, before it is stored."""

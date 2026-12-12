@@ -317,7 +317,7 @@ def test_post_then_get_shows_ready(  # AC 2
     def one_post(*args: object, **kwargs: object) -> list[IngestedPost]:
         return [tiktok_post()]
 
-    monkeypatch.setattr(ledger, "download_cover", no_cover)
+    monkeypatch.setattr(ledger, "evidence_image", no_cover)
     monkeypatch.setattr(ingest, "latest_posts", one_post)
     body = {"name": "Ana", "youtube_handle": "@ana", "tiktok_handle": "@ana"}
     r = client.post("/api/creators", json=body, headers=_h(org))
@@ -336,7 +336,7 @@ def offline_tiktok(monkeypatch: pytest.MonkeyPatch) -> None:
     def one_post(*args: object, **kwargs: object) -> list[IngestedPost]:
         return [tiktok_post()]
 
-    monkeypatch.setattr(ledger, "download_cover", no_cover)
+    monkeypatch.setattr(ledger, "evidence_image", no_cover)
     monkeypatch.setattr(ingest, "latest_posts", one_post)
 
 

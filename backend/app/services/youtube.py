@@ -3,6 +3,7 @@
 disk; the API key is added at send time, so it is never part of the cache key, a cache file or
 an error."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Literal
@@ -10,9 +11,11 @@ from typing import Literal
 import httpx2
 
 from app.services.cache import JsonValue, as_dict, as_int, as_list, as_str, cached
-from app.services.content import IngestedPost
+from app.services.content import POSTS_KEPT, IngestedPost
 
 BASE_URL = "https://www.googleapis.com/youtube/v3"
+# The most IDs one `videos.list` call takes, and the most items one playlist page returns.
+PAGE_MAX = 50
 Endpoint = Literal["channels", "playlistItems", "videos", "commentThreads"]
 EMPTY: dict[str, JsonValue] = {"items": []}
 
@@ -106,7 +109,7 @@ class YouTubeClient:
         items = as_list(body.get("items"))
         return as_str(as_dict(items[0]).get("id")) if items else None
 
-    def latest_videos(self, channel_id: str, limit: int = 10) -> list[IngestedPost]:
+    def latest_videos(self, channel_id: str, limit: int = POSTS_KEPT) -> list[IngestedPost]:
         """The channel's `limit` most recent uploads, with title, description and stats."""
         channels = self._get("channels", {"part": "contentDetails", "id": channel_id})
         items = as_list(channels.get("items"))
@@ -118,21 +121,29 @@ class YouTubeClient:
             return []
         playlist = self._get(
             "playlistItems",
-            {"part": "contentDetails", "playlistId": uploads, "maxResults": str(limit)},
+            {
+                "part": "contentDetails",
+                "playlistId": uploads,
+                "maxResults": str(min(limit, PAGE_MAX)),
+            },
         )
         ids = [
             vid
             for item in as_list(playlist.get("items"))
             if (vid := as_str(as_dict(as_dict(item).get("contentDetails")).get("videoId")))
         ]
-        if not ids:
-            return []
-        videos = self._get("videos", {"part": "snippet,statistics", "id": ",".join(ids)})
-        by_id = {
-            vid: as_dict(item)
-            for item in as_list(videos.get("items"))
-            if (vid := as_str(as_dict(item).get("id")))
-        }
+        return self.videos(ids)
+
+    def videos(self, ids: Sequence[str]) -> list[IngestedPost]:
+        """The videos with these IDs, in the order given, 1 unit per 50 IDs. IDs the API does
+        not return (deleted, private) are dropped."""
+        by_id: dict[str, dict[str, JsonValue]] = {}
+        for start in range(0, len(ids), PAGE_MAX):
+            chunk = ids[start : start + PAGE_MAX]
+            body = self._get("videos", {"part": "snippet,statistics", "id": ",".join(chunk)})
+            for item in as_list(body.get("items")):
+                if vid := as_str(as_dict(item).get("id")):
+                    by_id[vid] = as_dict(item)
         return [_post(vid, by_id[vid]) for vid in ids if vid in by_id]
 
     def trending(self, day: date, region: str = "RO", limit: int = 50) -> list[TrendingVideo]:
@@ -265,6 +276,6 @@ def _post(video_id: str, item: dict[str, JsonValue]) -> IngestedPost:
         views=as_int(stats.get("viewCount")),
         comments_count=as_int(stats.get("commentCount")),
         cover_image_url=cover,
-        # The Data API exposes no paid-promotion flag.
+        # The Data API exposes no paid-promotion flag: `youtube_paid` sets it from the export.
         is_sponsored=False,
     )

@@ -19,7 +19,12 @@ import httpx2
 from app.models.db import connect
 from app.services.audience import index_audience
 from app.services.content import IngestedPost, refresh_creator_metrics, upsert_content_items
-from app.services.ingest import fetch_tiktok_posts, fetch_youtube_posts, set_status
+from app.services.ingest import (
+    fetch_instagram_posts,
+    fetch_tiktok_posts,
+    fetch_youtube_posts,
+    set_status,
+)
 from app.services.ledger import detect_creator
 from app.services.vectors import comments_collection
 from app.services.youtube import YouTubeClient
@@ -27,7 +32,7 @@ from app.services.youtube import YouTubeClient
 log = logging.getLogger(__name__)
 
 RESTARTED = "Indexing stopped when the server restarted: press reindex"
-NO_HANDLE = "No YouTube or TikTok handle"
+NO_HANDLE = "No YouTube, TikTok or Instagram handle"
 
 
 @dataclass(frozen=True)
@@ -74,13 +79,54 @@ def _store(
     detect_creator(conn, org_id, creator_id, http=deps.http)
 
 
+def _instagram_phase(
+    conn: sqlite3.Connection, org_id: int, creator: sqlite3.Row, deps: IndexDeps
+) -> tuple[bool, str | None]:
+    """Instagram posts from the import file (no network). Returns (ok, note): `note` says why
+    the phase failed or that a malformed file was skipped. A handle with no file is not an
+    error."""
+    warnings: list[str] = []
+    try:
+        posts = fetch_instagram_posts(creator, warnings)
+        _store(conn, org_id, creator["id"], posts, deps)
+    except Exception as error:  # noqa: BLE001 - the reason is shown on the creator
+        conn.rollback()
+        return False, f"Instagram: {_reason(error)}"
+    return True, f"Instagram: {warnings[0]}" if warnings else None
+
+
 def _run(conn: sqlite3.Connection, org_id: int, creator: sqlite3.Row, deps: IndexDeps) -> None:
+    creator_id: int = creator["id"]
+    has_video = bool(
+        creator["youtube_channel_id"] or creator["youtube_handle"] or creator["tiktok_handle"]
+    )
+    has_instagram = bool(creator["instagram_handle"])
+    if not (has_video or has_instagram):
+        set_status(conn, creator_id, "failed", NO_HANDLE)
+        return
+    if not has_video:
+        # Instagram only: its import file is the first phase.
+        set_status(conn, creator_id, "indexing")
+        ok, note = _instagram_phase(conn, org_id, creator, deps)
+        set_status(conn, creator_id, "ready" if ok else "failed", note)
+        return
+    _run_video(conn, org_id, creator, deps)
+    if has_instagram:
+        _ok, note = _instagram_phase(conn, org_id, creator, deps)
+        if note is not None:
+            row = conn.execute(
+                "SELECT index_status, index_error FROM creators WHERE id = ?", (creator_id,)
+            ).fetchone()
+            joined = f"{row['index_error']}; {note}" if row["index_error"] else note
+            set_status(conn, creator_id, row["index_status"], joined)
+
+
+def _run_video(
+    conn: sqlite3.Connection, org_id: int, creator: sqlite3.Row, deps: IndexDeps
+) -> None:
     creator_id: int = creator["id"]
     has_youtube = bool(creator["youtube_channel_id"] or creator["youtube_handle"])
     has_tiktok = bool(creator["tiktok_handle"])
-    if not (has_youtube or has_tiktok):
-        set_status(conn, creator_id, "failed", NO_HANDLE)
-        return
     set_status(conn, creator_id, "indexing")
     youtube_error: str | None = None
     if has_youtube:
@@ -182,7 +228,7 @@ def needs_index(conn: sqlite3.Connection, org_id: int, creator_ids: Sequence[int
         row = conn.execute(
             "SELECT 1 FROM creators WHERE id = ? AND org_id = ? AND index_status != 'ready'"
             " AND (youtube_channel_id IS NOT NULL OR youtube_handle IS NOT NULL"
-            " OR tiktok_handle IS NOT NULL)",
+            " OR tiktok_handle IS NOT NULL OR instagram_handle IS NOT NULL)",
             (creator_id, org_id),
         ).fetchone()
         if row:
@@ -199,7 +245,7 @@ def sweep_interrupted(conn: sqlite3.Connection) -> int:
         "UPDATE creators SET index_status = 'failed', index_error = ?"
         " WHERE index_status = 'indexing' OR (index_status = 'pending' AND"
         " (youtube_channel_id IS NOT NULL OR youtube_handle IS NOT NULL"
-        " OR tiktok_handle IS NOT NULL))",
+        " OR tiktok_handle IS NOT NULL OR instagram_handle IS NOT NULL))",
         (RESTARTED,),
     )
     conn.commit()
@@ -214,7 +260,7 @@ def fail_handleless(conn: sqlite3.Connection, org_id: int, creator_ids: Sequence
             "UPDATE creators SET index_status = 'failed', index_error = ?"
             " WHERE id = ? AND org_id = ? AND index_status = 'pending'"
             " AND youtube_channel_id IS NULL AND youtube_handle IS NULL"
-            " AND tiktok_handle IS NULL",
+            " AND tiktok_handle IS NULL AND instagram_handle IS NULL",
             (NO_HANDLE, creator_id, org_id),
         )
     conn.commit()
