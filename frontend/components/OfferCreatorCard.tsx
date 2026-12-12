@@ -1,5 +1,6 @@
 import { cn } from "cn";
 import { formatViews } from "@/lib/creators";
+import { buildLines } from "@/lib/offer-build";
 import type { CreatorEdit, OfferCreator } from "@/lib/offer-state";
 import { formatEur } from "@/lib/pricing";
 import { AudienceChips } from "./AudienceChips";
@@ -65,10 +66,13 @@ export function OfferCreatorCard(props: OfferCreatorCardProps) {
       <Findings creator={creator} />
 
       {blocked ? (
-        <p className="flex items-baseline justify-between gap-2 border-t border-border pt-4">
-          <span className="text-lg font-semibold tabular-nums">{formatEur(priceCents)}</span>
-          <span className="text-sm text-muted-foreground">Not in total</span>
-        </p>
+        <div className="flex flex-col gap-2 border-t border-border pt-4">
+          <p className="flex items-baseline justify-between gap-2">
+            <span className="text-lg font-semibold tabular-nums">{formatEur(priceCents)}</span>
+            <span className="text-sm text-muted-foreground">Not in total</span>
+          </p>
+          <PriceBuildUp creator={creator} />
+        </div>
       ) : (
         <div className="flex flex-col gap-2 border-t border-border pt-4">
           <div className="flex items-center justify-between gap-3">
@@ -82,6 +86,11 @@ export function OfferCreatorCard(props: OfferCreatorCardProps) {
             </span>
             <IncludeSwitch name={creator.name} checked={included} onToggle={props.onToggle} />
           </div>
+          {props.edit.cpmEur !== creator.cpm_eur ? (
+            <p className="text-sm text-muted-foreground">Price edited with the slider</p>
+          ) : (
+            <PriceBuildUp creator={creator} />
+          )}
           {props.overBudgetAtRun && (
             <p className="text-sm text-muted-foreground">Over budget at the offer&apos;s run</p>
           )}
@@ -95,6 +104,24 @@ export function OfferCreatorCard(props: OfferCreatorCardProps) {
         </div>
       )}
     </article>
+  );
+}
+
+/** The lines of the backend's price build-up; nothing for an offer saved before it existed. */
+function PriceBuildUp({ creator }: { creator: OfferCreator }) {
+  const lines = buildLines(creator);
+  if (lines.length === 0) return null;
+  return (
+    <ul aria-label="How the price is built" className="flex flex-col gap-1 text-sm">
+      {lines.map((line) => (
+        <li key={line.what} className="flex items-baseline justify-between gap-3">
+          <span className="tabular-nums">{line.what}</span>
+          <span className={cn("text-right", line.own ? "font-medium text-primary" : "text-muted-foreground")}>
+            {line.why}
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }
 

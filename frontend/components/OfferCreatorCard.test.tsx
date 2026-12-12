@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import fixture from "../../contracts/mocks/offer.json";
@@ -11,6 +11,20 @@ const byId = (id: number) =>
 const TUDOR = byId(2);
 const MARA = byId(3);
 const ANDA = byId(1);
+const INNA: OfferCreator = {
+  ...byId(10),
+  name: "INNA",
+  price_eur: 125000,
+  price_build: {
+    mode: "premium",
+    base_eur: 25000,
+    base_cpm_eur: null,
+    category: "betting",
+    category_factor: 5,
+    factor_source: "creator",
+    partner_factor: 1,
+  },
+};
 
 function editable(creator: OfferCreator, over: { included?: boolean; overBudgetAtRun?: boolean } = {}) {
   const onToggle = vi.fn();
@@ -115,5 +129,56 @@ describe("OfferCreatorCard", () => {
   it("shows no audience chips without an audience", () => {
     editable({ ...TUDOR, audience: null });
     expect(screen.queryByRole("list", { name: "Audience" })).toBeNull();
+  });
+
+  describe("price build-up", () => {
+    const build = () => screen.queryByRole("list", { name: "How the price is built" });
+
+    it("a base fee with the creator's own rule", () => {
+      editable(INNA);
+      const lines = within(build()!).getAllByRole("listitem");
+      expect(lines.map((li) => li.textContent)).toEqual([
+        "€25,000.00base fee",
+        "× 5 bettingINNA's own rule",
+      ]);
+      expect(screen.getByText("INNA's own rule")).toBeInTheDocument();
+    });
+
+    it("views × CPM with an organization default and a partner brand", () => {
+      const ioana = byId(5);
+      editable({ ...ioana, price_build: { ...ioana.price_build!, partner_factor: 0.9 } });
+      expect(within(build()!).getByText("300K views × €6.40 CPM")).toBeInTheDocument();
+      expect(within(build()!).getByText("organization default")).toBeInTheDocument();
+      expect(within(build()!).getByText("× 0.9 ecosystem partner")).toBeInTheDocument();
+      expect(within(build()!).getByText("partner discount")).toBeInTheDocument();
+    });
+
+    it("an offer saved before the build-up shows the price alone", () => {
+      editable({ ...TUDOR, price_build: null });
+      expect(build()).toBeNull();
+      expect(screen.getByText("€8,200.00")).toBeInTheDocument();
+    });
+
+    it("says the price was edited while the slider is off the offer's CPM", () => {
+      render(
+        <OfferCreatorCard
+          variant="editable"
+          creator={INNA}
+          priceCents={12_000_000}
+          edit={{ included: true, cpmEur: INNA.cpm_eur + 1 }}
+          overBudgetAtRun={false}
+          onToggle={vi.fn()}
+          onCpmChange={vi.fn()}
+          onCpmReset={vi.fn()}
+        />,
+      );
+      expect(screen.getByText("Price edited with the slider")).toBeInTheDocument();
+      expect(build()).toBeNull();
+    });
+
+    it("the blocked variant shows the build-up too", () => {
+      render(<OfferCreatorCard variant="blocked" creator={INNA} priceCents={12_500_000} />);
+      expect(within(build()!).getByText("INNA's own rule")).toBeInTheDocument();
+    });
   });
 });
