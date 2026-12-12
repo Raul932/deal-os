@@ -78,11 +78,9 @@ JSON_CASES: list[Case] = [
     ),
     Case("DELETE", "/api/sponsors/1", "/api/sponsors/{sponsor_id}", 204, None),
     Case("POST", "/api/sponsors/import", "/api/sponsors/import", 200, "import_counts", files=CSV),
-    Case("GET", "/api/creators", "/api/creators", 200, "creators"),
     Case("POST", "/api/creators", "/api/creators", 201, "creator", json={"name": "New One"}),
     Case("POST", "/api/creators/import", "/api/creators/import", 200, "import_counts", files=CSV),
     Case("POST", "/api/creators/1/reindex", "/api/creators/{creator_id}/reindex", 200, "creator"),
-    Case("GET", "/api/creators/1", "/api/creators/{creator_id}", 200, "creator_profile"),
     Case(
         "POST",
         "/api/briefs/parse",
@@ -140,6 +138,12 @@ JSON_CASES: list[Case] = [
     ),
 ]
 
+# Real routes: their behaviour is tested in test_creators_api.py. They still need the org.
+REAL_CASES: list[Case] = [
+    Case("GET", "/api/creators", "/api/creators", 200, None),
+    Case("GET", "/api/creators/1", "/api/creators/{creator_id}", 200, None),
+]
+
 
 def case_id(case: Case) -> str:
     return f"{case.method} {case.template}"
@@ -166,7 +170,7 @@ def test_stub_answers_with_its_fixture(
         assert r.json() == fixture_as_json(case.fixture)
 
 
-@pytest.mark.parametrize("case", JSON_CASES, ids=case_id)
+@pytest.mark.parametrize("case", JSON_CASES + REAL_CASES, ids=case_id)
 def test_scoped_route_rejects_missing_and_unknown_org(
     client: TestClient, org: Organization, case: Case
 ) -> None:  # AC 9
@@ -202,7 +206,7 @@ def declared_operations() -> set[tuple[str, str]]:
 
 def test_the_contract_has_37_operations_and_each_one_has_a_test() -> None:  # AC 1
     covered = (
-        {(c.method, c.template) for c in JSON_CASES}
+        {(c.method, c.template) for c in JSON_CASES + REAL_CASES}
         | {("POST", template) for _, template, _, _ in SSE_CASES}
         | UNSCOPED
     )
