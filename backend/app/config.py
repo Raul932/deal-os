@@ -4,7 +4,7 @@ import os
 import subprocess
 from functools import cache
 from pathlib import Path
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 
 import yaml
 from dotenv import load_dotenv
@@ -116,6 +116,24 @@ class FutureStarsDiscovery(BaseModel):
     trending_results: int
 
 
+class FutureStarsInfluencersClub(BaseModel):
+    """The Influencers.club discovery search (#168): its filters, paging and credit floor."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # The values of `schemas.Platform` (schemas imports this module, so it is not imported).
+    platforms: list[Literal["youtube", "tiktok", "instagram"]]
+    location: str  # the location classifier's exact string
+    followers_min: int
+    followers_max: int
+    growth_min_pct: int  # an int: the cache key of `10` and `10.0` differ
+    growth_months: int
+    page_size: int
+    max_creators_per_platform: int
+    credit_floor: float  # stop paging when the next page would go below this
+    credit_per_creator: float
+
+
 class FutureStarsProfileCheck(BaseModel):
     """Thresholds for the verdict on a Chrome profile check (#168)."""
 
@@ -145,6 +163,7 @@ class FutureStarsConfig(BaseModel):
     restricted_categories: list[str]  # exclusion tags, expanded by `excluded_categories`
     seeds: FutureStarsSeeds
     discovery: FutureStarsDiscovery
+    influencers_club: FutureStarsInfluencersClub
     profile_check: FutureStarsProfileCheck
 
 
