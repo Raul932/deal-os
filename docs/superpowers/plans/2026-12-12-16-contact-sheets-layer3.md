@@ -383,3 +383,16 @@ kept. Commit per post. A creator outside the org raises `ValueError`.
   (`SELECT exposure_type, COUNT(*) FROM brand_exposures WHERE detector='layer3_visual' GROUP BY 1`).
 - `scripts.run_brief` on a brief with a seen competitor shows a `soft_warning` whose frame URL
   opens in the browser.
+
+## Changes made while building
+
+- `probe_duration` also reads the stream types: yt-dlp returns a photo slideshow as its mp3
+  soundtrack, which is now reported as "no video stream: a photo slideshow" instead of an
+  ffmpeg error.
+- A DEMO_MODE cache miss and an unreadable sheet are reported per post like an `LlmError`.
+- A `risk` that names a brand outside the catalog is stored under its category in words, like
+  an unnamed risk.
+- MrBeast's TikTok posts belong to the `creator-check` org, not the demo org: the real run
+  covers the demo org's 6 creators (60 posts).
+- The Gemini key is on the free tier (20 requests per day for `gemini-3.6-flash`), so the full
+  vision run needs a paid key or several days.
