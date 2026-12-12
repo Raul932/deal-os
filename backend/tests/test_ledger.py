@@ -205,3 +205,25 @@ def test_other_org_creator_raises(conn: sqlite3.Connection, org: Organization) -
     other = create_org(conn, "Other Org")
     with pytest.raises(ValueError):
         detect_creator(conn, other.id, creator_id)
+
+
+def test_detect_cli(conn: sqlite3.Connection, capsys: pytest.CaptureFixture[str]) -> None:
+    from scripts import detect as detect_cli
+    from scripts.seed_org import seed_demo_org
+
+    seed_demo_org(conn)
+    org_id = conn.execute("SELECT id FROM organizations").fetchone()["id"]
+    selly = conn.execute(
+        "SELECT id FROM creators WHERE org_id = ? AND name = 'Selly'", (org_id,)
+    ).fetchone()["id"]
+    post = youtube_post()
+    upsert_content_items(conn, selly, [post])
+
+    assert detect_cli.main(["Selly"]) == 0
+    out = capsys.readouterr().out
+    assert "Selly: scanned 1, written 1, removed 0" in out
+    assert out.index("PAID") < out.index(post.url)
+    assert "eMAG" in out
+
+    assert detect_cli.main(["Nobody"]) == 2
+    assert detect_cli.main(["--org", "no-such-org"]) == 2
