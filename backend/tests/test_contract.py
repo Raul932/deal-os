@@ -334,6 +334,7 @@ UNSCOPED = {
     ("POST", "/api/orgs"),
     ("GET", "/api/connect/youtube/start"),
     ("GET", "/api/connect/youtube/callback"),
+    ("GET", "/api/share/{token}"),  # public: the token is the key (test_share_api.py)
 }
 
 
@@ -349,9 +350,9 @@ def declared_operations() -> set[tuple[str, str]]:
     }
 
 
-def test_the_contract_has_62_operations_and_each_one_has_a_test() -> None:  # AC 1
+def test_the_contract_has_63_operations_and_each_one_has_a_test() -> None:  # AC 1
     covered = {(c.method, c.template) for c in JSON_CASES + REAL_CASES} | UNSCOPED
-    assert declared_operations() == covered and len(covered) == 62
+    assert declared_operations() == covered and len(covered) == 63
 
 
 def test_operation_ids_are_unique_function_names() -> None:  # Decision 9
