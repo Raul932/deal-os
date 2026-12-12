@@ -437,6 +437,30 @@ export interface paths {
         patch: operations["update_asset"];
         trace?: never;
     };
+    "/api/own-assets/{asset_id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read Track
+         * @description Reads a catalog track (#141): its lyrics from the video's captions (Whisper when there
+         *     are none and a Groq key is set), then one model call for a one-sentence theme and up to
+         *     five sponsor categories with their reasons. Replaces categories set by hand. Errors: 422
+         *     for an event, 404 for another organization's asset, 502 when the model fails (the asset is
+         *     left as it was), 503 without a key or on a demo-mode cache miss.
+         */
+        post: operations["read_track"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/pitches": {
         parameters: {
             query?: never;
@@ -2288,6 +2312,10 @@ export interface components {
              * @enum {string}
              */
             categories_source: "none" | "lyrics" | "title" | "user";
+            /** Category Reasons */
+            category_reasons: {
+                [key: string]: string;
+            };
             /** Content Item Id */
             content_item_id: number | null;
             /** Creator Id */
@@ -4336,6 +4364,39 @@ export interface operations {
                 "application/json": components["schemas"]["OwnAssetUpdate"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnAsset"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_track: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path: {
+                asset_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
