@@ -4,7 +4,7 @@ import os
 import subprocess
 from functools import cache
 from pathlib import Path
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 
 import yaml
 from dotenv import load_dotenv
@@ -149,6 +149,37 @@ class SelectionConfig(BaseModel):
     high_cpm_ratio: float = Field(gt=0)
 
 
+Platform = Literal["youtube", "tiktok", "instagram"]
+
+
+class FormatConfig(BaseModel):
+    """One deliverable format (#131): its platform and its share of the creator's price."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    platform: Platform
+    share: Factor
+
+
+class DeliverablesConfig(BaseModel):
+    """Deliverable formats (#131). The creator's price buys 1 post in `main[platform]`, the main
+    format of their main platform; any other format costs its `share` of that price."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    formats: dict[str, FormatConfig]
+    main: dict[str, str]
+    max_quantity: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def _main_formats_exist(self) -> Self:
+        for platform, fmt in self.main.items():
+            known = self.formats.get(fmt)
+            if known is None or known.platform != platform:
+                raise ValueError(f"deliverables.main.{platform} must be a {platform} format")
+        return self
+
+
 class PricingConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -173,6 +204,7 @@ class PricingConfig(BaseModel):
     brand_factor: BrandFactorConfig
     future_stars: FutureStarsConfig
     selection: SelectionConfig
+    deliverables: DeliverablesConfig
 
     @model_validator(mode="after")
     def _factor_categories_exist(self) -> Self:

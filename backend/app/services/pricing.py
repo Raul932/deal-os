@@ -11,7 +11,9 @@ The pricing-rule functions (`category_part`, `category_factor`, `partner_factor`
 the frontend shows the price and build-up the backend sent. `offer_price` (base x category
 multiplier x partner discount) is mirrored by `offerPriceCents`, for the fee editor preview only:
 the saved total comes from the backend (`current_total`). A change to `offer_price` must update
-`offerPriceCents` and the shared cases in both test files."""
+`offerPriceCents` and the shared cases in both test files. `package_total` (with
+`deliverable_unit`) is mirrored by `packageTotalCents`, so a changed deliverable quantity
+reprices the card at once (#131); the same rule holds for it."""
 
 import math
 from collections.abc import Iterable, Mapping
@@ -109,6 +111,30 @@ def premium_price(
     return offer_price(
         base_fee_eur, category_factor(category, cfg), partner_factor(is_partner, cfg)
     )
+
+
+def format_share(fmt: str, main_platform: str | None, cfg: PricingConfig | None = None) -> float:
+    """A deliverable format's share of the creator's price (#131): 1.0 for the main format of
+    the creator's main platform (what the price buys), else the format's configured share."""
+    deliverables = (cfg or load_pricing()).deliverables
+    if main_platform is not None and deliverables.main.get(main_platform) == fmt:
+        return 1.0
+    return deliverables.formats[fmt].share
+
+
+def deliverable_unit(price_eur: float, share: float) -> float:
+    """One deliverable's price: the creator's price × the format's share, to cents half-up."""
+    return offer_price(price_eur, share, 1.0)
+
+
+def package_total(price_eur: float, lines: Iterable[tuple[float, int]]) -> float:
+    """A creator's package (#131): Σ quantity × `deliverable_unit(price, share)` over the
+    (share, quantity) lines, exact, to cents. `[(1.0, 1)]`, the default package, is the price."""
+    units = (
+        Decimal(repr(deliverable_unit(price_eur, share))) * quantity for share, quantity in lines
+    )
+    total = sum(units, Decimal(0))
+    return float(total.quantize(Decimal("0.01"), ROUND_HALF_UP))
 
 
 def effective_cpm(price_eur: float, median_views_10: int) -> float:

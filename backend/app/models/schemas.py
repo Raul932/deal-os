@@ -10,10 +10,9 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from app.config import MAX_BRAND_FACTOR
+from app.config import MAX_BRAND_FACTOR, Platform
 
 IndexStatus = Literal["pending", "indexing", "ready", "failed"]
-Platform = Literal["youtube", "tiktok", "instagram"]
 ExposureType = Literal["paid_ad", "organic_visual", "audio_mention", "safety_risk"]
 Severity = Literal["hard_block", "soft_warning", "clean", "prior_partner"]
 IntegrationLevel = Literal["subtle", "prop", "hero"]
