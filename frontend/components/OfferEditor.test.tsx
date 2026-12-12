@@ -60,4 +60,46 @@ describe("OfferEditor", () => {
     expect(total().getByText("€0.00")).toBeInTheDocument();
     expect(screen.queryByRole("switch")).toBeNull();
   });
+
+  it("starts on Tier 1 without the Tier 2 sections", () => {
+    render(<OfferEditor offer={offer} />);
+    expect(screen.getByRole("radio", { name: "Tier 1" })).toBeChecked();
+    expect(screen.queryByRole("heading", { name: /Vault slots/ })).toBeNull();
+  });
+
+  it("switches to Tier 2: creators, slots, events and the backend's Tier 2 total", async () => {
+    render(<OfferEditor offer={offer} />);
+    await userEvent.click(screen.getByRole("radio", { name: "Tier 2" }));
+    expect(screen.getByRole("radio", { name: "Tier 2" })).toBeChecked();
+    expect(screen.getAllByRole("switch")).toHaveLength(4);
+    expect(screen.getByRole("heading", { name: "Vault slots · 1" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Owned events · 1" })).toBeInTheDocument();
+    expect(total().getByText("Tier 2 total")).toBeInTheDocument();
+    expect(total().getByText("€66,900.00")).toBeInTheDocument();
+  });
+
+  it("keeps creator edits across tiers", async () => {
+    render(<OfferEditor offer={offer} />);
+    await userEvent.click(screen.getByRole("switch", { name: "Include Mara Stan (mock) in offer" }));
+    expect(total().getByText("€27,400.00")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: "Tier 2" }));
+    expect(total().getByText("€62,400.00")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: "Tier 1" }));
+    expect(total().getByText("€27,400.00")).toBeInTheDocument();
+  });
+
+  it("moves between tiers with the arrow keys", async () => {
+    render(<OfferEditor offer={offer} />);
+    screen.getByRole("radio", { name: "Tier 1" }).focus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(screen.getByRole("radio", { name: "Tier 2" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "Tier 2" })).toHaveFocus();
+  });
+
+  it("says so when Tier 2 adds nothing", async () => {
+    render(<OfferEditor offer={{ ...offer, tier2: { ...offer.tier2, slots: [], internal_assets: [] } }} />);
+    await userEvent.click(screen.getByRole("radio", { name: "Tier 2" }));
+    expect(screen.getByText("No Vault slots or owned events fit this brief's Tier 2 budget")).toBeInTheDocument();
+    expect(total().getByText("€31,900.00")).toBeInTheDocument();
+  });
 });

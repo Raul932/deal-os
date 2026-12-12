@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { toCents } from "./pricing";
 import fixture from "../../contracts/mocks/offer.json";
 import {
   initialState,
@@ -7,6 +8,7 @@ import {
   offerReducer,
   priceCents,
   splitCreators,
+  tier2ExtrasCents,
   totals,
   type Offer,
   type OfferCreator,
@@ -50,6 +52,7 @@ describe("splitCreators", () => {
 describe("totals", () => {
   it("starts at the backend total", () => {
     expect(totals(offer, initialState(offer))).toEqual({
+      tier: 1,
       totalCents: 3_190_000,
       includedCount: 4,
       editableCount: 4,
@@ -110,5 +113,35 @@ describe("offerReducer", () => {
     expect(reduce(state, { type: "toggle", id: ANDA })).toBe(state);
     expect(reduce(state, { type: "toggle", id: 999 })).toBe(state);
     expect(reduce(state, { type: "setCpm", id: ANDA, cpmEur: 3 })).toBe(state);
+  });
+});
+
+describe("Tier 2 totals", () => {
+  const none: Offer = { ...offer, tier2: { ...offer.tier2, slots: [], internal_assets: [] } };
+
+  it("sums the Vault slots and owned events", () => {
+    expect(tier2ExtrasCents(offer)).toBe(3_500_000);
+    expect(tier2ExtrasCents(none)).toBe(0);
+  });
+
+  it("equals the backend's totals unedited", () => {
+    const state = initialState(offer);
+    expect(totals(offer, state, 1).totalCents).toBe(toCents(offer.tier1.total_eur));
+    expect(totals(offer, state, 2).totalCents).toBe(toCents(offer.tier2.total_eur));
+    expect(totals(offer, state).tier).toBe(1);
+    expect(totals(offer, state, 2).tier).toBe(2);
+  });
+
+  it("drops by the same cents on both tiers when a creator is left out", () => {
+    const before = initialState(offer);
+    const after = run(offer, { type: "toggle", id: TUDOR });
+    const price = priceCents(offer, before, TUDOR);
+    expect(totals(offer, after, 1).totalCents).toBe(totals(offer, before, 1).totalCents - price);
+    expect(totals(offer, after, 2).totalCents).toBe(totals(offer, before, 2).totalCents - price);
+  });
+
+  it("is Tier 1's total when Tier 2 adds nothing", () => {
+    const state = initialState(none);
+    expect(totals(none, state, 2).totalCents).toBe(totals(none, state, 1).totalCents);
   });
 });
