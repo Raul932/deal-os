@@ -7,25 +7,37 @@ import {
   canRun,
   countryCode,
   findSponsor,
+  formFromOffer,
   formFromParse,
   MAX_PDF_BYTES,
+  missingToRun,
   parseBody,
   pdfProblem,
   removeChip,
   runRequest,
+  sharedCategory,
   withBrand,
+  withCategory,
   withCompetitors,
+  type Offer,
   type ParsedBrief,
   type Sponsor,
 } from "./brief-form";
+import fixture from "../../contracts/mocks/offer.json";
 import { loadErrorMessage } from "./creators";
 import { RunError } from "./sse";
 
-function sponsor(id: number, brand: string, competitors: string[], name_variants: string[] = []): Sponsor {
+function sponsor(
+  id: number,
+  brand: string,
+  competitors: string[],
+  name_variants: string[] = [],
+  category = "soft_drinks",
+): Sponsor {
   return {
     id,
     brand,
-    category: "drinks",
+    category,
     competitors,
     adjacent_categories: [],
     cooldown_days: 60,
@@ -38,9 +50,11 @@ function sponsor(id: number, brand: string, competitors: string[], name_variants
 const CATALOG: Sponsor[] = [
   sponsor(1, "Pepsi", ["Coca-Cola", "Fanta"], ["PepsiCo"]),
   sponsor(2, "Red", ["Nobody"]),
-  sponsor(3, "Red Bull", ["Monster"]),
-  sponsor(4, "Timișoreana", ["Ursus"]),
+  sponsor(3, "Red Bull", ["Monster"], [], "energy_drinks"),
+  sponsor(4, "Timișoreana", ["Ursus"], [], "beer"),
 ];
+
+const CATEGORIES = ["soft_drinks", "energy_drinks", "beer", "betting"];
 
 function parsed(overrides: Partial<ParsedBrief> = {}): ParsedBrief {
   return {
@@ -198,11 +212,85 @@ describe("runRequest", () => {
   });
 });
 
+describe("catalog category", () => {
+  it("a catalog brand arrives with its catalog category, even when the parse found none", () => {
+    expect(formFromParse(parsed({ category: null }), CATALOG).brief.category).toBe("soft_drinks");
+    expect(formFromParse(parsed({ brand: "Red Bull", category: "soft_drinks" }), CATALOG).brief.category).toBe(
+      "energy_drinks",
+    );
+  });
+  it("a brand outside the catalog keeps the parsed category", () => {
+    expect(formFromParse(parsed({ brand: "Glovo", category: "food_delivery" }), CATALOG).brief.category).toBe(
+      "food_delivery",
+    );
+    expect(formFromParse(parsed({ brand: "Glovo", category: null }), CATALOG).brief.category).toBeNull();
+    expect(formFromParse(parsed({ category: null }), null).brief.category).toBeNull();
+  });
+  it("a new catalog brand brings its category, edited chips or not", () => {
+    expect(withBrand(formFromParse(parsed(), CATALOG), "Timisoreana", CATALOG).brief.category).toBe("beer");
+    const edited = withCompetitors(formFromParse(parsed(), CATALOG), ["X"]);
+    expect(withBrand(edited, "Red Bull", CATALOG).brief.category).toBe("energy_drinks");
+    expect(withBrand(formFromParse(parsed(), CATALOG), "Glovo", CATALOG).brief.category).toBe("soft_drinks");
+  });
+  it("withCategory sets or clears it", () => {
+    const form = formFromParse(parsed(), CATALOG);
+    expect(withCategory(form, "betting").brief.category).toBe("betting");
+    expect(withCategory(form, null).brief.category).toBeNull();
+  });
+});
+
+describe("sharedCategory", () => {
+  it("matches like the backend: case ignored, spaces and hyphens as underscores", () => {
+    expect(sharedCategory("Soft Drinks", CATEGORIES)).toBe("soft_drinks");
+    expect(sharedCategory("energy-drinks", CATEGORIES)).toBe("energy_drinks");
+    expect(sharedCategory("uncategorized", CATEGORIES)).toBeNull();
+    expect(sharedCategory(null, CATEGORIES)).toBeNull();
+    expect(sharedCategory("  ", CATEGORIES)).toBeNull();
+  });
+});
+
+describe("missingToRun", () => {
+  it("names what the brief still needs", () => {
+    expect(missingToRun(formFromParse(parsed({ brand: null }), CATALOG))).toBe("Add a brand to run.");
+    const glovo = formFromParse(parsed({ brand: "Glovo", category: null }), CATALOG);
+    expect(missingToRun(glovo)).toBe("Pick a category to run.");
+    expect(missingToRun(withCategory(glovo, "  "))).toBe("Pick a category to run.");
+    expect(missingToRun(formFromParse(parsed(), CATALOG))).toBeNull();
+  });
+  it("counts a category outside the shared ones as none once they are loaded", () => {
+    const form = formFromParse(parsed({ brand: "Glovo", category: "uncategorized" }), CATALOG);
+    expect(missingToRun(form)).toBeNull();
+    expect(missingToRun(form, CATEGORIES)).toBe("Pick a category to run.");
+    expect(missingToRun(withCategory(form, "beer"), CATEGORIES)).toBeNull();
+  });
+});
+
+describe("formFromOffer", () => {
+  const offer = fixture as Offer;
+
+  it("fills the form from the offer's brief, brand, category and competitors", () => {
+    const form = formFromOffer(offer);
+    expect(form.brief).toEqual({ ...offer.parsed_brief, brand: offer.brand, category: offer.category });
+    expect(form.competitors).toEqual(offer.competitors);
+    expect(form.catalogBrand).toBe(offer.brand);
+    expect(canRun(form)).toBe(true);
+  });
+  it("runs again with the offer's competitors", () => {
+    expect(runRequest(formFromOffer(offer))).toEqual({
+      brief: { ...offer.parsed_brief, brand: offer.brand, category: offer.category },
+      competitors: offer.competitors,
+    });
+    const none = formFromOffer({ ...offer, competitors: [] });
+    expect(runRequest(none).competitors).toEqual([]);
+  });
+});
+
 describe("canRun", () => {
-  it("needs a brand", () => {
+  it("needs a brand and a category", () => {
     expect(canRun(formFromParse(parsed({ brand: null }), CATALOG))).toBe(false);
     expect(canRun(formFromParse(parsed({ brand: "" }), CATALOG))).toBe(false);
     expect(canRun(formFromParse(parsed({ brand: "  " }), CATALOG))).toBe(false);
+    expect(canRun(formFromParse(parsed({ brand: "Glovo", category: null }), CATALOG))).toBe(false);
     expect(canRun(formFromParse(parsed(), CATALOG))).toBe(true);
   });
 });

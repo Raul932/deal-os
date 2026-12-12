@@ -12,6 +12,7 @@ import { RunError } from "./sse";
 import type { components } from "./types";
 
 export type ParsedBrief = components["schemas"]["ParsedBrief"];
+export type Offer = components["schemas"]["Offer"];
 export type BriefRunRequest = components["schemas"]["BriefRunRequest"];
 export type Sponsor = components["schemas"]["Sponsor"];
 export type AgeBand = ParsedBrief["target_age_bands"][number];
@@ -77,16 +78,48 @@ function competitorsFor(
   return { competitors: [...match.competitors], competitorSource: "catalog", catalogBrand: match.brand };
 }
 
-/** A fresh form from a parse; `catalog` is `null` when reading the catalog failed. */
-export function formFromParse(parsed: ParsedBrief, catalog: readonly Sponsor[] | null): BriefForm {
-  return { brief: parsed, ...competitorsFor(parsed.brand, catalog), competitorsEdited: false };
+/**
+ * The brief with the catalog's category when its brand is a catalog sponsor: the backend
+ * prices a catalog brand with its catalog category whatever the brief says
+ * (`graphs/inbound.py`), so the form shows that one.
+ */
+function withCatalogCategory(brief: ParsedBrief, catalog: readonly Sponsor[] | null): ParsedBrief {
+  const match = catalog && brief.brand ? findSponsor(catalog, brief.brand) : null;
+  return match ? { ...brief, category: match.category } : brief;
 }
 
-/** A new brand; untouched competitor chips follow the catalog for it. */
+/** A fresh form from a parse; `catalog` is `null` when reading the catalog failed. */
+export function formFromParse(parsed: ParsedBrief, catalog: readonly Sponsor[] | null): BriefForm {
+  return {
+    brief: withCatalogCategory(parsed, catalog),
+    ...competitorsFor(parsed.brand, catalog),
+    competitorsEdited: false,
+  };
+}
+
+/** A new brand: a catalog brand brings its category; untouched competitor chips follow it. */
 export function withBrand(form: BriefForm, brand: string, catalog: readonly Sponsor[] | null): BriefForm {
-  const brief = { ...form.brief, brand };
+  const brief = withCatalogCategory({ ...form.brief, brand }, catalog);
   if (form.competitorsEdited) return { ...form, brief };
   return { ...form, brief, ...competitorsFor(brand, catalog) };
+}
+
+export function withCategory(form: BriefForm, category: string | null): BriefForm {
+  return { ...form, brief: { ...form.brief, category } };
+}
+
+/**
+ * An offer's brief back in the form, for "Edit brief and run again": the brand and category
+ * the offer was built with, and its competitors as they were sent (no catalog lookup, no parse).
+ */
+export function formFromOffer(offer: Offer): BriefForm {
+  return {
+    brief: { ...offer.parsed_brief, brand: offer.brand, category: offer.category },
+    competitors: [...offer.competitors],
+    competitorSource: "catalog",
+    catalogBrand: offer.brand,
+    competitorsEdited: true,
+  };
 }
 
 export function withCompetitors(form: BriefForm, competitors: string[]): BriefForm {
@@ -112,8 +145,35 @@ export function countryCode(raw: string): string | null {
   return /^[A-Za-z]{2}$/.test(value) ? value.toUpperCase() : null;
 }
 
-export function canRun(form: BriefForm): boolean {
-  return Boolean(form.brief.brand?.trim());
+/**
+ * The shared category `category` names, matched as `_shared_category` in `api/briefs.py` does
+ * (case ignored, spaces and hyphens as underscores); null for none or an unknown one.
+ */
+export function sharedCategory(
+  category: string | null | undefined,
+  categories: readonly string[],
+): string | null {
+  if (!category?.trim()) return null;
+  const key = category.trim().toLowerCase().replace(/[ -]/g, "_");
+  return categories.find((name) => name.toLowerCase() === key) ?? null;
+}
+
+/**
+ * What the brief still needs before Run, as the line under the button; null when it can run.
+ * With the shared `categories` loaded, a category outside them counts as none (the backend
+ * would refuse it).
+ */
+export function missingToRun(form: BriefForm, categories?: readonly string[] | null): string | null {
+  if (!form.brief.brand?.trim()) return "Add a brand to run.";
+  const category = form.brief.category?.trim();
+  if (!category || (categories && !sharedCategory(category, categories))) {
+    return "Pick a category to run.";
+  }
+  return null;
+}
+
+export function canRun(form: BriefForm, categories?: readonly string[] | null): boolean {
+  return missingToRun(form, categories) === null;
 }
 
 /**
