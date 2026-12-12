@@ -1,11 +1,12 @@
-"""YouTube Data API v3 through four endpoints only: `channels`, `playlistItems`, `videos` and
-`commentThreads`. Never the search endpoint (100 units a call). Every request is cached to
+"""YouTube Data API v3 through `channels`, `playlistItems`, `videos` and `commentThreads`, and
+the search endpoint (100 units a call) only in `YouTubeClient.search_recent`: Future Stars
+discovery, capped by `future_stars.discovery.youtube_max_searches`. Every request is cached to
 disk; the API key is added at send time, so it is never part of the cache key, a cache file or
 an error."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from typing import Literal
 
 import httpx2
@@ -16,7 +17,7 @@ from app.services.content import POSTS_KEPT, IngestedPost
 BASE_URL = "https://www.googleapis.com/youtube/v3"
 # The most IDs one `videos.list` call takes, and the most items one playlist page returns.
 PAGE_MAX = 50
-Endpoint = Literal["channels", "playlistItems", "videos", "commentThreads"]
+Endpoint = Literal["channels", "playlistItems", "videos", "commentThreads", "search"]
 EMPTY: dict[str, JsonValue] = {"items": []}
 
 
@@ -49,6 +50,33 @@ class TrendingVideo:
     @property
     def url(self) -> str:
         return f"https://www.youtube.com/watch?v={self.video_id}"
+
+
+@dataclass(frozen=True)
+class SearchHit:
+    """A recent video the search endpoint found, with its channel."""
+
+    video_id: str
+    channel_id: str
+    channel_title: str
+    title: str
+    description: str
+
+    @property
+    def url(self) -> str:
+        return f"https://www.youtube.com/watch?v={self.video_id}"
+
+
+@dataclass(frozen=True)
+class ChannelStats:
+    """A channel's name, handle, avatar, subscribers and country."""
+
+    channel_id: str
+    title: str
+    handle: str | None  # '@x', from the channel's customUrl
+    avatar_url: str | None
+    subscribers: int | None  # None when hidden or missing, never 0 for unknown
+    country: str | None
 
 
 @dataclass(frozen=True)
@@ -195,6 +223,72 @@ class YouTubeClient:
                 )
             )
         return videos
+
+    def search_recent(
+        self, query: str, day: date, published_days: int, limit: int
+    ) -> list[SearchHit]:
+        """Videos in Romania, in Romanian, posted in the `published_days` before `day`, most
+        viewed first (100 units). Each query is fetched once a day."""
+        since = day - timedelta(days=published_days)
+        body = self._get(
+            "search",
+            {
+                "part": "snippet",
+                "type": "video",
+                "q": query,
+                "order": "viewCount",
+                "regionCode": "RO",
+                "relevanceLanguage": "ro",
+                "publishedAfter": f"{since.isoformat()}T00:00:00Z",
+                "maxResults": str(limit),
+            },
+            tag={"day": day.isoformat()},
+        )
+        hits: list[SearchHit] = []
+        for item in as_list(body.get("items")):
+            entry = as_dict(item)
+            snippet = as_dict(entry.get("snippet"))
+            video_id = as_str(as_dict(entry.get("id")).get("videoId"))
+            channel_id = as_str(snippet.get("channelId"))
+            if video_id and channel_id:
+                hits.append(
+                    SearchHit(
+                        video_id=video_id,
+                        channel_id=channel_id,
+                        channel_title=as_str(snippet.get("channelTitle")) or "",
+                        title=as_str(snippet.get("title")) or "",
+                        description=as_str(snippet.get("description")) or "",
+                    )
+                )
+        return hits
+
+    def channel_stats(self, ids: Sequence[str]) -> dict[str, ChannelStats]:
+        """Snippet and statistics of each channel, 50 a call (1 unit each)."""
+        unique = list(dict.fromkeys(ids))
+        stats: dict[str, ChannelStats] = {}
+        for start in range(0, len(unique), PAGE_MAX):
+            chunk = unique[start : start + PAGE_MAX]
+            body = self._get("channels", {"part": "snippet,statistics", "id": ",".join(chunk)})
+            for item in as_list(body.get("items")):
+                entry = as_dict(item)
+                channel_id = as_str(entry.get("id"))
+                if not channel_id:
+                    continue
+                snippet = as_dict(entry.get("snippet"))
+                statistics = as_dict(entry.get("statistics"))
+                handle = as_str(snippet.get("customUrl"))
+                hidden = statistics.get("hiddenSubscriberCount") is True
+                stats[channel_id] = ChannelStats(
+                    channel_id=channel_id,
+                    title=as_str(snippet.get("title")) or "",
+                    handle=f"@{handle.lstrip('@')}" if handle else None,
+                    avatar_url=as_str(
+                        as_dict(as_dict(snippet.get("thumbnails")).get("default")).get("url")
+                    ),
+                    subscribers=None if hidden else as_int(statistics.get("subscriberCount")),
+                    country=as_str(snippet.get("country")),
+                )
+        return stats
 
     def video(self, video_id: str) -> VideoMeta | None:
         """One video's title, description, stats and channel (1 unit); None when it is missing
