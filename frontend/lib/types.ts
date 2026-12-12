@@ -1645,6 +1645,10 @@ export interface components {
         CreatorEdit: {
             /** Cpm Eur */
             cpm_eur?: number | null;
+            /** Deliverables */
+            deliverables?: {
+                [key: string]: number;
+            } | null;
             /** Fee Eur */
             fee_eur?: number | null;
             /** Included */
@@ -3070,6 +3074,11 @@ export interface components {
             avatar_url: string | null;
             /** Concepts */
             concepts: components["schemas"]["SharedConcept"][];
+            /**
+             * Deliverables
+             * @default []
+             */
+            deliverables: components["schemas"]["SharedDeliverable"][];
             /** Entity Name */
             entity_name: string | null;
             /** Median Views 10 */
@@ -3078,6 +3087,19 @@ export interface components {
             name: string;
             /** Price Eur */
             price_eur: number;
+        };
+        /**
+         * SharedDeliverable
+         * @description One line of a creator's package as the client sees it: the format and how many (#131).
+         */
+        SharedDeliverable: {
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "youtube_integration" | "youtube_dedicated" | "youtube_short" | "tiktok_video" | "instagram_reel" | "instagram_story_set" | "package";
+            /** Quantity */
+            quantity: number;
         };
         /**
          * SharedOffer

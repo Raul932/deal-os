@@ -18,6 +18,8 @@ from pydantic import TypeAdapter
 from app.models.schemas import (
     Audience,
     CreatorEdit,
+    Deliverable,
+    DeliverableFormat,
     Offer,
     OfferCreator,
     OfferEvent,
@@ -30,6 +32,7 @@ from app.models.schemas import (
     SharedAudience,
     SharedConcept,
     SharedCreator,
+    SharedDeliverable,
     SharedOffer,
     SharedSlot,
     Slot,
@@ -202,9 +205,39 @@ def blocked_count(offer: Offer) -> int:
     return len(ids)
 
 
-def current_price(creator: OfferCreator, edit: CreatorEdit | None) -> float:
-    """The creator's price with the edit: a new fee through `offer_price` with the run's
-    multipliers, a new CPM through `creator_price`, otherwise the run's price."""
+# Deliverable formats as the activity names them (#131); `frontend/lib/deliverables.ts` holds
+# the same labels.
+_FORMAT_NAMES: dict[DeliverableFormat, str] = {
+    "youtube_integration": "YouTube integration",
+    "youtube_dedicated": "Dedicated YouTube video",
+    "youtube_short": "YouTube Short",
+    "tiktok_video": "TikTok video",
+    "instagram_reel": "Instagram Reel",
+    "instagram_story_set": "Instagram Story set",
+    "package": "Standard package",
+}
+
+PackageLine = tuple[DeliverableFormat, int, float]  # (format, quantity, share)
+
+
+def package_of(creator: OfferCreator, edit: CreatorEdit | None) -> list[PackageLine]:
+    """What the creator's price buys, as (format, quantity, share) lines with quantity > 0, in
+    `creator.formats` order: the edit's quantities, else the run's `deliverables`; a creator
+    with none (an offer saved before deliverables) gets one standard package."""
+    if edit is not None and edit.deliverables is not None:
+        return [
+            (f.format, edit.deliverables[f.format], f.share)
+            for f in creator.formats
+            if edit.deliverables.get(f.format, 0) > 0
+        ]
+    if creator.deliverables:
+        return [(d.format, d.quantity, d.share) for d in creator.deliverables if d.quantity > 0]
+    return [("package", 1, 1.0)]
+
+
+def _creator_price(creator: OfferCreator, edit: CreatorEdit | None) -> float:
+    """The price of one post in the main format: a new fee through `offer_price` with the
+    run's multipliers, a new CPM through `creator_price`, otherwise the run's price."""
     if edit is None:
         return creator.price_eur
     build = creator.price_build
@@ -215,26 +248,48 @@ def current_price(creator: OfferCreator, edit: CreatorEdit | None) -> float:
     return creator.price_eur
 
 
+def current_price(creator: OfferCreator, edit: CreatorEdit | None) -> float:
+    """The creator's price with the edit: the creator price (a new fee or CPM, else the run's),
+    then `package_total` over `package_of`. The run's package costs the creator price."""
+    price = _creator_price(creator, edit)
+    return pricing.package_total(
+        price, ((share, qty) for _, qty, share in package_of(creator, edit))
+    )
+
+
+def _deliverables(price_eur: float, package: list[PackageLine]) -> list[Deliverable]:
+    """The package's lines priced from the creator price: unit = price × share, to cents."""
+    lines: list[Deliverable] = []
+    for fmt, quantity, share in package:
+        unit = pricing.deliverable_unit(price_eur, share)
+        total = pricing.package_total(price_eur, [(share, quantity)])
+        lines.append(
+            Deliverable(format=fmt, quantity=quantity, share=share, unit_eur=unit, total_eur=total)
+        )
+    return lines
+
+
 def current_creators(offer: Offer) -> list[OfferCreator]:
-    """The editable creators with the saved edits applied (included, CPM and price)."""
+    """The editable creators with the saved edits applied (included, CPM, price and the
+    priced deliverables). The CPM is the creator price's, one post in the main format."""
     result: list[OfferCreator] = []
     for creator in editable_creators(offer):
         edit = offer.edits.get(creator.creator_id)
-        if edit is None:
-            result.append(creator)
-            continue
-        price = current_price(creator, edit)
-        if edit.fee_eur is not None:
-            cpm = pricing.effective_cpm(price, creator.median_views_10)
-        elif edit.cpm_eur is not None:
-            cpm = edit.cpm_eur
-        else:
-            cpm = creator.cpm_eur
-        result.append(
-            creator.model_copy(
-                update={"included": edit.included, "cpm_eur": cpm, "price_eur": price}
-            )
-        )
+        unit_price = _creator_price(creator, edit)
+        package = package_of(creator, edit)
+        update: dict[str, object] = {
+            "price_eur": current_price(creator, edit),
+            "deliverables": _deliverables(unit_price, package),
+        }
+        if edit is not None:
+            if edit.fee_eur is not None:
+                cpm = pricing.effective_cpm(unit_price, creator.median_views_10)
+            elif edit.cpm_eur is not None:
+                cpm = edit.cpm_eur
+            else:
+                cpm = creator.cpm_eur
+            update |= {"included": edit.included, "cpm_eur": cpm}
+        result.append(creator.model_copy(update=update))
     return result
 
 
@@ -243,11 +298,30 @@ def current_total(offer: Offer) -> float:
     return pricing.offer_total(c.price_eur for c in current_creators(offer) if c.included)
 
 
+def _normal_package(
+    creator: OfferCreator, quantities: Mapping[DeliverableFormat, int]
+) -> dict[DeliverableFormat, int] | None:
+    """The package to save: the formats with quantity > 0 in `creator.formats` order, or None
+    when it is the run's package. Raises `EditError` for a format the creator cannot deliver
+    or a package with nothing in it."""
+    offered = {f.format for f in creator.formats}
+    for fmt in quantities:
+        if fmt not in offered:
+            raise EditError(f"{creator.name} cannot deliver {fmt}")
+    package: dict[DeliverableFormat, int] = {
+        f.format: quantities[f.format] for f in creator.formats if quantities.get(f.format, 0) > 0
+    }
+    if not package:
+        raise EditError(f"{creator.name} needs at least one deliverable")
+    run = {d.format: d.quantity for d in creator.deliverables if d.quantity > 0}
+    return None if package == run else package
+
+
 def normalize_edits(offer: Offer, edits: Mapping[int, CreatorEdit]) -> dict[int, CreatorEdit]:
-    """The edits to save: a price equal to the run's is dropped, and an entry left with the
-    run's `included` and no price is dropped, so `{}` means untouched. Raises `EditError` for
-    a creator that is not editable, a fee on a CPM creator, a CPM on a base-fee creator, or
-    both set."""
+    """The edits to save: a price or package equal to the run's is dropped, and an entry left
+    with the run's `included`, no price and no package is dropped, so `{}` means untouched.
+    Raises `EditError` for a creator that is not editable, a fee on a CPM creator, a CPM on a
+    base-fee creator, both set, a format the creator cannot deliver, or an empty package."""
     by_id = {c.creator_id: c for c in editable_creators(offer)}
     result: dict[int, CreatorEdit] = {}
     for creator_id, edit in edits.items():
@@ -264,10 +338,20 @@ def normalize_edits(offer: Offer, edits: Mapping[int, CreatorEdit]) -> dict[int,
         cpm = edit.cpm_eur if edit.cpm_eur != creator.cpm_eur else None
         base = creator.price_build.base_eur if creator.price_build is not None else None
         fee = edit.fee_eur if edit.fee_eur != base else None
-        if edit.included == creator.included and cpm is None and fee is None:
+        package = (
+            _normal_package(creator, edit.deliverables) if edit.deliverables is not None else None
+        )
+        if edit.included == creator.included and cpm is None and fee is None and package is None:
             continue
-        result[creator_id] = CreatorEdit(included=edit.included, cpm_eur=cpm, fee_eur=fee)
+        result[creator_id] = CreatorEdit(
+            included=edit.included, cpm_eur=cpm, fee_eur=fee, deliverables=package
+        )
     return result
+
+
+def _package_text(package: list[PackageLine]) -> str:
+    """The package as the activity says it: "1 × YouTube integration, 1 × YouTube Short"."""
+    return ", ".join(f"{qty} × {_FORMAT_NAMES[fmt]}" for fmt, qty, _ in package)
 
 
 def describe_edits(
@@ -295,6 +379,9 @@ def describe_edits(
             new_fee = new.fee_eur if new and new.fee_eur is not None else base
             if old_fee != new_fee:
                 parts.append(f"{creator.name} fee {_eur(old_fee)} → {_eur(new_fee)}")
+        new_package = package_of(creator, new)
+        if package_of(creator, old) != new_package:
+            parts.append(f"{creator.name}: {_package_text(new_package)}")
     if not parts:
         return f"Saved · total {total}"
     return f"Saved: {' · '.join(parts)} · total {total}"
@@ -406,8 +493,9 @@ def _shared_audience(audience: Audience | None) -> SharedAudience | None:
 
 
 def shared_offer(offer: Offer, organization: str) -> SharedOffer:
-    """The client view: the creators included after the saved edits, at their saved prices;
-    Tier 2 adds the run's slots and owned events to that Tier 1 total."""
+    """The client view: the creators included after the saved edits, at their saved prices,
+    each with its deliverables; Tier 2 adds the run's slots and owned events to that Tier 1
+    total."""
     creators = [c for c in current_creators(offer) if c.included]
     tier1_total = pricing.offer_total(c.price_eur for c in creators)
     brief = offer.parsed_brief
@@ -434,6 +522,9 @@ def shared_offer(offer: Offer, organization: str) -> SharedOffer:
                     for k in c.concepts
                 ],
                 price_eur=c.price_eur,
+                deliverables=[
+                    SharedDeliverable(format=d.format, quantity=d.quantity) for d in c.deliverables
+                ],
             )
             for c in creators
         ],

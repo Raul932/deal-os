@@ -546,6 +546,8 @@ class CreatorEdit(BaseModel):
     fee_eur: Annotated[float, Field(gt=0, le=1_000_000, allow_inf_nan=False)] | None = (
         None  # base-fee creators only
     )
+    # The creator's package (#131): quantity by format, each 0-10; None keeps the run's package.
+    deliverables: dict[DeliverableFormat, Annotated[int, Field(ge=0, le=10)]] | None = None
 
 
 class OfferEvent(BaseModel):
@@ -632,6 +634,13 @@ class SharedConcept(BaseModel):
     beats: list[str]
 
 
+class SharedDeliverable(BaseModel):
+    """One line of a creator's package as the client sees it: the format and how many (#131)."""
+
+    format: DeliverableFormat
+    quantity: int
+
+
 class SharedCreator(BaseModel):
     """A creator as the client sees it: no id, score, findings or price build."""
 
@@ -642,6 +651,8 @@ class SharedCreator(BaseModel):
     audience: SharedAudience | None
     concepts: list[SharedConcept]
     price_eur: float
+    # What the price buys, after the saved edits (#131); "1 × package" on an old offer.
+    deliverables: list[SharedDeliverable] = []
 
 
 class SharedSlot(BaseModel):

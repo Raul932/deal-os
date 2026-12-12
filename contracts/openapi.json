@@ -1111,6 +1111,33 @@
             ],
             "title": "Cpm Eur"
           },
+          "deliverables": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "maximum": 10.0,
+                  "minimum": 0.0,
+                  "type": "integer"
+                },
+                "propertyNames": {
+                  "enum": [
+                    "youtube_integration",
+                    "youtube_dedicated",
+                    "youtube_short",
+                    "tiktok_video",
+                    "instagram_reel",
+                    "instagram_story_set",
+                    "package"
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deliverables"
+          },
           "fee_eur": {
             "anyOf": [
               {
@@ -5200,6 +5227,14 @@
             "title": "Concepts",
             "type": "array"
           },
+          "deliverables": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SharedDeliverable"
+            },
+            "title": "Deliverables",
+            "type": "array"
+          },
           "entity_name": {
             "anyOf": [
               {
@@ -5234,6 +5269,34 @@
           "price_eur"
         ],
         "title": "SharedCreator",
+        "type": "object"
+      },
+      "SharedDeliverable": {
+        "description": "One line of a creator's package as the client sees it: the format and how many (#131).",
+        "properties": {
+          "format": {
+            "enum": [
+              "youtube_integration",
+              "youtube_dedicated",
+              "youtube_short",
+              "tiktok_video",
+              "instagram_reel",
+              "instagram_story_set",
+              "package"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "format",
+          "quantity"
+        ],
+        "title": "SharedDeliverable",
         "type": "object"
       },
       "SharedOffer": {

@@ -1282,7 +1282,8 @@
     "5": {
       "included": false,
       "cpm_eur": null,
-      "fee_eur": null
+      "fee_eur": null,
+      "deliverables": null
     }
   },
   "updated_at": "2026-12-12T11:20:00Z",

@@ -11,8 +11,11 @@ from fastapi.testclient import TestClient
 from app.models.db import create_tables
 from app.models.schemas import (
     CreatorEdit,
+    Deliverable,
+    DeliverableFormat,
     Exposure,
     Finding,
+    FormatOption,
     Offer,
     OfferCreator,
     OfferPatch,
@@ -23,9 +26,11 @@ from app.models.schemas import (
     PricingMode,
     ScoreParts,
     Severity,
+    SharedDeliverable,
 )
 from app.services.offers import (
     EditError,
+    current_creators,
     current_price,
     current_total,
     find_radar_offer,
@@ -33,6 +38,7 @@ from app.services.offers import (
     list_offers,
     normalize_edits,
     save_offer,
+    shared_offer,
     update_offer,
 )
 from app.services.orgs import create_org
@@ -656,3 +662,177 @@ def test_restoring_a_brief_gives_every_restored_run_its_event(
         offer = get_offer(conn, org.id, saved.id)
         assert offer is not None and offer.archived_at is None
         assert [e.kind for e in offer.events].count("restored") == 1
+
+
+# --- Deliverables (#131, Part B) ----------------------------------------------------------
+
+YOUTUBE_FORMATS = [
+    FormatOption(format="youtube_integration", share=1.0),
+    FormatOption(format="youtube_dedicated", share=2.0),
+    FormatOption(format="youtube_short", share=0.25),
+]
+
+FLAT_BUILD = PriceBuild(
+    mode="premium",
+    base_eur=3500,
+    category="soft_drinks",
+    category_factor=1.0,
+    factor_source="default",
+    partner_factor=1.0,
+)
+
+
+def _packaged(creator: OfferCreator) -> OfferCreator:
+    """The creator as a run builds it now: YouTube formats and the default package."""
+    default = Deliverable(
+        format="youtube_integration",
+        quantity=1,
+        share=1.0,
+        unit_eur=creator.price_eur,
+        total_eur=creator.price_eur,
+    )
+    return creator.model_copy(
+        update={"main_platform": "youtube", "formats": YOUTUBE_FORMATS, "deliverables": [default]}
+    )
+
+
+def packaged_offer() -> Offer:
+    """Alpha (CPM €35 over 100,000 views: €3,500) and Bravo (base fee €3,500, category and
+    partner factors of 1), both included, each with the YouTube formats and the default
+    package. Selly excluded."""
+    base = sample_offer()
+    creators = [
+        _packaged(_creator(1, "Alpha", 3500.0, included=True)),
+        _packaged(
+            _creator(
+                2, "Bravo", 3500.0, included=True, price_build=FLAT_BUILD, pricing_mode="premium"
+            )
+        ),
+    ]
+    tier1 = OfferTier(creators=creators, slots=[], internal_assets=[], total_eur=7000.0)
+    return base.model_copy(update={"tier1": tier1})
+
+
+def _patch(conn: sqlite3.Connection, org: Organization, edits: dict[int, object]) -> Offer:
+    saved = save_offer(conn, org.id, packaged_offer())
+    offer = update_offer(conn, org.id, saved.id, OfferPatch.model_validate({"edits": edits}), NOW)
+    assert offer is not None
+    return offer
+
+
+def _current(
+    conn: sqlite3.Connection, org: Organization, *, fee: float, short: int
+) -> list[OfferCreator]:
+    """Bravo after a saved fee and `short` YouTube Shorts on top of the integration."""
+    offer = _patch(
+        conn,
+        org,
+        {
+            2: {
+                "included": True,
+                "fee_eur": fee,
+                "deliverables": {"youtube_integration": 1, "youtube_short": short},
+            }
+        },
+    )
+    return [c for c in current_creators(offer) if c.creator_id == 2]
+
+
+def test_extra_short_reprices_the_creator_and_the_total(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    offer = _patch(
+        conn,
+        org,
+        {1: {"included": True, "deliverables": {"youtube_integration": 1, "youtube_short": 1}}},
+    )
+    assert offer.current_total == 4375.0 + 3500.0
+    alpha = current_creators(offer)[0]
+    assert alpha.price_eur == 4375.0
+    assert alpha.deliverables == [
+        Deliverable(
+            format="youtube_integration", quantity=1, share=1.0, unit_eur=3500.0, total_eur=3500.0
+        ),
+        Deliverable(
+            format="youtube_short", quantity=1, share=0.25, unit_eur=875.0, total_eur=875.0
+        ),
+    ]
+    assert offer.events[-1].detail == (
+        "Saved: Alpha: 1 × YouTube integration, 1 × YouTube Short · total €7,875.00"
+    )
+    row = conn.execute("SELECT total_eur FROM offers WHERE id = ?", (offer.id,)).fetchone()
+    assert row["total_eur"] == offer.current_total
+
+
+def test_edit_package_terms_chain(conn: sqlite3.Connection, org: Organization) -> None:
+    """Review Focus 1: an edited fee with an extra deliverable; the card's price, the saved
+    total and the client link agree to the cent (terms join in Part E)."""
+    [bravo] = _current(conn, org, fee=4000.0, short=1)
+    assert bravo.price_eur == 5000.0  # 4000 + 4000 × 0.25
+    [row] = list_offers(conn, org.id)
+    assert row.total_eur == 3500.0 + 5000.0
+    offer = get_offer(conn, org.id, row.id)
+    assert offer is not None and offer.current_total == row.total_eur
+    shared = shared_offer(offer, "Test Org")
+    assert [c.price_eur for c in shared.creators] == [3500.0, 5000.0]
+    assert shared.tier1_total_eur == row.total_eur
+
+
+def test_old_offer_keeps_its_total_and_shows_a_package(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    saved = save_offer(conn, org.id, sample_offer())  # creators with no formats or deliverables
+    offer = get_offer(conn, org.id, saved.id)
+    assert offer is not None and offer.current_total == 2500.0
+    alpha = current_creators(offer)[0]
+    assert alpha.price_eur == 2500.0
+    assert alpha.deliverables == [
+        Deliverable(format="package", quantity=1, share=1.0, unit_eur=2500.0, total_eur=2500.0)
+    ]
+    shared = shared_offer(offer, "Test Org")
+    assert shared.creators[0].deliverables == [SharedDeliverable(format="package", quantity=1)]
+    assert shared.tier1_total_eur == 2500.0
+
+
+def test_unknown_format_and_empty_package_are_refused(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    offer = packaged_offer()
+    with pytest.raises(EditError, match="^Alpha cannot deliver tiktok_video$"):
+        normalize_edits(offer, {1: CreatorEdit(included=True, deliverables={"tiktok_video": 1})})
+    with pytest.raises(EditError, match="^Alpha needs at least one deliverable$"):
+        normalize_edits(
+            offer,
+            {1: CreatorEdit(included=True, deliverables={"youtube_integration": 0})},
+        )
+    # An offer saved before deliverables offers no formats: its package cannot change.
+    with pytest.raises(EditError, match="^Alpha cannot deliver youtube_integration$"):
+        normalize_edits(
+            sample_offer(),
+            {1: CreatorEdit(included=True, deliverables={"youtube_integration": 2})},
+        )
+    saved = save_offer(conn, org.id, offer)
+    bad = OfferPatch(edits={1: CreatorEdit(included=True, deliverables={"youtube_short": 0})})
+    with pytest.raises(EditError):
+        update_offer(conn, org.id, saved.id, bad, NOW)
+    after = get_offer(conn, org.id, saved.id)
+    assert after is not None and after.edits == {} and after.current_total == 7000.0
+
+
+def test_default_package_is_not_saved_as_an_edit() -> None:
+    offer = packaged_offer()
+    same: dict[DeliverableFormat, int] = {"youtube_integration": 1, "youtube_short": 0}
+    assert normalize_edits(offer, {1: CreatorEdit(included=True, deliverables=same)}) == {}
+    more: dict[DeliverableFormat, int] = {"youtube_short": 2, "youtube_integration": 1}
+    assert normalize_edits(offer, {1: CreatorEdit(included=True, deliverables=more)}) == {
+        1: CreatorEdit(included=True, deliverables={"youtube_integration": 1, "youtube_short": 2})
+    }
+
+
+def test_a_patch_rejects_a_quantity_over_ten(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    saved = save_offer(conn, org.id, packaged_offer())
+    body = {"edits": {"1": {"included": True, "deliverables": {"youtube_short": 11}}}}
+    r = client.patch(f"/api/offers/{saved.id}", headers=org_headers, json=body)
+    assert r.status_code == 422, r.text

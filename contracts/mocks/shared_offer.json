@@ -57,7 +57,13 @@
           ]
         }
       ],
-      "price_eur": 8200
+      "price_eur": 8200.0,
+      "deliverables": [
+        {
+          "format": "youtube_integration",
+          "quantity": 1
+        }
+      ]
     },
     {
       "name": "Mara Stan (mock)",
@@ -96,7 +102,13 @@
           ]
         }
       ],
-      "price_eur": 4500
+      "price_eur": 4500.0,
+      "deliverables": [
+        {
+          "format": "tiktok_video",
+          "quantity": 1
+        }
+      ]
     },
     {
       "name": "Vlad Dobre (mock)",
@@ -138,10 +150,16 @@
           ]
         }
       ],
-      "price_eur": 16800
+      "price_eur": 16800.0,
+      "deliverables": [
+        {
+          "format": "youtube_integration",
+          "quantity": 1
+        }
+      ]
     }
   ],
-  "tier1_total_eur": 29500,
+  "tier1_total_eur": 29500.0,
   "slots": [
     {
       "production_title": "Weekend la mare",
@@ -149,7 +167,7 @@
       "scene_number": 6,
       "scene_heading": "EXT. PLAJĂ — NOAPTE",
       "integration_level": "prop",
-      "value_eur": 15000,
+      "value_eur": 15000.0,
       "preview_url": "https://placehold.co/1024x576?text=Pepsi+hero+preview"
     }
   ],
@@ -159,8 +177,8 @@
       "kind": "owned_event",
       "name": "Beach festival stage branding (mock)",
       "description": "Stage branding and sampling at the group's own summer festival",
-      "price_eur": 20000
+      "price_eur": 20000.0
     }
   ],
-  "tier2_total_eur": 64500
+  "tier2_total_eur": 64500.0
 }
