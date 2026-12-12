@@ -43,10 +43,7 @@ from app.models.schemas import (
 )
 from app.services import offers
 from app.services.audience import (
-    AUDIENCE_FIT_WEIGHT,
-    MOMENTUM_WEIGHT,
     UNDER18_HARD_CONFIDENCE,
-    UNKNOWN_FIT,
     audience_fit,
     brief_under18_limit,
     creator_audience,
@@ -59,6 +56,7 @@ from app.services.creators import (
 )
 from app.services.internal_assets import OwnedEvents, owned_events
 from app.services.llm import ModelClient, call_llm
+from app.services.match_score import match_score
 from app.services.orgs import catalog_categories, find_sponsor, fold, get_org, suggest_sponsor
 from app.services.pricing import creator_cpm, creator_price, offer_total, tier2_cap
 from app.services.severity import (
@@ -347,9 +345,13 @@ def match_creators(
     target_age_bands: Sequence[str] = (),
     target_countries: Sequence[str] = (),
     under18_limit: float | None = None,
+    affinities: Mapping[int, float] | None = None,
+    tone_fits: Mapping[int, float] | None = None,
 ) -> MatchResult:
-    """The org's indexed creators ranked on audience fit (0.40) and engagement momentum (0.25),
-    scaled to 0-1 by the weights in use. A creator without audience data counts as fit 0.5; a
+    """The org's indexed creators ranked on audience fit (0.40), engagement momentum (0.25),
+    category affinity (0.20, from `affinities`) and tone fit (0.15, from `tone_fits`),
+    scaled to 0-1 by the weights in use (`match_score`). A creator missing from either map
+    is scored without that part. A creator without audience data counts as fit 0.5; a
     verified audience beats the estimate. A creator with a ledger exposure in an excluded
     category within 180 days is not a candidate, except for a `safety_risk` below the Hard
     Block confidence: that one stays a candidate and the audit rates it a Soft Warning. With
@@ -434,11 +436,11 @@ def match_creators(
             + 0.5 * _share(activity[r["id"]], best_ppw),
             4,
         )
-        fit = audience_fit(audiences[r["id"]], target_age_bands, target_countries)
-        weighted_fit = AUDIENCE_FIT_WEIGHT * (fit if fit is not None else UNKNOWN_FIT)
-        score = round(
-            (weighted_fit + MOMENTUM_WEIGHT * momentum) / (AUDIENCE_FIT_WEIGHT + MOMENTUM_WEIGHT),
-            4,
+        parts = ScoreParts(
+            audience_fit=audience_fit(audiences[r["id"]], target_age_bands, target_countries),
+            engagement_momentum=momentum,
+            category_affinity=(affinities or {}).get(r["id"]),
+            tone_fit=(tone_fits or {}).get(r["id"]),
         )
         candidates.append(
             Candidate(
@@ -446,8 +448,8 @@ def match_creators(
                 name=r["name"],
                 median_views_10=r["median_views_10"],
                 default_cpm_eur=r["default_cpm_eur"],
-                match_score=score,
-                score_parts=ScoreParts(audience_fit=fit, engagement_momentum=momentum),
+                match_score=match_score(parts),
+                score_parts=parts,
                 audience=audiences[r["id"]],
                 notes=notes.get(r["id"], ()),
             )
