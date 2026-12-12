@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import fixture from "../../contracts/mocks/productions.json";
-import { finished, rowText, STEP_LABEL, stepText, type ProductionSummary } from "./script-runs";
+import { finished, rowText, STEP_LABEL, stepText, timeAgo, type ProductionSummary } from "./script-runs";
 
 const rows = fixture as ProductionSummary[];
 const [analyzing, ready, failed] = rows as [ProductionSummary, ProductionSummary, ProductionSummary];
@@ -52,5 +52,16 @@ describe("finished", () => {
 
   it("finds nothing on a list that was never analyzing", () => {
     expect(finished([ready, failed], [ready, failed])).toEqual([]);
+  });
+});
+
+describe("timeAgo", () => {
+  const now = Date.parse("2026-12-12T12:00:00Z");
+  it("says how long ago, in words", () => {
+    expect(timeAgo("2026-12-12T11:59:30Z", now)).toBe("just now");
+    expect(timeAgo("2026-12-12T11:55:00Z", now)).toBe("5 min ago");
+    expect(timeAgo("2026-12-12T09:00:00Z", now)).toBe("3 h ago");
+    expect(timeAgo("2026-12-11T09:00:00Z", now)).toBe("1 day ago");
+    expect(timeAgo("2026-12-09T09:00:00Z", now)).toBe("3 days ago");
   });
 });

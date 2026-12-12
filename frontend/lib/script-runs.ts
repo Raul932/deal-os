@@ -57,3 +57,14 @@ export function finished(before: readonly ProductionSummary[], after: readonly P
   const running = new Set(before.filter((p) => p.status === "analyzing").map((p) => p.id));
   return after.filter((p) => running.has(p.id) && p.status !== "analyzing");
 }
+
+/** How long ago a script was added, in words ("just now", "5 min ago", "3 h ago", "2 days ago"). */
+export function timeAgo(iso: string, now: number = Date.now()): string {
+  const minutes = Math.floor((now - Date.parse(iso)) / 60_000);
+  if (!Number.isFinite(minutes) || minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  const days = Math.floor(hours / 24);
+  return days === 1 ? "1 day ago" : `${days} days ago`;
+}
