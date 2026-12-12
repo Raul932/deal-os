@@ -460,7 +460,12 @@ async def run_analyze(
     async for event in stream_events(build_production_graph(), state, stop):
         out = ProductionAnalyzeEvent.model_validate(event.model_dump())
         if event.step == STEPS[-1] and event.status == "done":
-            with closing(connect()) as conn:
-                out.result = get_analysis(conn, org_id, production_id)
+            try:
+                with closing(connect()) as conn:
+                    out.result = get_analysis(conn, org_id, production_id)
+            except Exception as error:  # the slots are saved; reading them back failed
+                detail = str(error) or type(error).__name__
+                yield ProductionAnalyzeEvent(step=event.step, status="error", detail=detail)
+                return
             out.result_id = production_id
         yield out

@@ -250,6 +250,7 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("campaigns", "exposure_ids_json", "TEXT NOT NULL DEFAULT '[]'"),
     ("campaigns", "creators_json", "TEXT NOT NULL DEFAULT '[]'"),
     ("campaigns", "is_current", "INTEGER NOT NULL DEFAULT 1"),
+    ("placement_slots", "offer_ids_json", "TEXT NOT NULL DEFAULT '[]'"),
     ("productions", "scenes_json", "TEXT"),
 )
 

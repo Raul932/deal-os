@@ -181,3 +181,25 @@ def test_analyze_step_error_streams_error(
     assert (last["step"], last["status"]) == ("detect_opportunities", "error")
     assert last["detail"]
     assert production_slots(conn, pid) == []
+
+
+def test_analyze_read_back_failure_streams_error(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    use_llm: list[ModelClient],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failure reading the saved analysis back still ends the stream with an error event."""
+
+    def broken(*args: object) -> None:
+        raise IndexError("No item with that key")
+
+    monkeypatch.setattr("app.graphs.production.get_analysis", broken)
+    pid = script_a(conn, org)
+    events = analyze(client, org.id, pid, use_llm, fake())
+
+    last = events[-1]
+    assert (last["step"], last["status"]) == ("save_slots", "error")
+    assert last["detail"] == "No item with that key"
+    assert last.get("result") is None
