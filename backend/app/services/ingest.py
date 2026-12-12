@@ -59,7 +59,7 @@ def select_creators(
     return unique
 
 
-def _set_status(
+def set_status(
     conn: sqlite3.Connection, creator_id: int, status: str, error: str | None = None
 ) -> None:
     conn.execute(
@@ -69,9 +69,12 @@ def _set_status(
     conn.commit()
 
 
-def _youtube_posts(
+def fetch_youtube_posts(
     conn: sqlite3.Connection, creator: sqlite3.Row, youtube: YouTubeClient | None
 ) -> list[IngestedPost]:
+    """The creator's latest YouTube videos; [] without a channel or handle. A handle without
+    a channel ID is resolved first and the ID saved. Raises `IngestError` without a client or
+    for an unknown handle, and the client's errors."""
     channel_id: str | None = creator["youtube_channel_id"]
     handle: str | None = creator["youtube_handle"]
     if not channel_id and not handle:
@@ -90,6 +93,20 @@ def _youtube_posts(
     return youtube.latest_videos(channel_id)
 
 
+def fetch_tiktok_posts(
+    creator: sqlite3.Row,
+    token: str | None,
+    http: httpx2.Client | None = None,
+    *,
+    refresh: bool = False,
+) -> list[IngestedPost]:
+    """The creator's latest TikTok posts; [] without a handle. Raises `ApifyError`."""
+    handle: str | None = creator["tiktok_handle"]
+    if not handle:
+        return []
+    return latest_posts(handle, token, http, refresh=refresh)
+
+
 def ingest_creator(
     conn: sqlite3.Connection,
     creator: sqlite3.Row,
@@ -103,18 +120,16 @@ def ingest_creator(
     marks this creator `failed` with the reason and is returned, never raised."""
     creator_id: int = creator["id"]
     report = IngestReport(creator["name"], 0, 0, None, None, None)
-    _set_status(conn, creator_id, "indexing")
+    set_status(conn, creator_id, "indexing")
     errors: list[str] = []
     try:
-        videos = _youtube_posts(conn, creator, youtube)
+        videos = fetch_youtube_posts(conn, creator, youtube)
         report.youtube = upsert_content_items(conn, creator_id, videos)
     except Exception as error:  # noqa: BLE001 - one creator's failure never stops the others
         errors.append(str(error) or type(error).__name__)
     try:
-        handle: str | None = creator["tiktok_handle"]
-        if handle:
-            posts = latest_posts(handle, tiktok_token, http, refresh=refresh)
-            report.tiktok = upsert_content_items(conn, creator_id, posts)
+        posts = fetch_tiktok_posts(creator, tiktok_token, http, refresh=refresh)
+        report.tiktok = upsert_content_items(conn, creator_id, posts)
     except Exception as error:  # noqa: BLE001
         errors.append(str(error) or type(error).__name__)
     try:
@@ -123,7 +138,7 @@ def ingest_creator(
         errors.append(str(error) or type(error).__name__)
     if errors:
         report.error = errors[0]
-        _set_status(conn, creator_id, "failed", report.error)
+        set_status(conn, creator_id, "failed", report.error)
         return report
-    _set_status(conn, creator_id, "ready")
+    set_status(conn, creator_id, "ready")
     return report

@@ -11,6 +11,7 @@ from app.api import creators as creators_api
 from app.api.deps import index_deps
 from app.main import app
 from app.models.schemas import CreatorCreate, EntityCreate, Organization
+from app.services import ingest, ledger
 from app.services.content import IngestedPost, upsert_content_items
 from app.services.creators import local_day
 from app.services.indexing import IndexDeps
@@ -18,6 +19,7 @@ from app.services.ledger import detect_creator
 from app.services.orgs import add_creator, add_entity, create_org
 from app.services.youtube import YouTubeClient
 from tests.test_contract import fixture_as_json
+from tests.test_indexing import no_cover
 from tests.test_ledger import seed_sponsors, tiktok_post, transport
 from tests.test_youtube import CHANNEL, Recorder
 
@@ -306,3 +308,20 @@ def test_given_channel_id_skips_resolving(
     assert r.status_code == 201
     assert r.json()["handles"]["youtube_channel_id"] == "UCgiven"
     assert yt.requests == []
+
+
+def test_post_then_get_shows_ready(  # AC 2
+    client: TestClient, org: Organization, yt: YouTubeFake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def one_post(*args: object, **kwargs: object) -> list[IngestedPost]:
+        return [tiktok_post()]
+
+    monkeypatch.setattr(ledger, "download_cover", no_cover)
+    monkeypatch.setattr(ingest, "latest_posts", one_post)
+    body = {"name": "Ana", "youtube_handle": "@ana", "tiktok_handle": "@ana"}
+    r = client.post("/api/creators", json=body, headers=_h(org))
+    assert r.status_code == 201
+    assert r.json()["index_status"] == "pending"
+    [listed] = client.get("/api/creators", headers=_h(org)).json()
+    assert (listed["index_status"], listed["index_error"]) == ("ready", None)
+    assert listed["median_views_10"] is not None

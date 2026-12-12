@@ -9,14 +9,17 @@ from fastapi.routing import APIRoute
 
 from app.api import api_router, media
 from app.models.db import connect, create_tables
+from app.services.indexing import sweep_interrupted
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
-    """Creates missing tables, so a fresh clone answers `[]` instead of a 500."""
+    """Creates missing tables, so a fresh clone answers `[]` instead of a 500, and fails the
+    creators a restart cut off mid-index, so none stays `indexing` for good."""
     conn = connect()
     try:
         create_tables(conn)
+        sweep_interrupted(conn)
     finally:
         conn.close()
     yield

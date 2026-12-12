@@ -1,0 +1,234 @@
+import sqlite3
+from collections.abc import Callable
+
+import httpx2
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.models.schemas import CreatorCreate, Organization
+from app.services import cache, content, indexing, ingest, ledger
+from app.services.content import IngestedPost
+from app.services.indexing import (
+    RESTARTED,
+    IndexDeps,
+    claim,
+    index_creator,
+    index_creators,
+    release,
+    sweep_interrupted,
+)
+from app.services.orgs import add_creator
+from app.services.tiktok_apify import ApifyError
+from app.services.youtube import YouTubeClient
+from tests.test_ledger import seed_sponsors, tiktok_post
+from tests.test_youtube import CHANNEL, Recorder
+
+TikTokFetch = Callable[..., list[IngestedPost]]
+
+
+def tiktok_posts() -> list[IngestedPost]:
+    """Ten posts, the newest a paid Glovo post that Layer 1 finds."""
+    posts = [tiktok_post("paid", "Comandă pe Glovo #ad")]
+    posts += [
+        tiktok_post(f"t{i}", f"Clip {i}", posted_at=f"2026-11-{i + 10:02d}T10:00:00+00:00")
+        for i in range(1, 10)
+    ]
+    return posts
+
+
+def no_cover(*args: object, **kwargs: object) -> None:
+    """Stands in for `ledger.download_cover`: no network."""
+
+
+@pytest.fixture(autouse=True)
+def offline(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DEMO_MODE", raising=False)
+    cache.reset_stats()
+    monkeypatch.setattr(ledger, "download_cover", no_cover)
+
+
+@pytest.fixture
+def set_tiktok(monkeypatch: pytest.MonkeyPatch) -> Callable[[TikTokFetch], None]:
+    def install(fake: TikTokFetch) -> None:
+        monkeypatch.setattr(ingest, "latest_posts", fake)
+
+    install(lambda *args, **kwargs: tiktok_posts())
+    return install
+
+
+def deps(status: int = 200, token: str | None = "TOKEN") -> IndexDeps:
+    recorder = Recorder(None if status == 200 else (lambda _: httpx2.Response(status)))
+    return IndexDeps(YouTubeClient("KEY", recorder.client()), token)
+
+
+def creator(conn: sqlite3.Connection, org: Organization, **handles: str) -> int:
+    data = CreatorCreate.model_validate({"name": "Ana", **handles})
+    created, _ = add_creator(conn, org.id, data)
+    return created.id
+
+
+def row(conn: sqlite3.Connection, creator_id: int) -> sqlite3.Row:
+    return conn.execute("SELECT * FROM creators WHERE id = ?", (creator_id,)).fetchone()
+
+
+def items(conn: sqlite3.Connection, creator_id: int, platform: str) -> int:
+    return conn.execute(
+        "SELECT COUNT(*) FROM content_items WHERE creator_id = ? AND platform = ?",
+        (creator_id, platform),
+    ).fetchone()[0]
+
+
+BOTH = {"youtube_channel_id": CHANNEL, "tiktok_handle": "@ana"}
+
+
+@pytest.mark.usefixtures("set_tiktok")
+def test_youtube_and_tiktok_reach_ready_with_posts(  # AC 2, AC 3
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    seed_sponsors(conn, org.id)
+    cid = creator(conn, org, **BOTH)
+    index_creators(org.id, [cid], deps())
+    after = row(conn, cid)
+    assert (after["index_status"], after["index_error"]) == ("ready", None)
+    assert (items(conn, cid, "youtube"), items(conn, cid, "tiktok")) == (10, 10)
+    assert after["median_views_10"] is not None
+    assert after["comments_to_views"] is not None
+    exposure = conn.execute(
+        "SELECT brand, detector FROM brand_exposures WHERE creator_id = ?", (cid,)
+    ).fetchone()
+    assert (exposure["brand"], exposure["detector"]) == ("Glovo", "layer1_text")
+
+
+def test_ready_before_tiktok_runs(  # AC 3
+    conn: sqlite3.Connection, org: Organization, set_tiktok: Callable[[TikTokFetch], None]
+) -> None:
+    cid = creator(conn, org, **BOTH)
+    seen: list[tuple[str, int]] = []
+
+    def fake(*args: object, **kwargs: object) -> list[IngestedPost]:
+        seen.append((row(conn, cid)["index_status"], items(conn, cid, "youtube")))
+        return tiktok_posts()
+
+    set_tiktok(fake)
+    index_creators(org.id, [cid], deps())
+    assert seen == [("ready", 10)]
+
+
+def test_tiktok_failure_keeps_ready_with_note(  # AC 3
+    conn: sqlite3.Connection, org: Organization, set_tiktok: Callable[[TikTokFetch], None]
+) -> None:
+    def fail(*args: object, **kwargs: object) -> list[IngestedPost]:
+        raise ApifyError("actor returned 502")
+
+    set_tiktok(fail)
+    cid = creator(conn, org, **BOTH)
+    index_creators(org.id, [cid], deps())
+    after = row(conn, cid)
+    assert (after["index_status"], after["index_error"]) == ("ready", "TikTok: actor returned 502")
+    assert items(conn, cid, "youtube") == 10
+
+
+def test_youtube_failure_is_failed_with_reason(  # AC 2
+    conn: sqlite3.Connection, org: Organization, set_tiktok: Callable[[TikTokFetch], None]
+) -> None:
+    calls: list[object] = []
+    set_tiktok(lambda *args, **kwargs: calls.append(args) or [])
+    cid = creator(conn, org, **BOTH)
+    index_creators(org.id, [cid], deps(status=500))
+    after = row(conn, cid)
+    assert (after["index_status"], after["index_error"]) == ("failed", "channels returned 500")
+    assert calls == []
+
+
+def test_unknown_handle_is_failed_with_reason(conn: sqlite3.Connection, org: Organization) -> None:
+    recorder = Recorder(lambda _: httpx2.Response(200, json={"items": []}))
+    cid = creator(conn, org, youtube_handle="@nobody")
+    index_creators(org.id, [cid], IndexDeps(YouTubeClient("KEY", recorder.client()), None))
+    after = row(conn, cid)
+    assert (after["index_status"], after["index_error"]) == (
+        "failed",
+        "no YouTube channel has the handle @nobody",
+    )
+
+
+@pytest.mark.usefixtures("set_tiktok")
+def test_tiktok_only_creator_reaches_ready(conn: sqlite3.Connection, org: Organization) -> None:
+    cid = creator(conn, org, tiktok_handle="@ana")
+    index_creators(org.id, [cid], IndexDeps(None, "TOKEN"))
+    assert row(conn, cid)["index_status"] == "ready"
+    assert items(conn, cid, "tiktok") == 10
+
+
+def test_no_handle_is_failed(conn: sqlite3.Connection, org: Organization) -> None:
+    cid = creator(conn, org)
+    index_creators(org.id, [cid], IndexDeps(None, None))
+    after = row(conn, cid)
+    assert (after["index_status"], after["index_error"]) == (
+        "failed",
+        "No YouTube or TikTok handle",
+    )
+
+
+@pytest.mark.usefixtures("set_tiktok")
+def test_unexpected_error_is_failed_not_stuck(  # AC 4
+    conn: sqlite3.Connection, org: Organization, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def boom(conn: sqlite3.Connection, creator_id: int) -> tuple[int | None, float | None]:
+        raise RuntimeError()
+
+    monkeypatch.setattr(indexing, "refresh_creator_metrics", boom)
+    assert content.refresh_creator_metrics is not boom
+    cid = creator(conn, org, **BOTH)
+    index_creators(org.id, [cid], deps())
+    after = row(conn, cid)
+    assert (after["index_status"], after["index_error"]) == ("failed", "RuntimeError")
+    assert claim(cid)
+    release(cid)
+
+
+@pytest.mark.usefixtures("set_tiktok")
+def test_claimed_creator_is_skipped(conn: sqlite3.Connection, org: Organization) -> None:
+    cid = creator(conn, org, **BOTH)
+    assert claim(cid)
+    try:
+        assert not claim(cid)
+        index_creators(org.id, [cid], deps())
+        assert row(conn, cid)["index_status"] == "pending"
+    finally:
+        release(cid)
+
+
+@pytest.mark.usefixtures("set_tiktok")
+def test_other_org_creator_is_ignored(conn: sqlite3.Connection, org: Organization) -> None:
+    cid = creator(conn, org, **BOTH)
+    index_creator(org.id + 1, cid, deps())
+    assert row(conn, cid)["index_status"] == "pending"
+    assert claim(cid)
+    release(cid)
+
+
+def test_sweep_interrupted(conn: sqlite3.Connection, org: Organization) -> None:  # AC 4
+    ids: dict[str, int] = {}
+    for status in ("pending", "indexing", "ready", "failed"):
+        created, _ = add_creator(conn, org.id, CreatorCreate(name=status))
+        conn.execute("UPDATE creators SET index_status = ? WHERE id = ?", (status, created.id))
+        ids[status] = created.id
+    conn.commit()
+    assert sweep_interrupted(conn) == 1
+    swept = row(conn, ids["indexing"])
+    assert (swept["index_status"], swept["index_error"]) == (
+        "failed",
+        "Indexing stopped when the server restarted: press reindex",
+    )
+    for status in ("pending", "ready", "failed"):
+        assert row(conn, ids[status])["index_status"] == status
+
+
+def test_startup_sweeps_interrupted_runs(conn: sqlite3.Connection, org: Organization) -> None:
+    cid = creator(conn, org, tiktok_handle="@ana")
+    conn.execute("UPDATE creators SET index_status = 'indexing' WHERE id = ?", (cid,))
+    conn.commit()
+    with TestClient(app):
+        pass
+    assert (row(conn, cid)["index_status"], row(conn, cid)["index_error"]) == ("failed", RESTARTED)
