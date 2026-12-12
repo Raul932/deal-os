@@ -35,8 +35,10 @@ export function ShareActions({ token, unsaved }: { token: string; unsaved: numbe
     }
   }
 
+  // The hint and the fallback field hang under the buttons from `sm` up, so the header's row
+  // keeps its place; on a phone they wrap into the flow.
   return (
-    <>
+    <div className="relative flex flex-wrap items-center justify-end gap-2">
       <a
         href={`${path}?print=1`}
         target="_blank"
@@ -53,22 +55,23 @@ export function ShareActions({ token, unsaved }: { token: string; unsaved: numbe
       <span role="status" className="sr-only">
         {copy.kind === "copied" ? "Client link copied" : ""}
       </span>
-      {copy.kind === "failed" && (
-        <label className="flex basis-full flex-col items-end gap-1 text-xs text-muted-foreground">
+      {copy.kind === "failed" ? (
+        <label className="z-10 flex basis-full flex-col gap-1.5 rounded-lg border border-border bg-popover p-3 text-xs text-muted-foreground shadow-lg sm:absolute sm:top-full sm:right-0 sm:mt-2 sm:w-96">
           Copying didn&apos;t work here. Copy the link yourself:
           <input
             readOnly
+            autoFocus
             value={copy.url}
             onFocus={(event) => event.currentTarget.select()}
-            className="h-9 w-full max-w-md rounded-lg border border-input bg-card px-2.5 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onBlur={() => setCopy({ kind: "idle" })}
+            className="h-9 w-full rounded-lg border border-input bg-card px-2.5 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
-      )}
-      {unsaved > 0 && (
-        <p className="basis-full text-right text-xs text-muted-foreground">
+      ) : unsaved > 0 ? (
+        <p className="basis-full text-right text-xs text-muted-foreground sm:absolute sm:top-full sm:right-0 sm:mt-1.5 sm:whitespace-nowrap">
           Save first: the client sees the last saved offer.
         </p>
-      )}
-    </>
+      ) : null}
+    </div>
   );
 }
