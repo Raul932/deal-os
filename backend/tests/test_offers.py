@@ -316,6 +316,21 @@ def test_same_brief_folds_and_budget_splits(conn: sqlite3.Connection, org: Organ
     assert rows[1].budget_eur == 5000
 
 
+def test_a_different_under18_limit_or_cooldown_is_another_brief(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    base = sample_offer()
+    limited = base.model_copy(
+        update={"parsed_brief": base.parsed_brief.model_copy(update={"max_under18_share": 0.1})}
+    )
+    save_offer(conn, org.id, base)
+    save_offer(conn, org.id, limited)
+    save_offer(conn, org.id, base.model_copy(update={"cooldown_days": 30}))
+    rows = list_offers(conn, org.id)
+    assert len(rows) == 3
+    assert all(row.earlier_runs == [] for row in rows)
+
+
 def test_list_row_has_counts_and_total(conn: sqlite3.Connection, org: Organization) -> None:
     saved = save_offer(conn, org.id, sample_offer())
     [row] = list_offers(conn, org.id)

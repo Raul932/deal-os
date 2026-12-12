@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import offer from "../../contracts/mocks/offer.json";
-import { cpmRange, creatorPriceCents, formatEur, offerTotalCents, toCents } from "./pricing";
+import { cpmRange, creatorPriceCents, offerPriceCents, formatEur, offerTotalCents, toCents } from "./pricing";
 
 describe("pricing, ported from backend/app/services/pricing.py", () => {
   it("prices the three hand-calculated tiers like test_pricing.py", () => {
@@ -51,5 +51,23 @@ describe("cpmRange", () => {
     expect(cpmRange(10)).toEqual({ min: 5, max: 20, step: 0.5 });
     expect(cpmRange(12.25)).toEqual({ min: 6.5, max: 24.5, step: 0.5 });
     expect(cpmRange(0.6).min).toBe(0.5);
+  });
+});
+
+describe("cpmRange cap", () => {
+  it("never goes above the backend's 1000", () => {
+    expect(cpmRange(600).max).toBe(1000);
+    expect(cpmRange(2000).max).toBeLessThanOrEqual(2000);
+  });
+});
+
+describe("offerPriceCents", () => {
+  it("is base × category × partner, rounded half-up once", () => {
+    expect(offerPriceCents(10000, 1.5, 1)).toBe(1500000);
+    expect(offerPriceCents(5000, 1.5, 1)).toBe(750000);
+    expect(offerPriceCents(100, 1.005, 1)).toBe(10050);
+    expect(offerPriceCents(0.01, 1.5, 1)).toBe(2); // 0.015 → 0.02
+    expect(offerPriceCents(1234.56, 1.25, 0.9)).toBe(138888); // 1388.88 exactly
+    expect(offerPriceCents(10, 1, 1)).toBe(1000);
   });
 });

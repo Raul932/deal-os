@@ -34,6 +34,29 @@ export function creatorPriceCents(medianViews10: number, cpmEur: number): number
   return toCents((medianViews10 / 1000) * cpmEur);
 }
 
+/** A non-negative number as a scaled integer: `1.5` is `{ digits: 15n, scale: 1 }`. */
+function scaled(x: number): { digits: bigint; scale: number } {
+  const [intPart, frac = ""] = plainDecimal(String(Math.abs(x))).split(".");
+  return { digits: BigInt(intPart + frac), scale: frac.length };
+}
+
+/**
+ * `offer_price`: base × category multiplier × partner factor, multiplied in exact decimals and
+ * rounded to cents half-up once. Used for a base-fee creator's edited fee.
+ */
+export function offerPriceCents(baseEur: number, categoryFactor: number, partnerFactor: number): number {
+  const a = scaled(baseEur);
+  const b = scaled(categoryFactor);
+  const c = scaled(partnerFactor);
+  const digits = a.digits * b.digits * c.digits;
+  const scale = a.scale + b.scale + c.scale;
+  const ten = BigInt(10);
+  if (scale <= 2) return Number(digits * ten ** BigInt(2 - scale));
+  const divisor = ten ** BigInt(scale - 2);
+  const cents = digits / divisor;
+  return Number((digits % divisor) * BigInt(2) >= divisor ? cents + BigInt(1) : cents);
+}
+
 /** `offer_total` over prices the backend already rounded to cents: an exact integer sum. */
 export function offerTotalCents(pricesEur: readonly number[]): number {
   return pricesEur.reduce((sum, p) => sum + toCents(p), 0);
@@ -51,9 +74,16 @@ export function formatEur(cents: number): string {
   return EUR.format(cents / 100);
 }
 
+/** The backend's ceiling on an edited CPM. */
+export const MAX_CPM_EUR = 1000;
+
+/** The backend's ceiling on an edited base fee. */
+export const MAX_FEE_EUR = 1_000_000;
+
 /** The CPM slider's bounds: 50%–200% of the offer CPM, on a €0.50 grid, never below €0.50. */
 export function cpmRange(offerCpmEur: number): { min: number; max: number; step: 0.5 } {
   const min = Math.max(0.5, Math.ceil(offerCpmEur * 0.5 * 2) / 2);
-  const max = Math.max(min, Math.floor(offerCpmEur * 2 * 2) / 2);
+  // The backend refuses a cpm_eur above 1000 (`CreatorEdit`), so the slider stops there.
+  const max = Math.max(min, Math.min(MAX_CPM_EUR, Math.floor(offerCpmEur * 2 * 2) / 2));
   return { min, max, step: 0.5 };
 }

@@ -284,7 +284,8 @@ def describe_edits(
 
 def brief_key(offer: Offer) -> str:
     """The same brief gives the same key: source, rival campaign, brand, category, budget,
-    ages, countries, exclusions and competitors, order and case ignored."""
+    ages, countries, the under-18 limit, exclusions, competitors and cooldown days, order and
+    case ignored."""
     brief = offer.parsed_brief
     parts = [
         offer.source,
@@ -294,8 +295,10 @@ def brief_key(offer: Offer) -> str:
         brief.budget_eur,
         sorted(brief.target_age_bands),
         sorted(c.upper() for c in brief.target_countries),
+        brief.max_under18_share,
         sorted(fold(e) for e in brief.exclusions),
         sorted(fold(c) for c in offer.competitors),
+        offer.cooldown_days,
     ]
     return hashlib.sha256(json.dumps(parts, ensure_ascii=False).encode()).hexdigest()
 

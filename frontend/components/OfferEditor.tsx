@@ -1,87 +1,219 @@
 "use client";
 
-import { useReducer, useState } from "react";
-import Link from "next/link";
-import { ChevronLeft, Radar } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useEffect, useReducer, useRef, useState } from "react";
+
+import { ErrorNote } from "@/components/BriefIntake";
+import { ApiError, api, unwrap } from "@/lib/api";
+import { loadErrorMessage } from "@/lib/creators";
+import type { OfferStatus } from "@/lib/deals";
 import {
+  benchEffectCents,
+  differsFromRun,
+  editsBody,
   initialState,
-  isEdited,
   offerReducer,
   priceCents,
   splitCreators,
   totals,
+  unsavedCount,
   type Offer,
   type Tier,
 } from "@/lib/offer-state";
-import { toCents } from "@/lib/pricing";
 import { InternalAssetCard } from "./InternalAssetCard";
 import { OfferCreatorCard } from "./OfferCreatorCard";
 import { OfferTotals } from "./OfferTotals";
 import { Tier2SlotCard } from "./Tier2SlotCard";
 import { TierSwitch } from "./TierSwitch";
+import { BenchRow } from "./offer/BenchRow";
+import { BlockedRow } from "./offer/BlockedRow";
+import { BriefSummary } from "./offer/BriefSummary";
+import { DealActivity } from "./offer/DealActivity";
+import { DealHeader } from "./offer/DealHeader";
 
 const GRID = "grid gap-4 sm:grid-cols-2 2xl:grid-cols-3";
+const LINES = "divide-y divide-border rounded-xl border border-border bg-card";
+
+/** A refused save says why (the backend's 422 detail); anything else as a load error. */
+function saveErrorMessage(error: unknown): string {
+  if (error instanceof ApiError && error.status === 422) {
+    const body = error.body;
+    const detail = body && typeof body === "object" && "detail" in body ? (body as { detail: unknown }).detail : null;
+    if (typeof detail === "string") return `Not saved: ${detail}`;
+    // FastAPI's own validation: a list of { loc, msg }. Say each reason.
+    if (Array.isArray(detail)) {
+      const reasons = detail.flatMap((item: unknown) => {
+        if (!item || typeof item !== "object" || typeof (item as { msg?: unknown }).msg !== "string") return [];
+        const { loc, msg } = item as { loc?: unknown; msg: string };
+        const field = Array.isArray(loc) && loc.length > 0 ? String(loc[loc.length - 1]) : null;
+        return [field ? `${field}: ${msg}` : msg];
+      });
+      if (reasons.length > 0) return `Not saved: ${reasons.join("; ")}`;
+    }
+  }
+  return `Not saved. ${loadErrorMessage(error)}`;
+}
 
 /**
- * The offer, editable on the client: toggles and CPMs reprice locally, never saved. Tier 2 shows
- * the same creators (same edits) plus the Vault slots and owned events the backend picked.
+ * The deal page. Toggles, Add and CPMs reprice on the client; Save sends the edits to the
+ * backend, which reprices them with `pricing.py`. Tier 2 shows the same creators (same edits)
+ * plus the Vault slots and owned events the backend picked.
  */
-export function OfferEditor({ offer }: { offer: Offer }) {
+export function OfferEditor({ offer: loaded }: { offer: Offer }) {
+  const router = useRouter();
+  const [offer, setOffer] = useState(loaded);
+  const [seen, setSeen] = useState(loaded);
   const [state, dispatch] = useReducer(offerReducer(offer), offer, initialState);
   const [tier, setTier] = useState<Tier>(1);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [pendingStatus, setPendingStatus] = useState<OfferStatus | null>(null);
+  const [statusBusy, setStatusBusy] = useState(false);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  // Refs, not state: a double click must not start a second request before the re-render.
+  const savingRef = useRef(false);
+  const statusRef = useRef(false);
+  const saveAbort = useRef<AbortController | null>(null);
+  const statusAbort = useRef<AbortController | null>(null);
+
   const { editable, blocked } = splitCreators(offer);
+  const inOffer = editable.filter((c) => state.creators[c.creator_id]?.included);
+  const bench = editable.filter((c) => state.creators[c.creator_id]?.included === false);
   const { slots, internal_assets: events } = offer.tier2;
+  const unsaved = unsavedCount(offer, state);
+  const status = pendingStatus ?? offer.status;
+
+  // A new offer from the server (router.refresh, or coming back to a page kept alive in
+  // Activity) replaces the page, but never over unsaved edits or a request in flight.
+  if (loaded !== seen && unsaved === 0 && !saving && !statusBusy) {
+    setSeen(loaded);
+    setOffer(loaded);
+    dispatch({ type: "load", offer: loaded });
+  }
+
+  // Leaving the page, or hiding it in Activity, stops any request and drops its stale result.
+  useEffect(
+    () => () => {
+      saveAbort.current?.abort();
+      statusAbort.current?.abort();
+      saveAbort.current = null;
+      statusAbort.current = null;
+      savingRef.current = false;
+      statusRef.current = false;
+      setSaving(false);
+      setStatusBusy(false);
+      setPendingStatus(null);
+      setSaveError(null);
+      setStatusError(null);
+    },
+    [],
+  );
+
+  // Reloading or closing the tab with unsaved edits asks first.
+  useEffect(() => {
+    if (unsaved === 0) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsaved]);
+
+  async function save() {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    setSaveError(null);
+    // What is sent is what the screen showed now; later edits stay unsaved.
+    const sent = state;
+    const controller = new AbortController();
+    saveAbort.current = controller;
+    try {
+      const next = await unwrap(
+        api.PATCH("/api/offers/{offer_id}", {
+          params: { path: { offer_id: offer.id } },
+          body: { edits: editsBody(offer, sent) },
+          signal: controller.signal,
+        }),
+      );
+      if (controller.signal.aborted) return;
+      setOffer(next);
+      dispatch({ type: "saved", sent, offer: next });
+      router.refresh();
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      // The edits stay on screen, still unsaved.
+      setSaveError(saveErrorMessage(error));
+    } finally {
+      if (!controller.signal.aborted) {
+        savingRef.current = false;
+        setSaving(false);
+      }
+    }
+  }
+
+  async function changeStatus(next: OfferStatus) {
+    if (next === status || statusRef.current) return;
+    statusRef.current = true;
+    setPendingStatus(next);
+    setStatusBusy(true);
+    setStatusError(null);
+    const controller = new AbortController();
+    statusAbort.current = controller;
+    try {
+      const saved = await unwrap(
+        api.PATCH("/api/offers/{offer_id}", {
+          params: { path: { offer_id: offer.id } },
+          body: { status: next },
+          signal: controller.signal,
+        }),
+      );
+      if (controller.signal.aborted) return;
+      // Only the status and the activity: unsaved creator edits stay as they are.
+      setOffer((current) => ({ ...current, status: saved.status, events: saved.events, updated_at: saved.updated_at }));
+      setPendingStatus(null);
+      router.refresh();
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      setPendingStatus(null);
+      setStatusError(`Status not changed. ${loadErrorMessage(error)}`);
+    } finally {
+      if (!controller.signal.aborted) {
+        statusRef.current = false;
+        setStatusBusy(false);
+      }
+    }
+  }
 
   return (
     <div className="flex flex-col gap-8">
-      <header className="flex flex-col gap-2">
-        <Link
-          href="/deal-room"
-          className="inline-flex min-h-11 w-fit items-center gap-1 rounded-lg pr-2 text-sm font-medium text-primary outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
-        >
-          <ChevronLeft aria-hidden className="size-4" />
-          Deal Room
-        </Link>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <h1 className="text-2xl font-semibold tracking-tight">
-            {offer.brand}{" "}
-            <span className="font-normal text-muted-foreground">
-              · {offer.category.replaceAll("_", " ")} · Offer #{offer.id}
-            </span>
-          </h1>
-          {offer.source === "radar" && (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-0.5 text-xs font-medium">
-              <Radar aria-hidden className="size-3.5" />
-              Radar
-            </span>
-          )}
-        </div>
-        <p className="text-sm text-muted-foreground">
-          {[
-            offer.competitors.length > 0 && `Competitors: ${offer.competitors.join(", ")}`,
-            `cooldown ${offer.cooldown_days} days`,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </p>
-        <div className="pt-2">
+      <div className="flex flex-col gap-4">
+        <DealHeader offer={offer} status={status} onStatus={(s) => void changeStatus(s)} statusBusy={statusBusy} />
+        {statusError ? <ErrorNote message={statusError} /> : null}
+        <BriefSummary offer={offer} />
+        <div>
           <TierSwitch value={tier} onChange={setTier} />
         </div>
-      </header>
+      </div>
 
       <div className="grid items-start gap-6 lg:grid-cols-[1fr_20rem]">
         <div className="flex min-w-0 flex-col gap-10">
-          <section aria-labelledby="tier1" className="flex flex-col gap-4">
-            <h2 id="tier1" className="text-lg font-semibold">
-              Tier 1 · {editable.length} {editable.length === 1 ? "creator" : "creators"}
+          <section aria-labelledby="in-offer" className="flex flex-col gap-4">
+            <h2 id="in-offer" className="text-lg font-semibold">
+              In the offer · {inOffer.length} {inOffer.length === 1 ? "creator" : "creators"}
             </h2>
             {editable.length === 0 ? (
               <p className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">
                 No creators fit this brief
               </p>
+            ) : inOffer.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-border p-6 text-sm text-muted-foreground">
+                No creator is in the offer. Add one from the Bench.
+              </p>
             ) : (
               <div className={GRID}>
-                {editable.map((c) => {
+                {inOffer.map((c) => {
                   const edit = state.creators[c.creator_id];
                   if (!edit) return null;
                   const id = c.creator_id;
@@ -96,6 +228,8 @@ export function OfferEditor({ offer }: { offer: Offer }) {
                       onToggle={() => dispatch({ type: "toggle", id })}
                       onCpmChange={(cpmEur) => dispatch({ type: "setCpm", id, cpmEur })}
                       onCpmReset={() => dispatch({ type: "resetCpm", id })}
+                      onFeeChange={(feeEur) => dispatch({ type: "setFee", id, feeEur })}
+                      onFeeReset={() => dispatch({ type: "resetFee", id })}
                     />
                   );
                 })}
@@ -137,32 +271,66 @@ export function OfferEditor({ offer }: { offer: Offer }) {
               </>
             ))}
 
+          {editable.length > 0 && (
+            <section aria-labelledby="bench" className="flex flex-col gap-4">
+              <h2 id="bench" className="text-lg font-semibold">
+                Bench · {bench.length}
+              </h2>
+              {bench.length === 0 ? (
+                <p className="text-sm text-muted-foreground">Everyone who fits is in the offer.</p>
+              ) : (
+                <ul className={LINES}>
+                  {bench.map((c) => {
+                    const id = c.creator_id;
+                    return (
+                      <BenchRow
+                        key={id}
+                        creator={c}
+                        priceCents={priceCents(offer, state, id)}
+                        effectCents={benchEffectCents(offer, state, id)}
+                        onAdd={() => dispatch({ type: "toggle", id })}
+                      />
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+          )}
+
           {blocked.length > 0 && (
             <section aria-labelledby="blocked" className="flex flex-col gap-4">
               <h2 id="blocked" className="text-lg font-semibold">
-                Blocked and excluded · {blocked.length}
+                Blocked · {blocked.length}
               </h2>
-              <div className={GRID}>
+              <ul className={LINES}>
                 {blocked.map((c) => (
-                  <OfferCreatorCard
-                    key={c.creator_id}
-                    variant="blocked"
-                    creator={c}
-                    priceCents={toCents(c.price_eur)}
-                  />
+                  <BlockedRow key={c.creator_id} creator={c} />
                 ))}
-              </div>
+              </ul>
             </section>
           )}
         </div>
 
-        {/* Sticky beside the grid on wide screens, at the bottom of the viewport on narrow ones. */}
-        <OfferTotals
-          totals={totals(offer, state, tier)}
-          edited={isEdited(offer, state)}
-          onResetAll={() => dispatch({ type: "resetAll" })}
-          className="sticky bottom-0 z-10 shadow-lg lg:top-6 lg:bottom-auto lg:shadow-none"
-        />
+        {/* On wide screens the rail sticks beside the grid; on narrow ones it dissolves into the
+            grid so the totals can stick to the bottom of the viewport. */}
+        <div className="contents lg:sticky lg:top-6 lg:flex lg:flex-col lg:gap-6">
+          <OfferTotals
+            totals={totals(offer, state, tier)}
+            blockedCount={blocked.length}
+            unsaved={unsaved}
+            saving={saving}
+            saveError={saveError}
+            differsFromRun={differsFromRun(offer, state)}
+            onSave={() => void save()}
+            onDiscard={() => {
+              setSaveError(null);
+              dispatch({ type: "resetAll" });
+            }}
+            onClearEdits={() => dispatch({ type: "clearEdits" })}
+            className="sticky bottom-0 z-10 shadow-lg lg:static lg:shadow-none"
+          />
+          <DealActivity events={offer.events} />
+        </div>
       </div>
     </div>
   );
