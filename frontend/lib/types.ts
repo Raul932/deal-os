@@ -400,6 +400,48 @@ export interface paths {
         patch: operations["update_asset"];
         trace?: never;
     };
+    "/api/packshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload Packshot
+         * @description Multipart: the brand's product image (PNG or JPEG), saved as `data/packshots/<slug>.png`
+         *     and replacing an earlier one. Errors: 413 over 5 MB, 422 for a file that is not an image or
+         *     a brand with no letter or digit; nothing is written then.
+         */
+        post: operations["upload_packshot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/packshots/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check Packshots
+         * @description Whether each brand asked has a product image, one answer per `brand`, in order.
+         */
+        get: operations["check_packshots"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/pitches": {
         parameters: {
             query?: never;
@@ -1250,6 +1292,16 @@ export interface components {
             file?: string | null;
             /** Text */
             text?: string | null;
+        };
+        /** Body_upload_packshot */
+        Body_upload_packshot: {
+            /** Brand */
+            brand: string;
+            /**
+             * File
+             * Format: binary
+             */
+            file: string;
         };
         /** BriefRunRequest */
         BriefRunRequest: {
@@ -2197,6 +2249,16 @@ export interface components {
             partners?: string[] | null;
             /** Price Eur */
             price_eur?: number | null;
+        };
+        /**
+         * PackshotCheck
+         * @description Whether a brand has a product image (`data/packshots/<slug>.png`) to make previews.
+         */
+        PackshotCheck: {
+            /** Brand */
+            brand: string;
+            /** Has Image */
+            has_image: boolean;
         };
         /**
          * ParsedBrief
@@ -3968,6 +4030,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OwnAsset"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_packshot: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_packshot"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackshotCheck"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_packshots: {
+        parameters: {
+            query: {
+                brand: string[];
+            };
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackshotCheck"][];
                 };
             };
             /** @description Validation Error */

@@ -726,6 +726,13 @@ class PreviewRequest(BaseModel):
     variant: PreviewVariant
 
 
+class PackshotCheck(BaseModel):
+    """Whether a brand has a product image (`data/packshots/<slug>.png`) to make previews."""
+
+    brand: str
+    has_image: bool
+
+
 class SceneAnalysis(BaseModel):
     scene_number: int
     heading: str

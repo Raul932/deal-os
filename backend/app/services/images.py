@@ -79,6 +79,31 @@ def packshot_path(brand: str) -> Path | None:
     return path if path.is_file() else None
 
 
+MAX_PACKSHOT_BYTES = 5 * 1024 * 1024
+
+
+def save_packshot(brand: str, data: bytes) -> Path:
+    """Saves `data` as the brand's product image, `data/packshots/<slug>.png`, converted to PNG
+    and replacing any earlier one. `ValueError` for a brand with no letter or digit or for
+    bytes that are not an image; nothing is written then. The size limit is the caller's."""
+    slug = brand_slug(brand)
+    if not slug:
+        raise ValueError("Send a brand name with a letter or a digit")
+    if not is_image(data):
+        raise ValueError("The file is not an image")
+    with Image.open(io.BytesIO(data)) as image:
+        converted = image.convert("RGBA")
+    out = io.BytesIO()
+    converted.save(out, format="PNG")
+    folder = data_dir() / "packshots"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{slug}.png"
+    partial = folder / f".{slug}.png.part"
+    partial.write_bytes(out.getvalue())
+    partial.replace(path)  # a reader never sees a half-written image
+    return path
+
+
 class ImageClient(Protocol):
     @property
     def model_id(self) -> str: ...
