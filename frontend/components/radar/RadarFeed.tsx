@@ -4,6 +4,7 @@ import { unwrap } from "@/lib/api";
 import { serverApi } from "@/lib/api.server";
 import { loadErrorMessage } from "@/lib/creators";
 import { groupOpportunities, type Campaign, type Opportunity } from "@/lib/radar";
+import { BuildLockProvider } from "./BuildLock";
 import { CampaignCard } from "./CampaignCard";
 import { OpportunityCard } from "./OpportunityCard";
 
@@ -32,6 +33,7 @@ export async function RadarFeed() {
   }
 
   return (
+    <BuildLockProvider>
     <div className="flex flex-col gap-6">
       <div className="grid gap-6 xl:grid-cols-2">
         {groups.map((g) => (
@@ -49,5 +51,6 @@ export async function RadarFeed() {
         </section>
       )}
     </div>
+    </BuildLockProvider>
   );
 }

@@ -6,6 +6,9 @@ import {
   formatDateRange,
   formatScore,
   groupOpportunities,
+  partnerWarning,
+  scanSummary,
+  SPEND_FORMULA,
   type Campaign,
   type Opportunity,
 } from "./radar";
@@ -48,5 +51,39 @@ describe("formatting", () => {
   it("labels the budget tier", () => {
     expect(BUDGET_TIER_LABEL.high).toBe("High budget");
     expect(BUDGET_TIER_LABEL.mid).toBe("Mid budget");
+  });
+});
+
+describe("partnerWarning", () => {
+  it("warns when the campaign brand is an ecosystem partner", () => {
+    const o = { ...opportunities[0]!, campaign_brand: "Acme", campaign_brand_is_partner: true };
+    expect(partnerWarning(o)).toBe(
+      "Acme is an ecosystem partner: pitching a competitor against them puts the partnership at risk.",
+    );
+  });
+
+  it("is null when the campaign brand is not a partner", () => {
+    expect(partnerWarning({ ...opportunities[0]!, campaign_brand_is_partner: false })).toBeNull();
+  });
+});
+
+describe("scanSummary", () => {
+  it("reads the scan counts", () => {
+    expect(scanSummary({ exposures_scanned: 42, campaigns: 3, opportunities: 7 })).toBe(
+      "Scanned 42 exposures: 3 campaigns, 7 opportunities.",
+    );
+  });
+});
+
+describe("SPEND_FORMULA", () => {
+  it("explains the spend estimate", () => {
+    expect(SPEND_FORMULA).toBe(
+      "Estimated by Deal OS from each creator's pricing (CPM × expected views, or a premium creator's base fee × brand factor), counted once per creator, summed.",
+    );
+  });
+
+  it("does not claim a CPM-only formula", () => {
+    expect(SPEND_FORMULA).toContain("base fee");
+    expect(SPEND_FORMULA).not.toContain("median views of their last 10 posts");
   });
 });

@@ -1,11 +1,18 @@
-import { CircleDot, CircleOff } from "lucide-react";
+import { CircleDot, CircleOff, TriangleAlert } from "lucide-react";
 import { toCents } from "@/lib/pricing";
 import { formatEurWhole } from "@/lib/production";
-import { BUDGET_TIER_LABEL, formatScore, type Opportunity } from "@/lib/radar";
+import {
+  BUDGET_TIER_LABEL,
+  formatScore,
+  partnerWarning,
+  type Opportunity,
+} from "@/lib/radar";
+import { BuildButton } from "./BuildButton";
 
-/** A competitor to pitch while the rival's campaign runs. Read-only until Phase 4. */
+/** A competitor to pitch while the rival's campaign runs. */
 export function OpportunityCard({ opportunity: o }: { opportunity: Opportunity }) {
   const Status = o.is_active ? CircleDot : CircleOff;
+  const warning = partnerWarning(o);
   return (
     <li className="flex flex-col gap-2 rounded-lg border border-border bg-background p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -23,6 +30,13 @@ export function OpportunityCard({ opportunity: o }: { opportunity: Opportunity }
         </span>
       </p>
       <p className="text-sm">{o.why_now}</p>
+      {warning && (
+        <p className="flex items-start gap-2 rounded-lg border border-severity-soft/30 bg-severity-soft/15 px-3 py-2 text-sm text-severity-soft">
+          <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+          {warning}
+        </p>
+      )}
+      <BuildButton opportunityId={o.id} brand={o.brand} />
     </li>
   );
 }

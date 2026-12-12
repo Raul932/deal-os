@@ -9,8 +9,9 @@ vi.mock("@/lib/api.server", () => ({ serverApi: { GET: (...args: unknown[]) => g
 const io = vi.fn(async () => {});
 vi.mock("next/cache", () => ({ io: () => io() }));
 const refresh = vi.fn();
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push: vi.fn() }) }));
 
+import { SPEND_FORMULA } from "@/lib/radar";
 import { RadarFeed } from "./RadarFeed";
 
 const ok = (data: unknown) => ({ data, response: { ok: true, status: 200 } });
@@ -100,9 +101,41 @@ describe("RadarFeed", () => {
     expect(within(other).getByRole("heading", { level: 3, name: "Tazz" })).toBeInTheDocument();
   });
 
-  it("has no Phase 4 actions", async () => {
+  it("the spend estimate shows its formula on hover", async () => {
     await renderFeed();
-    expect(screen.queryByRole("button", { name: /build counter-campaign/i })).toBeNull();
-    expect(screen.queryByRole("button", { name: /scan now/i })).toBeNull();
+    const spend = within(card("Wolt")).getByText("~€21,000 spend (estimate)");
+    await userEvent.hover(spend);
+    expect(await screen.findByText(SPEND_FORMULA)).toBeInTheDocument();
+  });
+
+  it("the spend formula also shows on keyboard focus", async () => {
+    await renderFeed();
+    const spend = within(card("Wolt")).getByText("~€21,000 spend (estimate)");
+    spend.focus();
+    expect(spend).toHaveFocus();
+    expect(await screen.findByText(SPEND_FORMULA)).toBeInTheDocument();
+  });
+
+  it("a partner campaign's opportunity shows the warning", async () => {
+    const partner = { ...opportunities[0]!, campaign_brand_is_partner: true };
+    await renderFeed(campaigns, [partner, ...opportunities.slice(1)]);
+    const li = screen.getByRole("heading", { level: 3, name: partner.brand }).closest("li")!;
+    expect(
+      within(li).getByText(
+        `${partner.campaign_brand} is an ecosystem partner: pitching a competitor against them puts the partnership at risk.`,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("no warning when no campaign brand is a partner", async () => {
+    await renderFeed();
+    expect(screen.queryByText(/ecosystem partner/)).toBeNull();
+  });
+
+  it("every opportunity has Build counter-campaign", async () => {
+    await renderFeed();
+    for (const o of opportunities) {
+      expect(screen.getByRole("button", { name: `Build counter-campaign for ${o.brand}` })).toBeInTheDocument();
+    }
   });
 });

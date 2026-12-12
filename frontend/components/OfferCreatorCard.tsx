@@ -106,7 +106,9 @@ function Findings({ creator }: { creator: OfferCreator }) {
   return (
     <ul className="flex flex-col gap-3">
       {creator.findings.map((f, i) => (
-        <li key={f.exposure?.id ?? `finding-${i}`} className="flex flex-col items-start gap-1.5">
+        // One post can carry several findings (a rival campaign and a cooldown), so the index
+        // keeps the keys unique; the list is never reordered.
+        <li key={`${f.exposure?.id ?? "none"}-${i}`} className="flex flex-col items-start gap-1.5">
           {f.exposure ? (
             <SeverityBadge exposure={f.exposure} severity={f.severity} />
           ) : (

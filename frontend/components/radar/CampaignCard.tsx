@@ -6,6 +6,7 @@ import { toCents } from "@/lib/pricing";
 import { formatEurWhole } from "@/lib/production";
 import { formatDateRange, type CampaignGroup } from "@/lib/radar";
 import { OpportunityCard } from "./OpportunityCard";
+import { SpendEstimate } from "./SpendEstimate";
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -33,7 +34,9 @@ export function CampaignCard({ group: { campaign: c, opportunities } }: { group:
         </div>
         <div>
           <dt className="sr-only">Spend</dt>
-          <dd>{`~${formatEurWhole(toCents(c.est_spend_eur))} spend (estimate)`}</dd>
+          <dd>
+            <SpendEstimate label={`~${formatEurWhole(toCents(c.est_spend_eur))} spend (estimate)`} />
+          </dd>
         </div>
       </dl>
 
