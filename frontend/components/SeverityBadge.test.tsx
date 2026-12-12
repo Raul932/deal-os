@@ -42,3 +42,21 @@ describe("SeverityBadge", () => {
     await waitFor(() => expect(badge).toHaveFocus());
   });
 });
+
+describe("SeverityBadge preconnect", () => {
+  it("warms up the YouTube connection on hover for a video exposure", async () => {
+    document.head.innerHTML = "";
+    render(<SeverityBadge exposure={bySeverity("hard_block")} />);
+    await userEvent.hover(screen.getByRole("button", { name: /Hard Block/ }));
+    expect(
+      document.head.querySelector('link[rel="preconnect"][href="https://www.youtube-nocookie.com"]'),
+    ).not.toBeNull();
+  });
+
+  it("does not preconnect for an image exposure", async () => {
+    document.head.innerHTML = "";
+    render(<SeverityBadge exposure={bySeverity("soft_warning")} />);
+    await userEvent.hover(screen.getByRole("button", { name: /Soft Warning/ }));
+    expect(document.head.querySelector('link[rel="preconnect"]')).toBeNull();
+  });
+});

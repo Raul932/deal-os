@@ -1,7 +1,12 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { formatPostedAt, youtubeEmbedUrl, type Exposure } from "@/lib/exposure";
+import {
+  formatPostedAt,
+  youtubeEmbedUrl,
+  youtubeThumbnailUrl,
+  type Exposure,
+} from "@/lib/exposure";
 import { EvidenceViewer } from "./EvidenceViewer";
 
 const video: Exposure = {
@@ -31,6 +36,16 @@ describe("EvidenceViewer", () => {
     expect(frame.tagName).toBe("IFRAME");
     expect(frame).toHaveAttribute("src", youtubeEmbedUrl("abc123", 83.7));
     expect(frame.getAttribute("src")).toContain("start=83");
+  });
+
+  it("shows the video thumbnail and a loading status until the player loads", () => {
+    render(<EvidenceViewer exposure={video} open onOpenChange={noop} />);
+    const poster = screen.getByTestId("video-poster");
+    expect(poster).toHaveAttribute("src", youtubeThumbnailUrl("abc123"));
+    expect(screen.getByRole("status")).toHaveTextContent("Loading video");
+    fireEvent.load(screen.getByTitle("Evidence video"));
+    expect(screen.queryByTestId("video-poster")).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("shows the image and toggles zoom on and off", async () => {

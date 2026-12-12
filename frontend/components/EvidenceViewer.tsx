@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type MouseEvent } from "react";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, LoaderCircle } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -13,6 +13,7 @@ import {
   SEVERITY_META,
   formatPostedAt,
   youtubeEmbedUrl,
+  youtubeThumbnailUrl,
   type Exposure,
 } from "@/lib/exposure";
 
@@ -33,13 +34,7 @@ export function EvidenceViewer({ exposure, open, onOpenChange }: EvidenceViewerP
         </DialogHeader>
 
         {media.kind === "youtube" ? (
-          <iframe
-            title="Evidence video"
-            src={youtubeEmbedUrl(media.videoId, media.startSeconds)}
-            className="aspect-video w-full rounded-lg bg-black"
-            allow="autoplay; encrypted-media; picture-in-picture"
-            allowFullScreen
-          />
+          <EvidenceVideo key={exposure.id} videoId={media.videoId} startSeconds={media.startSeconds} />
         ) : (
           // Remounts on every open (the dialog unmounts its content when closed),
           // so zoom always starts off.
@@ -102,5 +97,40 @@ function ZoomableImage({ src, alt }: { src: string; alt: string }) {
         style={{ transform: zoomed ? "scale(2)" : "none", transformOrigin: origin }}
       />
     </button>
+  );
+}
+
+function EvidenceVideo({ videoId, startSeconds }: { videoId: string; startSeconds: number }) {
+  const [loaded, setLoaded] = useState(false);
+
+  return (
+    <div className="relative aspect-video w-full overflow-hidden rounded-lg bg-black">
+      {!loaded && (
+        <>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            data-testid="video-poster"
+            src={youtubeThumbnailUrl(videoId)}
+            alt=""
+            className="absolute inset-0 size-full object-cover opacity-60"
+          />
+          <div
+            role="status"
+            className="absolute inset-0 flex items-center justify-center gap-2 text-sm font-medium text-white"
+          >
+            <LoaderCircle aria-hidden className="size-5 animate-spin motion-reduce:animate-none" />
+            Loading video
+          </div>
+        </>
+      )}
+      <iframe
+        title="Evidence video"
+        src={youtubeEmbedUrl(videoId, startSeconds)}
+        onLoad={() => setLoaded(true)}
+        className="absolute inset-0 size-full"
+        allow="autoplay; encrypted-media; picture-in-picture"
+        allowFullScreen
+      />
+    </div>
   );
 }

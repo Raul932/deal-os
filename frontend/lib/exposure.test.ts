@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { SEVERITY_META, formatPostedAt, youtubeEmbedUrl } from "./exposure";
+import {
+  SEVERITY_META,
+  formatPostedAt,
+  youtubeEmbedUrl,
+  youtubeThumbnailUrl,
+} from "./exposure";
 import { MOCK_EXPOSURES } from "./exposure.mocks";
 
 describe("SEVERITY_META", () => {
@@ -54,5 +59,13 @@ describe("MOCK_EXPOSURES", () => {
         (e) => e.media.kind === "image" && e.media.src === "/mock/cover.svg",
       ),
     ).toBe(true);
+  });
+});
+
+describe("youtubeThumbnailUrl", () => {
+  it("points at the video's high-quality still", () => {
+    expect(youtubeThumbnailUrl("abc123")).toBe(
+      "https://i.ytimg.com/vi/abc123/hqdefault.jpg",
+    );
   });
 });
