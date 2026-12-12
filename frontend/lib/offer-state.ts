@@ -1,4 +1,4 @@
-import { creatorPriceCents, offerTotalCents, toCents } from "./pricing";
+import { creatorPriceCents, offerPriceCents, offerTotalCents, toCents } from "./pricing";
 import type { components } from "./types";
 
 export type Offer = components["schemas"]["Offer"];
@@ -15,6 +15,8 @@ export type Tier = 1 | 2;
 export interface CreatorEdit {
   included: boolean;
   cpmEur: number;
+  /** The base fee of a base-fee creator (`price_build.mode === "premium"`); null for a CPM one. */
+  feeEur: number | null;
 }
 
 /** Keyed by `creator_id`; holds the editable (non-blocked) Tier 1 creators only. */
@@ -26,6 +28,8 @@ export type OfferAction =
   | { type: "toggle"; id: number }
   | { type: "setCpm"; id: number; cpmEur: number }
   | { type: "resetCpm"; id: number }
+  | { type: "setFee"; id: number; feeEur: number }
+  | { type: "resetFee"; id: number }
   /** Back to the last save. */
   | { type: "resetAll" }
   /** Back to the run's offer, edits dropped (saved only with Save). */
@@ -70,11 +74,25 @@ export function splitCreators(offer: Offer): { editable: OfferCreator[]; blocked
   return { editable, blocked };
 }
 
+/**
+ * Priced from a base fee: the slider moves the fee and the price is fee × the run's multipliers.
+ * An offer saved before price build-ups existed has no `price_build`: it stays on CPM, whatever
+ * its `pricing_mode`, as the backend's edit rules do.
+ */
+export function isFeePriced(c: OfferCreator): boolean {
+  return c.price_build?.mode === "premium";
+}
+
+/** The run's fee of a base-fee creator; null for a CPM one. */
+function runFee(c: OfferCreator): number | null {
+  return isFeePriced(c) && c.price_build ? c.price_build.base_eur : null;
+}
+
 /** The run's values only, as the backend built the offer. */
 export function runState(offer: Offer): OfferState {
   const creators: Record<number, CreatorEdit> = {};
   for (const c of splitCreators(offer).editable) {
-    creators[c.creator_id] = { included: c.included, cpmEur: c.cpm_eur };
+    creators[c.creator_id] = { included: c.included, cpmEur: c.cpm_eur, feeEur: runFee(c) };
   }
   return { creators };
 }
@@ -84,16 +102,18 @@ export function initialState(offer: Offer): OfferState {
   const creators: Record<number, CreatorEdit> = {};
   for (const c of splitCreators(offer).editable) {
     const saved = offer.edits[String(c.creator_id)];
+    const fee = runFee(c);
     creators[c.creator_id] = {
       included: saved?.included ?? c.included,
       cpmEur: saved?.cpm_eur ?? c.cpm_eur,
+      feeEur: fee === null ? null : (saved?.fee_eur ?? fee),
     };
   }
   return { creators };
 }
 
 const sameEdit = (a: CreatorEdit | undefined, b: CreatorEdit | undefined) =>
-  a?.included === b?.included && a?.cpmEur === b?.cpmEur;
+  a?.included === b?.included && a?.cpmEur === b?.cpmEur && a?.feeEur === b?.feeEur;
 
 /** How many creators differ from the last save. */
 export function unsavedCount(offer: Offer, state: OfferState): number {
@@ -107,9 +127,16 @@ export function editsBody(offer: Offer, state: OfferState): SavedEdits {
   const body: SavedEdits = {};
   for (const c of splitCreators(offer).editable) {
     const edit = state.creators[c.creator_id];
-    if (!edit || (edit.included === c.included && edit.cpmEur === c.cpm_eur)) continue;
-    body[String(c.creator_id)] =
-      edit.cpmEur === c.cpm_eur ? { included: edit.included } : { included: edit.included, cpm_eur: edit.cpmEur };
+    if (!edit) continue;
+    const fee = runFee(c);
+    const feeChanged = fee !== null && edit.feeEur !== null && edit.feeEur !== fee;
+    const cpmChanged = fee === null && edit.cpmEur !== c.cpm_eur;
+    if (edit.included === c.included && !feeChanged && !cpmChanged) continue;
+    body[String(c.creator_id)] = feeChanged
+      ? { included: edit.included, fee_eur: edit.feeEur }
+      : cpmChanged
+        ? { included: edit.included, cpm_eur: edit.cpmEur }
+        : { included: edit.included };
   }
   return body;
 }
@@ -143,15 +170,31 @@ export function offerReducer(offer: Offer) {
         if (edit.cpmEur === source.cpm_eur) return state;
         next = { ...edit, cpmEur: source.cpm_eur };
         break;
+      case "setFee":
+        if (edit.feeEur === null || edit.feeEur === action.feeEur) return state;
+        next = { ...edit, feeEur: action.feeEur };
+        break;
+      case "resetFee":
+        if (edit.feeEur === runFee(source)) return state;
+        next = { ...edit, feeEur: runFee(source) };
+        break;
     }
     return { creators: { ...state.creators, [action.id]: next } };
   };
 }
 
-/** The backend's price at the offer CPM, else the same formula on the edited CPM. */
+/**
+ * The backend's price at the run's values; an edited fee as `offer_price` with the run's
+ * multipliers; an edited CPM as `creator_price`.
+ */
 export function priceCents(offer: Offer, state: OfferState, id: number): number {
   const source = original(offer, id) ?? offer.excluded.find((c) => c.creator_id === id);
   if (!source) return 0;
+  const fee = state.creators[id]?.feeEur ?? null;
+  const build = source.price_build;
+  if (build && isFeePriced(source) && fee !== null && fee !== build.base_eur) {
+    return offerPriceCents(fee, build.category_factor, build.partner_factor);
+  }
   const cpm = state.creators[id]?.cpmEur ?? source.cpm_eur;
   return cpm === source.cpm_eur
     ? toCents(source.price_eur)

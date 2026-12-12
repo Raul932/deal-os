@@ -7,6 +7,7 @@ import {
   differsFromRun,
   editsBody,
   initialState,
+  isFeePriced,
   offerReducer,
   priceCents,
   runState,
@@ -199,6 +200,72 @@ describe("saved edits", () => {
   it("resetAll goes back to the last save", () => {
     const edited = run(saved, { type: "toggle", id: TUDOR }, { type: "clearEdits" });
     expect(offerReducer(saved)(edited, { type: "resetAll" })).toEqual(initialState(saved));
+  });
+});
+
+describe("fee edits", () => {
+  /** Tudor as a base-fee creator: €4,000 × 1.8 (category) × 0.9 (partner) = €6,480.00. */
+  function feeOffer(edits: Offer["edits"] = {}): Offer {
+    const creators = offer.tier1.creators.map((c) =>
+      c.creator_id === TUDOR
+        ? {
+            ...c,
+            pricing_mode: "premium" as const,
+            price_eur: 6480,
+            price_build: {
+              mode: "premium" as const,
+              base_eur: 4000,
+              category: "betting",
+              category_factor: 1.8,
+              factor_source: "org" as const,
+              partner_factor: 0.9,
+            },
+          }
+        : c,
+    );
+    return { ...offer, tier1: { ...offer.tier1, creators }, edits };
+  }
+
+  it("a base-fee creator is fee-priced and starts at the run's fee", () => {
+    const o = feeOffer();
+    const tudor = splitCreators(o).editable.find((c) => c.creator_id === TUDOR) as OfferCreator;
+    expect(isFeePriced(tudor)).toBe(true);
+    expect(initialState(o).creators[TUDOR]?.feeEur).toBe(4000);
+    expect(initialState(o).creators[MARA]?.feeEur).toBeNull();
+    expect(priceCents(o, initialState(o), TUDOR)).toBe(648_000);
+  });
+
+  it("reprices as fee × the run's multipliers and saves fee_eur", () => {
+    const o = feeOffer();
+    const edited = run(o, { type: "setFee", id: TUDOR, feeEur: 5000 });
+    expect(priceCents(o, edited, TUDOR)).toBe(810_000);
+    expect(editsBody(o, edited)).toEqual({ [TUDOR]: { included: true, fee_eur: 5000 } });
+    expect(unsavedCount(o, edited)).toBe(1);
+
+    const reset = offerReducer(o)(edited, { type: "resetFee", id: TUDOR });
+    expect(reset.creators[TUDOR]?.feeEur).toBe(4000);
+    expect(editsBody(o, reset)).toEqual({});
+  });
+
+  it("a CPM creator ignores setFee", () => {
+    const o = feeOffer();
+    const state = initialState(o);
+    expect(offerReducer(o)(state, { type: "setFee", id: MARA, feeEur: 5000 })).toBe(state);
+  });
+
+  it("an offer saved before price build-ups stays on CPM even when premium", () => {
+    const creator = { ...(offer.tier1.creators[0] as OfferCreator), pricing_mode: "premium" as const };
+    delete creator.price_build;
+    expect(isFeePriced(creator)).toBe(false);
+  });
+
+  it("starts at a saved fee, at the same price the backend saved", () => {
+    const o = feeOffer({ [TUDOR]: { included: true, fee_eur: 5000 } });
+    const state = initialState(o);
+    expect(state.creators[TUDOR]?.feeEur).toBe(5000);
+    expect(priceCents(o, state, TUDOR)).toBe(810_000);
+    expect(unsavedCount(o, state)).toBe(0);
+    expect(editsBody(o, state)).toEqual({ [TUDOR]: { included: true, fee_eur: 5000 } });
   });
 });
 
