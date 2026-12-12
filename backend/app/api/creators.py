@@ -27,6 +27,7 @@ from app.services.orgs import (
     import_creator_rows,
 )
 from app.services.orgs import create_creator as save_creator
+from app.services.watchlist import record_manual_reasons
 
 router = APIRouter(tags=["creators"])
 Deps = Annotated[IndexDeps, Depends(index_deps)]
@@ -61,6 +62,7 @@ def create_creator(
         raise HTTPException(422, f"No YouTube channel has the handle {error.args[0]}") from None
     except ValueError as error:
         raise HTTPException(422, str(error)) from None
+    record_manual_reasons(conn, org.id, [creator.id], today())
     background.add_task(index_creators, org.id, [creator.id], deps)
     return creator
 
@@ -81,6 +83,7 @@ def import_creators(
         counts, touched = import_creator_rows(conn, org.id, csv_text(file))
     except ValueError as error:
         raise HTTPException(422, str(error)) from None
+    record_manual_reasons(conn, org.id, touched, today())
     fail_handleless(conn, org.id, touched)
     queue = needs_index(conn, org.id, touched)
     if queue:

@@ -6,7 +6,7 @@ reason (`watch_reasons`: one per trending chart, one per catalog brand they post
 
 import json
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -548,3 +548,68 @@ def discover(
         candidates=list_candidates(conn, org_id),
     )
     return result, needs_index(conn, org_id, to_index)
+
+
+# --- Hand-added watchlist creators -------------------------------------------------------
+
+
+def profile_url(row: sqlite3.Row) -> str | None:
+    """The creator's public profile, readable form first: YouTube handle, YouTube channel,
+    TikTok, Instagram. None without any handle."""
+    if h := handle_key(row["youtube_handle"]):
+        return f"https://www.youtube.com/@{h}"
+    if channel := (row["youtube_channel_id"] or "").strip():
+        return f"https://www.youtube.com/channel/{channel}"
+    if h := handle_key(row["tiktok_handle"]):
+        return f"https://www.tiktok.com/@{h}"
+    if h := handle_key(row["instagram_handle"]):
+        return f"https://www.instagram.com/{h}/"
+    return None
+
+
+def record_manual_reasons(
+    conn: sqlite3.Connection, org_id: int, creator_ids: Sequence[int], today: date
+) -> None:
+    """Every given watchlist creator not yet linked to a candidate gets one, `watching`, with
+    the reason "Added by the agency on <today>" and its profile as evidence. A matching
+    unlinked candidate is reused. A creator with no handle has no evidence: nothing is stored."""
+    for creator_id in dict.fromkeys(creator_ids):
+        row = conn.execute(
+            "SELECT * FROM creators WHERE id = ? AND org_id = ? AND is_roster = 0",
+            (creator_id, org_id),
+        ).fetchone()
+        if (
+            row is None
+            or conn.execute(
+                "SELECT 1 FROM watch_candidates WHERE creator_id = ?", (creator_id,)
+            ).fetchone()
+        ):
+            continue
+        url = profile_url(row)
+        if url is None:
+            continue
+        platform: Platform = (
+            "youtube"
+            if row["youtube_handle"] or row["youtube_channel_id"]
+            else "tiktok"
+            if row["tiktok_handle"]
+            else "instagram"
+        )
+        found = Found(
+            name=row["name"],
+            platform=platform,
+            source="manual",
+            subject="manual",
+            text=f"Added by the agency on {today.isoformat()}",
+            evidence_url=url,
+            seen_on=today,
+            **{f: row[f] for f in ID_FIELDS},
+        )
+        candidate_id, _ = record_found(conn, org_id, found, today)
+        if candidate_id is not None:
+            conn.execute(
+                "UPDATE watch_candidates SET status = 'watching', creator_id = ?"
+                " WHERE id = ? AND creator_id IS NULL",
+                (creator_id, candidate_id),
+            )
+            conn.commit()

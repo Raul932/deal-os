@@ -527,3 +527,115 @@ def test_paid_count_counts_video_and_brand_once(
     _today(monkeypatch, PAID_DAY + timedelta(days=10))
     [selly, _] = client.get("/api/creators", headers=_h(world.org_a)).json()
     assert selly["paid_exposures_count"] == 1
+
+
+# --- Why watched (#92) ---------------------------------------------------------------------
+
+WATCH_DAY = date(2026, 12, 12)
+
+
+def _reasons(client: TestClient, org: Organization, creator_id: int) -> list[tuple[str, ...]]:
+    profile = client.get(f"/api/creators/{creator_id}", headers=_h(org)).json()
+    return [
+        (r["source"], r["text"], r["evidence_url"], r["seen_on"]) for r in profile["watch_reasons"]
+    ]
+
+
+def test_hand_added_watchlist_creator_gets_a_manual_reason(
+    client: TestClient,
+    org: Organization,
+    yt: YouTubeFake,
+    queued: list[tuple[int, list[int]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _today(monkeypatch, WATCH_DAY)
+    body = {"name": "Outside", "is_roster": False, "youtube_handle": "@outside"}
+    created = client.post("/api/creators", json=body, headers=_h(org)).json()
+    assert _reasons(client, org, created["id"]) == [
+        (
+            "manual",
+            "Added by the agency on 2026-12-12",
+            "https://www.youtube.com/@outside",
+            "2026-12-12",
+        )
+    ]
+
+
+def test_roster_creator_gets_no_reason(
+    client: TestClient,
+    org: Organization,
+    yt: YouTubeFake,
+    queued: list[tuple[int, list[int]]],
+) -> None:
+    created = client.post(
+        "/api/creators", json={"name": "Inside", "tiktok_handle": "@inside"}, headers=_h(org)
+    ).json()
+    assert _reasons(client, org, created["id"]) == []
+
+
+def test_csv_watchlist_row_gets_a_manual_reason(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    queued: list[tuple[int, list[int]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _today(monkeypatch, WATCH_DAY)
+    text = "name,is_roster,tiktok_handle,instagram_handle\nWatchy,no,watchy,\nInsta,no,,insta\n"
+    files = {"file": ("creators.csv", text.encode("utf-8"), "text/csv")}
+    assert client.post("/api/creators/import", files=files, headers=_h(org)).status_code == 200
+    ids = {
+        r["name"]: r["id"]
+        for r in conn.execute("SELECT id, name FROM creators WHERE org_id = ?", (org.id,))
+    }
+    assert _reasons(client, org, ids["Watchy"]) == [
+        (
+            "manual",
+            "Added by the agency on 2026-12-12",
+            "https://www.tiktok.com/@watchy",
+            "2026-12-12",
+        )
+    ]
+    assert _reasons(client, org, ids["Insta"])[0][2] == "https://www.instagram.com/insta/"
+
+
+def test_promoted_creator_profile_lists_its_reasons(
+    client: TestClient, conn: sqlite3.Connection, org: Organization
+) -> None:
+    from app.services import watchlist
+    from tests.test_watchlist import paid
+
+    seed_sponsors(conn, org.id)
+    cid, _ = watchlist.record_found(conn, org.id, paid("fresh", "eMAG", WATCH_DAY), WATCH_DAY)
+    watchlist.record_found(conn, org.id, paid("fresh", "Glovo", date(2026, 12, 3)), WATCH_DAY)
+    assert cid is not None
+    result = watchlist.watch_candidate(conn, org.id, cid)
+    assert result is not None and result[1] is not None
+    assert [(r[0], r[1]) for r in _reasons(client, org, result[1])] == [
+        ("paid_post", "Paid post for eMAG on 2026-12-12"),
+        ("paid_post", "Paid post for Glovo on 2026-12-03"),
+    ]
+
+
+def test_manual_add_merges_into_a_discovered_candidate(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    yt: YouTubeFake,
+    queued: list[tuple[int, list[int]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.services import watchlist
+    from tests.test_watchlist import paid
+
+    _today(monkeypatch, WATCH_DAY)
+    cid, _ = watchlist.record_found(
+        conn, org.id, paid("found", "eMAG", date(2026, 12, 3)), WATCH_DAY
+    )
+    body = {"name": "Found Person", "is_roster": False, "tiktok_handle": "@found"}
+    created = client.post("/api/creators", json=body, headers=_h(org)).json()
+    candidates = watchlist.list_candidates(conn, org.id)
+    assert [(c.id, c.status, c.creator_id) for c in candidates] == [
+        (cid, "watching", created["id"])
+    ]
+    assert {r[0] for r in _reasons(client, org, created["id"])} == {"manual", "paid_post"}
