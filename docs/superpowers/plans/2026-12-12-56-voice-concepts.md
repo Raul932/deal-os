@@ -34,7 +34,7 @@ Issue #56 (P5, priority 5, milestone G5, lane backend). The offer's concept acco
 4. **Tone fit.** The `tone_fit` prompt (fast tier) receives the brief (brand, category, objectives, mandatory messages, exclusions) and `[{creator_id, tone_summary}]` sorted by id. It returns `[{creator_id, tone_fit ∈ [0,1]}]`. Unknown IDs are ignored. An `LlmError` or `CacheMissError` leaves all values `None`, and the match step detail says "tone fit unavailable". A creator without a summary gets `None`. No call is made when no candidate has a summary.
 5. **Concepts.** `generate_concepts` runs after `select_tiers` and in parallel with `compute_pricing`. It makes one strong-tier call per picked Tier 1 creator with a profile, in a `ThreadPoolExecutor`. The per-creator answer schema is `{concepts: [3 × InVoiceConcept]}` with `quoted_snippet_id: Literal[that creator's IDs]`, plus a validator that rejects prices, so `call_llm`'s one retry covers a bad answer. `valid_concepts()` filters again after the call (defense, and what the rejection test pins). A failure for one creator gives that creator `[]` and a note in the step detail. The run never fails on concepts. Creators that are over budget, blocked or without a profile get `[]`.
 6. **Price rule.** A concept field contains a price when a currency marker (`€ $ £`, `eur`, `euro`, `lei`, `ron`, `usd`, case-insensitive, word-bounded) sits within 3 characters of a digit, or when the words `preț|pret|price|cost` are followed by a digit within 10 characters. Digits on their own ("Top 3 momente") are allowed.
-7. **Claude client.** `ClaudeClient(ModelClient)` in `llm.py` uses `anthropic.Anthropic(timeout=50, max_retries=1)`. It calls `client.beta.messages.create(model, max_tokens=16000, system, messages=[user], output_config={"effort": "medium", "format": {"type": "json_schema", "schema": claude_schema(schema)}}, betas=["server-side-fallback-2026-07-01"], fallbacks="default")` and returns the first text block. `stop_reason == "refusal"` → `LlmError("Claude declined the request")`. SDK errors map to `LlmError` / `LlmConfigError` (missing credentials) with the status only, never the key. The model comes from `CLAUDE_STRONG_MODEL` (default `claude-opus-5-5`). `claude_schema()` sets `additionalProperties: false` on every object and drops `minItems > 1`/`maxItems`; Pydantic still enforces both.
+7. **Claude client.** `ClaudeClient(ModelClient)` in `llm.py` uses `anthropic.Anthropic(timeout=50, max_retries=1)`. It calls `client.beta.messages.create(model, max_tokens=16000, system, messages=[user], output_config={"effort": "medium", "format": {"type": "json_schema", "schema": claude_schema(schema)}}, betas=["server-side-fallback-2026-07-01"], fallbacks="default")` and returns the first text block. `stop_reason == "refusal"` → `LlmError("Claude declined the request")`. SDK errors map to `LlmError` / `LlmConfigError` (missing credentials) with the status only, never the key. The model comes from `CLAUDE_STRONG_MODEL` (default `claude-opus-5-5`). `claude_schema()` sets `additionalProperties: false` on every object and drops `minItems > 1`, `maxItems`, `minimum`/`maximum`/`exclusive*`/`multipleOf` and `minLength`/`maxLength` (Claude's structured output rejects them); Pydantic still enforces them.
 
 ---
 
@@ -43,7 +43,7 @@ Issue #56 (P5, priority 5, milestone G5, lane backend). The offer's concept acco
 - Every LLM call goes through `call_llm` (cached, Pydantic-validated, one retry). No euro figure from an LLM.
 - Weights: `AUDIENCE_FIT_WEIGHT = 0.40`, `MOMENTUM_WEIGHT = 0.25`, `CATEGORY_AFFINITY_WEIGHT = 0.20`, `TONE_FIT_WEIGHT = 0.15`.
 - 10 snippets per profile, IDs `snippet-{creator_id}-{n}`. 3 concepts per Tier 1 creator.
-- `schemas.py` is not changed. `.env.example` gains `ANTHROPIC_API_KEY=` and `CLAUDE_STRONG_MODEL=claude-opus-5-5`. It is a shared file: Raul tells Dev 2 before the commit.
+- `schemas.py` is not changed. `.env.example` is not changed either: it already has `ANTHROPIC_API_KEY=`, and `CLAUDE_STRONG_MODEL` defaults to `claude-opus-5-5` in code (changed during the build, to avoid a shared-file edit).
 - Python only through `uv run` from `backend/`. `uv add anthropic` in `backend/`.
 - No agent code reviews. Never merge. `pnpm check` must pass before the PR.
 
@@ -118,7 +118,7 @@ Issue #56 (P5, priority 5, milestone G5, lane backend). The offer's concept acco
 
 ### Task 4: Strong tier on Claude
 
-**Files:** `uv add anthropic` (backend lockfile). Modify `backend/app/services/llm.py` and `backend/app/api/deps.py` (`strong_llm()`). Modify `.env.example` (after telling Dev 2). Test: `backend/tests/test_llm_claude.py`.
+**Files:** `uv add anthropic` (backend lockfile). Modify `backend/app/services/llm.py` and `backend/app/api/deps.py` (`strong_llm()`). `.env.example` stays as it is (see Global Constraints). Test: `backend/tests/test_llm_claude.py`.
 
 **Interfaces — Produces:**
 - `ClaudeClient(model_id: str, sdk: anthropic.Anthropic | None = None)` implementing `ModelClient`: decision 7.
@@ -171,7 +171,7 @@ Issue #56 (P5, priority 5, milestone G5, lane backend). The offer's concept acco
 
 ### Task 7: Real data and the PR (AC1, AC6)
 
-- [ ] Tell Dev 2 about the `.env.example` change. Add `ANTHROPIC_API_KEY` to `.env` (or `ant auth login`, which the SDK picks up with no key).
+- [ ] Add `ANTHROPIC_API_KEY` to `.env` (or `ant auth login`, which the SDK picks up with no key).
 - [ ] `uv run python -m scripts.voice_profiles` → every creator with transcripts prints 10 snippets and a tone; creators without them print "no transcripts, no profile". Check in SQLite: `SELECT creator_id, COUNT(*) FROM voice_snippets GROUP BY 1` → 10 each (or the creator's chunk count if below 10).
 - [ ] Start `pnpm dev`, then run the demo-story brief (Brief 3 Pepsi or Brief 2 Glovo, whichever hits the demo story) through `POST /api/briefs/run`, timed. Expect `save_offer` done in under 60 s, and in `GET /api/offers/{id}` every included Tier 1 creator with a profile has 3 concepts whose `quoted_snippet_id` is in that creator's `voice_snippets`, with no price. Rerun once: it is cached and fast.
 - [ ] `pnpm check` → green. Tick the issue's checklist and AC. Update this plan if anything changed.
