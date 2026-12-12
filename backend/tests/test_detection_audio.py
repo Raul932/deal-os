@@ -10,6 +10,7 @@ from app.services.detection import (
     AudioMentionList,
     Brand,
     BrandTerm,
+    audio_hits,
     best_per_brand,
     locate_quote,
     match_chunks,
@@ -203,3 +204,22 @@ def test_verify_time_falls_back_to_first_chunk_of_the_brand() -> None:
         "t", match_chunks(chunks, TWO), TWO, client=FakeClient([mention("eMAG", "emag")])
     )
     assert [h.timestamp_sec for h in hits] == [4]
+
+
+def test_audio_hits_skips_the_model_without_candidates() -> None:
+    chunks = [chunk(0, (1.0, "azi mergem la mare"))]
+    assert audio_hits("titlu", chunks, BRANDS, client=Exploding()) == ([], 0)
+
+
+def test_audio_hits_returns_best_per_brand() -> None:
+    chunks = [chunk(60, (61.4, "multumim superbet pentru"), (64.0, "superbet e tare"))]
+    client = FakeClient(
+        [
+            mention("Superbet", "multumim superbet pentru", sponsored=True, conf=0.7),
+            mention("Superbet", "superbet e tare", sponsored=False, conf=0.9),
+        ]
+    )
+    hits, dropped = audio_hits("titlu", chunks, BRANDS, client=client)
+    assert dropped == 0
+    assert [(h.brand, h.is_sponsored, h.timestamp_sec) for h in hits] == [("Superbet", True, 61)]
+    assert len(client.calls) == 1

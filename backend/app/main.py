@@ -1,5 +1,6 @@
 """Deal OS backend entry point."""
 
+import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
@@ -10,6 +11,20 @@ from fastapi.routing import APIRoute
 from app.api import api_router, media
 from app.models.db import connect, create_tables
 from app.services.indexing import sweep_interrupted
+
+
+def _console_logging() -> None:
+    """The app's own loggers (`app.*`) print INFO and up to stderr: uvicorn configures only
+    its own loggers, so without this an `app` INFO line (the analyzer's duration) goes nowhere."""
+    app_log = logging.getLogger("app")
+    if not app_log.handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(levelname)s:     %(name)s: %(message)s"))
+        app_log.addHandler(handler)
+        app_log.setLevel(logging.INFO)
+
+
+_console_logging()
 
 
 @asynccontextmanager

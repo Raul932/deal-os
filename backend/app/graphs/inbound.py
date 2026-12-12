@@ -8,6 +8,7 @@ import logging
 import re
 import sqlite3
 import threading
+import time
 from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass, field
@@ -15,6 +16,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any, TypedDict
 
 import yaml
+from chromadb import Collection as ChromaCollection
 from langgraph.graph import END, START, StateGraph  # pyright: ignore[reportMissingTypeStubs]
 from langgraph.graph.state import (  # pyright: ignore[reportMissingTypeStubs]
     CompiledStateGraph,
@@ -22,7 +24,7 @@ from langgraph.graph.state import (  # pyright: ignore[reportMissingTypeStubs]
 from pydantic import BaseModel, create_model
 
 from app.config import PricingConfig, load_pricing
-from app.graphs.events import Update, step, stream_events
+from app.graphs.events import RUN_TIMEOUT_S, Update, step, stream_events
 from app.models.db import connect
 from app.models.schemas import (
     Audience,
@@ -32,6 +34,7 @@ from app.models.schemas import (
     Exposure,
     Finding,
     InternalAsset,
+    InVoiceConcept,
     Offer,
     OfferCreator,
     OfferSource,
@@ -45,15 +48,13 @@ from app.models.schemas import (
 )
 from app.services import offers
 from app.services.audience import (
-    AUDIENCE_FIT_WEIGHT,
-    MOMENTUM_WEIGHT,
     UNDER18_HARD_CONFIDENCE,
-    UNKNOWN_FIT,
     audience_fit,
     brief_under18_limit,
     creator_audience,
     under18_share,
 )
+from app.services.concepts import generate_concepts
 from app.services.creators import (
     DEFAULT_COOLDOWN_DAYS,
     EXPOSURE_SELECT,
@@ -63,6 +64,7 @@ from app.services.creators import (
 )
 from app.services.internal_assets import OwnedEvents, owned_events
 from app.services.llm import ModelClient, call_llm
+from app.services.match_score import match_score
 from app.services.orgs import catalog_categories, find_sponsor, fold, get_org, suggest_sponsor
 from app.services.pricing import (
     category_factor,
@@ -86,6 +88,8 @@ from app.services.severity import (
     severity,
 )
 from app.services.vault import query_vault
+from app.services.vectors import transcripts_collection
+from app.services.voice import brief_query, category_affinity, tone_fits, tone_summaries
 
 logger = logging.getLogger(__name__)
 
@@ -441,9 +445,13 @@ def match_creators(
     target_countries: Sequence[str] = (),
     under18_limit: float | None = None,
     category: str | None = None,
+    affinities: Mapping[int, float] | None = None,
+    tone_fits: Mapping[int, float] | None = None,
 ) -> MatchResult:
-    """The org's indexed creators ranked on audience fit (0.40) and engagement momentum (0.25),
-    scaled to 0-1 by the weights in use. A creator without audience data counts as fit 0.5; a
+    """The org's indexed creators ranked on audience fit (0.40), engagement momentum (0.25),
+    category affinity (0.20, from `affinities`) and tone fit (0.15, from `tone_fits`),
+    scaled to 0-1 by the weights in use (`match_score`). A creator missing from either map
+    is scored without that part. A creator without audience data counts as fit 0.5; a
     verified audience beats the estimate. A creator with a ledger exposure in an excluded
     category within 180 days is not a candidate, except for a `safety_risk` below the Hard
     Block confidence: that one stays a candidate and the audit rates it a Soft Warning. With
@@ -548,11 +556,11 @@ def match_creators(
             + 0.5 * _share(activity[r["id"]], best_ppw),
             4,
         )
-        fit = audience_fit(audiences[r["id"]], target_age_bands, target_countries)
-        weighted_fit = AUDIENCE_FIT_WEIGHT * (fit if fit is not None else UNKNOWN_FIT)
-        score = round(
-            (weighted_fit + MOMENTUM_WEIGHT * momentum) / (AUDIENCE_FIT_WEIGHT + MOMENTUM_WEIGHT),
-            4,
+        parts = ScoreParts(
+            audience_fit=audience_fit(audiences[r["id"]], target_age_bands, target_countries),
+            engagement_momentum=momentum,
+            category_affinity=(affinities or {}).get(r["id"]),
+            tone_fit=(tone_fits or {}).get(r["id"]),
         )
         candidates.append(
             Candidate(
@@ -560,8 +568,8 @@ def match_creators(
                 name=r["name"],
                 median_views_10=r["median_views_10"],
                 default_cpm_eur=r["default_cpm_eur"],
-                match_score=score,
-                score_parts=ScoreParts(audience_fit=fit, engagement_momentum=momentum),
+                match_score=match_score(parts),
+                score_parts=parts,
                 audience=audiences[r["id"]],
                 notes=notes.get(r["id"], ()),
                 premium=terms[r["id"]],
@@ -839,6 +847,7 @@ def assemble_offer(
     audience_exclusions: Sequence[PricedAudienceExclusion] = (),
     *,
     tier2: Tier2Pick,
+    concepts: Mapping[int, Sequence[InVoiceConcept]] | None = None,
     source: OfferSource = "brief",
     source_campaign_id: int | None = None,
     refusals: Sequence[PricedRefusal] = (),
@@ -850,7 +859,8 @@ def assemble_offer(
     is the sum of the included prices, to the cent. Tier 2 holds Tier 1's creators plus the
     picked slots and owned events, at `tier2`'s total. The offer lists the user's competitor
     chips if sent, else the catalog's competitors: `asking.competitors` also holds every
-    spelling of each."""
+    spelling of each. Included Tier 1 creators carry their `concepts`; every other creator has
+    none."""
     ids = [
         *(p.candidate.creator_id for p in (*tier1.picked, *tier1.over_budget, *tier1.blocked)),
         *(x.excluded.creator_id for x in exclusions),
@@ -880,7 +890,7 @@ def assemble_offer(
             cpm_eur=p.cpm_eur,
             price_eur=p.price_eur,
             included=included,
-            concepts=[],
+            concepts=list((concepts or {}).get(c.creator_id, [])) if included else [],
             pricing_mode="premium" if p.premium else "cpm",
             premium=p.premium,
         )
@@ -1006,6 +1016,7 @@ STEPS = (
     "audit_exposures",
     "query_vault",
     "select_tiers",
+    "generate_concepts",
     "compute_pricing",
     "assemble_offer",
     "save_offer",
@@ -1021,6 +1032,8 @@ class InboundState(TypedDict):
     today: date
     media_base: str
     llm: ModelClient
+    strong: ModelClient | None
+    started: float
     brief: ParsedBrief
     expansion: CompetitorExpansion | None
     suggested: bool
@@ -1031,6 +1044,9 @@ class InboundState(TypedDict):
     events: OwnedEvents
     tier1: Tier1Pick
     tier2: Tier2Pick
+    concepts: dict[int, list[InVoiceConcept]]
+    concept_notes: list[str]
+    concepts_without_profile: int
     exclusions: list[PricedExclusion]
     audience_exclusions: list[PricedAudienceExclusion]
     pricing: BrandPricing
@@ -1038,6 +1054,7 @@ class InboundState(TypedDict):
     offer: Offer
     offer_id: int
     indexed_ids: list[int]
+    tone_fit_unavailable: bool
     cancelled: threading.Event
     source: OfferSource  # "brief" unless the first step says otherwise
     source_campaign_id: int | None
@@ -1114,12 +1131,38 @@ def _expand_detail(state: InboundState, update: Update) -> str:
     )
 
 
+def _open_transcripts() -> ChromaCollection | None:
+    """The transcript chunks, or None when they cannot be read: affinity is then left out."""
+    try:
+        return transcripts_collection()
+    except Exception as error:  # a broken vector store must not fail the run
+        logger.warning("transcripts unavailable: %s: %s", type(error).__name__, error)
+        return None
+
+
+def _affinities(org_id: int, ids: Sequence[int], query: str) -> dict[int, float]:
+    collection = _open_transcripts()
+    out: dict[int, float] = {}
+    for cid in ids:
+        try:
+            value = category_affinity(collection, org_id, cid, query)
+        except Exception as error:  # e.g. the embedding model cannot load
+            logger.warning("category affinity unavailable: %s: %s", type(error).__name__, error)
+            return {}
+        if value is not None:
+            out[cid] = value
+    return out
+
+
 def _match_node(state: InboundState) -> Update:
     brief = state["brief"]
     expansion = state["expansion"]
     category = brief.category or (expansion.category if expansion else None)
+    ids = state["indexed_ids"]
     with closing(connect()) as conn:
         pricing = brand_pricing(conn, state["org_id"], brief.brand, category)
+        summaries = tone_summaries(conn, state["org_id"], ids)
+        tones = tone_fits(brief, summaries, client=state["llm"])
         return {
             "pricing": pricing,
             "match": match_creators(
@@ -1127,23 +1170,27 @@ def _match_node(state: InboundState) -> Update:
                 state["org_id"],
                 brief.exclusions,
                 state["today"],
-                state["indexed_ids"],
+                ids,
                 target_age_bands=brief.target_age_bands,
                 target_countries=brief.target_countries,
                 under18_limit=brief_under18_limit(conn, state["org_id"], brief),
                 category=pricing.category,
+                affinities=_affinities(state["org_id"], ids, brief_query(brief)),
+                tone_fits=tones or {},
             ),
+            "tone_fit_unavailable": tones is None,
         }
 
 
 def _match_detail(state: InboundState, update: Update) -> str:
     match: MatchResult = update["match"]
-    return (
+    detail = (
         f"{len(match.candidates)} candidates · {len(match.excluded)} excluded by the brief"
         f" · {len(match.audience_excluded)} over the under-18 limit"
         f" · {len(match.not_indexed)} not indexed"
         + (f" · {len(match.refused)} refused the category" if match.refused else "")
     )
+    return detail + (" · tone fit unavailable" if update["tone_fit_unavailable"] else "")
 
 
 def _audit_node(state: InboundState) -> Update:
@@ -1183,6 +1230,7 @@ def _vault_node(state: InboundState) -> Update:
             expansion.adjacent_categories if expansion else [],
             asking,
             state["today"],
+            state["media_base"],
         )
         org = get_org(conn, state["org_id"])
     events = OwnedEvents([], [])
@@ -1225,6 +1273,55 @@ def _select_detail(state: InboundState, update: Update) -> str:
     )
 
 
+CONCEPTS_MARGIN_S = 10.0
+"""What the run keeps after the concepts step for pricing, assembling and saving the offer."""
+
+
+def _concepts_node(state: InboundState) -> Update:
+    """Concepts for the included Tier 1 creators, beside pricing. Never fails the run: a
+    creator whose call fails or is not back by the run's deadline gets none and a note."""
+    brief = state["brief"]
+    picked = [(p.candidate.creator_id, p.candidate.name) for p in state["tier1"].picked]
+    strong: ModelClient | None = state.get("strong")
+    started: float = state.get("started") or time.monotonic()
+    budget = max(0.0, started + RUN_TIMEOUT_S - CONCEPTS_MARGIN_S - time.monotonic())
+    concepts: dict[int, list[InVoiceConcept]] = {}
+    notes: list[str] = []
+    if strong is not None and not state["cancelled"].is_set():
+        with closing(connect()) as conn:
+            concepts, notes = generate_concepts(
+                conn,
+                state["org_id"],
+                picked,
+                brief.brand or "",
+                brief,
+                client=strong,
+                cancelled=state["cancelled"],
+                timeout_s=budget,
+            )
+    return {
+        "concepts": concepts,
+        "concept_notes": notes,
+        "concepts_without_profile": sum(1 for cid, _ in picked if cid not in concepts),
+    }
+
+
+def _concepts_detail(state: InboundState, update: Update) -> str:
+    concepts: dict[int, list[InVoiceConcept]] = update["concepts"]
+    total = sum(len(c) for c in concepts.values())
+    detail = f"{total} concepts for {len(state['tier1'].picked)} Tier 1 creators"
+    without: int = update["concepts_without_profile"]
+    if without:
+        detail += f" · {without} without a voice profile"
+    by_reason: dict[str, list[str]] = {}
+    for note in update["concept_notes"]:
+        name, _, reason = note.partition(": ")
+        by_reason.setdefault(reason, []).append(name)
+    for reason, names in by_reason.items():
+        detail += f" · concepts unavailable: {reason} ({', '.join(names)})"
+    return detail
+
+
 def _price_node(state: InboundState) -> Update:
     with closing(connect()) as conn:
         brand = state["pricing"]
@@ -1265,6 +1362,7 @@ def _assemble_node(state: InboundState) -> Update:
             chips=state["request"].competitors,
             audience_exclusions=state["audience_exclusions"],
             tier2=state["tier2"],
+            concepts=state.get("concepts"),
             source=state["source"],
             source_campaign_id=state["source_campaign_id"],
             refusals=state["refusals"],
@@ -1296,10 +1394,13 @@ FirstStep = tuple[str, Callable[[InboundState], Update], Callable[[InboundState,
 also set `request`, `source`, `source_campaign_id` and `blocked`."""
 
 
-def build_inbound_graph(first: FirstStep | None = None) -> CompiledStateGraph[Any, Any, Any, Any]:
+def build_inbound_graph(
+    first: FirstStep | None = None, *, concepts: bool = True
+) -> CompiledStateGraph[Any, Any, Any, Any]:
     """first → expand_competitors → {match_creators, audit_exposures, query_vault} →
-    select_tiers → compute_pricing → assemble_offer → save_offer. `first` defaults to
-    parse_brief; the counter-campaign swaps in its own. No checkpointer."""
+    select_tiers → {generate_concepts, compute_pricing} → assemble_offer → save_offer. `first`
+    defaults to parse_brief; the counter-campaign swaps in its own and runs without
+    `generate_concepts` (`concepts=False`: its contract has no such step). No checkpointer."""
     head, head_node, head_detail = first or ("parse_brief", _parse_node, _parse_detail)
     graph = StateGraph(InboundState)
     nodes = [
@@ -1309,11 +1410,14 @@ def build_inbound_graph(first: FirstStep | None = None) -> CompiledStateGraph[An
         step("audit_exposures", _audit_node, _audit_detail),
         step("query_vault", _vault_node, _vault_detail),
         step("select_tiers", _select_node, _select_detail),
+        step("generate_concepts", _concepts_node, _concepts_detail),
         step("compute_pricing", _price_node, _price_detail),
         step("assemble_offer", _assemble_node, _assemble_detail),
         step("save_offer", _save_node, _save_detail, result_id=lambda u: u["offer_id"]),
     ]
     for name, node in zip((head, *STEPS[1:]), nodes, strict=True):
+        if name == "generate_concepts" and not concepts:
+            continue
         graph.add_node(name, node)  # pyright: ignore[reportUnknownMemberType]
     graph.add_edge(START, head)
     graph.add_edge(head, "expand_competitors")
@@ -1322,17 +1426,28 @@ def build_inbound_graph(first: FirstStep | None = None) -> CompiledStateGraph[An
     graph.add_edge("expand_competitors", "query_vault")
     graph.add_edge(["match_creators", "audit_exposures", "query_vault"], "select_tiers")
     graph.add_edge("select_tiers", "compute_pricing")
-    graph.add_edge("compute_pricing", "assemble_offer")
+    if concepts:
+        graph.add_edge("select_tiers", "generate_concepts")
+        graph.add_edge(["generate_concepts", "compute_pricing"], "assemble_offer")
+    else:
+        graph.add_edge("compute_pricing", "assemble_offer")
     graph.add_edge("assemble_offer", "save_offer")
     graph.add_edge("save_offer", END)
     return graph.compile()  # pyright: ignore[reportUnknownMemberType]
 
 
 def run_inbound(
-    org_id: int, request: BriefRunRequest, today: date, media_base: str, llm: ModelClient
+    org_id: int,
+    request: BriefRunRequest,
+    today: date,
+    media_base: str,
+    llm: ModelClient,
+    *,
+    strong: ModelClient,
 ) -> AsyncIterator[RunEvent]:
     """The run's events, one running/done pair per step; the last carries the offer id. `llm`
-    suggests competitors for a brand outside the catalog."""
+    (fast tier) suggests competitors for a brand outside the catalog and rates tone fit;
+    `strong` writes the in-voice concepts, within the run's deadline."""
     cancelled = threading.Event()
     state: dict[str, Any] = {
         "cancelled": cancelled,
@@ -1341,6 +1456,8 @@ def run_inbound(
         "today": today,
         "media_base": media_base,
         "llm": llm,
+        "strong": strong,
+        "started": time.monotonic(),
         "source": "brief",
         "source_campaign_id": None,
         "blocked": {},
