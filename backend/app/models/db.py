@@ -84,6 +84,12 @@ CREATE TABLE IF NOT EXISTS oauth_states (
     expires_at REAL NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS future_star_runs (
+    org_id INTEGER PRIMARY KEY REFERENCES organizations(id),
+    ran_at TEXT NOT NULL,
+    result_json TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS content_items (
     id INTEGER PRIMARY KEY,
     creator_id INTEGER NOT NULL REFERENCES creators(id),
