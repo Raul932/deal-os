@@ -5,6 +5,7 @@ a cache file or an error message."""
 
 import os
 from collections.abc import Mapping
+from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Protocol, TypeVar, cast
 
@@ -95,13 +96,19 @@ class GeminiClient:
         return text
 
 
+@lru_cache(maxsize=1)
+def _shared_http() -> httpx2.Client:
+    """One connection pool for every Gemini client in the process."""
+    return httpx2.Client(timeout=60)
+
+
 def client_for(tier: Tier) -> ModelClient:
     """The client for a tier. A missing key surfaces at `generate`, not here."""
     if tier == "strong":
         raise LlmError("strong tier: no client yet")
     load_env()
     model = os.environ.get("GEMINI_FAST_MODEL") or DEFAULT_FAST_MODEL
-    return GeminiClient(model, os.environ.get("GEMINI_API_KEY") or None)
+    return GeminiClient(model, os.environ.get("GEMINI_API_KEY") or None, _shared_http())
 
 
 def load_prompt(name: str, **variables: str) -> str:

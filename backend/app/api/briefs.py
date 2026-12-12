@@ -10,6 +10,7 @@ from app.api.deps import CurrentOrg, Db, fast_llm
 from app.api.mocks import mock_events
 from app.graphs import inbound
 from app.models.schemas import BriefRunRequest, ParsedBrief, RunEvent
+from app.services.cache import CacheMissError
 from app.services.llm import LlmConfigError, LlmError, ModelClient
 
 router = APIRouter(tags=["briefs"])
@@ -30,6 +31,10 @@ def parse_brief(
         raise HTTPException(400, "Paste the brief text: PDF upload comes in #18")
     try:
         return inbound.parse_brief(conn, org.id, text, client=llm)
+    except CacheMissError:
+        raise HTTPException(
+            503, "This brief is not cached in demo mode: re-warm the cache or turn DEMO_MODE off"
+        ) from None
     except LlmConfigError as error:
         raise HTTPException(503, str(error)) from None
     except LlmError as error:

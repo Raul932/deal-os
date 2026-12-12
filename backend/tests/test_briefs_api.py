@@ -8,7 +8,7 @@ from app.api.deps import fast_llm
 from app.config import MOCKS_DIR
 from app.main import app
 from app.models.schemas import Organization, SponsorCreate
-from app.services.cache import JsonValue
+from app.services.cache import CacheMissError, JsonValue
 from app.services.llm import LlmConfigError, LlmError, ModelClient
 from app.services.orgs import add_sponsor
 
@@ -93,3 +93,16 @@ def test_parse_is_org_scoped_catalog(
     r = client.post("/api/briefs/parse", headers=org_headers, data=TEXT)
     assert r.status_code == 200
     assert r.json()["category"] is None
+
+
+def test_parse_demo_mode_cache_miss_is_503(
+    client: TestClient, org_headers: dict[str, str], use_llm: list[ModelClient]
+) -> None:
+    class Missing(FakeClient):
+        def generate(self, system: str, user: str, schema: dict[str, JsonValue]) -> str:
+            raise CacheMissError("llm: not cached and DEMO_MODE is on")
+
+    use_llm.append(Missing())
+    r = client.post("/api/briefs/parse", headers=org_headers, data=TEXT)
+    assert r.status_code == 503
+    assert "demo mode" in r.json()["detail"]

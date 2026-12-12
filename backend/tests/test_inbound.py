@@ -118,3 +118,42 @@ def test_parse_prompt_lists_org_categories(conn: sqlite3.Connection, org: Organi
     system = fake.calls[0][0]
     assert "soft_drinks" in system
     assert "{categories}" not in system
+
+
+def test_parse_drops_budget_not_stated_in_euros(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    ron = parse_brief(
+        conn, org.id, "Buget: 200.000 RON", client=FakeClient(_brief(budget_eur=40000))
+    )
+    assert ron.budget_eur is None
+    guessed = parse_brief(
+        conn, org.id, "about 40k for the campaign", client=FakeClient(_brief(budget_eur=40000))
+    )
+    assert guessed.budget_eur is None
+    for text in ("Buget: 40.000 EUR", "Budget €40,000", "40k euro", "EUR 40.000"):
+        found = parse_brief(conn, org.id, text, client=FakeClient(_brief(budget_eur=40000)))
+        assert found.budget_eur == 40000, text
+
+
+def test_product_line_brand_matches_catalog_sponsor(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    _pepsi(conn, org)
+    brief = parse_brief(
+        conn, org.id, "Launch Pepsi Max Zero", client=FakeClient(_brief(brand="Pepsi Max Zero"))
+    )
+    assert brief.brand == "Pepsi"
+    found = expand_competitors(conn, org.id, "Pepsi Max Zero")
+    assert found is not None
+    assert found.competitors == ["Coca-Cola"]
+    assert expand_competitors(conn, org.id, "Pepsiko") is None
+
+
+def test_parse_rejects_country_names(conn: sqlite3.Connection, org: Organization) -> None:
+    import pytest
+
+    from app.services.llm import LlmValidationError
+
+    with pytest.raises(LlmValidationError):
+        parse_brief(conn, org.id, "brief", client=FakeClient(_brief(target_countries=["Romania"])))

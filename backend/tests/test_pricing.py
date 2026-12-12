@@ -57,3 +57,10 @@ def test_offer_total() -> None:
 def test_unknown_production_type_raises_key_error() -> None:
     with pytest.raises(KeyError):
         slot_price("podcast", "hero", None)
+
+
+def test_cents_rounds_the_decimal_as_written() -> None:
+    # Binary floats would give 1.00, 0.28 and 10.07: the backend is the only place that rounds.
+    assert cents(1.005) == 1.01
+    assert cents(0.285) == 0.29
+    assert cents(10.075) == 10.08

@@ -8,7 +8,7 @@ default to empty.
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 IndexStatus = Literal["pending", "indexing", "ready", "failed"]
 Platform = Literal["youtube", "tiktok", "instagram"]
@@ -242,7 +242,7 @@ class ParsedBrief(BaseModel):
     category: str | None = None
     budget_eur: float | None = None  # only when the brief states euros; never converted
     target_age_bands: list[AgeBand]
-    target_countries: list[str]
+    target_countries: list[Annotated[str, StringConstraints(pattern=r"^[A-Za-z]{2}$")]]
     objectives: list[str]
     mandatory_messages: list[str]
     exclusions: list[str]

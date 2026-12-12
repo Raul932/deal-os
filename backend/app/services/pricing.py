@@ -1,6 +1,7 @@
 """Every euro figure in the app comes from here, from `config/pricing.yaml`. Pure functions, no
-I/O beyond reading the config. Results are rounded to cents half-up; the frontend's
-`lib/pricing.ts` rounds the same way (`Math.round(x * 100) / 100` on positive values)."""
+I/O beyond reading the config. Results are rounded to cents half-up, here only: the
+backend is the single source of rounded euro figures and the frontend shows them as sent,
+never rounding on its own (float `Math.round(x * 100) / 100` gives 1.00 for 1.005)."""
 
 from collections.abc import Iterable
 from decimal import ROUND_HALF_UP, Decimal

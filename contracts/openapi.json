@@ -1784,6 +1784,7 @@
           },
           "target_countries": {
             "items": {
+              "pattern": "^[A-Za-z]{2}$",
               "type": "string"
             },
             "title": "Target Countries",

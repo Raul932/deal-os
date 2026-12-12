@@ -162,17 +162,24 @@ def fold(text: str) -> str:
 
 def find_sponsor(conn: sqlite3.Connection, org_id: int, brand: str) -> Sponsor | None:
     """The org's catalog entry whose brand or a name variant matches `brand`, ignoring case
-    and diacritics."""
+    and diacritics. Failing an exact match, the longest catalog name that opens `brand` at a
+    word boundary wins ("Pepsi Max Zero" finds "Pepsi Max")."""
     wanted = fold(brand)
     if not wanted:
         return None
+    best: tuple[int, Sponsor] | None = None
     for row in conn.execute(
         "SELECT * FROM sponsor_catalog WHERE org_id = ? ORDER BY id", (org_id,)
     ):
         sponsor = _sponsor(row)
-        if any(fold(name) == wanted for name in (sponsor.brand, *sponsor.name_variants)):
-            return sponsor
-    return None
+        for name in (sponsor.brand, *sponsor.name_variants):
+            folded = fold(name)
+            if folded == wanted:
+                return sponsor
+            longer = best is None or len(folded) > best[0]
+            if folded and wanted.startswith(folded + " ") and longer:
+                best = (len(folded), sponsor)
+    return best[1] if best else None
 
 
 def catalog_categories(conn: sqlite3.Connection, org_id: int) -> list[str]:
