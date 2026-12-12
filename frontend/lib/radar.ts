@@ -102,7 +102,7 @@ export const SPEND_FORMULA =
 
 /** The warning for pitching a competitor of an ecosystem partner, or null. */
 export function partnerWarning(o: Opportunity): string | null {
-  if (!o.campaign_brand_is_partner) return null;
+  if (!o.campaign_brand_is_partner || o.kind === "same_brand") return null;
   return `${o.campaign_brand} is an ecosystem partner: pitching a competitor against them puts the partnership at risk.`;
 }
 

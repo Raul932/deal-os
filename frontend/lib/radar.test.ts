@@ -66,10 +66,20 @@ describe("formatting", () => {
 
 describe("partnerWarning", () => {
   it("warns when the campaign brand is an ecosystem partner", () => {
-    const o = { ...opportunities[0]!, campaign_brand: "Acme", campaign_brand_is_partner: true };
+    const o = {
+      ...opportunities[0]!,
+      kind: "competitor" as const,
+      campaign_brand: "Acme",
+      campaign_brand_is_partner: true,
+    };
     expect(partnerWarning(o)).toBe(
       "Acme is an ecosystem partner: pitching a competitor against them puts the partnership at risk.",
     );
+  });
+
+  it("is null when pitching the partner brand itself", () => {
+    const own = { ...opportunities[0]!, kind: "same_brand" as const, campaign_brand_is_partner: true };
+    expect(partnerWarning(own)).toBeNull();
   });
 
   it("is null when the campaign brand is not a partner", () => {

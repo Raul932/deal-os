@@ -16,7 +16,7 @@ const PLATFORM_LABEL: Record<string, string> = {
   instagram: "Instagram",
 };
 
-/** A rival's campaign on outside creators, with the competitors to pitch against it. */
+/** A brand's campaign on outside creators, with the brand itself and its competitors to pitch. */
 export function CampaignCard({ group: { campaign: c, opportunities } }: { group: CampaignGroup }) {
   return (
     <article className="flex flex-col gap-5 rounded-xl border border-border bg-card p-5">
@@ -88,7 +88,7 @@ export function CampaignCard({ group: { campaign: c, opportunities } }: { group:
       )}
 
       {opportunities.length > 0 && (
-        <section aria-label={`Who to pitch against ${c.brand}`} className="flex flex-col gap-3">
+        <section aria-label={`Who to pitch after ${c.brand}'s campaign`} className="flex flex-col gap-3">
           <p className="text-sm font-semibold">Who to pitch</p>
           <ul className="flex flex-col gap-3">
             {opportunities.map((o) => (

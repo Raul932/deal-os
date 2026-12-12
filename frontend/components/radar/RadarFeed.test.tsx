@@ -117,8 +117,9 @@ describe("RadarFeed", () => {
   });
 
   it("a partner campaign's opportunity shows the warning", async () => {
-    const partner = { ...opportunities[0]!, campaign_brand_is_partner: true };
-    await renderFeed(campaigns, [partner, ...opportunities.slice(1)]);
+    const rival = opportunities.find((o) => o.kind === "competitor")!;
+    const partner = { ...rival, campaign_brand_is_partner: true };
+    await renderFeed(campaigns, [partner, ...opportunities.filter((o) => o.id !== rival.id)]);
     const li = screen.getByRole("heading", { level: 3, name: partner.brand }).closest("li")!;
     expect(
       within(li).getByText(

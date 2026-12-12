@@ -21,16 +21,9 @@ import {
 
 type StatusChange = (contactId: number, status: ContactStatus) => Promise<BrandContact>;
 
-// `PATCH /api/brand-contacts/{contact_id}` is not in `lib/types.ts` yet (a backend task adds
-// it): this narrow signature stands in until `pnpm types` brings the real one.
-type PatchContact = (
-  path: "/api/brand-contacts/{contact_id}",
-  init: { params: { path: { contact_id: number } }; body: { status: ContactStatus } },
-) => Promise<{ data?: BrandContact; error?: unknown; response: Response }>;
-
 const patchContactStatus: StatusChange = (contactId, status) =>
   unwrap(
-    (api.PATCH as unknown as PatchContact)("/api/brand-contacts/{contact_id}", {
+    api.PATCH("/api/brand-contacts/{contact_id}", {
       params: { path: { contact_id: contactId } },
       body: { status },
     }),
