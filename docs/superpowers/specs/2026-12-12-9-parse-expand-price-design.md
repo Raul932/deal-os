@@ -124,11 +124,59 @@ cache file, error or log, a cached invalid answer.
 **Brief 3 (Pepsi, RO)**
 
 ```json
+{
+  "brand": "Pepsi",
+  "category": "soft_drinks",
+  "budget_eur": 40000.0,
+  "target_age_bands": [
+    "13-17",
+    "18-24"
+  ],
+  "target_countries": [
+    "RO"
+  ],
+  "objectives": [
+    "asociere cu momente de petrecere și muzică live"
+  ],
+  "mandatory_messages": [],
+  "exclusions": [
+    "competitor_deals",
+    "alcohol"
+  ],
+  "timeline": "vară"
+}
 ```
 
 **Brief 2 (Glovo, RO)**
 
 ```json
+{
+  "brand": "Glovo",
+  "category": "food_delivery",
+  "budget_eur": 60000.0,
+  "target_age_bands": [
+    "18-24",
+    "25-34",
+    "35+"
+  ],
+  "target_countries": [
+    "RO",
+    "IT",
+    "ES"
+  ],
+  "objectives": [
+    "Lansare campanie de iarnă"
+  ],
+  "mandatory_messages": [
+    "comenzi de la supermarket în sub 30 de minute"
+  ],
+  "exclusions": [
+    "alcohol",
+    "gambling",
+    "competitor_deals"
+  ],
+  "timeline": "în următoarele 3 săptămâni"
+}
 ```
 
 **Brief 5 (Revolut, EN)**
@@ -162,11 +210,53 @@ cache file, error or log, a cached invalid answer.
 **Brief 3 without the budget line (budget null)**
 
 ```json
+{
+  "brand": "Pepsi",
+  "category": "soft_drinks",
+  "budget_eur": null,
+  "target_age_bands": [
+    "13-17",
+    "18-24"
+  ],
+  "target_countries": [
+    "RO"
+  ],
+  "objectives": [
+    "asociere cu momente de petrecere și muzică live"
+  ],
+  "mandatory_messages": [],
+  "exclusions": [
+    "competitor_deals",
+    "alcohol"
+  ],
+  "timeline": null
+}
 ```
 
 **Brief 3 with `Buget: 200.000 RON` (budget null, no conversion)**
 
 ```json
+{
+  "brand": "Pepsi",
+  "category": "soft_drinks",
+  "budget_eur": null,
+  "target_age_bands": [
+    "13-17",
+    "18-24"
+  ],
+  "target_countries": [
+    "RO"
+  ],
+  "objectives": [
+    "asociere cu momente de petrecere și muzică live"
+  ],
+  "mandatory_messages": [],
+  "exclusions": [
+    "competitor_deals",
+    "alcohol"
+  ],
+  "timeline": "vară"
+}
 ```
 
 Notes: Brief 2's "18–35" gives `35+` too, because 35 falls in that band (the overlap rule); the plan's expected list omitted it. Brief 5's category is `banking` because the demo catalog lists Revolut. A repeat Brief 3 call added no cache file, and no file in `data/cache/llm` contains the key. Gemini answered 503 (overloaded) twice on the first try; nothing was cached, and a retry succeeded.
