@@ -6,9 +6,9 @@ vi.mock("@/components/radar/RadarFeed", () => ({ RadarFeed: () => null }));
 import Page from "@/app/(console)/radar/page";
 
 describe("Market Radar page", () => {
-  it("labels the screen as mock data", () => {
+  it("shows the live radar with no mock-data label", () => {
     render(<Page />);
     expect(screen.getByRole("heading", { name: "Market Radar" })).toBeInTheDocument();
-    expect(screen.getByText("Mock data")).toBeInTheDocument();
+    expect(screen.queryByText("Mock data")).not.toBeInTheDocument();
   });
 });

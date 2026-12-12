@@ -1,5 +1,4 @@
 import { Suspense } from "react";
-import { MockDataBanner } from "@/components/MockDataBanner";
 import { RadarFeed } from "@/components/radar/RadarFeed";
 import { RadarSkeleton } from "@/components/radar/RadarSkeleton";
 
@@ -13,7 +12,6 @@ export default function Page() {
             Spot campaigns running on outside creators and pitch their competitors.
           </p>
         </div>
-        <MockDataBanner />
       </header>
       {/* The feed calls the backend per request, so it streams in. */}
       <Suspense fallback={<RadarSkeleton />}>
