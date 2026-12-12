@@ -24,6 +24,7 @@ from app.models.schemas import (
 )
 
 TRUE_WORDS = {"true", "yes", "1"}
+FALSE_WORDS = {"false", "no", "0"}
 CREATOR_COLUMNS = (
     "name",
     "agency",
@@ -51,6 +52,14 @@ class OrgExistsError(ValueError):
     """An organization with the same slug already exists."""
 
 
+class InvalidOrgNameError(ValueError):
+    """The name has no ASCII letters or digits, so it makes an empty slug."""
+
+
+class EntityNotFoundError(ValueError):
+    """The entity does not exist in this organization."""
+
+
 def _now() -> str:
     return datetime.now(UTC).isoformat()
 
@@ -72,12 +81,17 @@ def _org(row: sqlite3.Row) -> Organization:
 
 def create_org(conn: sqlite3.Connection, name: str) -> Organization:
     slug = slugify(name)
+    if not slug:
+        raise InvalidOrgNameError(name)
     if get_org_by_slug(conn, slug) is not None:
         raise OrgExistsError(slug)
-    cur = conn.execute(
-        "INSERT INTO organizations (name, slug, created_at) VALUES (?, ?, ?)",
-        (name, slug, _now()),
-    )
+    try:
+        cur = conn.execute(
+            "INSERT INTO organizations (name, slug, created_at) VALUES (?, ?, ?)",
+            (name, slug, _now()),
+        )
+    except sqlite3.IntegrityError as error:
+        raise OrgExistsError(slug) from error
     conn.commit()
     org = get_org(conn, _lastrowid(cur))
     assert org is not None
@@ -161,9 +175,17 @@ def add_sponsor(conn: sqlite3.Connection, org_id: int, data: SponsorCreate) -> t
         conn.execute(
             "UPDATE sponsor_catalog SET category = ?, competitors_json = ?,"
             " adjacent_categories_json = ?, cooldown_days = ?, budget_tier = ?,"
-            " age_restriction = ?, is_ecosystem_partner = ?, name_variants_json = ?, notes = ?"
+            " age_restriction = COALESCE(?, age_restriction), is_ecosystem_partner = ?,"
+            " name_variants_json = CASE WHEN ? THEN ? ELSE name_variants_json END,"
+            " notes = COALESCE(?, notes)"
             " WHERE id = ?",
-            (*values, sponsor_id),
+            (
+                *values[:7],
+                "name_variants" in data.model_fields_set,
+                values[7],
+                values[8],
+                sponsor_id,
+            ),
         )
     else:
         sponsor_id = _lastrowid(
@@ -220,6 +242,13 @@ def add_creator(
     conn: sqlite3.Connection, org_id: int, data: CreatorCreate
 ) -> tuple[CreatorSummary, bool]:
     """Returns the creator and whether it was created. An existing name is updated."""
+    if (
+        data.entity_id is not None
+        and not conn.execute(
+            "SELECT 1 FROM entities WHERE id = ? AND org_id = ?", (data.entity_id, org_id)
+        ).fetchone()
+    ):
+        raise EntityNotFoundError(data.entity_id)
     values = (
         data.entity_id,
         int(data.is_roster),
@@ -235,8 +264,11 @@ def add_creator(
     if existing:
         creator_id: int = existing["id"]
         conn.execute(
-            "UPDATE creators SET entity_id = ?, is_roster = ?, youtube_channel_id = ?,"
-            " youtube_handle = ?, tiktok_handle = ?, instagram_handle = ?, notes = ?"
+            "UPDATE creators SET entity_id = COALESCE(?, entity_id), is_roster = ?,"
+            " youtube_channel_id = COALESCE(?, youtube_channel_id),"
+            " youtube_handle = COALESCE(?, youtube_handle),"
+            " tiktok_handle = COALESCE(?, tiktok_handle),"
+            " instagram_handle = COALESCE(?, instagram_handle), notes = COALESCE(?, notes)"
             " WHERE id = ?",
             (*values, creator_id),
         )
@@ -291,7 +323,15 @@ def import_creators_csv(
         if row.get("agency"):
             entity, _ = add_entity(conn, org_id, EntityCreate(name=row["agency"], kind="agency"))
             entity_id = entity.id
-        is_roster = row.get("is_roster", "").lower() in TRUE_WORDS and not force_watchlist
+        is_roster = row.get("is_roster", "").lower() not in FALSE_WORDS and not force_watchlist
+        if (
+            force_watchlist
+            and conn.execute(
+                "SELECT 1 FROM creators WHERE org_id = ? AND name = ? AND is_roster = 1",
+                (org_id, row["name"]),
+            ).fetchone()
+        ):
+            is_roster = True  # a watchlist import never demotes a roster creator
         data = CreatorCreate(
             name=row["name"],
             is_roster=is_roster,

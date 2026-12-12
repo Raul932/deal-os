@@ -97,7 +97,7 @@ CREATE TABLE IF NOT EXISTS brand_exposures (
     creator_id INTEGER NOT NULL REFERENCES creators(id),
     content_item_id INTEGER REFERENCES content_items(id),
     brand TEXT NOT NULL,
-    category TEXT,
+    category TEXT NOT NULL,
     exposure_type TEXT NOT NULL,
     severity TEXT,
     timestamp_sec INTEGER,
@@ -105,7 +105,7 @@ CREATE TABLE IF NOT EXISTS brand_exposures (
     evidence_frame_path TEXT,
     matched_text TEXT,
     confidence REAL,
-    posted_at TEXT
+    posted_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS sponsor_catalog (
@@ -131,7 +131,7 @@ CREATE TABLE IF NOT EXISTS productions (
     entity_id INTEGER REFERENCES entities(id),
     title TEXT NOT NULL,
     type TEXT NOT NULL,
-    budget_eur REAL,
+    budget_eur REAL NOT NULL,
     cast_json TEXT NOT NULL DEFAULT '[]',
     raw_text TEXT,
     created_at TEXT NOT NULL
@@ -141,15 +141,15 @@ CREATE TABLE IF NOT EXISTS placement_slots (
     id INTEGER PRIMARY KEY,
     production_id INTEGER NOT NULL REFERENCES productions(id),
     scene_number INTEGER NOT NULL,
-    scene_heading TEXT,
-    category TEXT,
+    scene_heading TEXT NOT NULL,
+    category TEXT NOT NULL,
     integration_level TEXT,
     character TEXT,
     fit_score INTEGER,
     fit_reason TEXT,
     safety_flag INTEGER NOT NULL DEFAULT 0,
     safety_reason TEXT,
-    value_eur REAL,
+    value_eur REAL NOT NULL,
     source_lines_json TEXT NOT NULL DEFAULT '[]',
     suggested_brands_json TEXT NOT NULL DEFAULT '[]',
     blocked_brands_json TEXT NOT NULL DEFAULT '[]',
@@ -159,7 +159,8 @@ CREATE TABLE IF NOT EXISTS placement_slots (
     internal_kind TEXT,
     status TEXT NOT NULL DEFAULT 'draft',
     available_from TEXT,
-    available_to TEXT
+    available_to TEXT,
+    offer_ids_json TEXT NOT NULL DEFAULT '[]'
 );
 
 CREATE TABLE IF NOT EXISTS campaigns (
@@ -181,6 +182,11 @@ CREATE TABLE IF NOT EXISTS offers (
     org_id INTEGER NOT NULL REFERENCES organizations(id),
     source TEXT NOT NULL,
     brand TEXT NOT NULL,
+    category TEXT NOT NULL,
+    competitors_json TEXT NOT NULL DEFAULT '[]',
+    cooldown_days INTEGER NOT NULL DEFAULT 60,
+    excluded_json TEXT NOT NULL DEFAULT '[]',
+    source_campaign_id INTEGER REFERENCES campaigns(id),
     parsed_brief_json TEXT,
     tier1_json TEXT,
     tier2_json TEXT,

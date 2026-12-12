@@ -56,3 +56,12 @@ def test_fresh_clone_without_a_database(tmp_path: Path, monkeypatch: pytest.Monk
 
 def test_health_still_answers(client: TestClient) -> None:
     assert client.get("/health").json() == {"status": "ok"}
+
+
+def test_setup_status_path_must_match_header(client: TestClient, org: Organization) -> None:  # S2
+    r = client.get(f"/api/orgs/{org.id + 1}", headers={"X-Org-Id": str(org.id)})
+    assert r.status_code == 404
+
+
+def test_org_name_without_ascii_is_422(client: TestClient) -> None:  # S3
+    assert client.post("/api/orgs", json={"name": "Глобал"}).status_code == 422

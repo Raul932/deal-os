@@ -11,6 +11,8 @@ from app.models.schemas import (
     SponsorCreate,
 )
 from app.services.orgs import (
+    EntityNotFoundError,
+    InvalidOrgNameError,
     OrgExistsError,
     add_creator,
     add_entity,
@@ -163,3 +165,62 @@ def test_import_skips_rows_without_a_name_and_reports_them(
 def test_import_missing_column_raises(conn: sqlite3.Connection, org: Organization) -> None:
     with pytest.raises(ValueError, match="missing column: brand"):
         import_sponsors_csv(conn, org.id, "category\nx\n")
+
+
+def test_watchlist_import_keeps_roster_and_blank_cells_keep_values(
+    conn: sqlite3.Connection,
+) -> None:  # I1
+    org = create_org(conn, "Keep Org")
+    import_creators_csv(conn, org.id, CREATOR_HEADER + "INNA,Agency X,true,UC1,@inna,,,note\n")
+    import_creators_csv(conn, org.id, CREATOR_HEADER + "INNA,,,,,,,\n", force_watchlist=True)
+    row = conn.execute("SELECT * FROM creators WHERE name = 'INNA'").fetchone()
+    assert row["is_roster"] == 1
+    assert row["entity_id"] is not None
+    assert (row["youtube_channel_id"], row["youtube_handle"], row["notes"]) == (
+        "UC1",
+        "@inna",
+        "note",
+    )
+
+
+def test_sponsor_reimport_keeps_name_variants(conn: sqlite3.Connection) -> None:  # I2
+    org = create_org(conn, "Sponsor Org")
+    add_sponsor(
+        conn,
+        org.id,
+        SponsorCreate(brand="Orange", category="telecom", name_variants=["Orange RO"], notes="n"),
+    )
+    import_sponsors_csv(conn, org.id, SPONSOR_HEADER + "Orange,telecom,,,60,mid,,false,\n")
+    row = conn.execute("SELECT * FROM sponsor_catalog WHERE brand = 'Orange'").fetchone()
+    assert json.loads(row["name_variants_json"]) == ["Orange RO"]
+    assert row["notes"] == "n"
+
+
+def test_creator_cannot_use_another_orgs_entity(conn: sqlite3.Connection) -> None:  # I3
+    a = create_org(conn, "Org A")
+    b = create_org(conn, "Org B")
+    entity, _ = add_entity(conn, b.id, EntityCreate(name="Other Agency", kind="agency"))
+    with pytest.raises(EntityNotFoundError):
+        add_creator(conn, a.id, CreatorCreate(name="X", entity_id=entity.id))
+
+
+def test_missing_or_blank_is_roster_means_roster(conn: sqlite3.Connection) -> None:  # S1
+    org = create_org(conn, "Roster Org")
+    import_creators_csv(conn, org.id, "name,agency\nA,\n")
+    import_creators_csv(conn, org.id, CREATOR_HEADER + "B,,,,,,,\nC,,no,,,,,\n")
+    rows = {r["name"]: r["is_roster"] for r in conn.execute("SELECT name, is_roster FROM creators")}
+    assert rows == {"A": 1, "B": 1, "C": 0}
+
+
+def test_name_without_ascii_has_no_slug(conn: sqlite3.Connection) -> None:  # S3
+    with pytest.raises(InvalidOrgNameError):
+        create_org(conn, "Глобал")
+
+
+def test_insert_race_is_org_exists(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:  # S4
+    create_org(conn, "Race")
+    monkeypatch.setattr("app.services.orgs.get_org_by_slug", lambda *_args: None)  # pyright: ignore
+    with pytest.raises(OrgExistsError):
+        create_org(conn, "Race")
