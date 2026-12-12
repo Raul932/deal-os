@@ -289,3 +289,16 @@ Needs Raul's laptop (`.env` with `YOUTUBE_API_KEY`, `GEMINI_API_KEY`, `APIFY_TOK
 - `pnpm check` green (ruff, pyright strict, pytest, contract freshness).
 - The real-data checks in Task 7 Steps 1–6 pass and are written in issue #17.
 - A second `scripts.audience` run reports 0 cache misses (no API calls).
+
+## Execution notes (2026-12-12)
+
+- Task 8 ran before Task 7: #52 merged (PR #74) during the build, and the branch was rebased onto it.
+  The audience step runs after the whole on-demand run, for `ready` creators with YouTube videos.
+- `parse_audience` lives in `services/creators.py` (`orgs` imports `creators`, and `audience` needs `orgs`).
+- Audience exclusions are priced by `price_audience_excluded` and passed to `assemble_offer(audience_exclusions=...)`.
+- A file that starts with `%PDF` but cannot be opened → 415 "Upload a PDF".
+- Real data: 6 creators have YouTube videos and got estimates; a second `scripts.audience` run made 0 calls.
+  Brief 4: 4 creators over the 10% limit excluded, none in Tier 1. Gate S2 brief: Selly still hard-blocked, recompute OK.
+  PDF and pasted Brief 5 give identical JSON on the running server.
+- Open: AC-01 (20 roster creators have no handles in the DB or `creators.csv`) and the exposure hand check
+  (the DB holds 5 exposures, not 10) need Raul.
