@@ -37,6 +37,15 @@ describe("OfferEditor: layout", () => {
     expect(within(header).getByText("Radar")).toBeInTheDocument();
   });
 
+  it("links to the brief form filled from this offer, to run it again", () => {
+    render(<OfferEditor offer={{ ...runOffer, id: 40 }} />);
+    const header = screen.getByRole("heading", { level: 1 }).closest("header")!;
+    expect(within(header).getByRole("link", { name: "Edit brief and run again" })).toHaveAttribute(
+      "href",
+      "/deal-room?from=40",
+    );
+  });
+
   it("a brief offer has no Radar tag", () => {
     render(<OfferEditor offer={runOffer} />);
     expect(screen.queryByText("Radar")).toBeNull();

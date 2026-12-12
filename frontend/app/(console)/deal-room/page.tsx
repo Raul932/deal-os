@@ -1,12 +1,12 @@
 import { Suspense } from "react";
 
-import { BriefIntake } from "@/components/BriefIntake";
+import { BriefIntakeFromOffer } from "@/components/BriefIntakeFromOffer";
 import { DealRoomGate } from "@/components/DealRoomGate";
 import { DealHistory } from "@/components/deals/DealHistory";
 import { DealHistorySkeleton } from "@/components/deals/DealHistorySkeleton";
 import { SetupListSkeleton } from "@/components/setup/SetupSkeletons";
 
-export default function Page() {
+export default function Page(props: PageProps<"/deal-room">) {
   return (
     <section className="flex flex-col gap-8">
       <header className="max-w-2xl">
@@ -18,7 +18,8 @@ export default function Page() {
       {/* The gate reads the org cookie and calls the backend per request, so it streams in. */}
       <Suspense fallback={<SetupListSkeleton label="the Deal Room" />}>
         <DealRoomGate>
-          <BriefIntake />
+          {/* `?from=<offer id>` opens the brief filled from that offer, to run it again. */}
+          <BriefIntakeFromOffer searchParams={props.searchParams} />
           {/* Its own boundary: the brief box works while the history loads, or if it fails. */}
           <Suspense fallback={<DealHistorySkeleton />}>
             <DealHistory />
