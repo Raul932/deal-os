@@ -22,6 +22,8 @@ from app.models.schemas import (
     Organization,
     SponsorCreate,
 )
+from app.services.creator_pricing import BrandPricing, price_creator
+from app.services.creators import CreatorTerms
 from app.services.orgs import add_sponsor, create_org
 from app.services.pricing import creator_price, offer_total, premium_price
 from app.services.radar import CampaignDraft
@@ -495,3 +497,30 @@ def test_premium_creator_spend_is_the_offer_price(
         [premium_price(15000, "food_delivery", False, CFG), creator_price(200_000, 10)]
     )
     assert draft.est_spend_eur == 17000.0
+
+
+def test_radar_spend_uses_the_creators_own_rule(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    inna = creator(conn, org, "Inna", 50_000)
+    make_premium(conn, inna, 15000)
+    ana = creator(conn, org, "Ana", 200_000)
+    conn.execute(
+        "UPDATE creators SET category_factors_json = ? WHERE id = ?",
+        ('{"food_delivery": 2.0}', inna),
+    )
+    conn.execute(
+        "UPDATE creators SET category_factors_json = ? WHERE id = ?",
+        ('{"food_delivery": 1.5}', ana),
+    )
+    conn.commit()
+    paid(conn, inna, 10, 400_000)
+    paid(conn, ana, 6, 300_000)
+    draft = describe_campaign(conn, org.id, only_cluster(conn, org), CFG)
+    brand = BrandPricing("food_delivery", False)
+    inna_price = price_creator(50_000, None, CreatorTerms(15000.0, (), {"food_delivery": 2.0}),
+                               brand, CFG).price_eur  # fmt: skip
+    ana_price = price_creator(200_000, None, CreatorTerms(None, (), {"food_delivery": 1.5}),
+                              brand, CFG).price_eur  # fmt: skip
+    assert (inna_price, ana_price) == (30000.0, 3000.0)
+    assert draft.est_spend_eur == offer_total([inna_price, ana_price]) == 33000.0

@@ -612,6 +612,52 @@
         "title": "CastMember",
         "type": "object"
       },
+      "CategoryPrice": {
+        "description": "One row of the pricing editor: a category and the creator's price for a brand in it,\nwith no partner discount.",
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "default_factor": {
+            "title": "Default Factor",
+            "type": "number"
+          },
+          "own_factor": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Own Factor"
+          },
+          "price_eur": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Eur"
+          },
+          "refused": {
+            "default": false,
+            "title": "Refused",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "category",
+          "default_factor"
+        ],
+        "title": "CategoryPrice",
+        "type": "object"
+      },
       "CompetitorExpansion": {
         "description": "LLM schema: the competitor set for a brand.",
         "properties": {
@@ -841,6 +887,153 @@
         "title": "CreatorMetrics",
         "type": "object"
       },
+      "CreatorPricing": {
+        "description": "A creator's pricing rules and the prices they give, as the pricing editor shows them.\nEvery figure comes from `pricing.py`.",
+        "properties": {
+          "base_eur": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Eur"
+          },
+          "categories": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "cpm_eur": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpm Eur"
+          },
+          "listed": {
+            "items": {
+              "$ref": "#/components/schemas/CategoryPrice"
+            },
+            "title": "Listed",
+            "type": "array"
+          },
+          "mode": {
+            "enum": [
+              "cpm",
+              "premium"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "other_factor": {
+            "title": "Other Factor",
+            "type": "number"
+          },
+          "partner_factor": {
+            "title": "Partner Factor",
+            "type": "number"
+          },
+          "tier_cpm_eur": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tier Cpm Eur"
+          }
+        },
+        "required": [
+          "mode",
+          "base_eur",
+          "cpm_eur",
+          "tier_cpm_eur",
+          "other_factor",
+          "partner_factor",
+          "listed",
+          "categories"
+        ],
+        "title": "CreatorPricing",
+        "type": "object"
+      },
+      "CreatorPricingDraft": {
+        "additionalProperties": false,
+        "description": "Unsaved pricing rules, for the editor's preview. Nothing is saved.",
+        "properties": {
+          "base_fee_eur": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1000000.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Fee Eur"
+          },
+          "category_factors": {
+            "additionalProperties": {
+              "maximum": 10.0,
+              "minimum": 0.01,
+              "type": "number"
+            },
+            "default": {},
+            "title": "Category Factors",
+            "type": "object"
+          },
+          "default_cpm_eur": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1000.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Cpm Eur"
+          },
+          "extra_categories": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Extra Categories",
+            "type": "array"
+          },
+          "is_premium": {
+            "title": "Is Premium",
+            "type": "boolean"
+          },
+          "refused_categories": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Refused Categories",
+            "type": "array"
+          }
+        },
+        "required": [
+          "is_premium"
+        ],
+        "title": "CreatorPricingDraft",
+        "type": "object"
+      },
       "CreatorProfile": {
         "properties": {
           "cooldowns": {
@@ -872,6 +1065,9 @@
           },
           "metrics": {
             "$ref": "#/components/schemas/CreatorMetrics"
+          },
+          "pricing": {
+            "$ref": "#/components/schemas/CreatorPricing"
           },
           "tone_summary": {
             "anyOf": [
@@ -907,7 +1103,8 @@
           "creator",
           "metrics",
           "exposures",
-          "cooldowns"
+          "cooldowns",
+          "pricing"
         ],
         "title": "CreatorProfile",
         "type": "object"
@@ -964,6 +1161,14 @@
               }
             ],
             "title": "Base Fee Eur"
+          },
+          "category_factors": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "default": {},
+            "title": "Category Factors",
+            "type": "object"
           },
           "comments_to_views": {
             "anyOf": [
@@ -1087,7 +1292,8 @@
         "type": "object"
       },
       "CreatorUpdate": {
-        "description": "A creator's premium pricing terms. A field left `None` keeps the stored value.",
+        "additionalProperties": false,
+        "description": "A creator's details and pricing rules. A field that is not sent keeps the stored\nvalue. `entity_id` and `default_cpm_eur` sent as null are cleared (read\n`model_fields_set`); null on any other field keeps it. An unknown field is a 422.",
         "properties": {
           "base_fee_eur": {
             "anyOf": [
@@ -1102,6 +1308,46 @@
             ],
             "title": "Base Fee Eur"
           },
+          "category_factors": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "maximum": 10.0,
+                  "minimum": 0.01,
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Factors"
+          },
+          "default_cpm_eur": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1000.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Cpm Eur"
+          },
+          "entity_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
+          },
           "is_premium": {
             "anyOf": [
               {
@@ -1112,6 +1358,29 @@
               }
             ],
             "title": "Is Premium"
+          },
+          "is_roster": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Roster"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
           },
           "refused_categories": {
             "anyOf": [
@@ -1927,10 +2196,10 @@
             "title": "Name",
             "type": "string"
           },
-          "premium": {
+          "price_build": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/PremiumPrice"
+                "$ref": "#/components/schemas/PriceBuild"
               },
               {
                 "type": "null"
@@ -2318,42 +2587,6 @@
         "title": "PitchRequest",
         "type": "object"
       },
-      "PremiumPrice": {
-        "description": "How a premium creator's price was built: base fee \u00d7 category factor \u00d7 partner factor.",
-        "properties": {
-          "base_fee_eur": {
-            "title": "Base Fee Eur",
-            "type": "number"
-          },
-          "category": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Category"
-          },
-          "category_factor": {
-            "title": "Category Factor",
-            "type": "number"
-          },
-          "partner_factor": {
-            "title": "Partner Factor",
-            "type": "number"
-          }
-        },
-        "required": [
-          "base_fee_eur",
-          "category",
-          "category_factor",
-          "partner_factor"
-        ],
-        "title": "PremiumPrice",
-        "type": "object"
-      },
       "PreviewRequest": {
         "properties": {
           "brand": {
@@ -2374,6 +2607,72 @@
           "variant"
         ],
         "title": "PreviewRequest",
+        "type": "object"
+      },
+      "PriceBuild": {
+        "description": "How a creator's offer price was built: base \u00d7 category multiplier \u00d7 partner factor.\n`mode` \"premium\" is a fixed base fee; \"cpm\" is views / 1000 \u00d7 `base_cpm_eur`.\n`factor_source` says where the category multiplier comes from: the creator's own rule,\nthe organization's default for the category, or the default for all other categories.",
+        "properties": {
+          "base_cpm_eur": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Cpm Eur"
+          },
+          "base_eur": {
+            "title": "Base Eur",
+            "type": "number"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "category_factor": {
+            "title": "Category Factor",
+            "type": "number"
+          },
+          "factor_source": {
+            "enum": [
+              "creator",
+              "org",
+              "default"
+            ],
+            "title": "Factor Source",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "cpm",
+              "premium"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "partner_factor": {
+            "title": "Partner Factor",
+            "type": "number"
+          }
+        },
+        "required": [
+          "mode",
+          "base_eur",
+          "category",
+          "category_factor",
+          "factor_source",
+          "partner_factor"
+        ],
+        "title": "PriceBuild",
         "type": "object"
       },
       "Production": {
@@ -4500,7 +4799,7 @@
         ]
       },
       "patch": {
-        "description": "Sets a creator's premium terms: the flag, the base fee and the refused categories.",
+        "description": "Sets a creator's details (name, agency, roster) and pricing rules (base fee on or off,\nbase fee, CPM, refused categories, own multipliers). Handles cannot change here.",
         "operationId": "update_creator",
         "parameters": [
           {
@@ -4562,6 +4861,75 @@
           }
         },
         "summary": "Update Creator",
+        "tags": [
+          "creators"
+        ]
+      }
+    },
+    "/api/creators/{creator_id}/pricing/preview": {
+      "post": {
+        "description": "The prices that unsaved pricing rules would give, on the creator's stored views, for\nthe pricing editor. Saves nothing.",
+        "operationId": "preview_creator_pricing",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "creator_id",
+            "required": true,
+            "schema": {
+              "title": "Creator Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatorPricingDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatorPricing"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Creator Pricing",
         "tags": [
           "creators"
         ]

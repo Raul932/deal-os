@@ -75,7 +75,7 @@ Factor = Annotated[float, Field(gt=0, le=MAX_BRAND_FACTOR, allow_inf_nan=False)]
 
 
 class BrandFactorConfig(BaseModel):
-    """A premium creator's price factors: by the brand's category (else `default`), and
+    """Every creator's price factors (#117): by the brand's category (else `default`), and
     `ecosystem_partner` for a brand that is one of the organization's ecosystem partners."""
 
     model_config = ConfigDict(extra="forbid")

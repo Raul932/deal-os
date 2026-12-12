@@ -3,6 +3,7 @@
 
 import json
 import sqlite3
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, tzinfo
 
@@ -24,24 +25,40 @@ from app.models.schemas import (
 
 
 @dataclass(frozen=True)
-class PremiumTerms:
-    """A premium creator's pricing terms: their base fee and the categories they refuse."""
+class CreatorTerms:
+    """A creator's pricing rules. `base_fee_eur` is None for a creator priced by views × CPM;
+    the refused categories and own multipliers count for every creator."""
 
-    base_fee_eur: float
+    base_fee_eur: float | None
     refused_categories: tuple[str, ...]
+    category_factors: Mapping[str, float]
+
+
+NO_TERMS = CreatorTerms(None, (), {})
+"""A creator priced by views × CPM with no refusals and no own multipliers."""
+
+
+class NameTakenError(ValueError):
+    """Another creator of the organization already has this name (letter case ignored)."""
 
 
 def _refused(row: sqlite3.Row) -> list[str]:
     return [str(c) for c in json.loads(row["refused_categories_json"] or "[]")]
 
 
-def premium_terms(row: sqlite3.Row) -> PremiumTerms | None:
-    """The creator's premium terms, or None unless they are premium with a base fee above 0
-    (a premium flag without a fee prices by CPM, never at €0)."""
+def _factors(row: sqlite3.Row) -> dict[str, float]:
+    raw: object = json.loads(row["category_factors_json"] or "{}")
+    if not isinstance(raw, dict):
+        return {}
+    return {str(k): float(v) for k, v in raw.items()}  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
+
+
+def creator_terms(row: sqlite3.Row) -> CreatorTerms:
+    """The creator's pricing rules. The base fee counts only when the creator is premium with
+    a fee above 0 (a premium flag without a fee prices by CPM, never at €0)."""
     fee = row["base_fee_eur"]
-    if not row["is_premium"] or fee is None or fee <= 0:
-        return None
-    return PremiumTerms(float(fee), tuple(_refused(row)))
+    base = float(fee) if row["is_premium"] and fee is not None and fee > 0 else None
+    return CreatorTerms(base, tuple(_refused(row)), _factors(row))
 
 
 DEFAULT_COOLDOWN_DAYS = 60
@@ -157,33 +174,84 @@ def creator_summary(conn: sqlite3.Connection, creator_id: int, today: date) -> C
         is_premium=bool(row["is_premium"]),
         base_fee_eur=row["base_fee_eur"],
         refused_categories=_refused(row),
+        category_factors=_factors(row),
     )
 
 
-def update_creator_pricing(
+def check_rules(refused: Iterable[str], factors: Mapping[str, float]) -> None:
+    """Raises ValueError for a category that is not a shared category, or one that is both
+    refused and has its own multiplier."""
+    known = load_categories()
+    refused = list(refused)
+    for name in [*refused, *factors]:
+        if name not in known:
+            raise ValueError(f"Unknown category: {name}")
+    for name in refused:
+        if name in factors:
+            raise ValueError(f"{name} cannot be both refused and have its own multiplier")
+
+
+def update_creator(
     conn: sqlite3.Connection, org_id: int, creator_id: int, body: CreatorUpdate, today: date
 ) -> CreatorSummary | None:
-    """Sets the creator's premium terms; a field left None keeps the stored value. None for a
-    creator outside the organization. Raises ValueError for a premium creator with no base fee
-    above 0, or a refused category that is not a shared category."""
+    """Sets the creator's details and pricing rules (see `CreatorUpdate` for what a missing or
+    null field does). None for a creator outside the organization. Raises ValueError for a
+    premium creator with no base fee above 0, an empty name, an unknown category, a category
+    both refused and multiplied, or an own brand outside the organization; NameTakenError
+    for a name another creator of the organization has."""
     row = conn.execute(
         "SELECT * FROM creators WHERE id = ? AND org_id = ?", (creator_id, org_id)
     ).fetchone()
     if row is None:
         return None
+    sent = body.model_fields_set
+
+    name = row["name"] if body.name is None else body.name.strip()
+    if not name:
+        raise ValueError("A creator needs a name")
+    if name != row["name"]:
+        taken = conn.execute(
+            "SELECT 1 FROM creators WHERE org_id = ? AND id != ? AND lower(name) = lower(?)",
+            (org_id, creator_id, name),
+        ).fetchone()
+        if taken is not None:
+            raise NameTakenError(name)
+
+    entity_id = body.entity_id if "entity_id" in sent else row["entity_id"]
+    if "entity_id" in sent and entity_id is not None:
+        owned = conn.execute(
+            "SELECT 1 FROM entities WHERE id = ? AND org_id = ?", (entity_id, org_id)
+        ).fetchone()
+        if owned is None:
+            raise ValueError("Unknown own brand")
+
+    is_roster = bool(row["is_roster"]) if body.is_roster is None else body.is_roster
     is_premium = bool(row["is_premium"]) if body.is_premium is None else body.is_premium
     fee = row["base_fee_eur"] if body.base_fee_eur is None else body.base_fee_eur
     if is_premium and (fee is None or fee <= 0):
         raise ValueError("A premium creator needs a base fee above 0")
+    cpm = body.default_cpm_eur if "default_cpm_eur" in sent else row["default_cpm_eur"]
+
     refused = _refused(row) if body.refused_categories is None else body.refused_categories
-    known = load_categories()
-    for name in refused:
-        if name not in known:
-            raise ValueError(f"Unknown category: {name}")
+    refused = list(dict.fromkeys(refused))
+    factors = _factors(row) if body.category_factors is None else dict(body.category_factors)
+    check_rules(refused, factors)
+
     conn.execute(
-        "UPDATE creators SET is_premium = ?, base_fee_eur = ?, refused_categories_json = ?"
-        " WHERE id = ?",
-        (int(is_premium), fee, json.dumps(list(dict.fromkeys(refused))), creator_id),
+        "UPDATE creators SET name = ?, entity_id = ?, is_roster = ?, is_premium = ?,"
+        " base_fee_eur = ?, default_cpm_eur = ?, refused_categories_json = ?,"
+        " category_factors_json = ? WHERE id = ?",
+        (
+            name,
+            entity_id,
+            int(is_roster),
+            int(is_premium),
+            fee,
+            cpm,
+            json.dumps(refused),
+            json.dumps(factors),
+            creator_id,
+        ),
     )
     conn.commit()
     return creator_summary(conn, creator_id, today)
@@ -288,10 +356,11 @@ def get_creator_profile(
     conn: sqlite3.Connection, org_id: int, creator_id: int, media_base: str, today: date
 ) -> CreatorProfile | None:
     """`None` when the creator is not in the org."""
+    # Imported here: creator_pricing imports this module (and orgs, which imports it too).
+    from app.services.creator_pricing import org_pricing, pricing_view
+
     row = conn.execute(
-        "SELECT tone_summary, estimated_audience_json, verified_audience_json FROM creators"
-        " WHERE id = ? AND org_id = ?",
-        (creator_id, org_id),
+        "SELECT * FROM creators WHERE id = ? AND org_id = ?", (creator_id, org_id)
     ).fetchone()
     if row is None:
         return None
@@ -313,6 +382,13 @@ def get_creator_profile(
         exposures=list_exposures(conn, org_id, creator_id, media_base),
         cooldowns=active_cooldowns(conn, org_id, creator_id, today),
         watch_reasons=watch_reasons_for(conn, org_id, creator_id),
+        pricing=pricing_view(
+            row["median_views_10"],
+            row["default_cpm_eur"],
+            creator_terms(row),
+            (),
+            org_pricing(conn, org_id),
+        ),
     )
 
 

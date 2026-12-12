@@ -31,7 +31,7 @@ watchlist_non_creator_names:
 watchlist_non_creator_words:
   [music, records, recordings, label, pictures, studio, studios, films, entertainment, tv, topic,
    productions, production, games, trailers, official trailer, news]
-# premium creators: price = base fee × category factor × partner factor. Placeholders until the founder gives real values
+# every creator: price = base (fee, or views × CPM) × category factor (the creator's own, else these) × partner factor. Placeholders until the founder gives real values
 brand_factor: { default: 1.0, ecosystem_partner: 0.9, by_category: { betting: 1.8, beer: 1.4, energy_drinks: 1.15 } }
 # Future Stars (#96): momentum compares the median views of the newest window_posts posts with the window_posts before them; weights sum to 1
 future_stars:

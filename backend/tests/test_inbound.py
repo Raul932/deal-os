@@ -833,21 +833,26 @@ def test_match_premium_refusal_is_not_a_candidate(
     betting = match_creators(conn, org.id, [], TODAY, category="betting")
     assert alpha not in [c.creator_id for c in betting.candidates]
     assert [(r.creator_id, r.category) for r in betting.refused] == [(alpha, "betting")]
-    assert betting.refused[0].premium.base_fee_eur == 15000
+    assert betting.refused[0].terms.base_fee_eur == 15000
 
     beer = match_creators(conn, org.id, [], TODAY, category="beer")
     assert alpha in [c.creator_id for c in beer.candidates]
     assert beer.refused == []
 
 
-def test_refusal_counts_only_while_premium(conn: sqlite3.Connection, org: Organization) -> None:
+def test_refusal_counts_for_a_cpm_creator(conn: sqlite3.Connection, org: Organization) -> None:
     alpha = _indexed(conn, org.id, "Alpha", 0.002, 3)
-    make_premium(conn, alpha, 15000, ["betting"])
-    conn.execute("UPDATE creators SET is_premium = 0 WHERE id = ?", (alpha,))
+    conn.execute(
+        "UPDATE creators SET is_premium = 0, default_cpm_eur = 12.0,"
+        " refused_categories_json = '[\"betting\"]' WHERE id = ?",
+        (alpha,),
+    )
     conn.commit()
     result = match_creators(conn, org.id, [], TODAY, category="betting")
-    assert alpha in [c.creator_id for c in result.candidates]
-    assert result.refused == []
+    assert alpha not in [c.creator_id for c in result.candidates]
+    assert [(r.creator_id, r.category) for r in result.refused] == [(alpha, "betting")]
+    refused = result.refused[0]
+    assert (refused.terms.base_fee_eur, refused.default_cpm_eur) == (None, 12.0)
 
 
 def test_ledger_exclusion_wins_over_refusal(

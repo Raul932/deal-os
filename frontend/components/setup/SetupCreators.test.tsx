@@ -42,6 +42,7 @@ function row(
     active_cooldowns_count: 0,
     is_premium: false,
     refused_categories: [],
+    category_factors: {},
     ...extra,
   };
 }
