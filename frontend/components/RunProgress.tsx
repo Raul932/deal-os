@@ -11,9 +11,10 @@ const STATUS: Record<RunStatus, { word: string; icon: LucideIcon; iconClass: str
   error: { word: "Failed", icon: CircleAlert, iconClass: "text-destructive" },
 };
 
-/** Milliseconds as "3.1 s". */
+/** Milliseconds as "3.1 s"; under a tenth of a second (a cached step) as "< 0.1 s", not "0.0 s". */
 export function formatDuration(ms: number): string {
-  return `${(Math.max(0, ms) / 1000).toFixed(1)} s`;
+  if (ms < 100) return "< 0.1 s";
+  return `${(ms / 1000).toFixed(1)} s`;
 }
 
 export interface RunProgressProps {

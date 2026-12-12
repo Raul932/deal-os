@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { RunEvent } from "@/lib/sse";
-import { RunProgress } from "./RunProgress";
+import { formatDuration, RunProgress } from "./RunProgress";
 
 const steps: RunEvent[] = [
   { step: "parse_brief", status: "done", detail: "Parsed Pepsi" },
@@ -20,6 +20,14 @@ describe("RunProgress", () => {
   it("names the steps plainly", () => {
     render(<RunProgress steps={[{ step: "audit_exposures", status: "running", detail: "" }]} />);
     expect(screen.getByRole("listitem")).toHaveTextContent("Brand safety");
+  });
+
+  it("formats durations, a cached step as under a tenth of a second", () => {
+    expect(formatDuration(1200)).toBe("1.2 s");
+    expect(formatDuration(100)).toBe("0.1 s");
+    expect(formatDuration(31_049)).toBe("31.0 s");
+    expect(formatDuration(40)).toBe("< 0.1 s");
+    expect(formatDuration(0)).toBe("< 0.1 s");
   });
 
   it("shows how long a done step took", () => {
