@@ -67,4 +67,3 @@ def latest_posts(handle: str) -> list[IngestedPost]:
     if not path.is_file():
         return []
     return parse_items(as_list(json.loads(path.read_text(encoding="utf-8"))))
-

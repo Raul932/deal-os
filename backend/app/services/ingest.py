@@ -1,6 +1,7 @@
 """Ingest one creator end to end: the latest YouTube videos, TikTok posts and Instagram posts
-(up to `POSTS_KEPT` each) into `content_items`, then the creator metrics. Sets `index_status` along the way, so the
-on-demand indexing of a new creator (#52) reuses it. `scripts/ingest.py` is a CLI over it."""
+(up to `POSTS_KEPT` each) into `content_items`, then the creator metrics. Sets `index_status`
+along the way, so the on-demand indexing of a new creator (#52) reuses it. `scripts/ingest.py` is a
+CLI over it."""
 
 import sqlite3
 from collections.abc import Sequence

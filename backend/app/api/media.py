@@ -1,4 +1,5 @@
-"""Evidence images under `data/media` (TikTok covers, imported screenshots). Not part of the API contract."""
+"""Evidence images under `data/media` (TikTok covers, imported screenshots). Not part of the
+API contract."""
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse

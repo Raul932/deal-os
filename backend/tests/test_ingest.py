@@ -249,7 +249,9 @@ def _sponsored(conn: sqlite3.Connection, creator_id: int) -> dict[str, int]:
 
 def test_youtube_flags_mark_sponsored(conn: sqlite3.Connection, org: Organization) -> None:
     row = _row(conn, org, youtube_channel_id="UCx", youtube_handle="@Theo.")
-    _flags("theo", [{"videoId": "b", "paidPromotion": True}, {"videoId": "c", "paidPromotion": False}])
+    _flags(
+        "theo", [{"videoId": "b", "paidPromotion": True}, {"videoId": "c", "paidPromotion": False}]
+    )
     yt = FlagYouTube()
     report = ingest_creator(conn, row, yt, None)
     assert report.error is None
@@ -261,7 +263,10 @@ def test_flagged_video_outside_latest_is_fetched(
     conn: sqlite3.Connection, org: Organization
 ) -> None:
     row = _row(conn, org, youtube_channel_id="UCx", youtube_handle="@theo")
-    _flags("theo", [{"videoId": "old", "paidPromotion": True}, {"videoId": "x", "paidPromotion": False}])
+    _flags(
+        "theo",
+        [{"videoId": "old", "paidPromotion": True}, {"videoId": "x", "paidPromotion": False}],
+    )
     yt = FlagYouTube(known=("old",))
     ingest_creator(conn, row, yt, None)
     assert yt.asked == [["old"]]

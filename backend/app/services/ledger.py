@@ -123,9 +123,7 @@ def detect_creator(
         report.scanned += 1
         hashtags = cast(list[str], json.loads(post["hashtags_json"] or "[]"))
         text = post_text(post["title"], post["caption"], hashtags)
-        found = detect_post(
-            text, bool(post["is_sponsored"]), brands, disclosures, post["platform"]
-        )
+        found = detect_post(text, bool(post["is_sponsored"]), brands, disclosures, post["platform"])
         if not found and post["is_sponsored"]:
             report.brand_unknown.append(post["url"])
         if found and post["posted_at"] is None:
