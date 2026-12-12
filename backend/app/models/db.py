@@ -72,6 +72,7 @@ CREATE TABLE IF NOT EXISTS creators (
     refused_categories_json TEXT NOT NULL DEFAULT '[]',
     instagram_followers INTEGER,
     category_factors_json TEXT NOT NULL DEFAULT '{}',
+    content_profile TEXT,
     UNIQUE (org_id, name)
 );
 
@@ -323,7 +324,9 @@ CREATE TABLE IF NOT EXISTS offers (
     status TEXT NOT NULL DEFAULT 'draft',
     edits_json TEXT NOT NULL DEFAULT '{}',
     updated_at TEXT,
-    archived_at TEXT
+    archived_at TEXT,
+    selection_note TEXT,
+    terms_json TEXT NOT NULL DEFAULT '{}'
 );
 
 -- A deal's activity. The "built" event is not stored: it comes from the offer itself.
@@ -472,6 +475,9 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("own_assets", "category_reasons_json", "TEXT NOT NULL DEFAULT '{}'"),
     ("star_prospects", "growth_pct", "REAL"),
     ("star_prospects", "growth_months", "INTEGER"),
+    ("creators", "content_profile", "TEXT"),
+    ("offers", "selection_note", "TEXT"),
+    ("offers", "terms_json", "TEXT NOT NULL DEFAULT '{}'"),
 )
 
 # Created after `_ensure_columns`, because they may index an added column.

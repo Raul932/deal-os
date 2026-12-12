@@ -1716,6 +1716,10 @@ export interface components {
         CreatorEdit: {
             /** Cpm Eur */
             cpm_eur?: number | null;
+            /** Deliverables */
+            deliverables?: {
+                [key: string]: number;
+            } | null;
             /** Fee Eur */
             fee_eur?: number | null;
             /** Included */
@@ -1826,6 +1830,8 @@ export interface components {
             };
             /** Comments To Views */
             comments_to_views?: number | null;
+            /** Content Profile */
+            content_profile?: string | null;
             /** Default Cpm Eur */
             default_cpm_eur?: number | null;
             /** Entity Id */
@@ -1915,6 +1921,48 @@ export interface components {
              */
             status: "draft" | "sent" | "won" | "lost";
         };
+        /**
+         * DealTerms
+         * @description The terms set on a deal: exclusivity by length, usage rights (the brand may run the
+         *     content as paid ads) and peak season (the campaign runs in Q4).
+         */
+        DealTerms: {
+            /**
+             * Exclusivity
+             * @default none
+             * @enum {string}
+             */
+            exclusivity: "none" | "3_months" | "6_months";
+            /**
+             * Peak Season
+             * @default false
+             */
+            peak_season: boolean;
+            /**
+             * Usage Rights
+             * @default false
+             */
+            usage_rights: boolean;
+        };
+        /**
+         * Deliverable
+         * @description One line of a creator's package: quantity × unit, the unit the creator's price × share.
+         */
+        Deliverable: {
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "youtube_integration" | "youtube_dedicated" | "youtube_short" | "tiktok_video" | "instagram_reel" | "instagram_story_set" | "package";
+            /** Quantity */
+            quantity: number;
+            /** Share */
+            share: number;
+            /** Total Eur */
+            total_eur: number;
+            /** Unit Eur */
+            unit_eur: number;
+        };
         /** Entity */
         Entity: {
             /** Id */
@@ -1995,6 +2043,22 @@ export interface components {
              * @enum {string}
              */
             severity: "hard_block" | "soft_warning" | "clean" | "prior_partner";
+        };
+        /**
+         * FormatOption
+         * @description A format the creator can deliver and its share of the creator's price (1.0 for the main
+         *     format of their main platform).
+         */
+        FormatOption: {
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "youtube_integration" | "youtube_dedicated" | "youtube_short" | "tiktok_video" | "instagram_reel" | "instagram_story_set" | "package";
+            /** Max Quantity */
+            max_quantity: number;
+            /** Share */
+            share: number;
         };
         /** FutureStar */
         FutureStar: {
@@ -2216,6 +2280,9 @@ export interface components {
             /** Id */
             id: number;
             parsed_brief: components["schemas"]["ParsedBrief"];
+            reach?: components["schemas"]["OfferReach"] | null;
+            /** Selection Note */
+            selection_note?: string | null;
             /** Share Token */
             share_token: string;
             /**
@@ -2238,6 +2305,20 @@ export interface components {
              * @enum {string}
              */
             status: "draft" | "sent" | "won" | "lost";
+            /**
+             * Term Lines
+             * @default []
+             */
+            term_lines: components["schemas"]["TermLine"][];
+            term_options?: components["schemas"]["TermOptions"] | null;
+            /**
+             * @default {
+             *       "exclusivity": "none",
+             *       "peak_season": false,
+             *       "usage_rights": false
+             *     }
+             */
+            terms: components["schemas"]["DealTerms"];
             tier1: components["schemas"]["OfferTier"];
             tier2: components["schemas"]["OfferTier"];
             /** Updated At */
@@ -2248,18 +2329,36 @@ export interface components {
             audience?: components["schemas"]["Audience"] | null;
             /** Avatar Url */
             avatar_url?: string | null;
+            /** Bench Reason */
+            bench_reason?: ("over_budget" | "weak_fit" | "not_needed") | null;
+            /** Brand Fit */
+            brand_fit?: number | null;
+            /** Brand Fit Reason */
+            brand_fit_reason?: string | null;
             /** Concepts */
             concepts: components["schemas"]["InVoiceConcept"][];
             /** Cpm Eur */
             cpm_eur: number;
             /** Creator Id */
             creator_id: number;
+            /**
+             * Deliverables
+             * @default []
+             */
+            deliverables: components["schemas"]["Deliverable"][];
             /** Entity Name */
             entity_name?: string | null;
             /** Findings */
             findings: components["schemas"]["Finding"][];
+            /**
+             * Formats
+             * @default []
+             */
+            formats: components["schemas"]["FormatOption"][];
             /** Included */
             included: boolean;
+            /** Main Platform */
+            main_platform?: ("youtube" | "tiktok" | "instagram") | null;
             /** Match Score */
             match_score: number;
             /** Median Views 10 */
@@ -2295,7 +2394,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "built" | "edited" | "status" | "archived" | "restored";
+            kind: "built" | "edited" | "status" | "archived" | "restored" | "terms";
         };
         /** OfferPatch */
         OfferPatch: {
@@ -2307,6 +2406,23 @@ export interface components {
             } | null;
             /** Status */
             status?: ("draft" | "sent" | "won" | "lost") | null;
+            terms?: components["schemas"]["DealTerms"] | null;
+        };
+        /**
+         * OfferReach
+         * @description The offer's reach (#131), from the included creators with the saved edits and terms: the
+         *     projected views (the sum of their median views over the last 10 posts) and the offer's CPM
+         *     (their total over those views; None without views). `high_cpm_ratio` is the configured
+         *     multiple of the offer CPM at which a card says "High price for the reach". Creators only:
+         *     Tier 2 slots and owned events change neither figure. Shown only, never used to pick.
+         */
+        OfferReach: {
+            /** Cpm Eur */
+            cpm_eur: number | null;
+            /** High Cpm Ratio */
+            high_cpm_ratio: number;
+            /** Projected Views */
+            projected_views: number;
         };
         /** OfferRun */
         OfferRun: {
@@ -2337,6 +2453,8 @@ export interface components {
             budget_eur: number | null;
             /** Category */
             category: string;
+            /** Cpm Eur */
+            cpm_eur?: number | null;
             /**
              * Created At
              * Format: date-time
@@ -2348,6 +2466,11 @@ export interface components {
             id: number;
             /** Included Count */
             included_count: number;
+            /**
+             * Projected Views
+             * @default 0
+             */
+            projected_views: number;
             /**
              * Source
              * @enum {string}
@@ -2539,6 +2662,8 @@ export interface components {
             budget_eur?: number | null;
             /** Category */
             category?: string | null;
+            /** Creators Wanted */
+            creators_wanted?: number | null;
             /** Exclusions */
             exclusions: string[];
             /** Mandatory Messages */
@@ -3060,6 +3185,8 @@ export interface components {
         ScoreParts: {
             /** Audience Fit */
             audience_fit?: number | null;
+            /** Brand Fit */
+            brand_fit?: number | null;
             /** Category Affinity */
             category_affinity?: number | null;
             /** Engagement Momentum */
@@ -3141,6 +3268,11 @@ export interface components {
             avatar_url: string | null;
             /** Concepts */
             concepts: components["schemas"]["SharedConcept"][];
+            /**
+             * Deliverables
+             * @default []
+             */
+            deliverables: components["schemas"]["SharedDeliverable"][];
             /** Entity Name */
             entity_name: string | null;
             /** Median Views 10 */
@@ -3149,6 +3281,19 @@ export interface components {
             name: string;
             /** Price Eur */
             price_eur: number;
+        };
+        /**
+         * SharedDeliverable
+         * @description One line of a creator's package as the client sees it: the format and how many (#131).
+         */
+        SharedDeliverable: {
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "youtube_integration" | "youtube_dedicated" | "youtube_short" | "tiktok_video" | "instagram_reel" | "instagram_story_set" | "package";
+            /** Quantity */
+            quantity: number;
         };
         /**
          * SharedOffer
@@ -3164,6 +3309,8 @@ export interface components {
             competitors: string[];
             /** Cooldown Days */
             cooldown_days: number;
+            /** Cpm Eur */
+            cpm_eur?: number | null;
             /**
              * Created At
              * Format: date-time
@@ -3177,12 +3324,22 @@ export interface components {
             objectives: string[];
             /** Organization */
             organization: string;
+            /**
+             * Projected Views
+             * @default 0
+             */
+            projected_views: number;
             /** Slots */
             slots: components["schemas"]["SharedSlot"][];
             /** Target Age Bands */
             target_age_bands: ("13-17" | "18-24" | "25-34" | "35+")[];
             /** Target Countries */
             target_countries: string[];
+            /**
+             * Term Lines
+             * @default []
+             */
+            term_lines: components["schemas"]["TermLine"][];
             /** Tier1 Total Eur */
             tier1_total_eur: number;
             /** Tier2 Total Eur */
@@ -3418,6 +3575,30 @@ export interface components {
             is_affinity: boolean;
             /** Reason */
             reason: string;
+        };
+        /**
+         * TermLine
+         * @description One set term as the build-up shows it: "Exclusivity, 3 months" × 1.3.
+         */
+        TermLine: {
+            /** Factor */
+            factor: number;
+            /** Label */
+            label: string;
+        };
+        /**
+         * TermOptions
+         * @description The configured factor of every term, for the deal page's terms panel.
+         */
+        TermOptions: {
+            /** Exclusivity */
+            exclusivity: {
+                [key: string]: number;
+            };
+            /** Peak Season */
+            peak_season: number;
+            /** Usage Rights */
+            usage_rights: number;
         };
         /**
          * TextDetection

@@ -8,8 +8,10 @@ import { Button } from "@/components/ui/button";
 import { api, unwrap } from "@/lib/api";
 import {
   AGE_BANDS,
+  MAX_CREATORS_WANTED,
   briefErrorMessage,
   countryCode,
+  creatorsWanted,
   formFromParse,
   missingToRun,
   parseBody,
@@ -346,6 +348,7 @@ function BriefFields({
   const budgetId = useId();
   const categoryId = useId();
   const timelineId = useId();
+  const wantedId = useId();
   const { brief } = form;
   // Without the shared list, the brief's own category is the only option, so it still shows.
   const options = categories ?? (brief.category ? [brief.category] : []);
@@ -424,6 +427,24 @@ function BriefFields({
             placeholder="Not stated"
             disabled={disabled}
             onChange={(event) => onBrief({ timeline: event.target.value === "" ? null : event.target.value })}
+            className={INPUT}
+          />
+        </div>
+        <div className="flex flex-col gap-2">
+          <label htmlFor={wantedId} className="text-sm font-medium">
+            Creators wanted
+          </label>
+          <input
+            id={wantedId}
+            type="number"
+            min={1}
+            max={MAX_CREATORS_WANTED}
+            step={1}
+            inputMode="numeric"
+            value={brief.creators_wanted ?? ""}
+            placeholder="Best fits"
+            disabled={disabled}
+            onChange={(event) => onBrief({ creators_wanted: creatorsWanted(event.target.value) })}
             className={INPUT}
           />
         </div>

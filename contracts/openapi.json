@@ -1166,6 +1166,32 @@
             ],
             "title": "Cpm Eur"
           },
+          "deliverables": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "minimum": 0.0,
+                  "type": "integer"
+                },
+                "propertyNames": {
+                  "enum": [
+                    "youtube_integration",
+                    "youtube_dedicated",
+                    "youtube_short",
+                    "tiktok_video",
+                    "instagram_reel",
+                    "instagram_story_set",
+                    "package"
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deliverables"
+          },
           "fee_eur": {
             "anyOf": [
               {
@@ -1530,6 +1556,17 @@
             ],
             "title": "Comments To Views"
           },
+          "content_profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Profile"
+          },
           "default_cpm_eur": {
             "anyOf": [
               {
@@ -1800,6 +1837,77 @@
         "title": "DealRef",
         "type": "object"
       },
+      "DealTerms": {
+        "additionalProperties": false,
+        "description": "The terms set on a deal: exclusivity by length, usage rights (the brand may run the\ncontent as paid ads) and peak season (the campaign runs in Q4).",
+        "properties": {
+          "exclusivity": {
+            "default": "none",
+            "enum": [
+              "none",
+              "3_months",
+              "6_months"
+            ],
+            "title": "Exclusivity",
+            "type": "string"
+          },
+          "peak_season": {
+            "default": false,
+            "title": "Peak Season",
+            "type": "boolean"
+          },
+          "usage_rights": {
+            "default": false,
+            "title": "Usage Rights",
+            "type": "boolean"
+          }
+        },
+        "title": "DealTerms",
+        "type": "object"
+      },
+      "Deliverable": {
+        "description": "One line of a creator's package: quantity \u00d7 unit, the unit the creator's price \u00d7 share.",
+        "properties": {
+          "format": {
+            "enum": [
+              "youtube_integration",
+              "youtube_dedicated",
+              "youtube_short",
+              "tiktok_video",
+              "instagram_reel",
+              "instagram_story_set",
+              "package"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "share": {
+            "title": "Share",
+            "type": "number"
+          },
+          "total_eur": {
+            "title": "Total Eur",
+            "type": "number"
+          },
+          "unit_eur": {
+            "title": "Unit Eur",
+            "type": "number"
+          }
+        },
+        "required": [
+          "format",
+          "quantity",
+          "share",
+          "unit_eur",
+          "total_eur"
+        ],
+        "title": "Deliverable",
+        "type": "object"
+      },
       "Entity": {
         "properties": {
           "id": {
@@ -2043,6 +2151,39 @@
           "reason"
         ],
         "title": "Finding",
+        "type": "object"
+      },
+      "FormatOption": {
+        "description": "A format the creator can deliver and its share of the creator's price (1.0 for the main\nformat of their main platform).",
+        "properties": {
+          "format": {
+            "enum": [
+              "youtube_integration",
+              "youtube_dedicated",
+              "youtube_short",
+              "tiktok_video",
+              "instagram_reel",
+              "instagram_story_set",
+              "package"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "max_quantity": {
+            "title": "Max Quantity",
+            "type": "integer"
+          },
+          "share": {
+            "title": "Share",
+            "type": "number"
+          }
+        },
+        "required": [
+          "format",
+          "share",
+          "max_quantity"
+        ],
+        "title": "FormatOption",
         "type": "object"
       },
       "FutureStar": {
@@ -2600,6 +2741,27 @@
           "parsed_brief": {
             "$ref": "#/components/schemas/ParsedBrief"
           },
+          "reach": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfferReach"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "selection_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selection Note"
+          },
           "share_token": {
             "title": "Share Token",
             "type": "string"
@@ -2651,6 +2813,32 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "term_lines": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/TermLine"
+            },
+            "title": "Term Lines",
+            "type": "array"
+          },
+          "term_options": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TermOptions"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "terms": {
+            "$ref": "#/components/schemas/DealTerms",
+            "default": {
+              "exclusivity": "none",
+              "peak_season": false,
+              "usage_rights": false
+            }
           },
           "tier1": {
             "$ref": "#/components/schemas/OfferTier"
@@ -2711,6 +2899,46 @@
             ],
             "title": "Avatar Url"
           },
+          "bench_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "over_budget",
+                  "weak_fit",
+                  "not_needed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bench Reason"
+          },
+          "brand_fit": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Fit"
+          },
+          "brand_fit_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Fit Reason"
+          },
           "concepts": {
             "items": {
               "$ref": "#/components/schemas/InVoiceConcept"
@@ -2725,6 +2953,14 @@
           "creator_id": {
             "title": "Creator Id",
             "type": "integer"
+          },
+          "deliverables": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Deliverable"
+            },
+            "title": "Deliverables",
+            "type": "array"
           },
           "entity_name": {
             "anyOf": [
@@ -2744,9 +2980,33 @@
             "title": "Findings",
             "type": "array"
           },
+          "formats": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/FormatOption"
+            },
+            "title": "Formats",
+            "type": "array"
+          },
           "included": {
             "title": "Included",
             "type": "boolean"
+          },
+          "main_platform": {
+            "anyOf": [
+              {
+                "enum": [
+                  "youtube",
+                  "tiktok",
+                  "instagram"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Main Platform"
           },
           "match_score": {
             "title": "Match Score",
@@ -2830,7 +3090,8 @@
               "edited",
               "status",
               "archived",
-              "restored"
+              "restored",
+              "terms"
             ],
             "title": "Kind",
             "type": "string"
@@ -2888,9 +3149,50 @@
               }
             ],
             "title": "Status"
+          },
+          "terms": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DealTerms"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "title": "OfferPatch",
+        "type": "object"
+      },
+      "OfferReach": {
+        "description": "The offer's reach (#131), from the included creators with the saved edits and terms: the\nprojected views (the sum of their median views over the last 10 posts) and the offer's CPM\n(their total over those views; None without views). `high_cpm_ratio` is the configured\nmultiple of the offer CPM at which a card says \"High price for the reach\". Creators only:\nTier 2 slots and owned events change neither figure. Shown only, never used to pick.",
+        "properties": {
+          "cpm_eur": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpm Eur"
+          },
+          "high_cpm_ratio": {
+            "title": "High Cpm Ratio",
+            "type": "number"
+          },
+          "projected_views": {
+            "title": "Projected Views",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "projected_views",
+          "cpm_eur",
+          "high_cpm_ratio"
+        ],
+        "title": "OfferReach",
         "type": "object"
       },
       "OfferRun": {
@@ -2965,6 +3267,17 @@
             "title": "Category",
             "type": "string"
           },
+          "cpm_eur": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpm Eur"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -2983,6 +3296,11 @@
           },
           "included_count": {
             "title": "Included Count",
+            "type": "integer"
+          },
+          "projected_views": {
+            "default": 0,
+            "title": "Projected Views",
             "type": "integer"
           },
           "source": {
@@ -3559,6 +3877,19 @@
               }
             ],
             "title": "Category"
+          },
+          "creators_wanted": {
+            "anyOf": [
+              {
+                "maximum": 50.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Creators Wanted"
           },
           "exclusions": {
             "items": {
@@ -5056,6 +5387,17 @@
             ],
             "title": "Audience Fit"
           },
+          "brand_fit": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Fit"
+          },
           "category_affinity": {
             "anyOf": [
               {
@@ -5272,6 +5614,14 @@
             "title": "Concepts",
             "type": "array"
           },
+          "deliverables": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SharedDeliverable"
+            },
+            "title": "Deliverables",
+            "type": "array"
+          },
           "entity_name": {
             "anyOf": [
               {
@@ -5308,6 +5658,34 @@
         "title": "SharedCreator",
         "type": "object"
       },
+      "SharedDeliverable": {
+        "description": "One line of a creator's package as the client sees it: the format and how many (#131).",
+        "properties": {
+          "format": {
+            "enum": [
+              "youtube_integration",
+              "youtube_dedicated",
+              "youtube_short",
+              "tiktok_video",
+              "instagram_reel",
+              "instagram_story_set",
+              "package"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "format",
+          "quantity"
+        ],
+        "title": "SharedDeliverable",
+        "type": "object"
+      },
       "SharedOffer": {
         "description": "The client view of an offer (`GET /api/share/{token}`): the creators included after the\nsaved edits, at their saved prices. No blocked or excluded creator, findings or scores.",
         "properties": {
@@ -5329,6 +5707,17 @@
           "cooldown_days": {
             "title": "Cooldown Days",
             "type": "integer"
+          },
+          "cpm_eur": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpm Eur"
           },
           "created_at": {
             "format": "date-time",
@@ -5360,6 +5749,11 @@
             "title": "Organization",
             "type": "string"
           },
+          "projected_views": {
+            "default": 0,
+            "title": "Projected Views",
+            "type": "integer"
+          },
           "slots": {
             "items": {
               "$ref": "#/components/schemas/SharedSlot"
@@ -5385,6 +5779,14 @@
               "type": "string"
             },
             "title": "Target Countries",
+            "type": "array"
+          },
+          "term_lines": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/TermLine"
+            },
+            "title": "Term Lines",
             "type": "array"
           },
           "tier1_total_eur": {
@@ -6174,6 +6576,52 @@
           "is_affinity"
         ],
         "title": "SuggestedBrand",
+        "type": "object"
+      },
+      "TermLine": {
+        "description": "One set term as the build-up shows it: \"Exclusivity, 3 months\" \u00d7 1.3.",
+        "properties": {
+          "factor": {
+            "title": "Factor",
+            "type": "number"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "factor"
+        ],
+        "title": "TermLine",
+        "type": "object"
+      },
+      "TermOptions": {
+        "description": "The configured factor of every term, for the deal page's terms panel.",
+        "properties": {
+          "exclusivity": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Exclusivity",
+            "type": "object"
+          },
+          "peak_season": {
+            "title": "Peak Season",
+            "type": "number"
+          },
+          "usage_rights": {
+            "title": "Usage Rights",
+            "type": "number"
+          }
+        },
+        "required": [
+          "exclusivity",
+          "usage_rights",
+          "peak_season"
+        ],
+        "title": "TermOptions",
         "type": "object"
       },
       "TextDetection": {

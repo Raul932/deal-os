@@ -10,10 +10,15 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from app.config import MAX_BRAND_FACTOR
+from app.config import (
+    MAX_BRAND_FACTOR,
+    DeliverableFormat,
+    Exclusivity,
+    Platform,
+    load_pricing,
+)
 
 IndexStatus = Literal["pending", "indexing", "ready", "failed"]
-Platform = Literal["youtube", "tiktok", "instagram"]
 ExposureType = Literal["paid_ad", "organic_visual", "audio_mention", "safety_risk"]
 Severity = Literal["hard_block", "soft_warning", "clean", "prior_partner"]
 IntegrationLevel = Literal["subtle", "prop", "hero"]
@@ -185,6 +190,8 @@ class CreatorSummary(BaseModel):
     base_fee_eur: float | None = None
     refused_categories: list[str] = []
     category_factors: dict[str, float] = {}  # the creator's own multiplier per category
+    # what they make, for whom, in what tone: one model call over their posts (#131)
+    content_profile: str | None = None
 
 
 # A creator's own category multiplier: 0.01 to the shared maximum (the editor says so).
@@ -382,6 +389,8 @@ class ParsedBrief(BaseModel):
     timeline: str | None = None
     # the largest audience share under 18 the brief allows, 0-1; only when the brief states it
     max_under18_share: Annotated[float, Field(ge=0, le=1)] | None = None
+    # how many creators the brief asks for (#131); None: the run picks the good fits
+    creators_wanted: Annotated[int, Field(ge=1, le=50)] | None = None
 
 
 class BriefRunRequest(BaseModel):
@@ -401,6 +410,7 @@ class ScoreParts(BaseModel):
     engagement_momentum: float | None = None
     category_affinity: float | None = None
     tone_fit: float | None = None
+    brand_fit: float | None = None  # the model's 1-10 brand fit / 10; None when unavailable
 
 
 class Finding(BaseModel):
@@ -434,6 +444,34 @@ class PriceBuild(BaseModel):
     partner_factor: float
 
 
+# Why a Tier 1 creator was not included at the run (#131): over the budget, below the good-fit
+# line, or the list was already full.
+BenchReason = Literal["over_budget", "weak_fit", "not_needed"]
+
+
+class FormatOption(BaseModel):
+    """A format the creator can deliver and its share of the creator's price (1.0 for the main
+    format of their main platform)."""
+
+    # Required in the generated type: the frontend takes its bound from here.
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+    format: DeliverableFormat
+    share: float
+    # The most of this format one package may hold: `deliverables.max_quantity` in pricing.yaml.
+    max_quantity: int = Field(default_factory=lambda: load_pricing().deliverables.max_quantity)
+
+
+class Deliverable(BaseModel):
+    """One line of a creator's package: quantity × unit, the unit the creator's price × share."""
+
+    format: DeliverableFormat
+    quantity: int
+    share: float
+    unit_eur: float
+    total_eur: float
+
+
 class OfferCreator(BaseModel):
     creator_id: int
     name: str
@@ -451,6 +489,17 @@ class OfferCreator(BaseModel):
     concepts: list[InVoiceConcept]
     pricing_mode: PricingMode = "cpm"
     price_build: PriceBuild | None = None  # None on an offer saved before #117
+    # The model's judgement of the creator against the brief (#131): 1-10 and one sentence.
+    # None on an offer saved before it, or when the model was unavailable.
+    brand_fit: FitScore | None = None
+    brand_fit_reason: str | None = None
+    # Set on a creator the run benched; None on an included one and on an offer saved before.
+    bench_reason: BenchReason | None = None
+    # Deliverables (#131), set on Tier 1 creators. Empty on an offer saved before them: such a
+    # creator shows "1 × Standard package" and offers no formats.
+    main_platform: Platform | None = None
+    formats: list[FormatOption] = []
+    deliverables: list[Deliverable] = []
 
 
 class InternalAsset(BaseModel):
@@ -481,7 +530,48 @@ OfferSlotState = Literal[
     "not_held",
     "gone",
 ]
-OfferEventKind = Literal["built", "edited", "status", "archived", "restored"]
+OfferEventKind = Literal["built", "edited", "status", "archived", "restored", "terms"]
+
+# Deal terms (#131): each one set multiplies every creator's price by its factor in
+# `deal_terms` of `config/pricing.yaml`. Slots, owned events and tracks are not surcharged.
+
+
+class DealTerms(BaseModel):
+    """The terms set on a deal: exclusivity by length, usage rights (the brand may run the
+    content as paid ads) and peak season (the campaign runs in Q4)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    exclusivity: Exclusivity = "none"
+    usage_rights: bool = False
+    peak_season: bool = False
+
+
+class TermLine(BaseModel):
+    """One set term as the build-up shows it: "Exclusivity, 3 months" × 1.3."""
+
+    label: str
+    factor: float
+
+
+class TermOptions(BaseModel):
+    """The configured factor of every term, for the deal page's terms panel."""
+
+    exclusivity: dict[str, float]
+    usage_rights: float
+    peak_season: float
+
+
+class OfferReach(BaseModel):
+    """The offer's reach (#131), from the included creators with the saved edits and terms: the
+    projected views (the sum of their median views over the last 10 posts) and the offer's CPM
+    (their total over those views; None without views). `high_cpm_ratio` is the configured
+    multiple of the offer CPM at which a card says "High price for the reach". Creators only:
+    Tier 2 slots and owned events change neither figure. Shown only, never used to pick."""
+
+    projected_views: int
+    cpm_eur: float | None
+    high_cpm_ratio: float
 
 
 class CreatorEdit(BaseModel):
@@ -496,6 +586,8 @@ class CreatorEdit(BaseModel):
     fee_eur: Annotated[float, Field(gt=0, le=1_000_000, allow_inf_nan=False)] | None = (
         None  # base-fee creators only
     )
+    # The creator's package (#131): quantity by format, each 0-10; None keeps the run's package.
+    deliverables: dict[DeliverableFormat, Annotated[int, Field(ge=0)]] | None = None
 
 
 class OfferEvent(BaseModel):
@@ -525,6 +617,9 @@ class OfferSummary(BaseModel):
     included_count: int
     blocked_count: int
     earlier_runs: list[OfferRun]
+    # The offer's reach (#131), like `Offer.reach`: 0 and None with no included creator.
+    projected_views: int = 0
+    cpm_eur: float | None = None
 
 
 class OfferPatch(BaseModel):
@@ -533,6 +628,7 @@ class OfferPatch(BaseModel):
     status: OfferStatus | None = None
     edits: dict[int, CreatorEdit] | None = None  # replaces the saved edits
     archived: bool | None = None
+    terms: DealTerms | None = None  # replaces the saved terms (#131)
 
 
 class Offer(BaseModel):
@@ -559,6 +655,20 @@ class Offer(BaseModel):
     # Where each Tier 2 slot stands now, by slot id, from `holds.offer_slot_states`; set when
     # the offer is read (#142).
     slot_states: dict[int, OfferSlotState] = {}
+    # What the run says about its pick (#131): no strong fit, or fewer than the brief wanted.
+    selection_note: str | None = None
+    # The deal's terms (#131); none set on an offer saved before them. `term_lines` (the set
+    # ones with their factors) and `term_options` (every configured factor) are set when the
+    # offer is read.
+    terms: DealTerms = DealTerms()
+    # The factors of the set terms as saved with the deal ("exclusivity", "usage_rights",
+    # "peak_season"): pricing reads these, never the config, so a changed config leaves a saved
+    # deal at its price. Empty for an offer saved before they were kept: the config's then.
+    term_factors: dict[str, float] = Field(default_factory=dict, exclude=True)
+    term_lines: list[TermLine] = []
+    term_options: TermOptions | None = None
+    # Projected views and the offer CPM (#131), from `offers.reach_of`; set when the offer is read.
+    reach: OfferReach | None = None
 
 
 class SharedAudience(BaseModel):
@@ -580,6 +690,13 @@ class SharedConcept(BaseModel):
     beats: list[str]
 
 
+class SharedDeliverable(BaseModel):
+    """One line of a creator's package as the client sees it: the format and how many (#131)."""
+
+    format: DeliverableFormat
+    quantity: int
+
+
 class SharedCreator(BaseModel):
     """A creator as the client sees it: no id, score, findings or price build."""
 
@@ -590,6 +707,8 @@ class SharedCreator(BaseModel):
     audience: SharedAudience | None
     concepts: list[SharedConcept]
     price_eur: float
+    # What the price buys, after the saved edits (#131); "1 × package" on an old offer.
+    deliverables: list[SharedDeliverable] = []
 
 
 class SharedSlot(BaseModel):
@@ -623,6 +742,12 @@ class SharedOffer(BaseModel):
     slots: list[SharedSlot]
     internal_assets: list[InternalAsset]
     tier2_total_eur: float
+    # The deal terms included in the creators' prices (#131), one line per set term.
+    term_lines: list[TermLine] = []
+    # The offer's reach (#131): projected views of the creators above and their total over
+    # those views. A projection from each creator's median views; creators only.
+    projected_views: int = 0
+    cpm_eur: float | None = None
 
 
 # --- Production and the Vault ------------------------------------------------------------

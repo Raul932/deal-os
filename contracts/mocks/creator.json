@@ -19,5 +19,6 @@
   "index_status": "indexing",
   "index_error": null,
   "paid_exposures_count": 0,
-  "active_cooldowns_count": 0
+  "active_cooldowns_count": 0,
+  "content_profile": null
 }

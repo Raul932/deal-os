@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from app.api.mocks import mock
 from app.models.schemas import (
+    DealTerms,
     InternalAsset,
     Offer,
     OfferTier,
@@ -14,7 +15,7 @@ from app.models.schemas import (
     SlotPreview,
 )
 from app.services.offers import save_offer, shared_offer
-from tests.test_offers import sample_offer
+from tests.test_offers import packaged_offer, reach_offer, sample_offer
 
 
 def _two_included() -> Offer:
@@ -127,3 +128,86 @@ def test_the_internal_signals_are_dropped_from_an_offer_that_has_them() -> None:
     text = shared_offer(offer, "Org").model_dump_json()
     for key in ("sentiment", "confidence", "verified_via", "quoted_snippet_id"):
         assert f'"{key}"' not in text, key
+
+
+def test_client_view_lists_the_deliverables(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    saved = save_offer(conn, org.id, packaged_offer())
+    before = client.get(f"/api/share/{saved.share_token}").json()
+    assert before["creators"][0]["deliverables"] == [
+        {"format": "youtube_integration", "quantity": 1}
+    ]
+    package = {"youtube_integration": 1, "youtube_short": 1}
+    body = {"edits": {"1": {"included": True, "deliverables": package}}}
+    patch = client.patch(f"/api/offers/{saved.id}", headers=org_headers, json=body)
+    assert patch.status_code == 200, patch.text
+    after = client.get(f"/api/share/{saved.share_token}").json()
+    alpha = after["creators"][0]
+    assert alpha["deliverables"] == [
+        {"format": "youtube_integration", "quantity": 1},
+        {"format": "youtube_short", "quantity": 1},
+    ]
+    assert alpha["price_eur"] == 4375.0
+    [row] = client.get("/api/offers", headers=org_headers).json()
+    assert after["tier1_total_eur"] == row["total_eur"] == patch.json()["current_total"] == 7875.0
+
+
+def test_slot_and_asset_keep_their_price() -> None:
+    """A term multiplies the creators only: Tier 2 = the terms-priced Tier 1 + the unchanged
+    slot and owned event."""
+    slot = mock("slot", Slot).model_copy(update={"value_eur": 15000.0, "previews": []})
+    event = InternalAsset(
+        id="event-1", kind="owned_event", name="Summer gig", description="", price_eur=5000.0
+    )
+    offer = sample_offer().model_copy(
+        update={
+            "tier2": OfferTier(
+                creators=[], slots=[slot], internal_assets=[event], total_eur=22500.0
+            ),
+            "terms": DealTerms(exclusivity="3_months"),
+        }
+    )
+    shared = shared_offer(offer, "Test Org")
+    assert shared.tier1_total_eur == 3250.0  # €2,500 × 1.3
+    assert [s.value_eur for s in shared.slots] == [15000.0]
+    assert [a.price_eur for a in shared.internal_assets] == [5000.0]
+    assert shared.tier2_total_eur == 23250.0  # €3,250 + €15,000 + €5,000
+
+
+def test_client_view_carries_the_reach(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    """F1, F4: the client link's projected views and CPM equal the deal page's and the list's."""
+    saved = save_offer(conn, org.id, reach_offer())
+    shared = client.get(f"/api/share/{saved.share_token}").json()
+    assert (shared["projected_views"], shared["cpm_eur"]) == (140_000, 27.86)
+    offer = client.get(f"/api/offers/{saved.id}", headers=org_headers).json()
+    assert offer["reach"] == {"projected_views": 140_000, "cpm_eur": 27.86, "high_cpm_ratio": 3.0}
+    [row] = client.get("/api/offers", headers=org_headers).json()
+    assert (row["projected_views"], row["cpm_eur"]) == (140_000, 27.86)
+    body = {"edits": {"2": {"included": False}}}
+    assert client.patch(f"/api/offers/{saved.id}", headers=org_headers, json=body).is_success
+    after = client.get(f"/api/share/{saved.share_token}").json()
+    assert (after["projected_views"], after["cpm_eur"]) == (100_000, 35.0)
+
+
+def test_client_view_lists_only_set_terms(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    saved = save_offer(conn, org.id, packaged_offer())
+    assert client.get(f"/api/share/{saved.share_token}").json()["term_lines"] == []
+    body = {"terms": {"exclusivity": "3_months", "usage_rights": False, "peak_season": True}}
+    patch = client.patch(f"/api/offers/{saved.id}", headers=org_headers, json=body)
+    assert patch.status_code == 200, patch.text
+    after = client.get(f"/api/share/{saved.share_token}").json()
+    assert after["term_lines"] == [
+        {"label": "Exclusivity, 3 months", "factor": 1.3},
+        {"label": "Peak season", "factor": 1.2},
+    ]
+    assert [c["price_eur"] for c in after["creators"]] == [5460.0, 5460.0]  # 3500 × 1.56
+    [row] = client.get("/api/offers", headers=org_headers).json()
+    assert after["tier1_total_eur"] == row["total_eur"] == patch.json()["current_total"] == 10920.0
+    unknown = {"terms": {"exclusivity": "12_months"}}
+    bad = client.patch(f"/api/offers/{saved.id}", headers=org_headers, json=unknown)
+    assert bad.status_code == 422, bad.text

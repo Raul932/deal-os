@@ -2,6 +2,7 @@ import pytest
 
 from app.config import load_categories, load_pricing
 from app.services.pricing import (
+    apply_terms,
     brand_factor,
     budget_recovery_totals,
     cast_reach_factor,
@@ -13,14 +14,23 @@ from app.services.pricing import (
     creator_cpm,
     creator_price,
     creator_tier,
+    deliverable_unit,
     effective_cpm,
     estimated_post_views,
+    format_share,
     internal_asset_price,
+    is_high_cpm,
+    offer_cpm,
     offer_price,
     offer_total,
+    package_posts,
+    package_total,
+    package_views,
     partner_factor,
     premium_price,
+    projected_views,
     slot_price,
+    term_lines,
     tier2_cap,
 )
 
@@ -205,3 +215,88 @@ def test_category_part_sources() -> None:
     assert category_part("betting", {}, cfg) == (1.8, "org")
     assert category_part("soft_drinks", {"betting": 5.0}, cfg) == (1.0, "default")
     assert category_part(None, {"betting": 5.0}, cfg) == (1.0, "default")
+
+
+# Deliverables (#131): the same cases as packageTotalCents in frontend/lib/pricing.test.ts
+
+
+def test_default_package_costs_the_creator_price() -> None:
+    assert package_total(3500.0, [(1.0, 1)]) == 3500.0
+
+
+def test_one_more_deliverable_at_a_quarter() -> None:
+    assert package_total(3500.0, [(1.0, 1), (0.25, 1)]) == 4375.0
+
+
+def test_units_round_before_they_multiply() -> None:
+    assert deliverable_unit(333.33, 0.25) == 83.33
+    assert package_total(333.33, [(1.0, 1), (0.25, 3)]) == 583.32
+
+
+def test_main_format_is_full_price_for_its_platform() -> None:
+    assert format_share("tiktok_video", "tiktok") == 1.0
+    assert format_share("tiktok_video", "youtube") == 0.5
+    assert format_share("youtube_integration", None) == 1.0
+    assert format_share("youtube_short", "youtube") == 0.25
+
+
+# Deal terms (#131): the same cases as applyTermsCents in frontend/lib/pricing.test.ts
+
+
+def test_issue_figures() -> None:
+    assert apply_terms(3500.0, [1.3]) == 4550.0
+    assert apply_terms(3500.0, [1.3, 1.3]) == 5915.0
+    assert apply_terms(3500.0, [1.3, 1.3, 1.2]) == 7098.0
+    assert apply_terms(3500.0, []) == 3500.0
+
+
+def test_terms_round_once() -> None:
+    assert apply_terms(583.32, [1.3, 1.2]) == 909.98  # 909.9792
+
+
+def test_only_set_terms_give_lines() -> None:
+    assert term_lines("3_months", False, True) == [
+        ("Exclusivity, 3 months", 1.3),
+        ("Peak season", 1.2),
+    ]
+    assert term_lines("none", False, False) == []
+    assert term_lines("6_months", True, True) == [
+        ("Exclusivity, 6 months", 1.5),
+        ("Usage rights", 1.3),
+        ("Peak season", 1.2),
+    ]
+
+
+# Reach (#131): the same cases as effectiveCpmCents and isHighCpm in frontend/lib/pricing.test.ts
+
+
+def test_projected_views_and_offer_cpm() -> None:
+    assert projected_views([100_000, 40_000]) == 140_000
+    assert projected_views([]) == 0
+    assert offer_cpm(3900.0, 140_000) == 27.86  # 27.857...
+    assert offer_cpm(0.0, 0) is None
+
+
+def test_effective_cpm_over_the_projected_views() -> None:
+    assert effective_cpm(3500.0, 140_000) == 25.0
+
+
+def test_high_cpm_at_three_times_the_offer_cpm() -> None:
+    assert is_high_cpm(448.43, 100.0) is True
+    assert is_high_cpm(300.0, 100.0) is True  # exactly 3x counts
+    assert is_high_cpm(83.58, 27.86) is True  # 3 x 27.86 in decimals, not 83.58000000000001
+    assert is_high_cpm(56.88, 24.25) is False
+    assert is_high_cpm(50.0, None) is False
+
+
+def test_package_posts_and_views() -> None:
+    """The views a package projects: median per post × posts. Same cases as pricing.test.ts."""
+    assert package_posts([1]) == 1
+    assert package_posts([2, 1]) == 3
+    assert package_posts([]) == 1  # the standard package is one post
+    assert package_posts([0, 2]) == 2
+    assert package_views(2_427, 3) == 7_281
+    assert package_views(0, 3) == 0  # unknown views stay unknown, never a made-up figure
+    # A 3-post package at 3 x the unit price has the CPM of 1 post at the unit price.
+    assert effective_cpm(3 * 35.0, package_views(2_427, 3)) == effective_cpm(35.0, 2_427)
+    assert offer_cpm(105.0, package_views(0, 3)) is None

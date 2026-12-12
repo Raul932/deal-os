@@ -5,8 +5,9 @@ A run has two phases. The first platform (YouTube when the creator has it, else 
 the creator `ready`; a failure there makes it `failed` with the reason. TikTok follows as a
 second phase, so a slow Apify run never holds `ready` back; its failure only leaves a
 `TikTok: ...` note. A `ready` creator with YouTube videos then gets its audience estimated
-from their comments (#17); a failure there is logged and the creator stays `ready`. A run
-never raises and never leaves the creator `indexing`."""
+from their comments (#17); a failure there is logged and the creator stays `ready`. Last, a
+`ready` creator with posts gets its content profile (#131), with the same rule on failure. A
+run never raises and never leaves the creator `indexing`."""
 
 import logging
 import sqlite3
@@ -19,6 +20,7 @@ import httpx2
 from app.models.db import connect
 from app.services.audience import index_audience
 from app.services.content import IngestedPost, refresh_creator_metrics, upsert_content_items
+from app.services.content_profile import ProfileBudget, build_content_profile
 from app.services.ingest import (
     fetch_instagram_posts,
     fetch_tiktok_posts,
@@ -26,6 +28,7 @@ from app.services.ingest import (
     set_status,
 )
 from app.services.ledger import detect_creator
+from app.services.llm import LlmQuotaError
 from app.services.vectors import comments_collection
 from app.services.youtube import YouTubeClient
 
@@ -164,9 +167,12 @@ def _run_video(
     set_status(conn, creator_id, "ready", f"YouTube: {youtube_error}" if youtube_error else None)
 
 
-def index_creator(org_id: int, creator_id: int, deps: IndexDeps) -> None:
+def index_creator(
+    org_id: int, creator_id: int, deps: IndexDeps, profiles: ProfileBudget | None = None
+) -> None:
     """Indexes one creator of the org on its own connection. The caller holds the creator's
-    claim; it is released here. Never raises: anything unexpected ends in `failed`."""
+    claim; it is released here. Never raises: anything unexpected ends in `failed`. `profiles`
+    is the content-profile call budget shared by the creators of one run."""
     try:
         conn = connect()
     except Exception:  # noqa: BLE001 - nothing to record the failure in
@@ -179,6 +185,7 @@ def index_creator(org_id: int, creator_id: int, deps: IndexDeps) -> None:
         if creator is not None:
             _run(conn, org_id, creator, deps)
             _estimate_audience(conn, creator_id, deps)
+            _write_content_profile(conn, creator_id, profiles or ProfileBudget())
     except Exception as error:  # noqa: BLE001
         try:
             conn.rollback()
@@ -215,11 +222,45 @@ def _estimate_audience(conn: sqlite3.Connection, creator_id: int, deps: IndexDep
         log.exception("audience for creator %s failed", creator_id)
 
 
+def _write_content_profile(
+    conn: sqlite3.Connection, creator_id: int, budget: ProfileBudget
+) -> None:
+    """The content profile step for a `ready` creator (#131). Never raises and never changes
+    `index_status`: a model failure is logged only. The step is skipped, with a log line, once
+    the run's call cap is reached or the model answered 429: `scripts.content_profiles` fills
+    the creators left without a profile later."""
+    if not budget.open:
+        log.warning(
+            "content profile for creator %s skipped: %s",
+            creator_id,
+            "model quota used up" if budget.quota_out else "call cap of this run reached",
+        )
+        return
+    try:
+        ready = conn.execute(
+            "SELECT 1 FROM creators WHERE id = ? AND index_status = 'ready'", (creator_id,)
+        ).fetchone()
+        if ready is not None:
+            budget.spend()
+            build_content_profile(conn, creator_id)
+    except LlmQuotaError:
+        conn.rollback()
+        budget.stop()
+        log.warning(
+            "content profile for creator %s: model quota used up, no more calls", creator_id
+        )
+    except Exception:  # noqa: BLE001 - the creator stays ready
+        conn.rollback()
+        log.exception("content profile for creator %s failed", creator_id)
+
+
 def index_creators(org_id: int, creator_ids: Sequence[int], deps: IndexDeps) -> None:
-    """Indexes the creators one after another. One already being indexed is skipped."""
+    """Indexes the creators one after another. One already being indexed is skipped. The run
+    makes at most `PROFILE_CALLS_PER_RUN` content-profile calls and none after a 429."""
+    profiles = ProfileBudget()
     for creator_id in creator_ids:
         if claim(creator_id):
-            index_creator(org_id, creator_id, deps)
+            index_creator(org_id, creator_id, deps, profiles)
 
 
 def needs_index(conn: sqlite3.Connection, org_id: int, creator_ids: Sequence[int]) -> list[int]:

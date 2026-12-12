@@ -6,6 +6,7 @@ import {
   briefErrorMessage,
   canRun,
   countryCode,
+  creatorsWanted,
   findSponsor,
   formFromOffer,
   formFromParse,
@@ -238,6 +239,31 @@ describe("runRequest", () => {
   it("sends an empty list when the user removed every chip", () => {
     const form = withCompetitors(formFromParse(parsed({ brand: "Glovo" }), CATALOG), []);
     expect(runRequest(form).competitors).toEqual([]);
+  });
+  it("sends the creators wanted, parsed or edited", () => {
+    const form = formFromParse(parsed({ creators_wanted: 5 }), CATALOG);
+    expect(runRequest(form).brief.creators_wanted).toBe(5);
+    const edited = { ...form, brief: { ...form.brief, creators_wanted: creatorsWanted("3") } };
+    expect(runRequest(edited).brief.creators_wanted).toBe(3);
+    const cleared = { ...form, brief: { ...form.brief, creators_wanted: creatorsWanted("") } };
+    expect(runRequest(cleared).brief.creators_wanted).toBeNull();
+  });
+});
+
+describe("creatorsWanted", () => {
+  it("reads a whole number from 1", () => {
+    expect(creatorsWanted("5")).toBe(5);
+    expect(creatorsWanted(" 12 ")).toBe(12);
+    expect(creatorsWanted("4.7")).toBe(4);
+  });
+  it("is null when empty, zero or not a number: the run picks the best fits", () => {
+    expect(creatorsWanted("")).toBeNull();
+    expect(creatorsWanted("0")).toBeNull();
+    expect(creatorsWanted("-2")).toBeNull();
+    expect(creatorsWanted("abc")).toBeNull();
+  });
+  it("caps at the backend's 50", () => {
+    expect(creatorsWanted("80")).toBe(50);
   });
 });
 

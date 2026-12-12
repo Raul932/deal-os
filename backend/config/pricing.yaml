@@ -34,6 +34,30 @@ watchlist_non_creator_names:
 watchlist_non_creator_words:
   [music, records, recordings, label, pictures, studio, studios, films, entertainment, tv, topic,
    productions, production, games, trailers, official trailer, news]
+# Creator selection (#131): with no number on the brief, only good fits (match >= good_fit_min),
+# best first, at most max_creators, within the budget; nobody that good: the top
+# fallback_creators. high_cpm_ratio: a creator's CPM at this many times the offer's is flagged
+selection: { max_creators: 6, good_fit_min: 0.6, fallback_creators: 3, high_cpm_ratio: 3.0 }
+# Deliverables (#131): the creator's price buys 1 post in the main format of their main platform;
+# every other format costs `share` of that price. A creator is offered only formats of platforms
+# they have a handle for; at most max_quantity of a format
+deliverables:
+  formats:
+    youtube_integration: { platform: youtube, share: 1.0 }
+    youtube_dedicated: { platform: youtube, share: 2.0 }
+    youtube_short: { platform: youtube, share: 0.25 }
+    tiktok_video: { platform: tiktok, share: 0.5 }
+    instagram_reel: { platform: instagram, share: 0.5 }
+    instagram_story_set: { platform: instagram, share: 0.25 }
+  main: { youtube: youtube_integration, tiktok: tiktok_video, instagram: instagram_reel }
+  max_quantity: 10
+# Deal terms (#131): each term set on a deal multiplies every creator's price (after the
+# deliverables); slots, owned events and catalog tracks are not surcharged. Starting values from
+# MOCAPP's study, for the team to confirm
+deal_terms:
+  exclusivity: { 3_months: 1.3, 6_months: 1.5 }
+  usage_rights: 1.3
+  peak_season: 1.2
 # every creator: price = base (fee, or views × CPM) × category factor (the creator's own, else these) × partner factor. Placeholders until the founder gives real values
 brand_factor: { default: 1.0, ecosystem_partner: 0.9, by_category: { betting: 1.8, beer: 1.4, energy_drinks: 1.15 } }
 # Future Stars (#96): momentum compares the median views of the newest window_posts posts with the window_posts before them; weights sum to 1

@@ -9,16 +9,21 @@ import { ErrorNote } from "@/components/BriefIntake";
 import { buttonVariants } from "@/components/ui/button";
 import { ApiError, api, unwrap } from "@/lib/api";
 import { loadErrorMessage } from "@/lib/creators";
+import { termLines } from "@/lib/deal-terms";
 import type { OfferStatus } from "@/lib/deals";
 import {
   benchEffectCents,
+  creatorCpmCents,
   differsFromRun,
   editsBody,
+  highCpm,
   initialState,
   offerReducer,
+  packageCents,
   priceCents,
   splitCreators,
   totals,
+  unitPriceCents,
   unsavedCount,
   type Offer,
   type Tier,
@@ -33,6 +38,7 @@ import { BlockedRow } from "./offer/BlockedRow";
 import { BriefSummary } from "./offer/BriefSummary";
 import { DealActivity } from "./offer/DealActivity";
 import { DealHeader } from "./offer/DealHeader";
+import { DealTermsPanel } from "./offer/DealTermsPanel";
 import { ShareActions } from "./offer/ShareActions";
 
 const GRID = "grid gap-4 sm:grid-cols-2 2xl:grid-cols-3";
@@ -59,8 +65,8 @@ function saveErrorMessage(error: unknown): string {
 }
 
 /**
- * The deal page. Toggles, Add and CPMs reprice on the client; Save sends the edits to the
- * backend, which reprices them with `pricing.py`. Tier 2 shows the same creators (same edits)
+ * The deal page. Toggles, Add, CPMs, fees, deliverable quantities and the deal terms reprice on the
+ * client; Save sends the edits and the terms to the backend, which reprices them with `pricing.py`. Tier 2 shows the same creators (same edits)
  * plus the Vault slots, owned events and catalog tracks the backend picked.
  */
 export function OfferEditor({ offer: loaded }: { offer: Offer }) {
@@ -88,6 +94,13 @@ export function OfferEditor({ offer: loaded }: { offer: Offer }) {
   const tracks = assets.filter((a) => a.kind === "music_sync");
   const unsaved = unsavedCount(offer, state);
   const status = pendingStatus ?? offer.status;
+  const terms = termLines(state.terms, offer.term_options);
+  const shown = totals(offer, state, tier);
+  // A creator's CPM against the offer CPM on screen (#131): shown only, never used to pick.
+  const cpmOf = (id: number) => {
+    const cpm = creatorCpmCents(offer, state, id);
+    return { cpmCents: cpm, highCpm: highCpm(offer, cpm, shown.cpmCents) };
+  };
 
   // A new offer from the server (router.refresh, or coming back to a page kept alive in
   // Activity) replaces the page, but never over unsaved edits or a request in flight.
@@ -139,7 +152,7 @@ export function OfferEditor({ offer: loaded }: { offer: Offer }) {
       const next = await unwrap(
         api.PATCH("/api/offers/{offer_id}", {
           params: { path: { offer_id: offer.id } },
-          body: { edits: editsBody(offer, sent) },
+          body: { edits: editsBody(offer, sent), terms: sent.terms },
           signal: controller.signal,
         }),
       );
@@ -222,10 +235,24 @@ export function OfferEditor({ offer: loaded }: { offer: Offer }) {
 
       <div className="grid items-start gap-6 lg:grid-cols-[1fr_20rem]">
         <div className="flex min-w-0 flex-col gap-10">
+          {offer.term_options ? (
+            <section aria-labelledby="deal-terms" className="flex flex-col gap-4">
+              <h2 id="deal-terms" className="text-lg font-semibold">
+                Deal terms
+              </h2>
+              <DealTermsPanel
+                terms={state.terms}
+                options={offer.term_options}
+                onChange={(next) => dispatch({ type: "setTerms", terms: next })}
+              />
+            </section>
+          ) : null}
+
           <section aria-labelledby="in-offer" className="flex flex-col gap-4">
             <h2 id="in-offer" className="text-lg font-semibold">
               In the offer · {inOffer.length} {inOffer.length === 1 ? "creator" : "creators"}
             </h2>
+            {offer.selection_note ? <p className="text-sm text-muted-foreground">{offer.selection_note}</p> : null}
             {editable.length === 0 ? (
               <p className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">
                 No creators fit this brief
@@ -246,13 +273,18 @@ export function OfferEditor({ offer: loaded }: { offer: Offer }) {
                       variant="editable"
                       creator={c}
                       priceCents={priceCents(offer, state, id)}
+                      unitPriceCents={unitPriceCents(offer, state, id)}
+                      packageCents={packageCents(offer, state, id)}
+                      terms={terms}
+                      {...cpmOf(id)}
                       edit={edit}
-                      overBudgetAtRun={!c.included}
+                      benchedAtRun={!c.included}
                       onToggle={() => dispatch({ type: "toggle", id })}
                       onCpmChange={(cpmEur) => dispatch({ type: "setCpm", id, cpmEur })}
                       onCpmReset={() => dispatch({ type: "resetCpm", id })}
                       onFeeChange={(feeEur) => dispatch({ type: "setFee", id, feeEur })}
                       onFeeReset={() => dispatch({ type: "resetFee", id })}
+                      onQuantity={(format, quantity) => dispatch({ type: "setQuantity", id, format, quantity })}
                     />
                   );
                 })}
@@ -323,6 +355,7 @@ export function OfferEditor({ offer: loaded }: { offer: Offer }) {
                         creator={c}
                         priceCents={priceCents(offer, state, id)}
                         effectCents={benchEffectCents(offer, state, id)}
+                        {...cpmOf(id)}
                         onAdd={() => dispatch({ type: "toggle", id })}
                       />
                     );
@@ -350,7 +383,7 @@ export function OfferEditor({ offer: loaded }: { offer: Offer }) {
             grid so the totals can stick to the bottom of the viewport. */}
         <div className="contents lg:sticky lg:top-6 lg:flex lg:flex-col lg:gap-6">
           <OfferTotals
-            totals={totals(offer, state, tier)}
+            totals={shown}
             blockedCount={blocked.length}
             unsaved={unsaved}
             saving={saving}
