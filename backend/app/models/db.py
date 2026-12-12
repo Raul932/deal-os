@@ -97,6 +97,34 @@ CREATE TABLE IF NOT EXISTS future_star_runs (
     result_json TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS star_prospects (
+    id INTEGER PRIMARY KEY,
+    org_id INTEGER NOT NULL REFERENCES organizations(id),
+    name TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    youtube_channel_id TEXT,
+    youtube_handle TEXT,
+    tiktok_handle TEXT,
+    instagram_handle TEXT,
+    avatar_url TEXT,
+    followers INTEGER,
+    country TEXT,
+    status TEXT NOT NULL DEFAULT 'new',
+    note TEXT,
+    first_seen TEXT NOT NULL,
+    last_seen TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS star_prospect_reasons (
+    id INTEGER PRIMARY KEY,
+    prospect_id INTEGER NOT NULL REFERENCES star_prospects(id),
+    source TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    evidence_url TEXT NOT NULL,
+    seen_on TEXT NOT NULL,
+    UNIQUE (prospect_id, source, subject, evidence_url)
+);
+
 CREATE TABLE IF NOT EXISTS content_items (
     id INTEGER PRIMARY KEY,
     creator_id INTEGER NOT NULL REFERENCES creators(id),
