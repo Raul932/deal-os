@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import eventsFixture from "../../contracts/mocks/events_analyze_url.json";
 import type { AnalyzeUrlEvent, AnalyzeUrlOptions, UrlAnalysis } from "@/lib/analyze-url";
 import { ApiError } from "@/lib/api";
-import { RunError } from "@/lib/sse";
+import { RunError, stepLabel } from "@/lib/sse";
 import { UrlAnalyzerDrawer } from "./UrlAnalyzerDrawer";
 
 const analyzeUrl = vi.fn<(url: string, options: AnalyzeUrlOptions) => Promise<UrlAnalysis>>();
@@ -68,7 +68,7 @@ describe("UrlAnalyzerDrawer", () => {
     open();
     await submit();
     expect(analyzeUrl).toHaveBeenCalledWith(LINK, expect.anything());
-    expect(within(screen.getByRole("list", { name: "Run progress" })).getByText("Save analysis")).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Run progress" })).getByText(stepLabel(EVENTS[EVENTS.length - 1].step))).toBeInTheDocument();
     await act(async () => finish(ANALYSIS));
     expect(screen.getByRole("list", { name: "Detected brands" })).toBeInTheDocument();
     expect(screen.getByText(/^Analyzed in \d+ s$/)).toBeInTheDocument();

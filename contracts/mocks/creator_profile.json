@@ -20,7 +20,11 @@
     "index_status": "ready",
     "index_error": null,
     "paid_exposures_count": 1,
-    "active_cooldowns_count": 1
+    "active_cooldowns_count": 1,
+    "is_premium": false,
+    "base_fee_eur": null,
+    "refused_categories": ["spirits"],
+    "category_factors": {"betting": 3}
   },
   "metrics": {
     "median_views_10": 950000,
@@ -110,5 +114,25 @@
       "days_left": 20,
       "exposure_id": 1
     }
-  ]
+  ],
+  "pricing": {
+    "mode": "cpm",
+    "base_eur": 9500,
+    "cpm_eur": 10,
+    "tier_cpm_eur": 14,
+    "other_factor": 1,
+    "partner_factor": 0.9,
+    "listed": [
+      {"category": "energy_drinks", "default_factor": 1.15, "own_factor": null, "refused": false, "price_eur": 10925},
+      {"category": "beer", "default_factor": 1.4, "own_factor": null, "refused": false, "price_eur": 13300},
+      {"category": "betting", "default_factor": 1.8, "own_factor": 3, "refused": false, "price_eur": 28500},
+      {"category": "spirits", "default_factor": 1, "own_factor": null, "refused": true, "price_eur": null}
+    ],
+    "categories": [
+      "telecom", "banking", "ecommerce", "grocery_retail", "food_delivery",
+      "quick_service_restaurants", "soft_drinks", "energy_drinks", "beer", "betting",
+      "ride_hailing", "cars", "coffee", "tickets", "smartphones", "beauty", "audio", "hotels",
+      "jewelry", "snacks", "packaged_food", "fashion", "home_appliances", "investing", "spirits"
+    ]
+  }
 }

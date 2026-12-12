@@ -100,7 +100,7 @@ describe("scanSummary", () => {
 describe("SPEND_FORMULA", () => {
   it("explains the spend estimate", () => {
     expect(SPEND_FORMULA).toBe(
-      "Estimated by Deal OS from each creator's pricing (CPM × expected views, or a premium creator's base fee × brand factor), counted once per creator, summed.",
+      "Estimated by Deal OS from each creator's pricing (CPM × expected views, or a premium creator's base fee, × the brand factor), counted once per creator, summed.",
     );
   });
 

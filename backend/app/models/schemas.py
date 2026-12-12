@@ -8,7 +8,9 @@ default to empty.
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+from app.config import MAX_BRAND_FACTOR
 
 IndexStatus = Literal["pending", "indexing", "ready", "failed"]
 Platform = Literal["youtube", "tiktok", "instagram"]
@@ -29,6 +31,7 @@ DetectionKind = Literal["logo", "product", "text", "risk"]
 Shares = dict[str, float]  # label → share between 0 and 1
 FitScore = Annotated[int, Field(ge=1, le=10)]
 PricingMode = Literal["cpm", "premium"]
+FactorSource = Literal["creator", "org", "default"]
 AgeBand = Literal["13-17", "18-24", "25-34", "35+"]
 WatchStatus = Literal["candidate", "watching", "dismissed"]
 WatchSource = Literal["youtube_trending", "paid_post", "manual"]
@@ -123,6 +126,26 @@ class CompetitorExpansion(BaseModel):
     name_variants: list[str]
 
 
+# An organization's default multiplier: 0.01 to the shared maximum (Setup's editor says so).
+RuleFactor = Annotated[float, Field(ge=0.01, le=MAX_BRAND_FACTOR, allow_inf_nan=False)]
+
+
+class PricingRules(BaseModel):
+    """The organization's default price multipliers (#117): per category, for all other
+    categories, and for a brand that is one of its ecosystem partners. An organization that
+    never saved its own uses the values of `pricing.yaml`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    other_factor: RuleFactor  # all other categories, and a brief with no category
+    partner_factor: RuleFactor  # ecosystem-partner discount
+    category_factors: dict[str, RuleFactor]  # the categories with their own default
+
+
+class PricingRulesView(PricingRules):
+    categories: list[str]  # every shared category, for "Add a category"
+
+
 class ImportCounts(BaseModel):
     created: int
     updated: int
@@ -161,14 +184,28 @@ class CreatorSummary(BaseModel):
     is_premium: bool = False
     base_fee_eur: float | None = None
     refused_categories: list[str] = []
+    category_factors: dict[str, float] = {}  # the creator's own multiplier per category
+
+
+# A creator's own category multiplier: 0.01 to the shared maximum (the editor says so).
+OwnFactor = Annotated[float, Field(ge=0.01, le=MAX_BRAND_FACTOR, allow_inf_nan=False)]
 
 
 class CreatorUpdate(BaseModel):
-    """A creator's premium pricing terms. A field left `None` keeps the stored value."""
+    """A creator's details and pricing rules. A field that is not sent keeps the stored
+    value. `entity_id` and `default_cpm_eur` sent as null are cleared (read
+    `model_fields_set`); null on any other field keeps it. An unknown field is a 422."""
 
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1)
+    entity_id: int | None = None
+    is_roster: bool | None = None
     is_premium: bool | None = None
     base_fee_eur: float | None = Field(default=None, gt=0, le=1_000_000, allow_inf_nan=False)
+    default_cpm_eur: float | None = Field(default=None, gt=0, le=1000, allow_inf_nan=False)
     refused_categories: list[str] | None = None
+    category_factors: dict[str, OwnFactor] | None = None
 
 
 class CreatorCreate(BaseModel):
@@ -255,6 +292,44 @@ class WatchReason(BaseModel):
     seen_on: date
 
 
+class CategoryPrice(BaseModel):
+    """One row of the pricing editor: a category and the creator's price for a brand in it,
+    with no partner discount."""
+
+    category: str
+    default_factor: float  # the organization's multiplier for this category
+    own_factor: float | None = None
+    refused: bool = False
+    price_eur: float | None = None  # None when refused or when there is no base
+
+
+class CreatorPricing(BaseModel):
+    """A creator's pricing rules and the prices they give, as the pricing editor shows them.
+    Every figure comes from `pricing.py`."""
+
+    mode: PricingMode
+    base_eur: float | None  # None: views × CPM and no median views yet
+    cpm_eur: float | None  # cpm mode: the CPM in use (own, else the tier's)
+    tier_cpm_eur: float | None  # the tier's CPM, for the placeholder; None without views
+    other_factor: float  # the organization's default for all other categories
+    partner_factor: float
+    listed: list[CategoryPrice]  # org defaults ∪ own ∪ refused ∪ extra, categories.yaml order
+    categories: list[str]  # every shared category
+
+
+class CreatorPricingDraft(BaseModel):
+    """Unsaved pricing rules, for the editor's preview. Nothing is saved."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    is_premium: bool
+    base_fee_eur: float | None = Field(default=None, gt=0, le=1_000_000, allow_inf_nan=False)
+    default_cpm_eur: float | None = Field(default=None, gt=0, le=1000, allow_inf_nan=False)
+    refused_categories: list[str] = []
+    category_factors: dict[str, OwnFactor] = {}
+    extra_categories: list[str] = []  # rows the editor added that have no rule yet
+
+
 class CreatorProfile(BaseModel):
     creator: CreatorSummary
     metrics: CreatorMetrics
@@ -264,6 +339,7 @@ class CreatorProfile(BaseModel):
     exposures: list[Exposure]
     cooldowns: list[Cooldown]
     watch_reasons: list[WatchReason] = []
+    pricing: CreatorPricing
 
 
 # --- Watchlist ---------------------------------------------------------------------------
@@ -343,12 +419,18 @@ class InVoiceConcept(BaseModel):
     quoted_snippet_id: str
 
 
-class PremiumPrice(BaseModel):
-    """How a premium creator's price was built: base fee × category factor × partner factor."""
+class PriceBuild(BaseModel):
+    """How a creator's offer price was built: base × category multiplier × partner factor.
+    `mode` "premium" is a fixed base fee; "cpm" is views / 1000 × `base_cpm_eur`.
+    `factor_source` says where the category multiplier comes from: the creator's own rule,
+    the organization's default for the category, or the default for all other categories."""
 
-    base_fee_eur: float
+    mode: PricingMode
+    base_eur: float
+    base_cpm_eur: float | None = None
     category: str | None
     category_factor: float
+    factor_source: FactorSource
     partner_factor: float
 
 
@@ -368,7 +450,7 @@ class OfferCreator(BaseModel):
     included: bool
     concepts: list[InVoiceConcept]
     pricing_mode: PricingMode = "cpm"
-    premium: PremiumPrice | None = None
+    price_build: PriceBuild | None = None  # None on an offer saved before #117
 
 
 class InternalAsset(BaseModel):
@@ -386,6 +468,61 @@ class OfferTier(BaseModel):
     total_eur: float
 
 
+OfferStatus = Literal["draft", "sent", "won", "lost"]
+OfferEventKind = Literal["built", "edited", "status", "archived", "restored"]
+
+
+class CreatorEdit(BaseModel):
+    """A saved override on one editable Tier 1 creator. The run's tiers are never rewritten."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    included: bool
+    cpm_eur: Annotated[float, Field(gt=0, le=1000, allow_inf_nan=False)] | None = (
+        None  # CPM creators only
+    )
+    fee_eur: Annotated[float, Field(gt=0, le=1_000_000, allow_inf_nan=False)] | None = (
+        None  # base-fee creators only
+    )
+
+
+class OfferEvent(BaseModel):
+    at: datetime
+    kind: OfferEventKind
+    detail: str
+
+
+class OfferRun(BaseModel):
+    id: int
+    created_at: datetime
+    total_eur: float
+    status: OfferStatus
+
+
+class OfferSummary(BaseModel):
+    id: int
+    source: OfferSource
+    brand: str
+    category: str
+    status: OfferStatus
+    created_at: datetime
+    updated_at: datetime | None
+    archived_at: datetime | None
+    total_eur: float  # Tier 1 with saved edits
+    budget_eur: float | None
+    included_count: int
+    blocked_count: int
+    earlier_runs: list[OfferRun]
+
+
+class OfferPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: OfferStatus | None = None
+    edits: dict[int, CreatorEdit] | None = None  # replaces the saved edits
+    archived: bool | None = None
+
+
 class Offer(BaseModel):
     id: int
     source: OfferSource
@@ -400,6 +537,13 @@ class Offer(BaseModel):
     excluded: list[OfferCreator]
     share_token: str
     source_campaign_id: int | None = None
+    status: OfferStatus = "draft"
+    edits: dict[int, CreatorEdit] = {}
+    updated_at: datetime | None = None
+    archived_at: datetime | None = None
+    events: list[OfferEvent] = []
+    # Tier 1 with the saved edits, from `offers.current_total`; set when the offer is read.
+    current_total: float | None = None
 
 
 # --- Production and the Vault ------------------------------------------------------------
@@ -414,17 +558,78 @@ class CastMember(BaseModel):
     creator_id: int
     name: str
     character: str | None = None
+    median_views_10: int | None = None
+    reach_uplift_percent: float = 0.0  # (cast reach factor - 1) * 100, one decimal
+
+
+AnalysisStatus = Literal["analyzing", "ready", "failed"]
+TypeSource = Literal["pending", "detected", "user"]
+
+
+class ProductionRun(BaseModel):
+    """The production's analysis run, saved in its row (#116)."""
+
+    status: AnalysisStatus
+    step_names: list[str]  # app.graphs.production.STEPS, in order
+    events: list[RunEvent] = []  # one per step that has started, its latest status
+    error: str | None = None  # failed: why. ready: a warning (scenes not checked)
+    started_at: datetime | None = None
 
 
 class Production(BaseModel):
     id: int
     title: str
     type: ProductionType
+    type_source: TypeSource = "user"
     entity_id: int | None = None
     entity_name: str | None = None
-    budget_eur: float
+    budget_eur: float | None = None  # None: not set
     cast: list[CastMember]
+    dismissed_cast: list[int] = []  # creators whose "named in the script" suggestion was dismissed
     created_at: datetime
+    run: ProductionRun
+
+
+class ProductionSummary(BaseModel):
+    """One row of the organization's scripts (#116)."""
+
+    id: int
+    title: str
+    type: ProductionType
+    type_source: TypeSource
+    entity_name: str | None = None
+    created_at: datetime
+    status: AnalysisStatus
+    step: str | None = None  # the running step, or the step that failed
+    step_number: int | None = None  # 1-based position of `step`
+    step_count: int
+    error: str | None = None
+    slot_count: int  # sponsor slots that are not rejected
+    draft_slots: int
+    slots_value_eur: float  # pricing.offer_total over the same slots
+    removable: bool  # not analyzing, no published/reserved/sold slot
+
+
+class ProductionUpdate(BaseModel):
+    """Only the fields that are sent are applied; `null` clears `entity_id` and `budget_eur`."""
+
+    title: str | None = None
+    type: ProductionType | None = None
+    entity_id: int | None = None
+    budget_eur: float | None = None  # a number must be > 0
+    cast: list[CastMemberInput] | None = None
+    dismissed_cast: list[int] | None = None
+
+
+class CharacterSlots(BaseModel):
+    name: str
+    slots: int
+
+
+class CastSuggestion(BaseModel):
+    creator_id: int
+    name: str
+    character: str | None = None  # set when the name is also a character of the script
 
 
 class ProductionCreated(BaseModel):
@@ -533,10 +738,10 @@ class SceneAnalysis(BaseModel):
 
 
 class BudgetRecovery(BaseModel):
-    budget_eur: float
+    budget_eur: float | None = None  # None: no budget set
     covered_eur: float
     approved_slots: int
-    percent: float
+    percent: float | None = None
 
 
 class ProductionAnalysis(BaseModel):
@@ -545,10 +750,70 @@ class ProductionAnalysis(BaseModel):
     slots: list[Slot]
     internal_slots: list[Slot]
     budget_recovery: BudgetRecovery
+    characters: list[CharacterSlots] = []
+    cast_suggestions: list[CastSuggestion] = []
 
 
 class PublishResult(BaseModel):
     published_slot_ids: list[int]
+
+
+# --- The Vault's overview (#136) ----------------------------------------------------------
+
+SlotHold = Literal["none", "reserved", "sold"]
+
+
+class DealRef(BaseModel):
+    """A live deal that lists a slot in Tier 2. `hold` is what the deal does to the slot now;
+    `released` marks a Sent or Won deal whose hold was ended by hand in the Vault."""
+
+    offer_id: int
+    brand: str
+    status: OfferStatus
+    created_at: datetime
+    hold: SlotHold
+    released: bool
+
+
+class VaultSlot(Slot):
+    """A slot with the deals that list it, newest offer first. Archived deals are left out."""
+
+    deals: list[DealRef]
+
+
+class StatusTotal(BaseModel):
+    count: int
+    value_eur: float
+
+
+class VaultTotals(BaseModel):
+    """`in_review`: sponsor slots still draft or approved and not flagged unsafe."""
+
+    in_review: StatusTotal
+    available: StatusTotal
+    reserved: StatusTotal
+    sold: StatusTotal
+
+
+class VaultOverview(BaseModel):
+    totals: VaultTotals
+    slots: list[VaultSlot]
+
+
+class VaultSlotUpdate(BaseModel):
+    """A change to an available slot: a new price, `published: false` to take it out of the
+    Vault (back to approved), or both."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    value_eur: Annotated[float, Field(gt=0, le=1_000_000, allow_inf_nan=False)] | None = None
+    published: Literal[False] | None = None
+
+
+class SlotRelease(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    offer_id: int
 
 
 # --- Market Radar and pitches ------------------------------------------------------------
@@ -731,6 +996,51 @@ class FutureStars(BaseModel):
     recommended: list[FutureStar] = []
     not_recommended: list[FutureStar] = []
     not_enough_data: list[NotEnoughData] = []
+
+
+ProspectSource = Literal["tiktok_hashtag", "tiktok_search", "youtube_search", "youtube_trending"]
+ProspectStatus = Literal["new", "shortlisted", "dismissed"]
+
+
+class ProspectReason(BaseModel):
+    """Where Future Stars discovery found a prospect: the seed and the post that proves it."""
+
+    source: ProspectSource
+    subject: str  # the hashtag, the query, or "trending"
+    evidence_url: str
+    seen_on: date
+
+
+class Prospect(BaseModel):
+    """A new creator Future Stars discovery found: not on the roster or the watchlist."""
+
+    id: int
+    name: str
+    platform: Platform  # where first found
+    handles: Handles
+    avatar_url: str | None = None
+    followers: int | None = None  # on `platform`; None is unknown, never 0
+    country: str | None = None  # ISO alpha-2 when the source gives it
+    # "country": a platform gave a Romanian country. "language": an estimate, from the
+    # Romanian text of a caption, title or description.
+    romanian_by: Literal["country", "language"]
+    status: ProspectStatus
+    note: str | None = None
+    first_seen: date
+    last_seen: date
+    reasons: list[ProspectReason]  # newest first
+
+
+class ProspectDiscovery(BaseModel):
+    new_prospects: int
+    seen_again: int
+    skipped_known: int  # roster, watchlist or non-creator
+    notes: list[str]
+    prospects: list[Prospect]  # not dismissed; most reasons first, then newest
+
+
+class ShortlistRequest(BaseModel):
+    note: str | None = None
 
 
 # --- Live URL and proof ------------------------------------------------------------------

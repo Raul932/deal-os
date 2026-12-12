@@ -85,7 +85,17 @@
             ],
             "quoted_snippet_id": "snippet-2-1"
           }
-        ]
+        ],
+        "pricing_mode": "cpm",
+        "price_build": {
+          "mode": "cpm",
+          "base_eur": 8200.0,
+          "base_cpm_eur": 10,
+          "category": "soft_drinks",
+          "category_factor": 1.0,
+          "factor_source": "default",
+          "partner_factor": 1.0
+        }
       },
       {
         "creator_id": 3,
@@ -162,7 +172,17 @@
             ],
             "quoted_snippet_id": "snippet-3-1"
           }
-        ]
+        ],
+        "pricing_mode": "cpm",
+        "price_build": {
+          "mode": "cpm",
+          "base_eur": 4500.0,
+          "base_cpm_eur": 10,
+          "category": "soft_drinks",
+          "category_factor": 1.0,
+          "factor_source": "default",
+          "partner_factor": 1.0
+        }
       },
       {
         "creator_id": 4,
@@ -242,7 +262,17 @@
             ],
             "quoted_snippet_id": "snippet-4-1"
           }
-        ]
+        ],
+        "pricing_mode": "cpm",
+        "price_build": {
+          "mode": "cpm",
+          "base_eur": 16800.0,
+          "base_cpm_eur": 14,
+          "category": "soft_drinks",
+          "category_factor": 1.0,
+          "factor_source": "default",
+          "partner_factor": 1.0
+        }
       },
       {
         "creator_id": 5,
@@ -296,7 +326,17 @@
             ],
             "quoted_snippet_id": "snippet-5-1"
           }
-        ]
+        ],
+        "pricing_mode": "cpm",
+        "price_build": {
+          "mode": "cpm",
+          "base_eur": 1920.0,
+          "base_cpm_eur": 6.4,
+          "category": "soft_drinks",
+          "category_factor": 1.25,
+          "factor_source": "org",
+          "partner_factor": 1.0
+        }
       },
       {
         "creator_id": 10,
@@ -340,10 +380,13 @@
         "included": false,
         "concepts": [],
         "pricing_mode": "premium",
-        "premium": {
-          "base_fee_eur": 15000.0,
+        "price_build": {
+          "mode": "premium",
+          "base_eur": 10000.0,
+          "base_cpm_eur": null,
           "category": "soft_drinks",
-          "category_factor": 1.0,
+          "category_factor": 1.5,
+          "factor_source": "creator",
           "partner_factor": 1.0
         }
       }
@@ -406,7 +449,17 @@
             ],
             "quoted_snippet_id": "snippet-2-1"
           }
-        ]
+        ],
+        "pricing_mode": "cpm",
+        "price_build": {
+          "mode": "cpm",
+          "base_eur": 8200.0,
+          "base_cpm_eur": 10,
+          "category": "soft_drinks",
+          "category_factor": 1.0,
+          "factor_source": "default",
+          "partner_factor": 1.0
+        }
       },
       {
         "creator_id": 3,
@@ -483,7 +536,17 @@
             ],
             "quoted_snippet_id": "snippet-3-1"
           }
-        ]
+        ],
+        "pricing_mode": "cpm",
+        "price_build": {
+          "mode": "cpm",
+          "base_eur": 4500.0,
+          "base_cpm_eur": 10,
+          "category": "soft_drinks",
+          "category_factor": 1.0,
+          "factor_source": "default",
+          "partner_factor": 1.0
+        }
       },
       {
         "creator_id": 4,
@@ -563,7 +626,17 @@
             ],
             "quoted_snippet_id": "snippet-4-1"
           }
-        ]
+        ],
+        "pricing_mode": "cpm",
+        "price_build": {
+          "mode": "cpm",
+          "base_eur": 16800.0,
+          "base_cpm_eur": 14,
+          "category": "soft_drinks",
+          "category_factor": 1.0,
+          "factor_source": "default",
+          "partner_factor": 1.0
+        }
       },
       {
         "creator_id": 5,
@@ -617,7 +690,17 @@
             ],
             "quoted_snippet_id": "snippet-5-1"
           }
-        ]
+        ],
+        "pricing_mode": "cpm",
+        "price_build": {
+          "mode": "cpm",
+          "base_eur": 1920.0,
+          "base_cpm_eur": 6.4,
+          "category": "soft_drinks",
+          "category_factor": 1.25,
+          "factor_source": "org",
+          "partner_factor": 1.0
+        }
       },
       {
         "creator_id": 10,
@@ -661,10 +744,13 @@
         "included": false,
         "concepts": [],
         "pricing_mode": "premium",
-        "premium": {
-          "base_fee_eur": 15000.0,
+        "price_build": {
+          "mode": "premium",
+          "base_eur": 10000.0,
+          "base_cpm_eur": null,
           "category": "soft_drinks",
-          "category_factor": 1.0,
+          "category_factor": 1.5,
+          "factor_source": "creator",
           "partner_factor": 1.0
         }
       }
@@ -823,7 +909,17 @@
       "cpm_eur": 10,
       "price_eur": 9500.0,
       "included": false,
-      "concepts": []
+      "concepts": [],
+      "pricing_mode": "cpm",
+      "price_build": {
+        "mode": "cpm",
+        "base_eur": 9500.0,
+        "base_cpm_eur": 10,
+        "category": "soft_drinks",
+        "category_factor": 1.0,
+        "factor_source": "default",
+        "partner_factor": 1.0
+      }
     },
     {
       "creator_id": 11,
@@ -841,7 +937,7 @@
       "findings": [
         {
           "severity": "hard_block",
-          "reason": "Cristi Pop (mock) does not work with soft_drinks brands (premium refusal)",
+          "reason": "Cristi Pop (mock) does not work with soft_drinks brands",
           "exposure": null
         }
       ],
@@ -873,14 +969,44 @@
       "included": false,
       "concepts": [],
       "pricing_mode": "premium",
-      "premium": {
-        "base_fee_eur": 20000.0,
+      "price_build": {
+        "mode": "premium",
+        "base_eur": 20000.0,
+        "base_cpm_eur": null,
         "category": "soft_drinks",
         "category_factor": 1.0,
+        "factor_source": "default",
         "partner_factor": 1.0
       }
     }
   ],
   "share_token": "mock-share-token-1",
-  "source_campaign_id": null
+  "source_campaign_id": null,
+  "status": "sent",
+  "edits": {
+    "5": {
+      "included": false,
+      "cpm_eur": null,
+      "fee_eur": null
+    }
+  },
+  "updated_at": "2026-12-12T11:20:00Z",
+  "archived_at": null,
+  "events": [
+    {
+      "at": "2026-12-12T10:00:00Z",
+      "kind": "built",
+      "detail": "Offer built from a brief: 5 creators fit, 2 blocked"
+    },
+    {
+      "at": "2026-12-12T10:45:00Z",
+      "kind": "edited",
+      "detail": "Saved: Ioana Radu (mock) removed · total €29,500.00"
+    },
+    {
+      "at": "2026-12-12T11:20:00Z",
+      "kind": "status",
+      "detail": "Status set to Sent"
+    }
+  ]
 }

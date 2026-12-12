@@ -23,7 +23,7 @@ from langgraph.graph.state import (  # pyright: ignore[reportMissingTypeStubs]
 )
 from pydantic import model_validator
 
-from app.config import PricingConfig, load_pricing
+from app.config import PricingConfig
 from app.graphs import inbound
 from app.graphs.events import StepFailed, Update, step, stream_events
 from app.models.db import connect
@@ -41,17 +41,15 @@ from app.models.schemas import (
 )
 from app.services.audience import combined_target, creator_audience
 from app.services.cache import CacheMissError, JsonValue, cached
-from app.services.creators import PremiumTerms, local_day, premium_terms
+from app.services.creator_pricing import BrandPricing, org_pricing, price_creator
+from app.services.creators import NO_TERMS, CreatorTerms, creator_terms, local_day
 from app.services.llm import LlmValidationError, ModelClient, call_llm
 from app.services.offers import find_radar_offer
 from app.services.orgs import find_sponsor, fold
 from app.services.pricing import (
     counter_budget,
-    creator_cpm,
-    creator_price,
     estimated_post_views,
     offer_total,
-    premium_price,
 )
 from app.services.radar import (
     CampaignDraft,
@@ -179,20 +177,20 @@ def creator_spend(
     default_cpm_eur: float | None,
     post_views: Sequence[int],
     cfg: PricingConfig,
-    premium: PremiumTerms | None = None,
+    terms: CreatorTerms = NO_TERMS,
     category: str | None = None,
     is_partner: bool = False,
 ) -> float:
-    """A premium creator's price (`premium_price`: base fee × the brand's factors), the same
-    as in an offer. Anyone else: the creator price formula on the creator's median views; with
-    no `median_views_10`, on the median views of their campaign posts (0 when there are none)."""
-    if premium is not None:
-        return premium_price(premium.base_fee_eur, category, is_partner, cfg)
+    """The creator's price for this brand, the same as in an offer (`price_creator`: their
+    base × the category multiplier × the partner factor). The views are the creator's median
+    views; with no `median_views_10`, the median views of their campaign posts (0 when there
+    are none)."""
     if median_views_10 is not None:
         views = median_views_10
     else:
         views = int(statistics.median(post_views)) if post_views else 0
-    return creator_price(views, creator_cpm(views, default_cpm_eur, cfg))
+    brand = BrandPricing(category, is_partner)
+    return price_creator(views, default_cpm_eur, terms, brand, cfg).price_eur
 
 
 def describe_campaign(
@@ -209,7 +207,7 @@ def describe_campaign(
         r["id"]: r
         for r in conn.execute(
             "SELECT id, name, avatar_url, is_roster, median_views_10, default_cpm_eur,"
-            " is_premium, base_fee_eur, refused_categories_json"
+            " is_premium, base_fee_eur, refused_categories_json, category_factors_json"
             f" FROM creators WHERE org_id = ? AND id IN ({marks})",
             (org_id, *ids),
         )
@@ -239,7 +237,7 @@ def describe_campaign(
             rows[cid]["default_cpm_eur"],
             views_by_creator[cid],
             cfg,
-            premium_terms(rows[cid]),
+            creator_terms(rows[cid]),
             category,
             bool(sponsor and sponsor.is_ecosystem_partner),
         )
@@ -588,14 +586,18 @@ def scan_state(
     cfg: PricingConfig | None = None,
     save: bool = True,
 ) -> dict[str, Any]:
-    """Runs the scan graph and returns its final state. With `save=False` the org's stored
+    """Runs the scan graph and returns its final state, priced with `cfg` or else the
+    organization's pricing rules. With `save=False` the org's stored
     radar feed is left untouched. A failing step re-raises its cause, so an `LlmError` reaches
     the caller as itself."""
+    if cfg is None:
+        with closing(connect()) as conn:
+            cfg = org_pricing(conn, org_id)
     state: dict[str, Any] = {
         "org_id": org_id,
         "today": today,
         "llm": llm,
-        "cfg": cfg or load_pricing(),
+        "cfg": cfg,
         "save": save,
     }
     try:

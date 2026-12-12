@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.api.deps import CurrentOrg, Db, image_gen, llm_http_errors
 from app.models.schemas import PreviewRequest, Slot, SlotPreview, SlotUpdate
-from app.services import previews, slots
+from app.services import analysis_runs, previews, slots
 from app.services.images import ImageClient
 
 router = APIRouter(tags=["slots"])
@@ -19,7 +19,10 @@ def update_slot(
     """Approves, rejects or reprices a slot; the change is saved. A price is rounded to cents.
     Errors: 422 for an empty body or a price that is not above 0, 409 for a slot that is no
     longer in review (published, reserved, sold) or for approving an unsafe slot, 404 for
-    another organization's slot."""
+    another organization's slot, 409 also while its production is being analyzed."""
+    production_id = slots.slot_production_id(conn, org.id, slot_id)
+    if production_id is not None and analysis_runs.is_busy(conn, production_id):
+        raise HTTPException(409, "The analysis of this script is still running")
     try:
         slot = slots.update_slot(conn, org.id, slot_id, body, str(request.base_url))
     except slots.SlotInvalid as error:

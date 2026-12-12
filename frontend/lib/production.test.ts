@@ -1,15 +1,15 @@
 import { describe, expect, it } from "vitest";
-import raw from "../../contracts/mocks/production_analysis.json";
+import { productionAnalysis } from "@/lib/test/production-analysis";
 import {
   budgetSentence,
   diffLines,
   diffWords,
   formatEurWhole,
+  playedBy,
   slotsByScene,
-  type ProductionAnalysis,
 } from "./production";
 
-const fixture = raw as ProductionAnalysis;
+const fixture = productionAnalysis;
 
 describe("budgetSentence", () => {
   it("writes the backend's budget_recovery for the fixture, as sent", () => {
@@ -24,10 +24,35 @@ describe("budgetSentence", () => {
     ).toMatch(/covered by 1 approved slot \(6%\)$/);
   });
 
+  it("names only what is covered when no budget is set", () => {
+    expect(budgetSentence({ budget_eur: null, covered_eur: 24000, approved_slots: 1, percent: null })).toBe(
+      "€24,000 covered by 1 approved slot",
+    );
+    expect(budgetSentence({ budget_eur: null, covered_eur: 0, approved_slots: 0, percent: null })).toBe(
+      "€0 covered by 0 approved slots",
+    );
+  });
+
   it("does not re-round the backend percent", () => {
     expect(
       budgetSentence({ budget_eur: 3, covered_eur: 1, approved_slots: 1, percent: 33.3 }),
     ).toMatch(/\(33.3%\)$/);
+  });
+});
+
+describe("playedBy", () => {
+  const cast = [
+    { creator_id: 7, name: "Theo Zeciu", character: " anda ", reach_uplift_percent: 3.6 },
+    { creator_id: 8, name: "Selly", character: null, reach_uplift_percent: 0 },
+  ];
+
+  it("finds the cast member playing the slot's character, trimmed and case ignored", () => {
+    expect(playedBy({ character: "ANDA" }, cast)?.name).toBe("Theo Zeciu");
+  });
+
+  it("finds no one for a slot without a character or a character nobody plays", () => {
+    expect(playedBy({ character: null }, cast)).toBeUndefined();
+    expect(playedBy({ character: "TUDOR" }, cast)).toBeUndefined();
   });
 });
 

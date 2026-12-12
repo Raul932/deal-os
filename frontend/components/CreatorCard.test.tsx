@@ -21,6 +21,7 @@ const anda: CreatorSummary = {
   active_cooldowns_count: 1,
   is_premium: false,
   refused_categories: [],
+  category_factors: {},
 };
 
 describe("CreatorCard", () => {

@@ -4,17 +4,16 @@ saved with `is_internal`, and kept out of publishing and the budget recovery (#2
 import json
 import sqlite3
 from pathlib import Path
-from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app.models.schemas import Organization, ProductionAnalysis
+from app.models.schemas import Organization, ProductionAnalysis, RunEvent
 from app.services import internal_assets
 from app.services.cache import JsonValue
 from app.services.llm import LlmError, ModelClient
 from app.services.orgs import create_org
-from tests.test_production_analyze import UNSAFE, analyze, script_a
+from tests.test_production_analyze import UNSAFE, analyze, events_of, script_a
 from tests.test_production_graph import FOOD, BatchFake
 
 FESTIVAL = "owned-event-beach-please"
@@ -79,22 +78,21 @@ def run(
     use_llm: list[ModelClient],
     fake: ScriptAFake,
     pid: int | None = None,
-) -> tuple[int, list[dict[str, Any]]]:
+) -> tuple[int, list[RunEvent]]:
     pid = pid if pid is not None else script_a(conn, org)
-    return pid, analyze(client, org.id, pid, use_llm, fake)
+    return pid, events_of(analyze(client, org.id, pid, use_llm, fake))
 
 
 def test_analysis_includes_internal_slots(
     client: TestClient, conn: sqlite3.Connection, grg: Organization, use_llm: list[ModelClient]
 ) -> None:
     pid, events = run(client, conn, grg, use_llm, placing())
-    place = [e for e in events if e["step"] == "place_internal" and e["status"] == "done"]
-    assert [e["detail"] for e in place] == ["2 internal slots placed"]
+    place = [e for e in events if e.step == "place_internal" and e.status == "done"]
+    assert [e.detail for e in place] == ["2 internal slots placed"]
 
     analysis = ProductionAnalysis.model_validate(
         client.get(f"/api/productions/{pid}", headers=headers(grg)).json()
     )
-    assert ProductionAnalysis.model_validate(events[-1]["result"]) == analysis
     internal = {(s.scene_number, s.internal_kind): s for s in analysis.internal_slots}
     assert set(internal) == {(3, "owned_event"), (6, "music_sync")}
     for slot in internal.values():
@@ -152,9 +150,9 @@ def test_placement_failure_still_saves_sponsor_slots(
     client: TestClient, conn: sqlite3.Connection, grg: Organization, use_llm: list[ModelClient]
 ) -> None:
     pid, events = run(client, conn, grg, use_llm, ScriptAFake([], fail=True))
-    place = [e for e in events if e["step"] == "place_internal" and e["status"] == "done"]
-    assert place[0]["detail"].startswith("internal slots skipped: Gemini returned 500")
-    assert events[-1]["status"] == "done"
+    place = [e for e in events if e.step == "place_internal" and e.status == "done"]
+    assert place[0].detail.startswith("internal slots skipped: Gemini returned 500")
+    assert events[-1].status == "done"
     analysis = client.get(f"/api/productions/{pid}", headers=headers(grg)).json()
     assert analysis["internal_slots"] == []
     assert [s["category"] for s in analysis["slots"]] == ["food_delivery"]
@@ -166,7 +164,7 @@ def test_org_without_assets_gets_no_internal_slots(
     fake = placing()
     pid, events = run(client, conn, org, use_llm, fake)
     assert fake.placement_users == []
-    assert events[-1]["status"] == "done"
+    assert events[-1].status == "done"
     analysis = client.get(f"/api/productions/{pid}", headers=headers(org)).json()
     assert analysis["internal_slots"] == []
 
@@ -189,9 +187,9 @@ def test_bad_internal_assets_file_still_saves_sponsor_slots(
     monkeypatch.setattr(internal_assets, "INTERNAL_ASSETS_PATH", path)
     fake = placing()
     pid, events = run(client, conn, grg, use_llm, fake)
-    place = [e for e in events if e["step"] == "place_internal" and e["status"] == "done"]
-    assert place[0]["detail"].startswith("internal slots skipped:")
-    assert events[-1]["status"] == "done"
+    place = [e for e in events if e.step == "place_internal" and e.status == "done"]
+    assert place[0].detail.startswith("internal slots skipped:")
+    assert events[-1].status == "done"
     assert fake.placement_users == []
     analysis = client.get(f"/api/productions/{pid}", headers=headers(grg)).json()
     assert analysis["internal_slots"] == []

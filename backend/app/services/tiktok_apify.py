@@ -1,12 +1,15 @@
 """TikTok posts through Apify: a profile's latest posts with `clockworks~tiktok-profile-scraper`,
-one post by URL with `clockworks~tiktok-scraper` (the Live URL Analyzer). An export in
+one post by URL with `clockworks~tiktok-scraper` (the Live URL Analyzer), and the posts of one
+hashtag or search query with the same actor (Future Stars discovery). An export in
 `data/imports/apify/tiktok/<handle>.json` (Apify console export, or the Claude-in-Chrome
 fallback in the same fields) is read instead of calling Apify. Actor runs are cached to disk;
 the token is added at send time, so it is never in the cache key, a cache file or an error."""
 
 import json
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
+from typing import Literal
 
 import httpx2
 
@@ -203,3 +206,79 @@ def fetch_post(
             name = as_str(as_dict(item.get("authorMeta")).get("name"))
             return TikTokPost(post, _clean(name) if name else None)
     return None
+
+
+@dataclass(frozen=True)
+class TikTokAuthor:
+    """The author of a post, as the actor's `authorMeta` gives it."""
+
+    handle: str  # lower case, no `@`
+    nickname: str | None
+    fans: int | None  # None when the actor leaves it out, never 0 for unknown
+    region: str | None  # upper case, e.g. "RO"
+    avatar_url: str | None
+
+
+@dataclass(frozen=True)
+class TikTokSeedPost:
+    post: IngestedPost
+    author: TikTokAuthor
+
+
+def _author(item: dict[str, JsonValue]) -> TikTokAuthor | None:
+    meta = as_dict(item.get("authorMeta"))
+    name = as_str(meta.get("name"))
+    if not name or not _clean(name):
+        return None
+    region = as_str(meta.get("region"))
+    return TikTokAuthor(
+        handle=_clean(name),
+        nickname=as_str(meta.get("nickName")),
+        fans=as_int(meta.get("fans")),
+        region=region.strip().upper() or None if region else None,
+        avatar_url=as_str(meta.get("avatar")),
+    )
+
+
+def search_posts(
+    kind: Literal["hashtag", "query"],
+    seed: str,
+    day: date,
+    per_seed: int,
+    token: str | None,
+    http: httpx2.Client | None = None,
+    *,
+    refresh: bool = False,
+) -> list[TikTokSeedPost]:
+    """The posts of one hashtag (no `#`) or search query, with their authors. One actor run,
+    cached per seed and day (results change daily). Items without a post or an author are
+    skipped. Raises `ApifyError` without a token, on failure or when no post comes back (that
+    answer is not cached)."""
+    run_input: dict[str, JsonValue] = {
+        "hashtags" if kind == "hashtag" else "searchQueries": [seed],
+        "resultsPerPage": per_seed,
+        "shouldDownloadVideos": False,
+        "shouldDownloadCovers": False,
+    }
+
+    def fetch() -> JsonValue:
+        body = _run_actor(POST_ACTOR, run_input, token, http)
+        # An empty or error answer is not cached: the seed is noted and can be retried.
+        if not any(isinstance(i, dict) and _post(i) and _author(i) for i in as_list(body)):
+            raise ApifyError("actor returned no posts")
+        return body
+
+    request: dict[str, JsonValue] = {
+        "actor": POST_ACTOR,
+        "input": run_input,
+        "day": day.isoformat(),
+    }
+    found: list[TikTokSeedPost] = []
+    for item in as_list(cached("apify_tiktok", request, fetch, refresh=refresh)):
+        if not isinstance(item, dict):
+            continue
+        post = _post(item)
+        author = _author(item)
+        if post and author:
+            found.append(TikTokSeedPost(post, author))
+    return found

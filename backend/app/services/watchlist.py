@@ -105,19 +105,19 @@ class _Identity:
     handles: frozenset[str]
 
 
-def _identity(name: str, values: dict[str, str | None]) -> _Identity:
+def identity(name: str, values: dict[str, str | None]) -> _Identity:
     keys = {k for f in HANDLE_FIELDS if (k := handle_key(values.get(f)))}
     return _Identity(
         fold(name), (values.get("youtube_channel_id") or "").strip() or None, frozenset(keys)
     )
 
 
-def _row_identity(row: sqlite3.Row) -> _Identity:
-    return _identity(row["name"], {f: row[f] for f in ID_FIELDS})
+def row_identity(row: sqlite3.Row) -> _Identity:
+    return identity(row["name"], {f: row[f] for f in ID_FIELDS})
 
 
 def _found_identity(found: Found) -> _Identity:
-    return _identity(found.name, {f: getattr(found, f) for f in ID_FIELDS})
+    return identity(found.name, {f: getattr(found, f) for f in ID_FIELDS})
 
 
 def same_person(a: _Identity, b: _Identity) -> bool:
@@ -129,7 +129,7 @@ def same_person(a: _Identity, b: _Identity) -> bool:
 
 
 def _first(rows: Iterable[sqlite3.Row], who: _Identity) -> sqlite3.Row | None:
-    return next((row for row in rows if same_person(_row_identity(row), who)), None)
+    return next((row for row in rows if same_person(row_identity(row), who)), None)
 
 
 def _instagram_handle(value: str) -> str:
@@ -577,7 +577,7 @@ def watch_candidate(
         _set_watching(conn, candidate_id, creator_id)
         index = creator_id if status and status["index_status"] != "ready" else None
         return _candidate(conn, _candidate_row(conn, org_id, candidate_id) or row), index
-    who = _row_identity(row)
+    who = row_identity(row)
     creators = conn.execute(
         "SELECT * FROM creators WHERE org_id = ? ORDER BY id", (org_id,)
     ).fetchall()

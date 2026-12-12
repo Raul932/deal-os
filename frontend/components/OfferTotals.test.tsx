@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Totals } from "@/lib/offer-state";
-import { OfferTotals } from "./OfferTotals";
+import { OfferTotals, type OfferTotalsProps } from "./OfferTotals";
 
 const base: Totals = {
   tier: 1,
@@ -13,68 +13,110 @@ const base: Totals = {
   remainingCents: 810_000,
 };
 
+function renderTotals(props: Partial<OfferTotalsProps> = {}) {
+  const all: OfferTotalsProps = {
+    totals: base,
+    blockedCount: 2,
+    unsaved: 0,
+    saving: false,
+    saveError: null,
+    differsFromRun: false,
+    onSave: vi.fn(),
+    onDiscard: vi.fn(),
+    onClearEdits: vi.fn(),
+    ...props,
+  };
+  return { ...render(<OfferTotals {...all} />), props: all };
+}
+
 describe("OfferTotals", () => {
-  it("shows total, budget and what is left", () => {
-    render(<OfferTotals totals={base} edited={false} onResetAll={vi.fn()} />);
+  it("shows total, budget, what is left and the counts", () => {
+    renderTotals();
     expect(screen.getByText("€31,900.00")).toBeInTheDocument();
     expect(screen.getByText("of €40,000.00 budget")).toBeInTheDocument();
     expect(screen.getByText("€8,100.00 left")).toBeInTheDocument();
-    expect(screen.getByText("4 of 4 included")).toBeInTheDocument();
+    expect(screen.getByText("4 of 4 in the offer · 2 blocked")).toBeInTheDocument();
   });
 
-  it("shows over budget with an icon and text", () => {
-    const { container } = render(
-      <OfferTotals totals={{ ...base, remainingCents: -190_000 }} edited={false} onResetAll={vi.fn()} />,
-    );
+  it("draws the budget meter", () => {
+    renderTotals({ totals: { ...base, totalCents: 3_960_000, remainingCents: 40_000 } });
+    const meter = screen.getByRole("meter", { name: "Share of the budget" });
+    expect(meter).toHaveAttribute("aria-valuenow", "99");
+    expect(meter).toHaveAttribute("data-state", "within");
+  });
+
+  it("shows over budget with an icon, text and a full meter", () => {
+    const { container } = renderTotals({ totals: { ...base, totalCents: 4_190_000, remainingCents: -190_000 } });
     expect(screen.getByText("€1,900.00 over budget")).toBeInTheDocument();
-    const over = container.querySelector('[data-state="over"]');
-    expect(over?.querySelector("svg")).not.toBeNull();
+    const meter = screen.getByRole("meter");
+    expect(meter).toHaveAttribute("data-state", "over");
+    expect(meter).toHaveAttribute("aria-valuenow", "100");
+    const line = container.querySelector('p[data-state="over"]');
+    expect(line?.querySelector("svg")).not.toBeNull();
   });
 
-  it("without a budget shows only the total", () => {
-    const { container } = render(
-      <OfferTotals
-        totals={{ ...base, budgetCents: null, remainingCents: null }}
-        edited={false}
-        onResetAll={vi.fn()}
-      />,
-    );
+  it("without a budget shows only the total, no meter", () => {
+    const { container } = renderTotals({ totals: { ...base, budgetCents: null, remainingCents: null } });
     expect(screen.getByText("€31,900.00")).toBeInTheDocument();
+    expect(screen.queryByRole("meter")).toBeNull();
     expect(container.textContent).not.toMatch(/budget|left|NaN/);
   });
 
-  it("edited state offers Reset all", async () => {
-    const onResetAll = vi.fn();
-    const { rerender } = render(<OfferTotals totals={base} edited={false} onResetAll={onResetAll} />);
-    expect(screen.queryByText("Edited · not saved")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Reset all" })).toBeNull();
-    rerender(<OfferTotals totals={base} edited onResetAll={onResetAll} />);
-    expect(screen.getByText("Edited · not saved")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Reset all" }));
-    expect(onResetAll).toHaveBeenCalledOnce();
+  it("says All changes saved and offers no Save with nothing unsaved", () => {
+    renderTotals();
+    expect(screen.getByText("All changes saved")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Discard" })).toBeNull();
+  });
+
+  it("counts unsaved changes and offers Save and Discard", async () => {
+    const { props } = renderTotals({ unsaved: 2 });
+    expect(screen.getByText("2 unsaved changes")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(props.onSave).toHaveBeenCalledOnce();
+    await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(props.onDiscard).toHaveBeenCalledOnce();
+  });
+
+  it("says 1 unsaved change in the singular", () => {
+    renderTotals({ unsaved: 1 });
+    expect(screen.getByText("1 unsaved change")).toBeInTheDocument();
+  });
+
+  it("disables Save while saving", () => {
+    renderTotals({ unsaved: 1, saving: true });
+    expect(screen.getByRole("button", { name: "Saving" })).toBeDisabled();
+  });
+
+  it("shows a save error as an alert", () => {
+    renderTotals({ unsaved: 1, saveError: "Not saved: 7 cannot be edited in this offer" });
+    expect(screen.getByRole("alert")).toHaveTextContent("Not saved: 7 cannot be edited in this offer");
+  });
+
+  it("offers Back to the run's offer only when the screen differs from the run", async () => {
+    renderTotals();
+    expect(screen.queryByRole("button", { name: "Back to the run's offer" })).toBeNull();
+    const { props } = renderTotals({ differsFromRun: true });
+    await userEvent.click(screen.getByRole("button", { name: "Back to the run's offer" }));
+    expect(props.onClearEdits).toHaveBeenCalledOnce();
   });
 
   it("announces the total", () => {
-    render(<OfferTotals totals={base} edited={false} onResetAll={vi.fn()} />);
+    renderTotals();
     expect(screen.getByText("€31,900.00").closest('[aria-live="polite"]')).not.toBeNull();
   });
 
   it("names the tier it totals", () => {
-    render(<OfferTotals totals={base} edited={false} onResetAll={vi.fn()} />);
+    renderTotals();
     expect(screen.getByRole("heading", { name: "Tier 1 total" })).toBeInTheDocument();
   });
 
-  it("on Tier 2 shows the budget but no left or over line", () => {
-    render(
-      <OfferTotals
-        totals={{ ...base, tier: 2, totalCents: 6_690_000, remainingCents: -2_690_000 }}
-        edited={false}
-        onResetAll={vi.fn()}
-      />,
-    );
+  it("on Tier 2 shows the budget but no meter and no left or over line", () => {
+    renderTotals({ totals: { ...base, tier: 2, totalCents: 6_690_000, remainingCents: -2_690_000 } });
     expect(screen.getByRole("heading", { name: "Tier 2 total" })).toBeInTheDocument();
     expect(screen.getByText("€66,900.00")).toBeInTheDocument();
     expect(screen.getByText("of €40,000.00 budget")).toBeInTheDocument();
+    expect(screen.queryByRole("meter")).toBeNull();
     expect(screen.queryByText(/over budget|left$/)).toBeNull();
   });
 });

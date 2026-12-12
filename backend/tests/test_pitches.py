@@ -11,6 +11,7 @@ from app.models.schemas import (
     BrandContact,
     Campaign,
     CampaignCreator,
+    CreatorEdit,
     Exposure,
     Offer,
     Opportunity,
@@ -354,3 +355,13 @@ def test_with_notice_appends_a_paragraph() -> None:
     out = with_notice(pitch, contact())
     assert out.body == "Salut.\n\n" + str(person_notice(contact()))
     assert with_notice(pitch, contact(kind="generic")) == pitch
+
+
+def test_offer_facts_use_the_saved_edits() -> None:
+    offer = sample_offer().model_copy(update={"edits": {1: CreatorEdit(included=False)}})
+    facts = offer_source(offer, "Test Org", None).facts
+    assert facts["creators"] == ""
+    assert facts["creator_count"] == "0"
+    assert facts["tier1_total_eur"] == "0 €"
+    bullets = offer_source(offer, "Test Org", None).evidence_bullets
+    assert bullets == []

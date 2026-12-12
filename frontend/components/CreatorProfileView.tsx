@@ -16,8 +16,11 @@ import {
   type CreatorProfile,
 } from "@/lib/creators";
 import { formatPostedAt, type Exposure } from "@/lib/exposure";
+import type { Entity } from "@/lib/setup";
 import { AudienceSection } from "./AudienceSection";
 import { CreatorAvatar } from "./CreatorAvatar";
+import { CreatorDetailsDialog } from "./CreatorDetailsDialog";
+import { CreatorPricingEditor } from "./CreatorPricingEditor";
 import { LedgerBadge } from "./LedgerBadge";
 import { LoadError } from "./LoadError";
 
@@ -36,13 +39,17 @@ export async function CreatorProfileView({ params }: { params: Promise<{ id: str
 
   let profile: CreatorProfile | null = null;
   let failure: unknown = null;
+  const profileLoad = unwrap(
+    serverApi.GET("/api/creators/{creator_id}", { params: { path: { creator_id: creatorId } } }),
+  );
+  // The agencies only feed the "Edit details" dialog: without them the profile still shows.
+  const entitiesLoad = unwrap(serverApi.GET("/api/entities")).catch((): Entity[] => []);
   try {
-    profile = await unwrap(
-      serverApi.GET("/api/creators/{creator_id}", { params: { path: { creator_id: creatorId } } }),
-    );
+    profile = await profileLoad;
   } catch (error) {
     failure = error;
   }
+  const entities = await entitiesLoad;
   // notFound() throws, so it is called outside the catch.
   if (failure instanceof ApiError && failure.status === 404 && !isUnknownOrgError(failure)) notFound();
   if (!profile) return <LoadError message={loadErrorMessage(failure)} />;
@@ -61,7 +68,14 @@ export async function CreatorProfileView({ params }: { params: Promise<{ id: str
           </p>
           <Handles handles={creator.handles} />
         </div>
+        <div className="ml-auto self-start">
+          <CreatorDetailsDialog creator={creator} entities={entities} />
+        </div>
       </header>
+
+      <Region id="pricing" title="Pricing">
+        <CreatorPricingEditor creator={creator} initial={profile.pricing} />
+      </Region>
 
       <Region id="metrics" title="Metrics">
         <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">

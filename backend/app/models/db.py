@@ -19,6 +19,8 @@ TABLES: tuple[str, ...] = (
     "campaigns",
     "opportunities",
     "offers",
+    "offer_events",
+    "slot_releases",
     "watch_candidates",
     "watch_reasons",
 )
@@ -28,7 +30,8 @@ CREATE TABLE IF NOT EXISTS organizations (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
     slug TEXT NOT NULL UNIQUE,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    pricing_rules_json TEXT
 );
 
 CREATE TABLE IF NOT EXISTS entities (
@@ -67,6 +70,7 @@ CREATE TABLE IF NOT EXISTS creators (
     base_fee_eur REAL,
     refused_categories_json TEXT NOT NULL DEFAULT '[]',
     instagram_followers INTEGER,
+    category_factors_json TEXT NOT NULL DEFAULT '{}',
     UNIQUE (org_id, name)
 );
 
@@ -94,6 +98,34 @@ CREATE TABLE IF NOT EXISTS future_star_runs (
     org_id INTEGER PRIMARY KEY REFERENCES organizations(id),
     ran_at TEXT NOT NULL,
     result_json TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS star_prospects (
+    id INTEGER PRIMARY KEY,
+    org_id INTEGER NOT NULL REFERENCES organizations(id),
+    name TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    youtube_channel_id TEXT,
+    youtube_handle TEXT,
+    tiktok_handle TEXT,
+    instagram_handle TEXT,
+    avatar_url TEXT,
+    followers INTEGER,
+    country TEXT,
+    status TEXT NOT NULL DEFAULT 'new',
+    note TEXT,
+    first_seen TEXT NOT NULL,
+    last_seen TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS star_prospect_reasons (
+    id INTEGER PRIMARY KEY,
+    prospect_id INTEGER NOT NULL REFERENCES star_prospects(id),
+    source TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    evidence_url TEXT NOT NULL,
+    seen_on TEXT NOT NULL,
+    UNIQUE (prospect_id, source, subject)
 );
 
 CREATE TABLE IF NOT EXISTS content_items (
@@ -162,7 +194,14 @@ CREATE TABLE IF NOT EXISTS productions (
     budget_eur REAL NOT NULL,
     cast_json TEXT NOT NULL DEFAULT '[]',
     raw_text TEXT,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    analysis_status TEXT NOT NULL DEFAULT 'ready',
+    analysis_events_json TEXT NOT NULL DEFAULT '[]',
+    analysis_error TEXT,
+    analysis_started_at TEXT,
+    analysis_refresh INTEGER NOT NULL DEFAULT 0,
+    type_source TEXT NOT NULL DEFAULT 'user',
+    cast_dismissed_json TEXT NOT NULL DEFAULT '[]'
 );
 
 CREATE TABLE IF NOT EXISTS placement_slots (
@@ -262,7 +301,31 @@ CREATE TABLE IF NOT EXISTS offers (
     tier2_json TEXT,
     total_eur REAL,
     share_token TEXT UNIQUE,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'draft',
+    edits_json TEXT NOT NULL DEFAULT '{}',
+    updated_at TEXT,
+    archived_at TEXT
+);
+
+-- A deal's activity. The "built" event is not stored: it comes from the offer itself.
+CREATE TABLE IF NOT EXISTS offer_events (
+    id INTEGER PRIMARY KEY,
+    offer_id INTEGER NOT NULL REFERENCES offers(id),
+    at TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    detail TEXT NOT NULL
+);
+
+-- A hold ended by hand in the Vault: the deal stays Sent or Won and no longer holds the slot.
+-- `slot_id` has no foreign key: a released slot can leave the Vault and be deleted by a new
+-- analysis while its deal is still Sent. `holds.sync_slot_statuses` removes a deal's rows
+-- once it is no longer Sent or Won.
+CREATE TABLE IF NOT EXISTS slot_releases (
+    slot_id INTEGER NOT NULL,
+    offer_id INTEGER NOT NULL REFERENCES offers(id),
+    released_at TEXT NOT NULL,
+    PRIMARY KEY (slot_id, offer_id)
 );
 
 CREATE TABLE IF NOT EXISTS watch_candidates (
@@ -352,6 +415,19 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("content_items", "ad_decision", "TEXT"),
     ("content_items", "ad_reason", "TEXT"),
     ("content_items", "ad_brand", "TEXT"),
+    ("productions", "analysis_status", "TEXT NOT NULL DEFAULT 'ready'"),
+    ("productions", "analysis_events_json", "TEXT NOT NULL DEFAULT '[]'"),
+    ("productions", "analysis_error", "TEXT"),
+    ("productions", "analysis_started_at", "TEXT"),
+    ("productions", "analysis_refresh", "INTEGER NOT NULL DEFAULT 0"),
+    ("productions", "type_source", "TEXT NOT NULL DEFAULT 'user'"),
+    ("productions", "cast_dismissed_json", "TEXT NOT NULL DEFAULT '[]'"),
+    ("creators", "category_factors_json", "TEXT NOT NULL DEFAULT '{}'"),
+    ("organizations", "pricing_rules_json", "TEXT"),
+    ("offers", "status", "TEXT NOT NULL DEFAULT 'draft'"),
+    ("offers", "edits_json", "TEXT NOT NULL DEFAULT '{}'"),
+    ("offers", "updated_at", "TEXT"),
+    ("offers", "archived_at", "TEXT"),
 )
 
 # Created after `_ensure_columns`, because they may index an added column.

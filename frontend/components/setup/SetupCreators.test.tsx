@@ -1,16 +1,21 @@
 import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, BackendUnreachableError } from "@/lib/api";
+import type { CreatorPricing } from "@/lib/creator-pricing";
+import type { CreatorProfile } from "@/lib/creators";
 import type { CreatorSummary } from "@/lib/setup";
 
 const get = vi.fn();
 const post = vi.fn();
+const patch = vi.fn();
 const refresh = vi.fn();
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
   api: {
     GET: (...args: unknown[]) => get(...args),
     POST: (...args: unknown[]) => post(...args),
+    PATCH: (...args: unknown[]) => patch(...args),
   },
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
@@ -42,6 +47,7 @@ function row(
     active_cooldowns_count: 0,
     is_premium: false,
     refused_categories: [],
+    category_factors: {},
     ...extra,
   };
 }
@@ -98,7 +104,7 @@ describe("SetupCreators", () => {
     expect(item("Dan")).toHaveTextContent("No YouTube channel has the handle @dan");
     expect(item("Elena")).toHaveTextContent("Indexing failed.");
     expect(within(item("Dan")).getByRole("button", { name: "Retry Dan" })).toBeInTheDocument();
-    expect(within(item("Carla")).queryByRole("button")).toBeNull();
+    expect(within(item("Carla")).queryByRole("button", { name: /Retry/ })).toBeNull();
   });
 });
 
@@ -213,6 +219,99 @@ describe("SetupCreators import", () => {
   it("offers a creator CSV import", () => {
     render(<SetupCreators initial={[]} entities={[]} />);
     expect(screen.getByRole("button", { name: "Import creators from CSV" })).toBeInTheDocument();
+  });
+});
+
+describe("SetupCreators pricing editor", () => {
+  const INNA = row(3, "ready", {
+    name: "INNA",
+    is_premium: true,
+    base_fee_eur: 25000,
+    category_factors: { betting: 5 },
+  });
+  const pricing: CreatorPricing = {
+    mode: "premium",
+    base_eur: 25000,
+    cpm_eur: null,
+    tier_cpm_eur: 14,
+    other_factor: 1,
+    partner_factor: 0.9,
+    listed: [
+      { category: "beer", default_factor: 1.4, own_factor: null, refused: false, price_eur: 35000 },
+      { category: "betting", default_factor: 1.8, own_factor: 5, refused: false, price_eur: 125000 },
+    ],
+    categories: ["beer", "betting", "cars"],
+  };
+  const profile = {
+    creator: INNA,
+    metrics: { median_views_10: null, comments_to_views: null, posts_per_week: null, content_items_count: 0 },
+    exposures: [],
+    watch_reasons: [],
+    cooldowns: [],
+    pricing,
+  } as unknown as CreatorProfile;
+  const ok = (data: unknown) => Promise.resolve({ data, response: new Response(null, { status: 200 }) });
+  const innaRow = () => screen.getByLabelText("Edit INNA").closest("li") as HTMLElement;
+
+  function serveProfile() {
+    get.mockImplementation((path: string) =>
+      path === "/api/creators/{creator_id}" ? ok(profile) : ok([INNA]),
+    );
+  }
+
+  it("shows the pricing summary on the row", () => {
+    render(<SetupCreators initial={[INNA]} entities={[]} />);
+    expect(innaRow()).toHaveTextContent("Base fee €25,000 · Betting × 5");
+  });
+
+  it("says it is loading, then shows the Pricing table and the details button", async () => {
+    let answer: (v: unknown) => void = () => {};
+    get.mockImplementation((path: string) =>
+      path === "/api/creators/{creator_id}" ? new Promise((resolve) => (answer = resolve)) : ok([INNA]),
+    );
+    render(<SetupCreators initial={[INNA]} entities={[]} />);
+    await userEvent.click(screen.getByRole("button", { name: "Edit INNA" }));
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByRole("heading", { name: "INNA" })).toBeInTheDocument();
+    expect(sheet).toHaveTextContent("Loading pricing…");
+    expect(get).toHaveBeenCalledWith("/api/creators/{creator_id}", { params: { path: { creator_id: 3 } } });
+    await act(async () => answer({ data: profile, response: new Response(null, { status: 200 }) }));
+    expect(within(sheet).getByRole("rowheader", { name: "Betting" })).toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: "Edit details" })).toBeInTheDocument();
+    expect(sheet).not.toHaveTextContent("Loading pricing…");
+  });
+
+  it("updates the row's summary when the pricing is saved in the sheet", async () => {
+    serveProfile();
+    post.mockReturnValue(new Promise(() => {})); // the editor's live preview
+    patch.mockImplementation(() =>
+      ok({ ...INNA, category_factors: {}, refused_categories: ["betting"] }),
+    );
+    render(<SetupCreators initial={[INNA]} entities={[]} />);
+    await userEvent.click(screen.getByRole("button", { name: "Edit INNA" }));
+    const sheet = await screen.findByRole("dialog");
+    const betting = await within(sheet).findByRole("group", { name: "Rule for Betting" });
+    await userEvent.click(within(betting).getByRole("button", { name: "Never" }));
+    await userEvent.click(within(sheet).getByRole("button", { name: "Save changes" }));
+    expect(patch).toHaveBeenCalledWith(
+      "/api/creators/{creator_id}",
+      expect.objectContaining({ params: { path: { creator_id: 3 } } }),
+    );
+    expect(await within(sheet).findByRole("status")).toHaveTextContent("Saved.");
+    expect(innaRow()).toHaveTextContent("Base fee €25,000 · never betting");
+  });
+
+  it("shows why the profile could not be loaded", async () => {
+    get.mockImplementation((path: string) =>
+      path === "/api/creators/{creator_id}"
+        ? Promise.reject(new BackendUnreachableError(new TypeError("fetch failed")))
+        : ok([INNA]),
+    );
+    render(<SetupCreators initial={[INNA]} entities={[]} />);
+    await userEvent.click(screen.getByRole("button", { name: "Edit INNA" }));
+    const sheet = await screen.findByRole("dialog");
+    expect(await within(sheet).findByRole("alert")).toHaveTextContent("Can't reach the backend");
+    expect(within(sheet).queryByRole("table")).toBeNull();
   });
 });
 

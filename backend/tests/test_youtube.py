@@ -320,3 +320,121 @@ def test_video_reads_the_paid_placement_flag() -> None:
     assert meta is not None and meta.post.is_sponsored is True
     (request,) = rec.requests
     assert "paidProductPlacementDetails" in request.url.params["part"].split(",")
+
+
+# --- Future Stars: search and channel stats ------------------------------------------------
+
+SEARCH_BODY: dict[str, Any] = {
+    "items": [
+        {
+            "id": {"kind": "youtube#video", "videoId": "srchvid0001"},
+            "snippet": {
+                "channelId": "UCnewcreator00000000001",
+                "channelTitle": "Creator Nou",
+                "title": "Vlog din București",
+                "description": "ce faceți fraților",
+            },
+        },
+        {"id": {"kind": "youtube#channel", "channelId": "UCskip"}, "snippet": {}},
+    ]
+}
+STATS_BODY: dict[str, Any] = {
+    "items": [
+        {
+            "id": "UCnewcreator00000000001",
+            "snippet": {
+                "title": "Creator Nou",
+                "customUrl": "@creatornou",
+                "country": "RO",
+                "thumbnails": {"default": {"url": "https://yt3.ggpht.com/new=s88"}},
+            },
+            "statistics": {"subscriberCount": "42000", "hiddenSubscriberCount": False},
+        },
+        {
+            "id": "UChidden0000000000000002",
+            "snippet": {"title": "Ascuns"},
+            "statistics": {"hiddenSubscriberCount": True},
+        },
+    ]
+}
+
+
+def _search_handler(request: httpx2.Request) -> httpx2.Response:
+    if request.url.path.endswith("/search"):
+        return httpx2.Response(200, json=SEARCH_BODY)
+    if request.url.path.endswith("/channels"):
+        return httpx2.Response(200, json=STATS_BODY)
+    return httpx2.Response(404)
+
+
+def test_search_recent_params() -> None:
+    rec = Recorder(_search_handler)
+    hits = YouTubeClient("KEY", rec.client()).search_recent("vlog", DAY, 30, 25)
+    request = rec.requests[0]
+    assert request.url.path.endswith("/search")
+    params = dict(request.url.params)
+    assert params["regionCode"] == "RO"
+    assert params["relevanceLanguage"] == "ro"
+    assert params["order"] == "viewCount"
+    assert params["type"] == "video"
+    assert params["q"] == "vlog"
+    assert params["maxResults"] == "25"
+    assert params["publishedAfter"] == "2026-11-12T00:00:00Z"
+    assert len(hits) == 1  # the channel result is skipped
+    hit = hits[0]
+    assert (hit.video_id, hit.channel_id, hit.channel_title) == (
+        "srchvid0001",
+        "UCnewcreator00000000001",
+        "Creator Nou",
+    )
+    assert hit.title == "Vlog din București" and hit.description == "ce faceți fraților"
+    assert hit.url == "https://www.youtube.com/watch?v=srchvid0001"
+
+
+def test_search_recent_cached_per_day() -> None:
+    rec = Recorder(_search_handler)
+    yt = YouTubeClient("KEY", rec.client())
+    yt.search_recent("vlog", DAY, 30, 25)
+    yt.search_recent("vlog", DAY, 30, 25)
+    assert len(rec.requests) == 1
+    yt.search_recent("vlog", date(2026, 12, 13), 30, 25)
+    assert len(rec.requests) == 2
+
+
+def test_channel_stats_parses() -> None:
+    rec = Recorder(_search_handler)
+    stats = YouTubeClient("KEY", rec.client()).channel_stats(["UCnewcreator00000000001"], DAY)
+    assert rec.requests[0].url.params["part"] == "snippet,statistics"
+    s = stats["UCnewcreator00000000001"]
+    assert (s.title, s.handle, s.country, s.subscribers) == (
+        "Creator Nou",
+        "@creatornou",
+        "RO",
+        42000,
+    )
+    assert s.avatar_url == "https://yt3.ggpht.com/new=s88"
+
+
+def test_channel_stats_cached_per_day() -> None:
+    rec = Recorder(_search_handler)
+    yt = YouTubeClient("KEY", rec.client())
+    ids = ["UCnewcreator00000000001"]
+    yt.channel_stats(ids, DAY)
+    yt.channel_stats(ids, DAY)
+    assert len(rec.requests) == 1
+    yt.channel_stats(ids, date(2026, 12, 13))
+    assert len(rec.requests) == 2
+
+
+def test_channel_stats_hidden_subscribers() -> None:
+    rec = Recorder(_search_handler)
+    stats = YouTubeClient("KEY", rec.client()).channel_stats(["UChidden0000000000000002"], DAY)
+    hidden = stats["UChidden0000000000000002"]
+    assert hidden.subscribers is None and hidden.country is None and hidden.handle is None
+
+
+def test_channel_stats_chunks_of_fifty() -> None:
+    rec = Recorder(lambda _: httpx2.Response(200, json={"items": []}))
+    YouTubeClient("KEY", rec.client()).channel_stats([f"UC{i:022d}" for i in range(51)], DAY)
+    assert [len(r.url.params["id"].split(",")) for r in rec.requests] == [50, 1]
+    assert YouTubeClient("KEY", rec.client()).channel_stats([], DAY) == {}

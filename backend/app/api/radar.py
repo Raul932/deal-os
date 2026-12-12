@@ -1,7 +1,8 @@
 """Market Radar: the scan re-clusters the org's evidence ledger into campaigns and
 opportunities, and the feed reads them. An opportunity builds a counter-campaign offer (#34).
 Cooldowns list roster creators who are free to pitch again soon (#35). Future Stars ranks
-outside creators by momentum and brand safety (#96)."""
+outside creators by momentum and brand safety (#96); its discovery finds new Romanian creators
+as prospects."""
 
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
@@ -11,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.sse import EventSourceResponse
 
 from app.api import creators as creators_api
-from app.api.deps import CurrentOrg, Db, fast_llm, llm_http_errors
+from app.api.deps import CurrentOrg, Db, fast_llm, index_deps, llm_http_errors
 from app.config import load_pricing
 from app.graphs import radar
 from app.models.schemas import (
@@ -19,14 +20,19 @@ from app.models.schemas import (
     Cooldown,
     FutureStars,
     Opportunity,
+    Prospect,
+    ProspectDiscovery,
+    ProspectStatus,
     RadarLead,
     RunEvent,
     ScanCounts,
+    ShortlistRequest,
 )
-from app.services import future_stars
+from app.services import future_stars, prospects
 from app.services import radar as radar_store
 from app.services.creators import expiring_cooldowns
 from app.services.future_stars import load_future_stars
+from app.services.indexing import IndexDeps
 from app.services.llm import ModelClient
 from app.services.radar_leads import list_leads
 
@@ -107,3 +113,47 @@ def run_future_stars(
         return future_stars.run_future_stars(
             conn, org.id, creators_api.today(), datetime.now(UTC), llm
         )
+
+
+# --- Future Stars discovery ----------------------------------------------------------------
+
+PROSPECT_NOT_FOUND = "Prospect not found"
+
+
+@router.post("/radar/future-stars/discover", response_model=ProspectDiscovery)
+def discover_prospects(
+    org: CurrentOrg, conn: Db, deps: Annotated[IndexDeps, Depends(index_deps)]
+) -> ProspectDiscovery:
+    """Searches TikTok and YouTube for new Romanian creators and records them as prospects.
+    `notes` says which source or seed was skipped and why."""
+    return prospects.discover_prospects(
+        conn, org.id, deps.youtube, deps.tiktok_token, deps.http, creators_api.today()
+    )
+
+
+@router.get("/radar/future-stars/prospects", response_model=list[Prospect])
+def list_prospects(
+    org: CurrentOrg, conn: Db, status: ProspectStatus | None = None
+) -> list[Prospect]:
+    """The org's prospects: most reasons first, then the newest."""
+    return prospects.list_prospects(conn, org.id, status)
+
+
+@router.post("/radar/future-stars/prospects/{prospect_id}/shortlist", response_model=Prospect)
+def shortlist_prospect(
+    prospect_id: int, body: ShortlistRequest, org: CurrentOrg, conn: Db
+) -> Prospect:
+    """Marks a prospect to contact first, with an optional note. 404 when it is not found."""
+    result = prospects.set_status(conn, org.id, prospect_id, "shortlisted", body.note)
+    if result is None:
+        raise HTTPException(404, PROSPECT_NOT_FOUND)
+    return result
+
+
+@router.post("/radar/future-stars/prospects/{prospect_id}/dismiss", response_model=Prospect)
+def dismiss_prospect(prospect_id: int, org: CurrentOrg, conn: Db) -> Prospect:
+    """Hides a prospect; discovery never brings it back. 404 when it is not found."""
+    result = prospects.set_status(conn, org.id, prospect_id, "dismissed")
+    if result is None:
+        raise HTTPException(404, PROSPECT_NOT_FOUND)
+    return result

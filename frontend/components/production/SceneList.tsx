@@ -1,9 +1,17 @@
 import { ChevronRight, TriangleAlert } from "lucide-react";
-import { slotsByScene, type SceneAnalysis, type Slot } from "@/lib/production";
+import { slotsByScene, type CastMember, type SceneAnalysis, type Slot } from "@/lib/production";
 import { SlotCard } from "./SlotCard";
 
 /** Every scene in script order; scenes with slots start open. Unsafe scenes carry no slots. */
-export function SceneList({ scenes, slots }: { scenes: SceneAnalysis[]; slots: Slot[] }) {
+export function SceneList({
+  scenes,
+  slots,
+  cast = [],
+}: {
+  scenes: SceneAnalysis[];
+  slots: Slot[];
+  cast?: readonly CastMember[];
+}) {
   const byScene = slotsByScene(slots);
   const ordered = [...scenes].sort((a, b) => a.scene_number - b.scene_number);
 
@@ -41,7 +49,7 @@ export function SceneList({ scenes, slots }: { scenes: SceneAnalysis[]; slots: S
                 </p>
               )}
               {sceneSlots.map((slot) => (
-                <SlotCard key={slot.id} slot={slot} />
+                <SlotCard key={slot.id} slot={slot} cast={cast} />
               ))}
             </div>
           </details>

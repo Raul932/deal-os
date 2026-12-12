@@ -6,14 +6,17 @@ from app.services.pricing import (
     budget_recovery_totals,
     cast_reach_factor,
     category_factor,
+    category_part,
     cents,
     counter_budget,
+    cpm_base,
     creator_cpm,
     creator_price,
     creator_tier,
     effective_cpm,
     estimated_post_views,
     internal_asset_price,
+    offer_price,
     offer_total,
     partner_factor,
     premium_price,
@@ -158,3 +161,47 @@ def test_estimated_post_views_from_followers() -> None:  # #114
     assert estimated_post_views(12_000, is_story=True) == 600
     assert estimated_post_views(0, is_story=False) == 0
     assert estimated_post_views(15, is_story=True) == 1  # rounded half up
+
+
+def test_offer_price_hand_calculations() -> None:
+    assert offer_price(25000, 5.0, 1.0) == 125000.00
+    assert offer_price(25000, 5.0, 0.9) == 112500.00
+    assert offer_price(200000 / 1000 * 10, 1.8, 1.0) == 3600.00
+    assert offer_price(19709 / 1000 * 8, 1.8, 1.0) == 283.81
+
+
+@pytest.mark.parametrize(
+    ("base", "category_factor", "partner_factor", "price"),
+    [
+        (25000, 5.0, 0.9, 112500.00),
+        (4000, 1.0, 1.0, 4000.00),
+        (1250, 1.8, 0.9, 2025.00),
+        (33.35, 1.5, 1.0, 50.03),  # 50.025 exactly: half-up once
+        (5000, 1.8, 0.9, 8100.00),  # a fee edit: fee x the run's multipliers
+    ],
+)
+def test_offer_price_matches_the_frontend(
+    base: float, category_factor: float, partner_factor: float, price: float
+) -> None:
+    """The same cases as `offerPriceCents` in `frontend/lib/pricing.test.ts`."""
+    assert offer_price(base, category_factor, partner_factor) == price
+
+
+@pytest.mark.parametrize("base", [55750 / 1000 * 10, 2.675, 1.005, 19709 / 1000 * 8])
+def test_offer_price_at_one_is_cents(base: float) -> None:
+    assert offer_price(base, 1.0, 1.0) == cents(base)
+
+
+def test_cpm_base_is_exact_and_unrounded() -> None:
+    assert cpm_base(200000, 10.0) == 2000.0
+    assert cpm_base(19709, 8.0) == 157.672
+    assert cpm_base(1, 2.5) == 0.0025
+    assert offer_price(cpm_base(19709, 8.0), 1.8, 1.0) == 283.81
+
+
+def test_category_part_sources() -> None:
+    cfg = load_pricing()
+    assert category_part("betting", {"betting": 5.0}, cfg) == (5.0, "creator")
+    assert category_part("betting", {}, cfg) == (1.8, "org")
+    assert category_part("soft_drinks", {"betting": 5.0}, cfg) == (1.0, "default")
+    assert category_part(None, {"betting": 5.0}, cfg) == (1.0, "default")

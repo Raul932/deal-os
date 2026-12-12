@@ -1,5 +1,6 @@
 import json
 import sqlite3
+from collections.abc import Iterator
 from datetime import datetime
 from typing import Any
 
@@ -7,14 +8,20 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api import creators as creators_api
+from app.api.deps import index_deps
 from app.config import MOCKS_DIR
 from app.graphs.radar import COUNTER_STEPS
+from app.main import app
 from app.models.schemas import Offer, OfferTier, Organization
+from app.services.indexing import IndexDeps
 from app.services.llm import ModelClient
 from app.services.orgs import create_org
+from app.services.youtube import YouTubeClient
 from tests.test_future_stars import RISING, add_series, flags, outside
 from tests.test_inbound import Unreachable, add_post
 from tests.test_llm import FakeClient
+from tests.test_prospects import DAY as PROSPECT_DAY
+from tests.test_prospects import Network
 from tests.test_radar import TODAY, creator, paid
 from tests.test_radar_graph import ANSWER, NoKey, seed_wolt_campaign
 from tests.test_sse import read_events
@@ -332,3 +339,70 @@ def test_build_same_brand_streams_a_pitch_for_the_campaign_brand(  # #114
     assert not any(
         c.findings and c.findings[0].reason.startswith("Ran Wolt") for c in offer.excluded
     )
+
+
+# --- Future Stars discovery ------------------------------------------------------------------
+
+
+@pytest.fixture
+def discovery_net(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> Iterator[Network]:
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("DEMO_MODE", raising=False)
+    monkeypatch.setattr(creators_api, "today", lambda: PROSPECT_DAY)
+    net = Network()
+    http = net.client()
+    app.dependency_overrides[index_deps] = lambda: IndexDeps(
+        YouTubeClient("KEY", http), "TOKEN", http
+    )
+    yield net
+    app.dependency_overrides.pop(index_deps, None)
+
+
+def _discover(client: TestClient, headers: dict[str, str]) -> dict[str, Any]:
+    response = client.post("/api/radar/future-stars/discover", headers=headers)
+    assert response.status_code == 200
+    return response.json()
+
+
+@pytest.mark.usefixtures("discovery_net")
+def test_discover_route_returns_discovery(client: TestClient, org_headers: dict[str, str]) -> None:
+    body = _discover(client, org_headers)
+    assert body["new_prospects"] >= 1
+    assert all(p["reasons"] and p["reasons"][0]["evidence_url"] for p in body["prospects"])
+    listed = client.get("/api/radar/future-stars/prospects", headers=org_headers).json()
+    assert [p["id"] for p in listed] == [p["id"] for p in body["prospects"]]
+
+
+@pytest.mark.usefixtures("discovery_net")
+def test_shortlist_route_sets_note(client: TestClient, org_headers: dict[str, str]) -> None:
+    first = _discover(client, org_headers)["prospects"][0]
+    response = client.post(
+        f"/api/radar/future-stars/prospects/{first['id']}/shortlist",
+        json={"note": "call Monday"},
+        headers=org_headers,
+    )
+    assert response.status_code == 200
+    assert (response.json()["status"], response.json()["note"]) == ("shortlisted", "call Monday")
+    shortlisted = client.get(
+        "/api/radar/future-stars/prospects", params={"status": "shortlisted"}, headers=org_headers
+    ).json()
+    assert [p["id"] for p in shortlisted] == [first["id"]]
+
+
+@pytest.mark.usefixtures("discovery_net")
+def test_dismiss_route_hides_from_discovery_list(
+    client: TestClient, org_headers: dict[str, str]
+) -> None:
+    first = _discover(client, org_headers)["prospects"][0]
+    url = f"/api/radar/future-stars/prospects/{first['id']}/dismiss"
+    assert client.post(url, headers=org_headers).json()["status"] == "dismissed"
+    again = _discover(client, org_headers)
+    assert first["id"] not in {p["id"] for p in again["prospects"]}
+
+
+def test_unknown_prospect_404(client: TestClient, org_headers: dict[str, str]) -> None:
+    for action in ("shortlist", "dismiss"):
+        response = client.post(
+            f"/api/radar/future-stars/prospects/999/{action}", json={}, headers=org_headers
+        )
+        assert response.status_code == 404

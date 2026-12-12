@@ -186,9 +186,31 @@ export interface paths {
         head?: never;
         /**
          * Update Creator
-         * @description Sets a creator's premium terms: the flag, the base fee and the refused categories.
+         * @description Sets a creator's details (name, agency, roster) and pricing rules (base fee on or off,
+         *     base fee, CPM, refused categories, own multipliers). Handles cannot change here.
          */
         patch: operations["update_creator"];
+        trace?: never;
+    };
+    "/api/creators/{creator_id}/pricing/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Creator Pricing
+         * @description The prices that unsaved pricing rules would give, on the creator's stored views, for
+         *     the pricing editor. Saves nothing.
+         */
+        post: operations["preview_creator_pricing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/creators/{creator_id}/reindex": {
@@ -247,6 +269,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/offers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Offers
+         * @description Live offers newest first, runs of the same brief folded into one row; with
+         *     `archived=true` the archived ones, not folded.
+         */
+        get: operations["list_offers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/offers/{offer_id}": {
         parameters: {
             query?: never;
@@ -261,7 +304,12 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Update Offer
+         * @description Sets the status, replaces the saved edits, or archives / restores every run of the
+         *     offer's brief. 422 for an edit the offer cannot take; nothing is saved then.
+         */
+        patch: operations["update_offer"];
         trace?: never;
     };
     "/api/orgs": {
@@ -321,6 +369,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/pricing-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Pricing Rules */
+        get: operations["get_pricing_rules"];
+        /**
+         * Save Pricing Rules
+         * @description Saves the rules. 422 for an unknown category or a multiplier outside 0.01 to 10.
+         */
+        put: operations["save_pricing_rules"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/productions": {
         parameters: {
             query?: never;
@@ -328,14 +397,22 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List Productions
+         * @description The organization's scripts, newest first, each with its run state and slot totals.
+         *     Pages poll it every 2 s while any row is `analyzing`; a row stuck past a run's longest
+         *     time is failed here.
+         */
+        get: operations["list_productions"];
         put?: never;
         /**
          * Create Production
-         * @description Multipart: the script as a PDF or a UTF-8 text file, saved for the organization with its
-         *     extracted text. Errors: 413 over 10 MB, 415 for a file that is neither a readable PDF nor
-         *     UTF-8 text, 422 for a file with no text, an invalid `cast`, or an entity or cast creator
-         *     outside the organization (then nothing is saved).
+         * @description Multipart: the script as a PDF or a UTF-8 text file; every other field is optional.
+         *     The title, the type and the maker are read from the script when not sent. The production
+         *     is saved as `analyzing` and its analysis runs after the response: poll
+         *     `GET /api/productions`. Errors: 413 over 10 MB, 415 for a file that is neither a readable
+         *     PDF nor UTF-8 text, 422 for a file with no text, a budget not above 0, an invalid `cast`,
+         *     or an entity or cast creator outside the organization (then nothing is saved).
          */
         post: operations["create_production"];
         delete?: never;
@@ -353,16 +430,30 @@ export interface paths {
         };
         /**
          * Get Production
-         * @description The production with its saved scenes, slots and budget recovery. Before the first
-         *     analysis `scenes` and `slots` are empty. 404 for another organization's production.
+         * @description The production with its run state, saved scenes, slots, characters, cast suggestions
+         *     and budget recovery. Before the first analysis `scenes` and `slots` are empty. 404 for
+         *     another organization's production.
          */
         get: operations["get_production"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete Production
+         * @description Removes the script and its slots. 409 while it analyzes, or when a slot is published,
+         *     reserved or sold; 404 for another organization's production.
+         */
+        delete: operations["delete_production"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Update Production
+         * @description Applies the fields sent. A change of `type` or `cast` runs the analysis again (approved
+         *     slots whose price or sponsors change go back to draft); 409 when either is sent while a
+         *     run is going. 422 for a blank title, a budget not above 0, or an entity or cast creator
+         *     outside the organization; nothing changes then. 404 for another organization's
+         *     production.
+         */
+        patch: operations["update_production"];
         trace?: never;
     };
     "/api/productions/{production_id}/analyze": {
@@ -376,11 +467,9 @@ export interface paths {
         put?: never;
         /**
          * Analyze Production
-         * @description SSE: one event per step (split_scenes, detect_opportunities, price_slots,
-         *     cast_conflict_check, sponsor_match, generate_rewrites, place_internal, save_slots); an
-         *     `error` event ends the stream. The last `done` event carries the production ID in
-         *     `result_id` and the full analysis in `result`. 404 before the stream for an unknown or
-         *     another organization's production.
+         * @description Starts the analysis again (Retry, Run again); it runs after the response, poll
+         *     `GET /api/productions`. 409 while a run is going, 404 for another organization's
+         *     production.
          */
         post: operations["analyze_production"];
         delete?: never;
@@ -402,7 +491,7 @@ export interface paths {
          * Publish Production
          * @description Publishes the approved slots to the Vault and returns their IDs. Draft, rejected and
          *     unsafe slots stay where they are; a second call returns no IDs. 404 for another
-         *     organization's production.
+         *     organization's production, 409 while it is being analyzed.
          */
         post: operations["publish_production"];
         delete?: never;
@@ -480,6 +569,87 @@ export interface paths {
         get: operations["get_future_stars"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/radar/future-stars/discover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Discover Prospects
+         * @description Searches TikTok and YouTube for new Romanian creators and records them as prospects.
+         *     `notes` says which source or seed was skipped and why.
+         */
+        post: operations["discover_prospects"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/radar/future-stars/prospects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Prospects
+         * @description The org's prospects: most reasons first, then the newest.
+         */
+        get: operations["list_prospects"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/radar/future-stars/prospects/{prospect_id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dismiss Prospect
+         * @description Hides a prospect; discovery never brings it back. 404 when it is not found.
+         */
+        post: operations["dismiss_prospect"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/radar/future-stars/prospects/{prospect_id}/shortlist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Shortlist Prospect
+         * @description Marks a prospect to contact first, with an optional note. 404 when it is not found.
+         */
+        post: operations["shortlist_prospect"];
         delete?: never;
         options?: never;
         head?: never;
@@ -605,7 +775,7 @@ export interface paths {
          * @description Approves, rejects or reprices a slot; the change is saved. A price is rounded to cents.
          *     Errors: 422 for an empty body or a price that is not above 0, 409 for a slot that is no
          *     longer in review (published, reserved, sold) or for approving an unsafe slot, 404 for
-         *     another organization's slot.
+         *     another organization's slot, 409 also while its production is being analyzed.
          */
         patch: operations["update_slot"];
         trace?: never;
@@ -723,6 +893,74 @@ export interface paths {
         get: operations["list_vault"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vault/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Vault Overview Route
+         * @description The Vault screen in one response: the published, reserved and sold slots, each with
+         *     the live deals that list it in Tier 2 and the hold each deal has, and the count and value
+         *     of the slots in review, available, reserved and sold.
+         */
+        get: operations["vault_overview_route"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vault/slots/{slot_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Vault Slot
+         * @description Reprices an available slot or, with `published: false`, takes it out of the Vault: it
+         *     is approved again in its production's review. A price is rounded to cents; saved deals
+         *     keep the price they were built with. Errors: 422 for an empty body or a price that is not
+         *     above 0, 409 for a reserved or sold slot (release it first) and while its production is
+         *     being analyzed, 404 for another organization's slot.
+         */
+        patch: operations["update_vault_slot"];
+        trace?: never;
+    };
+    "/api/vault/slots/{slot_id}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Release Slot
+         * @description Ends one deal's hold on the slot, for a client who took Tier 1 only: the deal keeps
+         *     its status, and the slot is available again unless another deal holds it. Errors: 404 for
+         *     another organization's slot, 409 when that deal does not hold the slot.
+         */
+        post: operations["release_slot"];
         delete?: never;
         options?: never;
         head?: never;
@@ -939,7 +1177,7 @@ export interface components {
         /** Body_create_production */
         Body_create_production: {
             /** Budget Eur */
-            budget_eur: number;
+            budget_eur?: number | null;
             /**
              * Cast
              * @description JSON list of CastMemberInput
@@ -954,12 +1192,9 @@ export interface components {
              */
             file: string;
             /** Title */
-            title: string;
-            /**
-             * Type
-             * @enum {string}
-             */
-            type: "film" | "youtube_show" | "music_video";
+            title?: string | null;
+            /** Type */
+            type?: ("film" | "youtube_show" | "music_video") | null;
         };
         /** Body_import_creators */
         Body_import_creators: {
@@ -1026,11 +1261,11 @@ export interface components {
             /** Approved Slots */
             approved_slots: number;
             /** Budget Eur */
-            budget_eur: number;
+            budget_eur?: number | null;
             /** Covered Eur */
             covered_eur: number;
             /** Percent */
-            percent: number;
+            percent?: number | null;
         };
         /** Campaign */
         Campaign: {
@@ -1089,8 +1324,58 @@ export interface components {
             character?: string | null;
             /** Creator Id */
             creator_id: number;
+            /** Median Views 10 */
+            median_views_10?: number | null;
             /** Name */
             name: string;
+            /**
+             * Reach Uplift Percent
+             * @default 0
+             */
+            reach_uplift_percent: number;
+        };
+        /** CastMemberInput */
+        CastMemberInput: {
+            /** Character */
+            character?: string | null;
+            /** Creator Id */
+            creator_id: number;
+        };
+        /** CastSuggestion */
+        CastSuggestion: {
+            /** Character */
+            character?: string | null;
+            /** Creator Id */
+            creator_id: number;
+            /** Name */
+            name: string;
+        };
+        /**
+         * CategoryPrice
+         * @description One row of the pricing editor: a category and the creator's price for a brand in it,
+         *     with no partner discount.
+         */
+        CategoryPrice: {
+            /** Category */
+            category: string;
+            /** Default Factor */
+            default_factor: number;
+            /** Own Factor */
+            own_factor?: number | null;
+            /** Price Eur */
+            price_eur?: number | null;
+            /**
+             * Refused
+             * @default false
+             */
+            refused: boolean;
+        };
+        /** CharacterSlots */
+        CharacterSlots: {
+            /** Name */
+            name: string;
+            /** Slots */
+            slots: number;
         };
         /**
          * CompetitorExpansion
@@ -1163,6 +1448,18 @@ export interface components {
             /** Youtube Handle */
             youtube_handle?: string | null;
         };
+        /**
+         * CreatorEdit
+         * @description A saved override on one editable Tier 1 creator. The run's tiers are never rewritten.
+         */
+        CreatorEdit: {
+            /** Cpm Eur */
+            cpm_eur?: number | null;
+            /** Fee Eur */
+            fee_eur?: number | null;
+            /** Included */
+            included: boolean;
+        };
         /** CreatorMetrics */
         CreatorMetrics: {
             /** Comments To Views */
@@ -1174,6 +1471,61 @@ export interface components {
             /** Posts Per Week */
             posts_per_week?: number | null;
         };
+        /**
+         * CreatorPricing
+         * @description A creator's pricing rules and the prices they give, as the pricing editor shows them.
+         *     Every figure comes from `pricing.py`.
+         */
+        CreatorPricing: {
+            /** Base Eur */
+            base_eur: number | null;
+            /** Categories */
+            categories: string[];
+            /** Cpm Eur */
+            cpm_eur: number | null;
+            /** Listed */
+            listed: components["schemas"]["CategoryPrice"][];
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "cpm" | "premium";
+            /** Other Factor */
+            other_factor: number;
+            /** Partner Factor */
+            partner_factor: number;
+            /** Tier Cpm Eur */
+            tier_cpm_eur: number | null;
+        };
+        /**
+         * CreatorPricingDraft
+         * @description Unsaved pricing rules, for the editor's preview. Nothing is saved.
+         */
+        CreatorPricingDraft: {
+            /** Base Fee Eur */
+            base_fee_eur?: number | null;
+            /**
+             * Category Factors
+             * @default {}
+             */
+            category_factors: {
+                [key: string]: number;
+            };
+            /** Default Cpm Eur */
+            default_cpm_eur?: number | null;
+            /**
+             * Extra Categories
+             * @default []
+             */
+            extra_categories: string[];
+            /** Is Premium */
+            is_premium: boolean;
+            /**
+             * Refused Categories
+             * @default []
+             */
+            refused_categories: string[];
+        };
         /** CreatorProfile */
         CreatorProfile: {
             /** Cooldowns */
@@ -1183,6 +1535,7 @@ export interface components {
             /** Exposures */
             exposures: components["schemas"]["Exposure"][];
             metrics: components["schemas"]["CreatorMetrics"];
+            pricing: components["schemas"]["CreatorPricing"];
             /** Tone Summary */
             tone_summary?: string | null;
             verified_audience?: components["schemas"]["Audience"] | null;
@@ -1203,6 +1556,13 @@ export interface components {
             avatar_url?: string | null;
             /** Base Fee Eur */
             base_fee_eur?: number | null;
+            /**
+             * Category Factors
+             * @default {}
+             */
+            category_factors: {
+                [key: string]: number;
+            };
             /** Comments To Views */
             comments_to_views?: number | null;
             /** Default Cpm Eur */
@@ -1242,15 +1602,57 @@ export interface components {
         };
         /**
          * CreatorUpdate
-         * @description A creator's premium pricing terms. A field left `None` keeps the stored value.
+         * @description A creator's details and pricing rules. A field that is not sent keeps the stored
+         *     value. `entity_id` and `default_cpm_eur` sent as null are cleared (read
+         *     `model_fields_set`); null on any other field keeps it. An unknown field is a 422.
          */
         CreatorUpdate: {
             /** Base Fee Eur */
             base_fee_eur?: number | null;
+            /** Category Factors */
+            category_factors?: {
+                [key: string]: number;
+            } | null;
+            /** Default Cpm Eur */
+            default_cpm_eur?: number | null;
+            /** Entity Id */
+            entity_id?: number | null;
             /** Is Premium */
             is_premium?: boolean | null;
+            /** Is Roster */
+            is_roster?: boolean | null;
+            /** Name */
+            name?: string | null;
             /** Refused Categories */
             refused_categories?: string[] | null;
+        };
+        /**
+         * DealRef
+         * @description A live deal that lists a slot in Tier 2. `hold` is what the deal does to the slot now;
+         *     `released` marks a Sent or Won deal whose hold was ended by hand in the Vault.
+         */
+        DealRef: {
+            /** Brand */
+            brand: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Hold
+             * @enum {string}
+             */
+            hold: "none" | "reserved" | "sold";
+            /** Offer Id */
+            offer_id: number;
+            /** Released */
+            released: boolean;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "sent" | "won" | "lost";
         };
         /** Entity */
         Entity: {
@@ -1519,6 +1921,8 @@ export interface components {
         };
         /** Offer */
         Offer: {
+            /** Archived At */
+            archived_at?: string | null;
             /** Brand */
             brand: string;
             /** Category */
@@ -1532,6 +1936,20 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Current Total */
+            current_total?: number | null;
+            /**
+             * Edits
+             * @default {}
+             */
+            edits: {
+                [key: string]: components["schemas"]["CreatorEdit"];
+            };
+            /**
+             * Events
+             * @default []
+             */
+            events: components["schemas"]["OfferEvent"][];
             /** Excluded */
             excluded: components["schemas"]["OfferCreator"][];
             /** Id */
@@ -1546,8 +1964,16 @@ export interface components {
             source: "brief" | "radar" | "production";
             /** Source Campaign Id */
             source_campaign_id?: number | null;
+            /**
+             * Status
+             * @default draft
+             * @enum {string}
+             */
+            status: "draft" | "sent" | "won" | "lost";
             tier1: components["schemas"]["OfferTier"];
             tier2: components["schemas"]["OfferTier"];
+            /** Updated At */
+            updated_at?: string | null;
         };
         /** OfferCreator */
         OfferCreator: {
@@ -1572,7 +1998,7 @@ export interface components {
             median_views_10: number;
             /** Name */
             name: string;
-            premium?: components["schemas"]["PremiumPrice"] | null;
+            price_build?: components["schemas"]["PriceBuild"] | null;
             /** Price Eur */
             price_eur: number;
             /**
@@ -1587,6 +2013,87 @@ export interface components {
              * @enum {string}
              */
             severity: "hard_block" | "soft_warning" | "clean" | "prior_partner";
+        };
+        /** OfferEvent */
+        OfferEvent: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Detail */
+            detail: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "built" | "edited" | "status" | "archived" | "restored";
+        };
+        /** OfferPatch */
+        OfferPatch: {
+            /** Archived */
+            archived?: boolean | null;
+            /** Edits */
+            edits?: {
+                [key: string]: components["schemas"]["CreatorEdit"];
+            } | null;
+            /** Status */
+            status?: ("draft" | "sent" | "won" | "lost") | null;
+        };
+        /** OfferRun */
+        OfferRun: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "sent" | "won" | "lost";
+            /** Total Eur */
+            total_eur: number;
+        };
+        /** OfferSummary */
+        OfferSummary: {
+            /** Archived At */
+            archived_at: string | null;
+            /** Blocked Count */
+            blocked_count: number;
+            /** Brand */
+            brand: string;
+            /** Budget Eur */
+            budget_eur: number | null;
+            /** Category */
+            category: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Earlier Runs */
+            earlier_runs: components["schemas"]["OfferRun"][];
+            /** Id */
+            id: number;
+            /** Included Count */
+            included_count: number;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "brief" | "radar" | "production";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "sent" | "won" | "lost";
+            /** Total Eur */
+            total_eur: number;
+            /** Updated At */
+            updated_at: string | null;
         };
         /** OfferTier */
         OfferTier: {
@@ -1702,20 +2209,6 @@ export interface components {
             /** Production Id */
             production_id?: number | null;
         };
-        /**
-         * PremiumPrice
-         * @description How a premium creator's price was built: base fee × category factor × partner factor.
-         */
-        PremiumPrice: {
-            /** Base Fee Eur */
-            base_fee_eur: number;
-            /** Category */
-            category: string | null;
-            /** Category Factor */
-            category_factor: number;
-            /** Partner Factor */
-            partner_factor: number;
-        };
         /** PreviewRequest */
         PreviewRequest: {
             /** Brand */
@@ -1726,10 +2219,68 @@ export interface components {
              */
             variant: "subtle" | "hero";
         };
+        /**
+         * PriceBuild
+         * @description How a creator's offer price was built: base × category multiplier × partner factor.
+         *     `mode` "premium" is a fixed base fee; "cpm" is views / 1000 × `base_cpm_eur`.
+         *     `factor_source` says where the category multiplier comes from: the creator's own rule,
+         *     the organization's default for the category, or the default for all other categories.
+         */
+        PriceBuild: {
+            /** Base Cpm Eur */
+            base_cpm_eur?: number | null;
+            /** Base Eur */
+            base_eur: number;
+            /** Category */
+            category: string | null;
+            /** Category Factor */
+            category_factor: number;
+            /**
+             * Factor Source
+             * @enum {string}
+             */
+            factor_source: "creator" | "org" | "default";
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "cpm" | "premium";
+            /** Partner Factor */
+            partner_factor: number;
+        };
+        /**
+         * PricingRules
+         * @description The organization's default price multipliers (#117): per category, for all other
+         *     categories, and for a brand that is one of its ecosystem partners. An organization that
+         *     never saved its own uses the values of `pricing.yaml`.
+         */
+        PricingRules: {
+            /** Category Factors */
+            category_factors: {
+                [key: string]: number;
+            };
+            /** Other Factor */
+            other_factor: number;
+            /** Partner Factor */
+            partner_factor: number;
+        };
+        /** PricingRulesView */
+        PricingRulesView: {
+            /** Categories */
+            categories: string[];
+            /** Category Factors */
+            category_factors: {
+                [key: string]: number;
+            };
+            /** Other Factor */
+            other_factor: number;
+            /** Partner Factor */
+            partner_factor: number;
+        };
         /** Production */
         Production: {
             /** Budget Eur */
-            budget_eur: number;
+            budget_eur?: number | null;
             /** Cast */
             cast: components["schemas"]["CastMember"][];
             /**
@@ -1737,12 +2288,18 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /**
+             * Dismissed Cast
+             * @default []
+             */
+            dismissed_cast: number[];
             /** Entity Id */
             entity_id?: number | null;
             /** Entity Name */
             entity_name?: string | null;
             /** Id */
             id: number;
+            run: components["schemas"]["ProductionRun"];
             /** Title */
             title: string;
             /**
@@ -1750,10 +2307,26 @@ export interface components {
              * @enum {string}
              */
             type: "film" | "youtube_show" | "music_video";
+            /**
+             * Type Source
+             * @default user
+             * @enum {string}
+             */
+            type_source: "pending" | "detected" | "user";
         };
         /** ProductionAnalysis */
         ProductionAnalysis: {
             budget_recovery: components["schemas"]["BudgetRecovery"];
+            /**
+             * Cast Suggestions
+             * @default []
+             */
+            cast_suggestions: components["schemas"]["CastSuggestion"][];
+            /**
+             * Characters
+             * @default []
+             */
+            characters: components["schemas"]["CharacterSlots"][];
             /** Internal Slots */
             internal_slots: components["schemas"]["Slot"][];
             production: components["schemas"]["Production"];
@@ -1762,29 +2335,98 @@ export interface components {
             /** Slots */
             slots: components["schemas"]["Slot"][];
         };
-        /**
-         * ProductionAnalyzeEvent
-         * @description A `RunEvent`; the final `save_slots` event of `/api/productions/{id}/analyze` also
-         *     carries the full analysis.
-         */
-        ProductionAnalyzeEvent: {
-            /** Detail */
-            detail: string;
-            result?: components["schemas"]["ProductionAnalysis"] | null;
-            /** Result Id */
-            result_id?: number | null;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "running" | "done" | "error";
-            /** Step */
-            step: string;
-        };
         /** ProductionCreated */
         ProductionCreated: {
             /** Production Id */
             production_id: number;
+        };
+        /**
+         * ProductionRun
+         * @description The production's analysis run, saved in its row (#116).
+         */
+        ProductionRun: {
+            /** Error */
+            error?: string | null;
+            /**
+             * Events
+             * @default []
+             */
+            events: components["schemas"]["RunEvent"][];
+            /** Started At */
+            started_at?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "analyzing" | "ready" | "failed";
+            /** Step Names */
+            step_names: string[];
+        };
+        /**
+         * ProductionSummary
+         * @description One row of the organization's scripts (#116).
+         */
+        ProductionSummary: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Draft Slots */
+            draft_slots: number;
+            /** Entity Name */
+            entity_name?: string | null;
+            /** Error */
+            error?: string | null;
+            /** Id */
+            id: number;
+            /** Removable */
+            removable: boolean;
+            /** Slot Count */
+            slot_count: number;
+            /** Slots Value Eur */
+            slots_value_eur: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "analyzing" | "ready" | "failed";
+            /** Step */
+            step?: string | null;
+            /** Step Count */
+            step_count: number;
+            /** Step Number */
+            step_number?: number | null;
+            /** Title */
+            title: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "film" | "youtube_show" | "music_video";
+            /**
+             * Type Source
+             * @enum {string}
+             */
+            type_source: "pending" | "detected" | "user";
+        };
+        /**
+         * ProductionUpdate
+         * @description Only the fields that are sent are applied; `null` clears `entity_id` and `budget_eur`.
+         */
+        ProductionUpdate: {
+            /** Budget Eur */
+            budget_eur?: number | null;
+            /** Cast */
+            cast?: components["schemas"]["CastMemberInput"][] | null;
+            /** Dismissed Cast */
+            dismissed_cast?: number[] | null;
+            /** Entity Id */
+            entity_id?: number | null;
+            /** Title */
+            title?: string | null;
+            /** Type */
+            type?: ("film" | "youtube_show" | "music_video") | null;
         };
         /** ProofReport */
         ProofReport: {
@@ -1812,6 +2454,85 @@ export interface components {
             offer_id: number;
             /** Url */
             url: string;
+        };
+        /**
+         * Prospect
+         * @description A new creator Future Stars discovery found: not on the roster or the watchlist.
+         */
+        Prospect: {
+            /** Avatar Url */
+            avatar_url?: string | null;
+            /** Country */
+            country?: string | null;
+            /**
+             * First Seen
+             * Format: date
+             */
+            first_seen: string;
+            /** Followers */
+            followers?: number | null;
+            handles: components["schemas"]["Handles"];
+            /** Id */
+            id: number;
+            /**
+             * Last Seen
+             * Format: date
+             */
+            last_seen: string;
+            /** Name */
+            name: string;
+            /** Note */
+            note?: string | null;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "youtube" | "tiktok" | "instagram";
+            /** Reasons */
+            reasons: components["schemas"]["ProspectReason"][];
+            /**
+             * Romanian By
+             * @enum {string}
+             */
+            romanian_by: "country" | "language";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "new" | "shortlisted" | "dismissed";
+        };
+        /** ProspectDiscovery */
+        ProspectDiscovery: {
+            /** New Prospects */
+            new_prospects: number;
+            /** Notes */
+            notes: string[];
+            /** Prospects */
+            prospects: components["schemas"]["Prospect"][];
+            /** Seen Again */
+            seen_again: number;
+            /** Skipped Known */
+            skipped_known: number;
+        };
+        /**
+         * ProspectReason
+         * @description Where Future Stars discovery found a prospect: the seed and the post that proves it.
+         */
+        ProspectReason: {
+            /** Evidence Url */
+            evidence_url: string;
+            /**
+             * Seen On
+             * Format: date
+             */
+            seen_on: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "tiktok_hashtag" | "tiktok_search" | "youtube_search" | "youtube_trending";
+            /** Subject */
+            subject: string;
         };
         /** PublishResult */
         PublishResult: {
@@ -1926,6 +2647,11 @@ export interface components {
             /** Sponsors Count */
             sponsors_count: number;
         };
+        /** ShortlistRequest */
+        ShortlistRequest: {
+            /** Note */
+            note?: string | null;
+        };
         /** Slot */
         Slot: {
             /** Available From */
@@ -1997,6 +2723,11 @@ export interface components {
              * @enum {string}
              */
             variant: "subtle" | "hero";
+        };
+        /** SlotRelease */
+        SlotRelease: {
+            /** Offer Id */
+            offer_id: number;
         };
         /** SlotUpdate */
         SlotUpdate: {
@@ -2106,6 +2837,13 @@ export interface components {
             /** Notes */
             notes?: string | null;
         };
+        /** StatusTotal */
+        StatusTotal: {
+            /** Count */
+            count: number;
+            /** Value Eur */
+            value_eur: number;
+        };
         /** SuggestedBrand */
         SuggestedBrand: {
             /** Brand */
@@ -2177,6 +2915,96 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** VaultOverview */
+        VaultOverview: {
+            /** Slots */
+            slots: components["schemas"]["VaultSlot"][];
+            totals: components["schemas"]["VaultTotals"];
+        };
+        /**
+         * VaultSlot
+         * @description A slot with the deals that list it, newest offer first. Archived deals are left out.
+         */
+        VaultSlot: {
+            /** Available From */
+            available_from?: string | null;
+            /** Available To */
+            available_to?: string | null;
+            /** Blocked Brands */
+            blocked_brands: components["schemas"]["BlockedBrand"][];
+            /** Category */
+            category: string;
+            /** Character */
+            character?: string | null;
+            /** Deals */
+            deals: components["schemas"]["DealRef"][];
+            /** Fit Reason */
+            fit_reason?: string | null;
+            /** Fit Score */
+            fit_score?: number | null;
+            /** Id */
+            id: number;
+            /** Integration Level */
+            integration_level?: ("subtle" | "prop" | "hero") | null;
+            /** Internal Kind */
+            internal_kind?: ("music_sync" | "owned_event" | "cameo") | null;
+            /** Is Internal */
+            is_internal: boolean;
+            /** Offer Ids */
+            offer_ids: number[];
+            /** Previews */
+            previews: components["schemas"]["SlotPreview"][];
+            /** Production Id */
+            production_id: number;
+            /** Production Title */
+            production_title: string;
+            /**
+             * Production Type
+             * @enum {string}
+             */
+            production_type: "film" | "youtube_show" | "music_video";
+            rewrite?: components["schemas"]["SceneRewrite"] | null;
+            /** Safety Flag */
+            safety_flag: boolean;
+            /** Safety Reason */
+            safety_reason?: string | null;
+            /** Scene Heading */
+            scene_heading: string;
+            /** Scene Number */
+            scene_number: number;
+            /** Source Lines */
+            source_lines: string[];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "approved" | "rejected" | "published" | "reserved" | "sold";
+            /** Suggested Brands */
+            suggested_brands: components["schemas"]["SuggestedBrand"][];
+            /** Value Eur */
+            value_eur: number;
+        };
+        /**
+         * VaultSlotUpdate
+         * @description A change to an available slot: a new price, `published: false` to take it out of the
+         *     Vault (back to approved), or both.
+         */
+        VaultSlotUpdate: {
+            /** Published */
+            published?: false | null;
+            /** Value Eur */
+            value_eur?: number | null;
+        };
+        /**
+         * VaultTotals
+         * @description `in_review`: sponsor slots still draft or approved and not flagged unsafe.
+         */
+        VaultTotals: {
+            available: components["schemas"]["StatusTotal"];
+            in_review: components["schemas"]["StatusTotal"];
+            reserved: components["schemas"]["StatusTotal"];
+            sold: components["schemas"]["StatusTotal"];
         };
         /**
          * VisualDetection
@@ -2649,6 +3477,43 @@ export interface operations {
             };
         };
     };
+    preview_creator_pricing: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path: {
+                creator_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatorPricingDraft"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatorPricing"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     reindex_creator: {
         parameters: {
             query?: never;
@@ -2779,6 +3644,39 @@ export interface operations {
             };
         };
     };
+    list_offers: {
+        parameters: {
+            query?: {
+                archived?: boolean;
+            };
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfferSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_offer: {
         parameters: {
             query?: never;
@@ -2791,6 +3689,43 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Offer"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_offer: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path: {
+                offer_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfferPatch"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -2933,6 +3868,103 @@ export interface operations {
             };
         };
     };
+    get_pricing_rules: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PricingRulesView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_pricing_rules: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PricingRules"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PricingRulesView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_productions: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductionSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     create_production: {
         parameters: {
             query?: never;
@@ -3001,6 +4033,74 @@ export interface operations {
             };
         };
     };
+    delete_production: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path: {
+                production_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_production: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path: {
+                production_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProductionUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductionAnalysis"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     analyze_production: {
         parameters: {
             query?: never;
@@ -3015,12 +4115,12 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            200: {
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "text/event-stream": unknown;
+                    "application/json": components["schemas"]["ProductionRun"];
                 };
             };
             /** @description Validation Error */
@@ -3182,6 +4282,140 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FutureStars"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    discover_prospects: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProspectDiscovery"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_prospects: {
+        parameters: {
+            query?: {
+                status?: ("new" | "shortlisted" | "dismissed") | null;
+            };
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Prospect"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dismiss_prospect: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path: {
+                prospect_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Prospect"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    shortlist_prospect: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path: {
+                prospect_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShortlistRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Prospect"];
                 };
             };
             /** @description Validation Error */
@@ -3652,6 +4886,111 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Slot"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    vault_overview_route: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultOverview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_vault_slot: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path: {
+                slot_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VaultSlotUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultSlot"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    release_slot: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path: {
+                slot_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SlotRelease"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultSlot"];
                 };
             };
             /** @description Validation Error */

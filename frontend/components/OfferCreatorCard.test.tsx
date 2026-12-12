@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import fixture from "../../contracts/mocks/offer.json";
@@ -11,6 +11,20 @@ const byId = (id: number) =>
 const TUDOR = byId(2);
 const MARA = byId(3);
 const ANDA = byId(1);
+const INNA: OfferCreator = {
+  ...byId(10),
+  name: "INNA",
+  price_eur: 125000,
+  price_build: {
+    mode: "premium",
+    base_eur: 25000,
+    base_cpm_eur: null,
+    category: "betting",
+    category_factor: 5,
+    factor_source: "creator",
+    partner_factor: 1,
+  },
+};
 
 function editable(creator: OfferCreator, over: { included?: boolean; overBudgetAtRun?: boolean } = {}) {
   const onToggle = vi.fn();
@@ -19,11 +33,13 @@ function editable(creator: OfferCreator, over: { included?: boolean; overBudgetA
       variant="editable"
       creator={creator}
       priceCents={Math.round(creator.price_eur * 100)}
-      edit={{ included: over.included ?? true, cpmEur: creator.cpm_eur }}
+      edit={{ included: over.included ?? true, cpmEur: creator.cpm_eur, feeEur: null }}
       overBudgetAtRun={over.overBudgetAtRun ?? false}
       onToggle={onToggle}
       onCpmChange={vi.fn()}
       onCpmReset={vi.fn()}
+      onFeeChange={vi.fn()}
+      onFeeReset={vi.fn()}
     />,
   );
   return { onToggle };
@@ -115,5 +131,102 @@ describe("OfferCreatorCard", () => {
   it("shows no audience chips without an audience", () => {
     editable({ ...TUDOR, audience: null });
     expect(screen.queryByRole("list", { name: "Audience" })).toBeNull();
+  });
+
+  describe("match parts", () => {
+    it("shows each part out of 100, and no data where there is none", () => {
+      editable({ ...TUDOR, score_parts: { audience_fit: 0.79, engagement_momentum: 0.33 } });
+      const parts = within(screen.getByRole("list", { name: "Match parts" }));
+      expect(parts.getByRole("meter", { name: "Audience match" })).toHaveAttribute("aria-valuenow", "79");
+      expect(parts.getByRole("meter", { name: "Momentum match" })).toHaveAttribute("aria-valuenow", "33");
+      expect(parts.getByText("79")).toBeInTheDocument();
+      expect(parts.getByText("33")).toBeInTheDocument();
+      expect(parts.getAllByText("no data")).toHaveLength(2);
+      expect(parts.getAllByRole("meter")).toHaveLength(2);
+    });
+  });
+
+  describe("concepts", () => {
+    const concept = (n: number) => ({
+      title: `Concept ${n}`,
+      hook: `Hook ${n}`,
+      format: `Short ${n}`,
+      beats: [`Beat ${n}a`, `Beat ${n}b`],
+      quoted_snippet_id: `snippet-${n}`,
+    });
+
+    it("folds the concepts under a summary in the creator's voice", async () => {
+      editable({ ...TUDOR, name: "Costi Max", concepts: [concept(1), concept(2), concept(3)] });
+      const summary = screen.getByText("3 concepts in Costi's voice");
+      const details = summary.closest("details")!;
+      expect(details).not.toHaveAttribute("open");
+      await userEvent.click(summary);
+      expect(details).toHaveAttribute("open");
+      for (const n of [1, 2, 3]) {
+        expect(within(details).getByText(`Concept ${n}`)).toBeInTheDocument();
+        expect(within(details).getByText(`Hook ${n}`)).toBeInTheDocument();
+        expect(within(details).getByText(`Short ${n}`)).toBeInTheDocument();
+        expect(within(details).getByText(`Beat ${n}a`)).toBeInTheDocument();
+        expect(within(details).getByText(`Beat ${n}b`)).toBeInTheDocument();
+      }
+    });
+
+    it("shows nothing without concepts", () => {
+      editable({ ...TUDOR, concepts: [] });
+      expect(screen.getByRole("article").querySelector("details")).toBeNull();
+    });
+  });
+
+  describe("price build-up", () => {
+    const build = () => screen.queryByRole("list", { name: "How the price is built" });
+
+    it("a base fee with the creator's own rule", () => {
+      editable(INNA);
+      const lines = within(build()!).getAllByRole("listitem");
+      expect(lines.map((li) => li.textContent)).toEqual([
+        "€25,000.00base fee",
+        "× 5 bettingINNA's own rule",
+      ]);
+      expect(screen.getByText("INNA's own rule")).toBeInTheDocument();
+    });
+
+    it("views × CPM with an organization default and a partner brand", () => {
+      const ioana = byId(5);
+      editable({ ...ioana, price_build: { ...ioana.price_build!, partner_factor: 0.9 } });
+      expect(within(build()!).getByText("300K views × €6.40 CPM")).toBeInTheDocument();
+      expect(within(build()!).getByText("organization default")).toBeInTheDocument();
+      expect(within(build()!).getByText("× 0.9 ecosystem partner")).toBeInTheDocument();
+      expect(within(build()!).getByText("partner discount")).toBeInTheDocument();
+    });
+
+    it("an offer saved before the build-up shows the price alone", () => {
+      editable({ ...TUDOR, price_build: null });
+      expect(build()).toBeNull();
+      expect(screen.getByText("€8,200.00")).toBeInTheDocument();
+    });
+
+    it("says the price was edited while the slider is off the offer's CPM", () => {
+      render(
+        <OfferCreatorCard
+          variant="editable"
+          creator={INNA}
+          priceCents={12_000_000}
+          edit={{ included: true, cpmEur: INNA.cpm_eur + 1, feeEur: null }}
+          overBudgetAtRun={false}
+          onToggle={vi.fn()}
+          onCpmChange={vi.fn()}
+          onCpmReset={vi.fn()}
+          onFeeChange={vi.fn()}
+          onFeeReset={vi.fn()}
+        />,
+      );
+      expect(screen.getByText("Price edited with the slider")).toBeInTheDocument();
+      expect(build()).toBeNull();
+    });
+
+    it("the blocked variant shows the build-up too", () => {
+      render(<OfferCreatorCard variant="blocked" creator={INNA} priceCents={12_500_000} />);
+      expect(within(build()!).getByText("INNA's own rule")).toBeInTheDocument();
+    });
   });
 });

@@ -46,6 +46,7 @@ const profile: CreatorProfile = {
     active_cooldowns_count: 1,
     is_premium: false,
     refused_categories: [],
+    category_factors: {},
   },
   metrics: {
     median_views_10: 950000,
@@ -76,15 +77,49 @@ const profile: CreatorProfile = {
       exposure_id: 7,
     },
   ],
+  pricing: {
+    mode: "cpm",
+    base_eur: 13300,
+    cpm_eur: 14,
+    tier_cpm_eur: 14,
+    other_factor: 1,
+    partner_factor: 0.9,
+    listed: [
+      { category: "beer", default_factor: 1.4, own_factor: null, refused: false, price_eur: 18620 },
+    ],
+    categories: ["beer", "betting"],
+  },
 };
 
 const ok = (data: unknown) => ({ data, response: { ok: true, status: 200 } });
 const view = (id: string) => CreatorProfileView({ params: Promise.resolve({ id }) });
+const ENTITIES = [{ id: 1, name: "Global Records", kind: "label" }];
+
+/** The profile for the creator path, the agencies for `/api/entities`. */
+function serve(p: CreatorProfile) {
+  get.mockImplementation(async (path: string) => ok(path === "/api/entities" ? ENTITIES : p));
+}
 
 describe("CreatorProfileView", () => {
   beforeEach(() => {
     get.mockReset();
-    get.mockResolvedValue(ok(profile));
+    serve(profile);
+  });
+
+  it("puts Edit details in the header, with the agencies loaded", async () => {
+    render(await view("12"));
+    expect(get).toHaveBeenCalledWith("/api/entities");
+    const header = screen.getByRole("heading", { level: 1 }).closest("header") as HTMLElement;
+    expect(within(header).getByRole("button", { name: "Edit details" })).toBeInTheDocument();
+  });
+
+  it("still shows the profile when the agencies fail to load", async () => {
+    get.mockImplementation(async (path: string) =>
+      path === "/api/entities" ? Promise.reject(new TypeError("fetch failed")) : ok(profile),
+    );
+    render(await view("12"));
+    expect(screen.getByRole("heading", { level: 1, name: "Anda Ionescu" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit details" })).toBeInTheDocument();
   });
 
   it("fetches the creator by id", async () => {
@@ -103,6 +138,16 @@ describe("CreatorProfileView", () => {
     expect(metrics.getByText("2.1%")).toBeInTheDocument();
     expect(metrics.getByText("3.5")).toBeInTheDocument();
     expect(metrics.getByText("48")).toBeInTheDocument();
+  });
+
+  it("shows the Pricing section before the metrics", async () => {
+    render(await view("12"));
+    const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(headings.indexOf("Pricing")).toBeGreaterThanOrEqual(0);
+    expect(headings.indexOf("Pricing")).toBeLessThan(headings.indexOf("Metrics"));
+    const pricing = within(screen.getByRole("region", { name: "Pricing" }));
+    expect(pricing.getByRole("rowheader", { name: "Beer" })).toBeInTheDocument();
+    expect(pricing.getByText("€18,620.00")).toBeInTheDocument();
   });
 
   it("lists active cooldowns, and hides the section when there are none", async () => {
@@ -187,14 +232,14 @@ describe("CreatorProfileView", () => {
       language_mix: { ro: 1 },
       confidence: 0.5,
     };
-    get.mockResolvedValue(ok({ ...profile, estimated_audience: estimate }));
+    serve({ ...profile, estimated_audience: estimate });
     const { unmount } = render(await view("12"));
     const section = within(screen.getByRole("region", { name: "Audience" }));
     expect(section.getByText("Estimated · Medium confidence")).toBeInTheDocument();
     unmount();
 
     const verified = { ...estimate, source: "verified" as const, verified_via: "oauth" as const, confidence: null };
-    get.mockResolvedValue(ok({ ...profile, estimated_audience: estimate, verified_audience: verified }));
+    serve({ ...profile, estimated_audience: estimate, verified_audience: verified });
     render(await view("12"));
     expect(screen.getByRole("region", { name: "Audience" })).toHaveTextContent("Verified audience");
   });
