@@ -2,6 +2,7 @@
 ad, with no paid label and no ledger row, grouped by brand. They help a rep decide whom to
 call; they are never campaigns and never reach the conflict audit, Build or a pitch."""
 
+import re
 import sqlite3
 from dataclasses import dataclass, field
 from datetime import date
@@ -12,6 +13,14 @@ from app.services.brand_contacts import best_contact
 from app.services.creators import local_day
 from app.services.media import copy_screenshot
 from app.services.orgs import find_sponsor, fold
+
+HANDLE = re.compile(r"[a-z0-9._]+")
+
+
+def _display(guess: str) -> str:
+    """`@handle` for an account name; a brand name the export gave instead, in title case."""
+    return f"@{guess}" if HANDLE.fullmatch(guess) else guess.title()
+
 
 LEADS_SQL = """
 SELECT ci.id, ci.platform, ci.external_id, ci.url, ci.posted_at, ci.is_story, ci.ad_reason,
@@ -52,7 +61,7 @@ def list_leads(
             groups[key] = (
                 _Group(sponsor.brand, sponsor.category, sponsor.brand)
                 if sponsor
-                else _Group(f"@{handle}", None, handle)
+                else _Group(_display(handle), None, handle)
             )
         shot = copy_screenshot(row["platform"], row["external_id"])
         groups[key].evidence.append(

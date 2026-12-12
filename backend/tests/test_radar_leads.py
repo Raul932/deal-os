@@ -170,3 +170,11 @@ def test_leads_route_is_org_scoped(
     assert [lead.brand for lead in leads] == ["@tasihomestudio"]
     other = create_org(conn, "Other Org")
     assert client.get("/api/radar/leads", headers={"X-Org-Id": str(other.id)}).json() == []
+
+
+def test_a_brand_name_guess_is_not_shown_as_a_handle(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    item(conn, outsider(conn, org, "Gabriela"), "story-mb", brand="moon boot")
+    [lead] = list_leads(conn, org.id, TODAY, MEDIA, CFG)
+    assert lead.brand == "Moon Boot"
