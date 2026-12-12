@@ -13,6 +13,7 @@ from app.services.audience import (
     DEFAULT_UNDER18_MAX_SHARE,
     SAMPLE_SIZE,
     audience_fit,
+    combined_target,
     brief_under18_limit,
     creator_audience,
     estimate_audience,
@@ -454,3 +455,31 @@ def test_index_audience_one_failing_video_keeps_the_rest(
     )
     assert (report.estimated, report.comments) == (True, 3)
     assert report.error == "Ana-v0: commentThreads returned 500"
+
+
+def _aud(ages: dict[str, float], countries: dict[str, float]) -> Audience:
+    return Audience(
+        source="estimated", age_band_shares=ages, country_shares=countries, language_mix={}
+    )
+
+
+def test_combined_target_weights_by_views() -> None:
+    a = _aud({"18-24": 0.6, "25-34": 0.4}, {"RO": 0.9, "OTHER": 0.1})
+    b = _aud({"13-17": 0.5, "35+": 0.5}, {"MD": 1.0})
+    # 13-17 and 35+ are 0.125 each, below 0.20; MD is 0.25; OTHER is dropped
+    assert combined_target([(a, 300_000), (b, 100_000)]) == (["18-24", "25-34"], ["RO", "MD"])
+
+
+def test_combined_target_empty() -> None:
+    assert combined_target([]) == ([], [])
+
+
+def test_combined_target_band_order_is_age_order() -> None:
+    a = _aud({"18-24": 0.3, "35+": 0.7}, {})
+    assert combined_target([(a, 1000)]) == (["18-24", "35+"], [])
+
+
+def test_combined_target_zero_views_still_counts() -> None:
+    a = _aud({"18-24": 1.0}, {"RO": 1.0})
+    b = _aud({"35+": 1.0}, {"MD": 1.0})
+    assert combined_target([(a, 0), (b, 0)]) == (["18-24", "35+"], ["MD", "RO"])
