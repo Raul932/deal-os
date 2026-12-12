@@ -5,8 +5,9 @@ from datetime import date, datetime, timedelta
 
 from app.config import load_pricing
 from app.models.schemas import CreatorCreate, Organization, Platform
-from app.services.future_stars import compute_momentum, momentum_views
-from app.services.orgs import add_creator
+from app.services.future_stars import compute_momentum, ledger_reasons, momentum_views
+from app.services.orgs import add_creator, create_org
+from tests.test_inbound import add_exposure
 
 CFG = load_pricing().future_stars
 TODAY = date(2026, 12, 12)
@@ -93,3 +94,62 @@ def test_momentum_views_uses_main_platform(conn: sqlite3.Connection, org: Organi
 
 def test_momentum_views_none_without_posts(conn: sqlite3.Connection, org: Organization) -> None:
     assert momentum_views(conn, outside(conn, org, "Ana"), TODAY, CFG) == (None, [])
+
+
+# --- Ledger reasons -------------------------------------------------------------------
+
+
+def days_ago(days: int) -> datetime:
+    return datetime(2026, 12, 12, 12) - timedelta(days=days)
+
+
+def test_hard_safety_risk_is_no(conn: sqlite3.Connection, org: Organization) -> None:
+    c = outside(conn, org, "Ana")
+    eid = add_exposure(conn, c, "-", "drugs", "safety_risk", days_ago(10), confidence=0.9)
+    conn.execute("UPDATE brand_exposures SET matched_text = 'iarba' WHERE id = ?", (eid,))
+    against, favour = ledger_reasons(conn, org.id, c, TODAY, CFG)
+    [reason] = against
+    assert (reason.kind, reason.level, reason.exposure_id) == ("safety_risk", "no", eid)
+    assert reason.post_url is not None and reason.quote == "iarba"
+    assert reason.text == "Safety risk (drugs) in a post 10 days ago"
+    assert favour == []
+
+
+def test_low_safety_risk_is_caution(conn: sqlite3.Connection, org: Organization) -> None:
+    c = outside(conn, org, "Ana")
+    add_exposure(conn, c, "-", "drugs", "safety_risk", days_ago(10), confidence=0.5)
+    [reason] = ledger_reasons(conn, org.id, c, TODAY, CFG)[0]
+    assert reason.level == "caution"
+
+
+def test_old_safety_risk_ignored(conn: sqlite3.Connection, org: Organization) -> None:
+    c = outside(conn, org, "Ana")
+    add_exposure(conn, c, "-", "drugs", "safety_risk", days_ago(200), confidence=0.9)
+    assert ledger_reasons(conn, org.id, c, TODAY, CFG) == ([], [])
+
+
+def test_paid_betting_is_caution(conn: sqlite3.Connection, org: Organization) -> None:
+    c = outside(conn, org, "Ana")
+    eid = add_exposure(conn, c, "Superbet", "betting", "paid_ad", days_ago(34))
+    [reason] = ledger_reasons(conn, org.id, c, TODAY, CFG)[0]
+    assert (reason.kind, reason.level, reason.brand) == ("restricted_paid", "caution", "Superbet")
+    assert reason.exposure_id == eid and reason.post_url is not None
+    assert reason.text == "Paid Superbet post (betting) 34 days ago"
+
+
+def test_paid_brands_in_favour_once_per_brand(conn: sqlite3.Connection, org: Organization) -> None:
+    c = outside(conn, org, "Ana")
+    add_exposure(conn, c, "Vodafone", "telecom", "paid_ad", days_ago(300))
+    newest = add_exposure(conn, c, "Vodafone", "telecom", "paid_ad", days_ago(20))
+    against, favour = ledger_reasons(conn, org.id, c, TODAY, CFG)
+    assert against == []
+    [reason] = favour
+    assert (reason.kind, reason.level, reason.brand) == ("paid_brand", "favour", "Vodafone")
+    assert reason.exposure_id == newest and reason.text == "Already paid by Vodafone"
+
+
+def test_ledger_reasons_are_org_scoped(conn: sqlite3.Connection, org: Organization) -> None:
+    c = outside(conn, org, "Ana")
+    add_exposure(conn, c, "Superbet", "betting", "paid_ad", days_ago(3))
+    other = create_org(conn, "Other Org")
+    assert ledger_reasons(conn, other.id, c, TODAY, CFG) == ([], [])
