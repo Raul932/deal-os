@@ -124,7 +124,7 @@ def test_offer_facts() -> None:
         "category": "soft_drinks",
         "creators": "Alpha",
         "creator_count": "1",
-        "median_views": "100.000",
+        "combined_median_views": "100.000",
         "tier1_total_eur": "2.500 €",
         "tier2_total_eur": "0 €",
         "cooldown_days": "60",
@@ -138,7 +138,7 @@ def test_offer_pitch_numbers_all_come_from_facts() -> None:
         [
             draft(
                 "Propunere pentru {brand}",
-                "Va propunem {creator_count} creator ({creators}), cu {median_views} "
+                "Va propunem {creator_count} creator ({creators}), cu {combined_median_views} "
                 "vizualizari mediane, la {tier1_total_eur}. Exclusivitate {cooldown_days} zile.",
             )
         ]

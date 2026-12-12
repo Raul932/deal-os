@@ -24,7 +24,7 @@ BACKEND = Path(__file__).resolve().parents[1]
 OFFER_DRAFT = json.dumps(
     {
         "subject": "Propunere pentru {brand}",
-        "body": "{creators}: {median_views} vizualizari mediane, {tier1_total_eur}, "
+        "body": "{creators}: {combined_median_views} vizualizari mediane, {tier1_total_eur}, "
         "exclusivitate {cooldown_days} zile.",
     }
 )

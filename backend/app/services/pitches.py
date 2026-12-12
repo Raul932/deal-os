@@ -74,7 +74,7 @@ def offer_source(offer: Offer, sender: str, campaign: Campaign | None) -> PitchS
         "category": offer.category,
         "creators": ", ".join(c.name for c in included),
         "creator_count": str(len(included)),
-        "median_views": fmt_int(sum(c.median_views_10 for c in included)),
+        "combined_median_views": fmt_int(sum(c.median_views_10 for c in included)),
         "tier1_total_eur": fmt_eur(offer.tier1.total_eur),
         "tier2_total_eur": fmt_eur(offer.tier2.total_eur),
         "cooldown_days": str(offer.cooldown_days),

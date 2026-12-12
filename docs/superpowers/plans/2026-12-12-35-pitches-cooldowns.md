@@ -177,7 +177,7 @@ Issue #35 (Phase 4, H16–H17, backend lane). Both routes are stubs that return 
   - `generate_pitch(source: PitchSource, client: ModelClient) -> PitchEmail`. It calls `call_llm("pitch_email", json.dumps({"facts": source.facts}, ensure_ascii=False, sort_keys=True), PitchDraft, "strong", client=client)`. Then it returns `PitchEmail(subject=fill(...), body=fill(...), evidence_bullets=source.evidence_bullets)`.
   - Formatters: `fmt_int(400000) == "400.000"`, `fmt_eur(12400.0) == "12.400 €"` (rounded to whole euros), `fmt_date(date(2026,12,1)) == "01.12.2026"`.
 - **Fact keys:**
-  - **Offer:** `sender`, `brand`, `category`, `creators`, `creator_count`, `median_views`, `tier1_total_eur`, `tier2_total_eur`, `cooldown_days`.
+  - **Offer:** `sender`, `brand`, `category`, `creators`, `creator_count`, `combined_median_views` (the sum of their medians, named so the model does not call it a median), `tier1_total_eur`, `tier2_total_eur`, `cooldown_days`.
   - **Campaign:** `sender`, `competitor_brand`, `brand`, `category`, `creators`, `creator_count`, `total_views`, `est_spend_eur`, `first_seen`, `last_seen`, `angle`, `key_messages` (joined with `"; "`), and `budget_eur` only when there is an opportunity.
 - **Prompt (`pitch_email.md`):** it takes no format variables, so it needs no brace escaping. It is the prep-pack draft (`docs/plan/prep-pack.md:600-606`), adapted:
   - A Romanian sales email from `{sender}` to `{brand}`'s marketing team, using only the facts.
@@ -185,6 +185,7 @@ Issue #35 (Phase 4, H16–H17, backend lane). Both routes are stubs that return 
   - Structure: reason now, proposal, why these creators, price, next step.
   - At most 150 words, and a subject of at most 8 words.
   - Never invent names, numbers or results. Don't write links; the evidence is attached separately.
+  - What the facts mean: an offer's `creators` are proposed to the brand; a campaign's `creators` are the competitor's and are never proposed (added after the real-data check).
   - Return JSON `{"subject","body"}`.
 
 - [ ] **Step 1: Write the failing tests** in `tests/test_pitches.py`, using `sample_offer()` from `tests/test_offers.py` and a hand-built `Campaign` with two `Exposure`s that have distinct `evidence_url`s:
@@ -193,7 +194,7 @@ Issue #35 (Phase 4, H16–H17, backend lane). Both routes are stubs that return 
   - `test_fill_unknown_placeholder`: `fill("{pret}", {})` raises `LlmValidationError`.
   - `test_offer_pitch_numbers_all_come_from_facts` (AC-10):
     - `src = offer_source(offer, "Test Org", None)`.
-    - The `FakeClient` answer uses `{tier1_total_eur}`, `{median_views}`, `{creator_count}` and `{cooldown_days}` in the body and `{brand}` in the subject.
+    - The `FakeClient` answer uses `{tier1_total_eur}`, `{combined_median_views}`, `{creator_count}` and `{cooldown_days}` in the body and `{brand}` in the subject.
     - `pitch = generate_pitch(src, fake)`.
     - `numbers(pitch.subject + pitch.body) <= numbers(" ".join(src.facts.values()))`, where `numbers` is `set(re.findall(r"\d[\d.,]*", s))`.
     - `fmt_eur(offer.tier1.total_eur) in pitch.body`.
