@@ -7,6 +7,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
 import { StatusPill } from "@/components/deals/StatusPill";
 import { EvidenceButton } from "@/components/EvidenceButton";
+import { PreviewPanel } from "@/components/PreviewPanel";
 import { BeforeAfter } from "@/components/production/BeforeAfter";
 import { Button } from "@/components/ui/button";
 import {
@@ -89,14 +90,18 @@ function DealLine({
 }
 
 /**
- * The chosen slot: where it is being sold, why it is worth its price, and what can be done with
- * it. Release, Change price and Take out call the backend, then refresh the page's data.
+ * The chosen slot: where it is being sold, why it is worth its price, its concept preview, and
+ * what can be done with it. Release, Change price and Take out call the backend, then refresh
+ * the page's data.
  */
 export function VaultSlotPanel({
   slot,
+  brands = [],
   onTakenOut,
 }: {
   slot: VaultSlot;
+  /** The brands the concept preview offers (`previewBrands`). */
+  brands?: readonly string[];
   /** Called with the confirmation after a take-out: the slot leaves the Vault, and this panel. */
   onTakenOut?(message: string): void;
 }) {
@@ -353,6 +358,8 @@ export function VaultSlotPanel({
           {slot.rewrite && <BeforeAfter rewrite={slot.rewrite} stacked />}
         </div>
       </div>
+
+      <PreviewPanel slot={slot} brands={brands} />
 
       <div>
         <h3 className={label}>Actions</h3>

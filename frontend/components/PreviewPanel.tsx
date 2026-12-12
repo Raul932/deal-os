@@ -6,7 +6,7 @@ import { useEffect, useId, useRef, useState, type ChangeEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { ApiError, api, unwrap } from "@/lib/api";
-import { foldName } from "@/lib/brief-form";
+import { brandKey, foldName } from "@/lib/brief-form";
 import type { Slot } from "@/lib/production";
 import { actionErrorMessage } from "@/lib/setup";
 import { cn } from "@/lib/utils";
@@ -33,10 +33,24 @@ function findPreview(previews: readonly SlotPreview[], brand: string, variant: V
   return previews.findLast((p) => p.variant === variant && foldName(p.brand) === key);
 }
 
+/** `brands`, then the brands of the slot's previews that are not among them, each once. */
+function brandOptions(brands: readonly string[], previews: readonly SlotPreview[]): string[] {
+  const seen = new Set(brands.map(brandKey));
+  const options = [...brands];
+  for (const p of previews) {
+    const key = brandKey(p.brand);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    options.push(p.brand);
+  }
+  return options;
+}
+
 /**
  * A slot's concept preview: pick a brand and Subtle or Hero, see the preview already made, or
  * make it. A brand with no product image gets a file picker instead of Generate. Renders nothing
- * for an internal, unsafe or rejected slot, which the backend never previews.
+ * for an internal, unsafe or rejected slot, which the backend never previews. It opens on the
+ * newest preview, whose brand is listed even when `brands` leaves it out.
  */
 export function PreviewPanel({
   slot,
@@ -44,7 +58,7 @@ export function PreviewPanel({
   heading = "h3",
 }: {
   slot: PreviewSlot;
-  /** The brands to offer first, in order; "Other brand" lets the user type any name. */
+  /** The brands to offer, in order; "Other brand" lets the user type any name. */
   brands: readonly string[];
   /** The heading element, to fit the page's outline. */
   heading?: "h3" | "h5";
@@ -68,9 +82,14 @@ function PreviewBlock({
   const fileInput = useRef<HTMLInputElement>(null);
   const lock = useRef(false);
   const abort = useRef<AbortController | null>(null);
-  const [picked, setPicked] = useState<string>(brands[0] ?? OTHER);
+  const options = brandOptions(brands, slot.previews);
+  const [picked, setPicked] = useState<string>(() => {
+    const newest = slot.previews.at(-1);
+    const key = newest ? brandKey(newest.brand) : null;
+    return options.find((o) => brandKey(o) === key) ?? options[0] ?? OTHER;
+  });
   const [typed, setTyped] = useState("");
-  const [variant, setVariant] = useState<Variant>("hero");
+  const [variant, setVariant] = useState<Variant>(() => slot.previews.at(-1)?.variant ?? "hero");
   // Previews made on this visit, shown at once (the page's refresh brings them in too).
   const [made, setMade] = useState<SlotPreview[]>([]);
   // Whether a brand has a product image, by folded name; null when the check failed.
@@ -80,7 +99,7 @@ function PreviewBlock({
   const [notice, setNotice] = useState<string | null>(null);
 
   // A refresh can bring a new brand list: a choice no longer in it falls back to the first.
-  const choice = picked === OTHER || brands.includes(picked) ? picked : (brands[0] ?? OTHER);
+  const choice = picked === OTHER || options.includes(picked) ? picked : (options[0] ?? OTHER);
   const brand = (choice === OTHER ? typed : choice).trim();
   const key = foldName(brand);
   const previews = [...slot.previews, ...made];
@@ -277,7 +296,7 @@ function PreviewBlock({
           }}
           className="h-9 min-w-0 max-w-full rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          {brands.map((b) => (
+          {options.map((b) => (
             <option key={b} value={b}>
               {b}
             </option>

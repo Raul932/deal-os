@@ -13,11 +13,13 @@ import {
   filterSlots,
   narrowsPlacements,
   parseLayout,
+  previewBrands,
   queryOnly,
   showsAsset,
   tabCounts,
   type OwnAsset,
   type Selection,
+  type Sponsor,
   type VaultFilters as Filters,
   type VaultLayout,
   type VaultOverview,
@@ -81,7 +83,14 @@ function firstSelection(overview: VaultOverview): Selection {
  * tracks, and the chosen slot's or asset's panel. "Add an asset" and an asset's Edit open the
  * asset form; what it saves or deletes reaches the list through `router.refresh()`.
  */
-export function VaultBoard({ overview }: { overview: VaultOverview }) {
+export function VaultBoard({
+  overview,
+  sponsors = [],
+}: {
+  overview: VaultOverview;
+  /** The sponsor catalog: a slot's concept preview also offers the brands of its category. */
+  sponsors?: readonly Sponsor[];
+}) {
   const router = useRouter();
   const idBase = useId();
   const listId = `${idBase}-list`;
@@ -204,7 +213,12 @@ export function VaultBoard({ overview }: { overview: VaultOverview }) {
         </div>
         <div className="lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto">
           {selectedSlot ? (
-            <VaultSlotPanel key={`slot-${selectedSlot.id}`} slot={selectedSlot} onTakenOut={setNotice} />
+            <VaultSlotPanel
+              key={`slot-${selectedSlot.id}`}
+              slot={selectedSlot}
+              brands={previewBrands(selectedSlot, sponsors)}
+              onTakenOut={setNotice}
+            />
           ) : selectedAsset ? (
             <AssetPanel
               key={`asset-${selectedAsset.id}`}

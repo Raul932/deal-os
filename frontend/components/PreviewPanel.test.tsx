@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import raw from "../../contracts/mocks/vault_overview.json";
@@ -37,7 +37,7 @@ function checks(hasImage: boolean) {
 const subtlePepsi = {
   slot_id: 7,
   brand: "Pepsi",
-  variant: "subtle",
+  variant: "subtle" as const,
   image_url: "http://localhost:8000/media/previews/slot-7-pepsi-subtle.png",
 };
 
@@ -53,6 +53,21 @@ describe("PreviewPanel", () => {
     expect(screen.queryByRole("button", { name: "Generate preview" })).not.toBeInTheDocument();
     expect(get).not.toHaveBeenCalled();
     expect(post).not.toHaveBeenCalled();
+  });
+
+  it("opens on the newest preview, listing its brand", () => {
+    const subtle = { ...withPepsi, previews: [withPepsi.previews[0]!, { ...subtlePepsi }] };
+    render(<PreviewPanel slot={subtle} brands={["Coca-Cola"]} />);
+    const brand = screen.getByRole("combobox", { name: "Brand for the preview" });
+    expect(within(brand).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Coca-Cola",
+      "Pepsi",
+      "Other brand…",
+    ]);
+    expect(brand).toHaveValue("Pepsi");
+    expect(screen.getByRole("button", { name: "Subtle" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("img", { name: "Pepsi subtle concept preview" })).toBeInTheDocument();
+    expect(get).not.toHaveBeenCalled();
   });
 
   it("generates the chosen variant: a spinner while it runs, then the image", async () => {

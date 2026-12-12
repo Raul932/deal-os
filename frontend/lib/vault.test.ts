@@ -14,6 +14,7 @@ import {
   isFiltered,
   narrowsPlacements,
   parseLayout,
+  previewBrands,
   productionsOf,
   showsAsset,
   slotCount,
@@ -188,5 +189,29 @@ describe("own assets", () => {
     expect(assetDealsLine(3)).toBe("In 3 deals");
     expect(assetCount("owned_event", 1)).toBe("1 event");
     expect(assetCount("music_sync", 2)).toBe("2 tracks");
+  });
+});
+
+describe("previewBrands", () => {
+  const sponsor = (brand: string, category: string) => ({ brand, category });
+
+  it("lists the suggested brands, then the catalog brands of the slot's category, each once", () => {
+    const sponsors = [
+      sponsor("Glovo", "food_delivery"),
+      sponsor("TAZZ", "food_delivery"),
+      sponsor("Pepsi", "soft_drinks"),
+      sponsor("Wolt", "Food_Delivery"),
+    ];
+    expect(previewBrands(byId(8), sponsors)).toEqual(["Bolt Food", "Tazz", "Glovo", "Wolt"]);
+  });
+
+  it("leaves out a brand blocked on the slot", () => {
+    // Slot 7 suggests Coca-Cola and blocks Pepsi.
+    const sponsors = [sponsor("Pepsi", "soft_drinks"), sponsor("Fanta", "soft_drinks")];
+    expect(previewBrands(byId(7), sponsors)).toEqual(["Coca-Cola", "Fanta"]);
+  });
+
+  it("is the suggested brands alone with no catalog", () => {
+    expect(previewBrands(byId(8), [])).toEqual(["Bolt Food", "Tazz"]);
   });
 });

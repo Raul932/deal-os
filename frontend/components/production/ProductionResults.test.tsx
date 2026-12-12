@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import creators from "../../../contracts/mocks/creators.json";
@@ -8,6 +8,11 @@ import type { ProductionAnalysis } from "@/lib/production";
 
 const get = vi.fn();
 vi.mock("@/lib/api.server", () => ({ serverApi: { GET: (...args: unknown[]) => get(...args) } }));
+// The browser client, for the preview's product-image check: it never answers here.
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
+  api: { GET: vi.fn(() => new Promise(() => {})), POST: vi.fn(), PATCH: vi.fn() },
+}));
 const io = vi.fn(async () => {});
 vi.mock("next/cache", () => ({ io: () => io() }));
 const refresh = vi.fn();
@@ -130,6 +135,22 @@ describe("ProductionResults", () => {
     await renderResults(data);
     expect(screen.getByText("Blocked: Pepsi")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Evidence" })).toBeNull();
+  });
+
+  it("puts one concept preview on each sponsor slot, none on a rejected one", async () => {
+    await renderResults();
+    const previews = () => screen.getAllByRole("region", { name: "Concept preview" });
+    expect(previews()).toHaveLength(fixture.slots.length);
+    // Slot 7 (scene 6) already has its Pepsi hero preview: the panel opens on it.
+    const scene = sceneSection(6);
+    expect(within(scene).getByRole("img", { name: "Pepsi hero concept preview" })).toBeInTheDocument();
+    expect(within(scene).getByRole("combobox", { name: "Brand for the preview" })).toHaveValue("Pepsi");
+
+    const data = structuredClone(fixture);
+    data.slots[0]!.status = "rejected";
+    cleanup();
+    await renderResults(data);
+    expect(previews()).toHaveLength(fixture.slots.length - 1);
   });
 
   it("does not show internal slots", async () => {

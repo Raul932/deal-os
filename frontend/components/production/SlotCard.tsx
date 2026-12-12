@@ -1,13 +1,18 @@
 import { Ban, Heart } from "lucide-react";
 import { EvidenceButton } from "@/components/EvidenceButton";
+import { PreviewPanel } from "@/components/PreviewPanel";
 import { toCents } from "@/lib/pricing";
 import { formatEurWhole, LEVEL_LABEL, playedBy, type CastMember, type Slot } from "@/lib/production";
+import { previewBrands } from "@/lib/vault";
 import { BeforeAfter } from "./BeforeAfter";
 import { SlotActions } from "./SlotActions";
 
 export const categoryLabel = (category: string) => category.replaceAll("_", " ");
 
-/** One sponsor slot: what it is, its fit and value, who fits and who is blocked, who plays it. */
+/**
+ * One sponsor slot: what it is, its fit and value, who fits and who is blocked, who plays it,
+ * and its concept preview for a suggested brand (or one typed by hand).
+ */
 export function SlotCard({ slot, cast = [] }: { slot: Slot; cast?: readonly CastMember[] }) {
   const actor = playedBy(slot, cast);
   const facts = [
@@ -80,6 +85,8 @@ export function SlotCard({ slot, cast = [] }: { slot: Slot; cast?: readonly Cast
       ))}
 
       {slot.rewrite && <BeforeAfter rewrite={slot.rewrite} />}
+
+      <PreviewPanel key={`preview-${slot.id}`} slot={slot} brands={previewBrands(slot, [])} heading="h5" />
 
       {/* Keyed on the slot, so a refresh never remounts it while a request is in flight. */}
       <SlotActions key={slot.id} slot={slot} />
