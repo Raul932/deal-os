@@ -17,13 +17,16 @@ from app.models.schemas import (
     Organization,
     ProductionAnalysis,
     ProductionAnalyzeEvent,
+    ProductionUpdate,
     SceneRewrite,
+    SlotUpdate,
 )
 from app.services.cache import JsonValue
 from app.services.llm import LlmError, ModelClient
 from app.services.orgs import add_creator, create_org
-from app.services.productions import create_production
-from app.services.slots import production_slots
+from app.services.pricing import slot_price
+from app.services.productions import create_production, update_production
+from app.services.slots import production_slots, update_slot
 from tests.production_fixtures import TODAY, add_paid_exposure, seed_food_and_drinks
 from tests.test_production_graph import FOOD, SCRIPT_A, BatchFake
 from tests.test_rewrites import FakeClaude
@@ -369,3 +372,124 @@ def test_reanalysis_updates_conflicts_and_rewrite_in_place(
     assert {b.brand for b in second.blocked_brands} == {"Glovo", "Bolt Food", "Uber Eats"}
     assert second.suggested_brands[0].brand == "Wolt"
     assert second.rewrite == answer
+
+
+# --- Cast and type changes re-run the analysis (#116) ------------------------------------
+
+NO_REWRITES = {"Wolt", "Glovo", "Bolt Food", "Uber Eats"}
+
+
+def rerun(org_id: int, pid: int, *, refresh: bool) -> list[ProductionAnalyzeEvent]:
+    async def run() -> list[ProductionAnalyzeEvent]:
+        return [
+            e
+            async for e in run_analyze(
+                org_id,
+                pid,
+                client=fake(),
+                strong=FakeClaude({}, failing=NO_REWRITES),
+                today=TODAY,
+                media_base="http://testserver/",
+                refresh_approved=refresh,
+            )
+        ]
+
+    events = asyncio.run(run())
+    assert events[-1].status == "done", events[-1].detail
+    return events
+
+
+def uncast(conn: sqlite3.Connection, org: Organization) -> tuple[int, int]:
+    """Script A with no cast, analyzed once, its food slot approved; Tudor is on the roster,
+    not cast. Returns (production ID, Tudor's ID)."""
+    seed_food_and_drinks(conn, org.id)
+    pid = script_a(conn, org)
+    [tudor] = [r["id"] for r in conn.execute("SELECT id FROM creators WHERE name = 'Tudor Pavel'")]
+    update_production(conn, org.id, pid, ProductionUpdate(cast=[]))
+    rerun(org.id, pid, refresh=False)
+    [slot] = production_slots(conn, pid, "http://testserver/")
+    conn.execute("UPDATE placement_slots SET status = 'approved' WHERE id = ?", (slot.id,))
+    conn.commit()
+    return pid, tudor
+
+
+def cast_tudor(conn: sqlite3.Connection, org: Organization, pid: int, tudor: int) -> None:
+    cast = [CastMemberInput(creator_id=tudor, character="TUDOR")]
+    assert update_production(conn, org.id, pid, ProductionUpdate(cast=cast))
+
+
+def test_a_cast_change_sends_a_changed_approved_slot_back_to_draft(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    pid, tudor = uncast(conn, org)
+    [before] = production_slots(conn, pid, "http://testserver/")
+    assert before.blocked_brands == []
+    add_paid_exposure(conn, tudor, "Wolt", "food_delivery", "2026-12-09T18:00:00")
+    cast_tudor(conn, org, pid, tudor)
+    rerun(org.id, pid, refresh=True)
+    [after] = production_slots(conn, pid, "http://testserver/")
+    assert after.id == before.id
+    assert after.status == "draft"
+    assert {b.brand for b in after.blocked_brands} == {"Glovo", "Bolt Food", "Uber Eats"}
+    assert after.value_eur == slot_price("film", "prop", 129937) != before.value_eur
+
+
+def test_without_refresh_an_approved_slot_is_left_alone(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    pid, tudor = uncast(conn, org)
+    [before] = production_slots(conn, pid, "http://testserver/")
+    cast_tudor(conn, org, pid, tudor)
+    rerun(org.id, pid, refresh=False)
+    [after] = production_slots(conn, pid, "http://testserver/")
+    assert (after.status, after.value_eur) == ("approved", before.value_eur)
+
+
+def test_a_cast_change_leaves_a_published_slot_alone(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    pid, tudor = uncast(conn, org)
+    conn.execute("UPDATE placement_slots SET status = 'published' WHERE production_id = ?", (pid,))
+    conn.commit()
+    [before] = production_slots(conn, pid, "http://testserver/")
+    add_paid_exposure(conn, tudor, "Wolt", "food_delivery", "2026-12-09T18:00:00")
+    cast_tudor(conn, org, pid, tudor)
+    rerun(org.id, pid, refresh=True)
+    [after] = production_slots(conn, pid, "http://testserver/")
+    assert after.status == "published"
+    assert (after.value_eur, after.blocked_brands) == (before.value_eur, before.blocked_brands)
+
+
+def test_an_approved_slot_that_did_not_change_stays_approved(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    pid, _ = uncast(conn, org)
+    [before] = production_slots(conn, pid, "http://testserver/")
+    rerun(org.id, pid, refresh=True)
+    [after] = production_slots(conn, pid, "http://testserver/")
+    assert (after.id, after.status, after.value_eur) == (before.id, "approved", before.value_eur)
+
+
+def test_a_price_set_by_hand_survives_a_cast_change(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    pid, tudor = uncast(conn, org)
+    [slot] = production_slots(conn, pid, "http://testserver/")
+    update_slot(conn, org.id, slot.id, SlotUpdate(value_eur=5000), "http://testserver/")
+    cast_tudor(conn, org, pid, tudor)  # more reach: the computed price would rise
+    rerun(org.id, pid, refresh=True)
+    [after] = production_slots(conn, pid, "http://testserver/")
+    assert (after.value_eur, after.status) == (5000, "approved")
+
+
+def test_a_type_change_reprices(conn: sqlite3.Connection, org: Organization) -> None:
+    seed_food_and_drinks(conn, org.id)
+    pid = script_a(conn, org)  # Tudor (129937 median views) plays TUDOR
+    rerun(org.id, pid, refresh=False)
+    [film] = production_slots(conn, pid, "http://testserver/")
+    assert film.value_eur == slot_price("film", "prop", 129937)
+    assert update_production(conn, org.id, pid, ProductionUpdate(type="youtube_show"))
+    rerun(org.id, pid, refresh=True)
+    [show] = production_slots(conn, pid, "http://testserver/")
+    assert show.id == film.id
+    assert show.value_eur == slot_price("youtube_show", "prop", 129937)
