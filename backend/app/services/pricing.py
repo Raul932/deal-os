@@ -67,3 +67,13 @@ def offer_total(prices: Iterable[float]) -> float:
     """The exact decimal sum of the prices, rounded to cents half-up."""
     total = sum((Decimal(repr(p)) for p in prices), Decimal(0))
     return float(total.quantize(Decimal("0.01"), ROUND_HALF_UP))
+
+
+def internal_asset_price(base_price_eur: float) -> float:
+    """An owned event's price: its configured base price, in cents."""
+    return cents(base_price_eur)
+
+
+def tier2_cap(budget_eur: float, cfg: PricingConfig | None = None) -> float:
+    """The most Tier 2 may cost: tier2_budget_multiplier × the brief's budget, in cents."""
+    return cents(budget_eur * (cfg or load_pricing()).tier2_budget_multiplier)

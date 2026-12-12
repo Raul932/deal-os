@@ -15,6 +15,7 @@ MOCKS_DIR = REPO_ROOT / "contracts" / "mocks"
 SEED_DIR = BACKEND_ROOT / "seed"
 PRICING_PATH = BACKEND_ROOT / "config" / "pricing.yaml"
 CATEGORIES_PATH = BACKEND_ROOT / "config" / "categories.yaml"
+INTERNAL_ASSETS_PATH = BACKEND_ROOT / "config" / "internal_assets.yaml"
 FRONTEND_URL = "http://localhost:3000"
 
 

@@ -1,14 +1,27 @@
 import pytest
 
+from app.config import load_pricing
 from app.services.pricing import (
     cast_reach_factor,
     cents,
     creator_cpm,
     creator_price,
     creator_tier,
+    internal_asset_price,
     offer_total,
     slot_price,
+    tier2_cap,
 )
+
+
+def test_internal_asset_price_rounds_half_up() -> None:
+    assert internal_asset_price(2.675) == 2.68
+
+
+def test_tier2_cap() -> None:
+    cfg = load_pricing().model_copy(update={"tier2_budget_multiplier": 2.2})
+    assert tier2_cap(40000, cfg) == 88000.0
+    assert tier2_cap(333.33, cfg) == cents(733.326) == 733.33
 
 
 def test_creator_price_by_tier() -> None:
