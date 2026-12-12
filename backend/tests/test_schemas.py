@@ -5,9 +5,11 @@ from app.models.schemas import (
     AnalyzeUrlEvent,
     AudienceEstimate,
     AudioMention,
+    Campaign,
     CampaignSummary,
     CompetitorExpansion,
     InVoiceConcept,
+    Opportunity,
     ParsedBrief,
     PitchEmail,
     RunEvent,
@@ -166,3 +168,8 @@ def test_parsed_brief_rejects_unknown_age_band() -> None:
                 "exclusions": [],
             }
         )
+
+
+def test_campaign_spend_is_marked_estimate_and_opportunity_has_partner_flag() -> None:
+    assert Campaign.model_fields["est_spend_is_estimate"].default is True
+    assert Opportunity.model_fields["campaign_brand_is_partner"].is_required()
