@@ -213,6 +213,19 @@ CREATE TABLE IF NOT EXISTS campaigns (
     is_current INTEGER NOT NULL DEFAULT 1
 );
 
+CREATE TABLE IF NOT EXISTS brand_contacts (
+    id INTEGER PRIMARY KEY,
+    org_id INTEGER NOT NULL REFERENCES organizations(id),
+    brand TEXT NOT NULL,
+    handles_json TEXT NOT NULL DEFAULT '[]',
+    value TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    source_url TEXT NOT NULL,
+    found_at TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'unverified',
+    UNIQUE (org_id, brand, value)
+);
+
 CREATE TABLE IF NOT EXISTS opportunities (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     org_id INTEGER NOT NULL REFERENCES organizations(id),

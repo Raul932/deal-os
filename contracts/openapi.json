@@ -719,6 +719,25 @@
         "title": "CompetitorExpansion",
         "type": "object"
       },
+      "ContactStatusUpdate": {
+        "properties": {
+          "status": {
+            "enum": [
+              "unverified",
+              "verified",
+              "bounced",
+              "opted_out"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "ContactStatusUpdate",
+        "type": "object"
+      },
       "Cooldown": {
         "properties": {
           "brand": {
@@ -4076,6 +4095,74 @@
         "summary": "Analyze Url",
         "tags": [
           "analyze_url"
+        ]
+      }
+    },
+    "/api/brand-contacts/{contact_id}": {
+      "patch": {
+        "operationId": "update_contact_status",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "contact_id",
+            "required": true,
+            "schema": {
+              "title": "Contact Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContactStatusUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandContact"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Contact Status",
+        "tags": [
+          "radar"
         ]
       }
     },

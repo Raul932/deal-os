@@ -25,6 +25,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/brand-contacts/{contact_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Contact Status */
+        patch: operations["update_contact_status"];
+        trace?: never;
+    };
     "/api/briefs/parse": {
         parameters: {
             query?: never;
@@ -1067,6 +1084,14 @@ export interface components {
             cooldown_days: number;
             /** Name Variants */
             name_variants: string[];
+        };
+        /** ContactStatusUpdate */
+        ContactStatusUpdate: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "unverified" | "verified" | "bounced" | "opted_out";
         };
         /** Cooldown */
         Cooldown: {
@@ -2189,6 +2214,43 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_contact_status: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path: {
+                contact_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContactStatusUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrandContact"];
                 };
             };
             /** @description Validation Error */

@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends
 
 from app.api import (
     analyze_url,
+    brand_contacts,
     briefs,
     connect,
     creators,
@@ -40,6 +41,7 @@ for module in (
     pitches,
     proof,
     watchlist,
+    brand_contacts,
 ):
     scoped.include_router(module.router)
 

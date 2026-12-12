@@ -10,6 +10,7 @@ from datetime import date
 from pydantic import TypeAdapter
 
 from app.models.schemas import BudgetTier, Campaign, CampaignCreator, Exposure, Opportunity
+from app.services.brand_contacts import best_contact
 from app.services.creators import EXPOSURE_SELECT, exposure_from_row
 
 _CREATORS = TypeAdapter(list[CampaignCreator])
@@ -229,7 +230,7 @@ _OPPORTUNITY_SELECT = (
 )
 
 
-def _opportunity_from_row(r: sqlite3.Row) -> Opportunity:
+def _opportunity_from_row(conn: sqlite3.Connection, r: sqlite3.Row) -> Opportunity:
     return Opportunity(
         id=r["id"],
         campaign_id=r["campaign_id"],
@@ -242,6 +243,7 @@ def _opportunity_from_row(r: sqlite3.Row) -> Opportunity:
         score=r["score"],
         why_now=r["why_now"],
         est_budget_eur=r["est_budget_eur"],
+        contact=best_contact(conn, r["org_id"], r["brand"]),
     )
 
 
@@ -250,7 +252,7 @@ def list_opportunities(conn: sqlite3.Connection, org_id: int) -> list[Opportunit
     rows = conn.execute(
         _OPPORTUNITY_SELECT + " ORDER BY o.score DESC, o.id", (org_id, org_id)
     ).fetchall()
-    return [_opportunity_from_row(r) for r in rows]
+    return [_opportunity_from_row(conn, r) for r in rows]
 
 
 def campaign_opportunity(
@@ -264,7 +266,7 @@ def campaign_opportunity(
         sql += " AND o.brand = ?"
         params = (*params, brand)
     row = conn.execute(sql + " ORDER BY o.score DESC, o.id LIMIT 1", params).fetchone()
-    return _opportunity_from_row(row) if row else None
+    return _opportunity_from_row(conn, row) if row else None
 
 
 def get_opportunity(
@@ -274,7 +276,7 @@ def get_opportunity(
     row = conn.execute(
         _OPPORTUNITY_SELECT + " AND o.id = ?", (org_id, org_id, opportunity_id)
     ).fetchone()
-    return _opportunity_from_row(row) if row else None
+    return _opportunity_from_row(conn, row) if row else None
 
 
 def get_campaign_row(conn: sqlite3.Connection, org_id: int, campaign_id: int) -> sqlite3.Row | None:

@@ -15,6 +15,7 @@ from collections.abc import Sequence
 from app.config import load_env
 from app.models.db import connect, create_tables
 from app.services import cache
+from app.services.brand_contacts import import_contacts_file
 from app.services.ingest import IngestReport, ingest_creator, select_creators
 from app.services.orgs import get_org_by_slug, slugify
 from app.services.youtube import YouTubeClient
@@ -67,10 +68,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         reports = [
             ingest_creator(conn, row, youtube, token, refresh=args.refresh) for row in creators
         ]
+        contact_warnings: list[str] = []
+        contacts = import_contacts_file(conn, org.id, contact_warnings)
     finally:
         conn.close()
     for report in reports:
         print(_line(report))
+    print(f"brand contacts imported: {contacts}")
+    for warning in contact_warnings:
+        print(f"  contact skipped: {warning}")
     print(f"external calls: {cache.stats.misses}")
     return 1 if any(r.error for r in reports) else 0
 
