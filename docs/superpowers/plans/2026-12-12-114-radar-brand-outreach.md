@@ -238,7 +238,7 @@ No code. Proves #114's acceptance criteria on real data.
 
 - [ ] **Step 1:** Add the CEO's example creators to the watchlist (existing flow).
 - [ ] **Step 2:** With Claude in Chrome on the neutral account, export their Instagram stories and posts, then TikTok, to the formats in the spec (stories: `data/imports/chrome/stories/<platform>/<handle>.json` + `data/imports/chrome/<platform>/screens/story-<id>.png`).
-- [ ] **Step 3:** Export contacts for the detected brands to `data/imports/chrome/contacts/brands.json` (own pages, Instagram contact button, agency; never LinkedIn).
+- [ ] **Step 3:** Export contacts for **every opportunity brand**: each detected campaign brand and each of its competitors in the feed, to `data/imports/chrome/contacts/brands.json` (own pages, Instagram contact button, agency; never LinkedIn). Check: every opportunity card in the feed shows a contact or "No contact found yet" only where none was public.
 - [ ] **Step 4:** Ingest, Layer 1, `POST /api/radar/scan`. Check in the UI: ≥1 Instagram story campaign whose screenshot opens; ≥3 campaigns from one creator; each with "This brand" first; "Build pitch" opens a Deal Room in under 60 s; ≥5 brands show an unverified contact with a working source link; opting one out hides it after reload.
 - [ ] **Step 5:** `SELECT source_url FROM brand_contacts` shows no LinkedIn URL. `pnpm data:push`.
 - [ ] **Step 6:** Tick #114's checklist (`gh issue edit`), open the PR with `Closes #114`, report the link and stop.
