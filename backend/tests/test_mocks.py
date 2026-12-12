@@ -86,6 +86,7 @@ def test_offer_prices_add_up_to_the_cent() -> None:
             2,
         )
     assert (offer.tier1.total_eur, offer.tier2.total_eur) == (31900, 66900)
+    assert offer.parsed_brief.budget_eur is not None
     assert offer.tier1.total_eur <= offer.parsed_brief.budget_eur
     assert [f.severity for c in offer.excluded for f in c.findings] == ["hard_block"]
     severities = {f.severity for c in offer.tier1.creators for f in c.findings}

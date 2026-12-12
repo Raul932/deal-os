@@ -1716,16 +1716,37 @@
         "description": "LLM schema: a brand brief parsed from text or a PDF.",
         "properties": {
           "brand": {
-            "title": "Brand",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand"
           },
           "budget_eur": {
-            "title": "Budget Eur",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Eur"
           },
           "category": {
-            "title": "Category",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
           },
           "exclusions": {
             "items": {
@@ -1750,6 +1771,12 @@
           },
           "target_age_bands": {
             "items": {
+              "enum": [
+                "13-17",
+                "18-24",
+                "25-34",
+                "35+"
+              ],
               "type": "string"
             },
             "title": "Target Age Bands",
@@ -1757,6 +1784,7 @@
           },
           "target_countries": {
             "items": {
+              "pattern": "^[A-Za-z]{2}$",
               "type": "string"
             },
             "title": "Target Countries",
@@ -1775,9 +1803,6 @@
           }
         },
         "required": [
-          "brand",
-          "category",
-          "budget_eur",
           "target_age_bands",
           "target_countries",
           "objectives",
@@ -3254,7 +3279,7 @@
     },
     "/api/briefs/parse": {
       "post": {
-        "description": "Multipart: brief text, a file (PDF from Phase 2c), or both.",
+        "description": "Multipart: brief text, a file (PDF from #18), or both. Text is required for now.",
         "operationId": "parse_brief",
         "parameters": [
           {

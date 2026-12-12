@@ -8,7 +8,7 @@ default to empty.
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 IndexStatus = Literal["pending", "indexing", "ready", "failed"]
 Platform = Literal["youtube", "tiktok", "instagram"]
@@ -27,6 +27,7 @@ PreviewVariant = Literal["subtle", "hero"]
 DetectionKind = Literal["logo", "product", "text", "risk"]
 Shares = dict[str, float]  # label → share between 0 and 1
 FitScore = Annotated[int, Field(ge=1, le=10)]
+AgeBand = Literal["13-17", "18-24", "25-34", "35+"]
 
 
 # --- Organizations and setup -------------------------------------------------------------
@@ -237,11 +238,11 @@ class CreatorProfile(BaseModel):
 class ParsedBrief(BaseModel):
     """LLM schema: a brand brief parsed from text or a PDF."""
 
-    brand: str
-    category: str
-    budget_eur: float
-    target_age_bands: list[str]
-    target_countries: list[str]
+    brand: str | None = None
+    category: str | None = None
+    budget_eur: float | None = None  # only when the brief states euros; never converted
+    target_age_bands: list[AgeBand]
+    target_countries: list[Annotated[str, StringConstraints(pattern=r"^[A-Za-z]{2}$")]]
     objectives: list[str]
     mandatory_messages: list[str]
     exclusions: list[str]

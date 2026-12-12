@@ -77,6 +77,7 @@ class PricingConfig(BaseModel):
     tier2_budget_multiplier: float
     campaign_gap_days: int
     campaign_min_creators: int
+    creator_tier_min_views: dict[str, int]
 
 
 def load_pricing(path: Path | None = None) -> PricingConfig:

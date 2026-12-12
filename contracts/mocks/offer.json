@@ -9,10 +9,11 @@
     "category": "soft_drinks",
     "budget_eur": 40000,
     "target_age_bands": [
-      "16-24"
+      "13-17",
+      "18-24"
     ],
     "target_countries": [
-      "Romania"
+      "RO"
     ],
     "objectives": [
       "Launch Pepsi Max Zero for summer 2027",

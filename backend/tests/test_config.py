@@ -7,7 +7,7 @@ import yaml
 from app.config import PRICING_PATH, data_dir, db_path, load_pricing
 
 
-def test_pricing_yaml_has_the_seven_keys() -> None:
+def test_pricing_yaml_has_the_eight_keys() -> None:
     raw = cast(dict[str, Any], yaml.safe_load(PRICING_PATH.read_text(encoding="utf-8")))
     assert set(raw) == {
         "creator_cpm_eur",
@@ -17,6 +17,7 @@ def test_pricing_yaml_has_the_seven_keys() -> None:
         "tier2_budget_multiplier",
         "campaign_gap_days",
         "campaign_min_creators",
+        "creator_tier_min_views",
     }
 
 
@@ -32,6 +33,7 @@ def test_load_pricing_values() -> None:
         21,
         2,
     )
+    assert p.creator_tier_min_views == {"mid": 50000, "top": 500000}
 
 
 def test_data_dir_follows_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
