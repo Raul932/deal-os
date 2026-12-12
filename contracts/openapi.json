@@ -711,24 +711,6 @@
         "title": "CastSuggestion",
         "type": "object"
       },
-      "CharacterSlots": {
-        "properties": {
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "slots": {
-            "title": "Slots",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "name",
-          "slots"
-        ],
-        "title": "CharacterSlots",
-        "type": "object"
-      },
       "CategoryPrice": {
         "description": "One row of the pricing editor: a category and the creator's price for a brand in it,\nwith no partner discount.",
         "properties": {
@@ -773,6 +755,24 @@
           "default_factor"
         ],
         "title": "CategoryPrice",
+        "type": "object"
+      },
+      "CharacterSlots": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "slots": {
+            "title": "Slots",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "slots"
+        ],
+        "title": "CharacterSlots",
         "type": "object"
       },
       "CompetitorExpansion": {
@@ -5774,7 +5774,7 @@
     },
     "/api/productions": {
       "get": {
-        "description": "The organization's scripts, newest first, each with its run state and slot totals.\nPages poll it every 2 s while any row is `analyzing`.",
+        "description": "The organization's scripts, newest first, each with its run state and slot totals.\nPages poll it every 2 s while any row is `analyzing`; a row stuck past a run's longest\ntime is failed here.",
         "operationId": "list_productions",
         "parameters": [
           {
@@ -6121,7 +6121,7 @@
     },
     "/api/productions/{production_id}/publish": {
       "post": {
-        "description": "Publishes the approved slots to the Vault and returns their IDs. Draft, rejected and\nunsafe slots stay where they are; a second call returns no IDs. 404 for another\norganization's production.",
+        "description": "Publishes the approved slots to the Vault and returns their IDs. Draft, rejected and\nunsafe slots stay where they are; a second call returns no IDs. 404 for another\norganization's production, 409 while it is being analyzed.",
         "operationId": "publish_production",
         "parameters": [
           {
@@ -6630,7 +6630,7 @@
     },
     "/api/slots/{slot_id}": {
       "patch": {
-        "description": "Approves, rejects or reprices a slot; the change is saved. A price is rounded to cents.\nErrors: 422 for an empty body or a price that is not above 0, 409 for a slot that is no\nlonger in review (published, reserved, sold) or for approving an unsafe slot, 404 for\nanother organization's slot.",
+        "description": "Approves, rejects or reprices a slot; the change is saved. A price is rounded to cents.\nErrors: 422 for an empty body or a price that is not above 0, 409 for a slot that is no\nlonger in review (published, reserved, sold) or for approving an unsafe slot, 404 for\nanother organization's slot, 409 also while its production is being analyzed.",
         "operationId": "update_slot",
         "parameters": [
           {

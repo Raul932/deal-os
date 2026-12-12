@@ -336,7 +336,8 @@ export interface paths {
         /**
          * List Productions
          * @description The organization's scripts, newest first, each with its run state and slot totals.
-         *     Pages poll it every 2 s while any row is `analyzing`.
+         *     Pages poll it every 2 s while any row is `analyzing`; a row stuck past a run's longest
+         *     time is failed here.
          */
         get: operations["list_productions"];
         put?: never;
@@ -426,7 +427,7 @@ export interface paths {
          * Publish Production
          * @description Publishes the approved slots to the Vault and returns their IDs. Draft, rejected and
          *     unsafe slots stay where they are; a second call returns no IDs. 404 for another
-         *     organization's production.
+         *     organization's production, 409 while it is being analyzed.
          */
         post: operations["publish_production"];
         delete?: never;
@@ -608,7 +609,7 @@ export interface paths {
          * @description Approves, rejects or reprices a slot; the change is saved. A price is rounded to cents.
          *     Errors: 422 for an empty body or a price that is not above 0, 409 for a slot that is no
          *     longer in review (published, reserved, sold) or for approving an unsafe slot, 404 for
-         *     another organization's slot.
+         *     another organization's slot, 409 also while its production is being analyzed.
          */
         patch: operations["update_slot"];
         trace?: never;
@@ -1082,13 +1083,6 @@ export interface components {
             /** Name */
             name: string;
         };
-        /** CharacterSlots */
-        CharacterSlots: {
-            /** Name */
-            name: string;
-            /** Slots */
-            slots: number;
-        };
         /**
          * CategoryPrice
          * @description One row of the pricing editor: a category and the creator's price for a brand in it,
@@ -1108,6 +1102,13 @@ export interface components {
              * @default false
              */
             refused: boolean;
+        };
+        /** CharacterSlots */
+        CharacterSlots: {
+            /** Name */
+            name: string;
+            /** Slots */
+            slots: number;
         };
         /**
          * CompetitorExpansion
