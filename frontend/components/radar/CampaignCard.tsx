@@ -8,6 +8,7 @@ import {
   formatCampaignViews,
   formatDateRange,
   PLATFORM_LABEL,
+  SPEND_FLOOR_NOTE,
   type CampaignGroup,
 } from "@/lib/radar";
 import { OpportunityCard } from "./OpportunityCard";
@@ -38,7 +39,8 @@ export function CampaignCard({ group: { campaign: c, opportunities } }: { group:
               "Spend unknown"
             ) : (
               <SpendEstimate
-                label={`~${formatEurWhole(toCents(c.est_spend_eur))} spend (estimate)`}
+                label={`~${formatEurWhole(toCents(c.est_spend_eur))} ${c.spend_is_floor ? "spend floor" : "spend"} (estimate)`}
+                note={c.spend_is_floor ? SPEND_FLOOR_NOTE : undefined}
               />
             )}
           </dd>
