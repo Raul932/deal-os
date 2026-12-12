@@ -58,3 +58,9 @@ future_stars:
     youtube_max_searches: 5
     youtube_published_days: 30
     trending_results: 50
+  profile_check:
+    queue_size: 10
+    followers_tolerance: 0.25     # Doubtful when seen vs stored differ by more than this
+    min_posts_30d: 3
+    posts_window_days: 30
+    min_views_ratio: 0.05         # median views / followers

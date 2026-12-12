@@ -1175,6 +1175,27 @@ class ProspectReason(BaseModel):
     seen_on: date
 
 
+Verdict = Literal["confirmed", "doubtful", "rejected"]
+AccountKind = Literal["person", "brand", "fan_page", "repost_page", "unclear"]
+
+
+class ProfileCheck(BaseModel):
+    """What a Chrome profile check saw and the verdict code gave it (#168). Every number and
+    the verdict come from code: the session only reads the page. None is unknown, never 0."""
+
+    verdict: Verdict
+    checked_at: datetime
+    followers_seen: int | None = None
+    posts_30d: int | None = None  # dated posts in the window; None when no post had a date
+    median_views: int | None = None  # of the posts with a view count
+    views_ratio: float | None = None  # median views / followers
+    reasons: list[str]  # one per rule that fired, with the numbers; empty when confirmed
+    account_kind: AccountKind | None = None
+    account_kind_reason: str | None = None
+    romanian_reason: str | None = None
+    screenshot_url: str | None = None  # /media/... or None
+
+
 class Prospect(BaseModel):
     """A new creator Future Stars discovery found: not on the roster or the watchlist."""
 
@@ -1193,6 +1214,7 @@ class Prospect(BaseModel):
     first_seen: date
     last_seen: date
     reasons: list[ProspectReason]  # newest first
+    check: ProfileCheck | None = None  # None: not checked yet
 
 
 class ProspectDiscovery(BaseModel):
