@@ -92,7 +92,7 @@ describe("CastBox", () => {
 
   it("shows a cast member's reach and uplift, and removes them", async () => {
     renderBox({ cast: [theo] });
-    expect(within(rowOf("ANDA")).getByText("130K median views, slots +3.6%")).toBeInTheDocument();
+    expect(within(rowOf("ANDA")).getByText("129.9K median views, slots +3.6%")).toBeInTheDocument();
     expect(screen.queryByText(CAST_EXPLAINER)).toBeNull();
     await userEvent.click(within(rowOf("ANDA")).getByRole("button", { name: /Theo Zeciu/ }));
     await userEvent.click(screen.getByRole("option", { name: "Remove from cast" }));
@@ -124,7 +124,7 @@ describe("CastBox", () => {
 
   it("lists a cast member without a character as a row", () => {
     renderBox({ cast: [{ ...theo, character: null, reach_uplift_percent: 0 }] });
-    expect(within(rowOf("No character")).getByText("130K median views")).toBeInTheDocument();
+    expect(within(rowOf("No character")).getByText("129.9K median views")).toBeInTheDocument();
   });
 
   it("adds a suggestion to the cast, with its character", async () => {

@@ -38,7 +38,7 @@ describe("CastPicker", () => {
       expect.stringContaining("Sélly"),
       expect.stringContaining("Mara Stan"),
     ]);
-    expect(options()[0]).toContain("130K median views");
+    expect(options()[0]).toContain("129.9K median views");
     await userEvent.type(screen.getByRole("combobox"), "SELLY");
     expect(options()).toEqual([expect.stringContaining("Sélly")]);
   });

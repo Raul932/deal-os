@@ -5,6 +5,7 @@ import fixture from "../../../contracts/mocks/productions.json";
 const get = vi.fn();
 vi.mock("@/lib/api.server", () => ({ serverApi: { GET: (...args: unknown[]) => get(...args) } }));
 vi.mock("next/cache", () => ({ io: async () => {} }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 const list = vi.fn();
 vi.mock("./ScriptList", () => ({
   ScriptList: (props: unknown) => {
