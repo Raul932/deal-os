@@ -450,8 +450,8 @@
   ],
   "budget_recovery": {
     "budget_eur": 250000,
-    "covered_eur": 45000,
-    "approved_slots": 2,
-    "percent": 18.0
+    "covered_eur": 60000,
+    "approved_slots": 3,
+    "percent": 24.0
   }
 }

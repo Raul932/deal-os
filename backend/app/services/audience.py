@@ -7,12 +7,12 @@ import sqlite3
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import Self
+from typing import Self, get_args
 
 from chromadb import Collection
 from pydantic import model_validator
 
-from app.models.schemas import Audience, AudienceEstimate, ParsedBrief
+from app.models.schemas import AgeBand, Audience, AudienceEstimate, ParsedBrief
 from app.services.creators import parse_audience
 from app.services.llm import ModelClient, call_llm
 from app.services.orgs import find_sponsor
@@ -227,9 +227,6 @@ def index_audience(
 # --- Audience fit and the under-18 limit in the match score ------------------------------
 
 UNDER18_HARD_CONFIDENCE = SAFETY_HARD_CONFIDENCE  # as safety_risk: below it, a Soft Warning
-AUDIENCE_FIT_WEIGHT = 0.40
-MOMENTUM_WEIGHT = 0.25
-UNKNOWN_FIT = 0.5  # no audience data: neither rewarded nor punished
 DEFAULT_UNDER18_MAX_SHARE = 0.10
 ADULT_ONLY_PREFIX = "18+ only"
 
@@ -261,6 +258,34 @@ def audience_fit(
 def under18_share(audience: Audience) -> float | None:
     """The "13-17" share; None (unknown, never 0%) when the audience has no such band."""
     return audience.age_band_shares.get("13-17")
+
+
+TARGET_AGE_MIN_SHARE = 0.20
+TARGET_COUNTRY_MIN_SHARE = 0.10
+
+
+def combined_target(weighted: Sequence[tuple[Audience, int]]) -> tuple[list[AgeBand], list[str]]:
+    """The target of a group of creators: their audiences averaged with each weighted by its
+    views (0 views counts as 1). The age bands with a combined share ≥ 0.20, in age order, and
+    the countries with a share ≥ 0.10, highest first, `OTHER` dropped. Empty without data."""
+    total = sum(max(views, 1) for _, views in weighted)
+    if not total:
+        return [], []
+    ages: dict[str, float] = {}
+    countries: dict[str, float] = {}
+    for audience, views in weighted:
+        w = max(views, 1) / total
+        for band, share in audience.age_band_shares.items():
+            ages[band] = ages.get(band, 0.0) + share * w
+        for code, share in audience.country_shares.items():
+            key = code.upper()
+            countries[key] = countries.get(key, 0.0) + share * w
+    bands = [b for b in get_args(AgeBand) if ages.get(b, 0.0) >= TARGET_AGE_MIN_SHARE]
+    codes = sorted(
+        (c for c, s in countries.items() if c != "OTHER" and s >= TARGET_COUNTRY_MIN_SHARE),
+        key=lambda c: (-countries[c], c),
+    )
+    return bands, codes
 
 
 def brief_under18_limit(conn: sqlite3.Connection, org_id: int, brief: ParsedBrief) -> float | None:

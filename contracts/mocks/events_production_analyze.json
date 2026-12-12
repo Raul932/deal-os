@@ -72,15 +72,15 @@
     "result_id": null
   },
   {
-    "step": "internal_slots",
+    "step": "place_internal",
     "status": "running",
-    "detail": "Running internal slots",
+    "detail": "Running place internal",
     "result_id": null
   },
   {
-    "step": "internal_slots",
+    "step": "place_internal",
     "status": "done",
-    "detail": "Finished internal slots",
+    "detail": "Finished place internal",
     "result_id": null
   },
   {
@@ -93,6 +93,463 @@
     "step": "save_slots",
     "status": "done",
     "detail": "Finished save slots",
-    "result_id": 1
+    "result_id": 1,
+    "result": {
+      "production": {
+        "id": 1,
+        "title": "Weekend la mare",
+        "type": "film",
+        "entity_id": 3,
+        "entity_name": "Vidra Productions",
+        "budget_eur": 250000,
+        "cast": [
+          {
+            "creator_id": 1,
+            "name": "Anda Ionescu (mock)",
+            "character": "ANDA"
+          },
+          {
+            "creator_id": 2,
+            "name": "Tudor Pavel (mock)",
+            "character": "TUDOR"
+          }
+        ],
+        "created_at": "2026-12-12T09:00:00Z"
+      },
+      "scenes": [
+        {
+          "scene_number": 1,
+          "heading": "INT. APARTAMENT STUDENȚESC — DIMINEAȚĂ",
+          "text": "Tudor comandă mic dejun din aplicație; curierul aduce comanda greșită. Ecranul telefonului e spart.",
+          "safety_flag": false,
+          "safety_reason": null
+        },
+        {
+          "scene_number": 2,
+          "heading": "INT. MAȘINĂ — ZI",
+          "text": "Anda și Tudor pleacă spre mare; Anda plătește cursa din telefon.",
+          "safety_flag": false,
+          "safety_reason": null
+        },
+        {
+          "scene_number": 3,
+          "heading": "EXT. TERASĂ — ZI",
+          "text": "Cafele pe masă; cumpără pe loc bilete la festival.",
+          "safety_flag": false,
+          "safety_reason": null
+        },
+        {
+          "scene_number": 4,
+          "heading": "INT. SUPERMARKET — ZI",
+          "text": "Cumpărături pentru weekend și o ceartă despre energizante.",
+          "safety_flag": false,
+          "safety_reason": null
+        },
+        {
+          "scene_number": 5,
+          "heading": "EXT. DRUM DE NOAPTE — NOAPTE",
+          "text": "Vărul băut insistă să conducă.",
+          "safety_flag": true,
+          "safety_reason": "Drunk driving: no brand placement"
+        },
+        {
+          "scene_number": 6,
+          "heading": "EXT. PLAJĂ — NOAPTE",
+          "text": "Petrecere pe plajă: băuturi răcoritoare și un DJ set.",
+          "safety_flag": false,
+          "safety_reason": null
+        },
+        {
+          "scene_number": 7,
+          "heading": "EXT. PLAJĂ — RĂSĂRIT",
+          "text": "Anda filmează răsăritul cu telefonul.",
+          "safety_flag": false,
+          "safety_reason": null
+        }
+      ],
+      "slots": [
+        {
+          "id": 1,
+          "production_id": 1,
+          "production_title": "Weekend la mare",
+          "production_type": "film",
+          "scene_number": 1,
+          "scene_heading": "INT. APARTAMENT STUDENȚESC — DIMINEAȚĂ",
+          "category": "food_delivery",
+          "integration_level": "prop",
+          "character": "TUDOR",
+          "fit_score": 9,
+          "fit_reason": "The scene already shows food delivery on screen",
+          "safety_flag": false,
+          "safety_reason": null,
+          "value_eur": 15000,
+          "status": "draft",
+          "is_internal": false,
+          "internal_kind": null,
+          "source_lines": [
+            "Am comandat mic dejun din aplicație."
+          ],
+          "suggested_brands": [
+            {
+              "brand": "Glovo",
+              "reason": "Anda Ionescu (mock) showed Glovo organically",
+              "is_affinity": true
+            },
+            {
+              "brand": "Wolt",
+              "reason": "Category leader in Romania",
+              "is_affinity": false
+            }
+          ],
+          "blocked_brands": [],
+          "rewrite": null,
+          "previews": [],
+          "available_from": null,
+          "available_to": null,
+          "offer_ids": []
+        },
+        {
+          "id": 2,
+          "production_id": 1,
+          "production_title": "Weekend la mare",
+          "production_type": "film",
+          "scene_number": 1,
+          "scene_heading": "INT. APARTAMENT STUDENȚESC — DIMINEAȚĂ",
+          "category": "smartphones",
+          "integration_level": "subtle",
+          "character": "TUDOR",
+          "fit_score": 6,
+          "fit_reason": "The scene already shows smartphones on screen",
+          "safety_flag": false,
+          "safety_reason": null,
+          "value_eur": 7500,
+          "status": "draft",
+          "is_internal": false,
+          "internal_kind": null,
+          "source_lines": [
+            "Ecranul e spart în formă de pânză de păianjen."
+          ],
+          "suggested_brands": [
+            {
+              "brand": "Samsung",
+              "reason": "Screen visible in close-up",
+              "is_affinity": false
+            }
+          ],
+          "blocked_brands": [],
+          "rewrite": null,
+          "previews": [],
+          "available_from": null,
+          "available_to": null,
+          "offer_ids": []
+        },
+        {
+          "id": 3,
+          "production_id": 1,
+          "production_title": "Weekend la mare",
+          "production_type": "film",
+          "scene_number": 2,
+          "scene_heading": "INT. MAȘINĂ — ZI",
+          "category": "ride_hailing",
+          "integration_level": "prop",
+          "character": "ANDA",
+          "fit_score": 8,
+          "fit_reason": "The scene already shows ride hailing on screen",
+          "safety_flag": false,
+          "safety_reason": null,
+          "value_eur": 15000,
+          "status": "approved",
+          "is_internal": false,
+          "internal_kind": null,
+          "source_lines": [
+            "Anda plătește cursa din telefon."
+          ],
+          "suggested_brands": [
+            {
+              "brand": "Bolt",
+              "reason": "Payment shown on screen",
+              "is_affinity": false
+            }
+          ],
+          "blocked_brands": [],
+          "rewrite": null,
+          "previews": [],
+          "available_from": null,
+          "available_to": null,
+          "offer_ids": []
+        },
+        {
+          "id": 4,
+          "production_id": 1,
+          "production_title": "Weekend la mare",
+          "production_type": "film",
+          "scene_number": 3,
+          "scene_heading": "EXT. TERASĂ — ZI",
+          "category": "coffee",
+          "integration_level": "subtle",
+          "character": null,
+          "fit_score": 6,
+          "fit_reason": "The scene already shows coffee on screen",
+          "safety_flag": false,
+          "safety_reason": null,
+          "value_eur": 7500,
+          "status": "draft",
+          "is_internal": false,
+          "internal_kind": null,
+          "source_lines": [
+            "Cafele pe masă."
+          ],
+          "suggested_brands": [],
+          "blocked_brands": [],
+          "rewrite": null,
+          "previews": [],
+          "available_from": null,
+          "available_to": null,
+          "offer_ids": []
+        },
+        {
+          "id": 5,
+          "production_id": 1,
+          "production_title": "Weekend la mare",
+          "production_type": "film",
+          "scene_number": 3,
+          "scene_heading": "EXT. TERASĂ — ZI",
+          "category": "tickets",
+          "integration_level": "hero",
+          "character": "ANDA",
+          "fit_score": 7,
+          "fit_reason": "The scene already shows tickets on screen",
+          "safety_flag": false,
+          "safety_reason": null,
+          "value_eur": 30000,
+          "status": "draft",
+          "is_internal": false,
+          "internal_kind": null,
+          "source_lines": [
+            "Cumpără pe loc bilete la festival."
+          ],
+          "suggested_brands": [],
+          "blocked_brands": [],
+          "rewrite": null,
+          "previews": [],
+          "available_from": null,
+          "available_to": null,
+          "offer_ids": []
+        },
+        {
+          "id": 6,
+          "production_id": 1,
+          "production_title": "Weekend la mare",
+          "production_type": "film",
+          "scene_number": 4,
+          "scene_heading": "INT. SUPERMARKET — ZI",
+          "category": "energy_drinks",
+          "integration_level": "prop",
+          "character": "TUDOR",
+          "fit_score": 7,
+          "fit_reason": "The scene already shows energy drinks on screen",
+          "safety_flag": false,
+          "safety_reason": null,
+          "value_eur": 15000,
+          "status": "draft",
+          "is_internal": false,
+          "internal_kind": null,
+          "source_lines": [
+            "O ceartă despre energizante."
+          ],
+          "suggested_brands": [
+            {
+              "brand": "Hell",
+              "reason": "Romanian brand, fits the argument",
+              "is_affinity": false
+            }
+          ],
+          "blocked_brands": [],
+          "rewrite": null,
+          "previews": [],
+          "available_from": null,
+          "available_to": null,
+          "offer_ids": []
+        },
+        {
+          "id": 7,
+          "production_id": 1,
+          "production_title": "Weekend la mare",
+          "production_type": "film",
+          "scene_number": 6,
+          "scene_heading": "EXT. PLAJĂ — NOAPTE",
+          "category": "soft_drinks",
+          "integration_level": "prop",
+          "character": "ANDA",
+          "fit_score": 9,
+          "fit_reason": "The scene already shows soft drinks on screen",
+          "safety_flag": false,
+          "safety_reason": null,
+          "value_eur": 15000,
+          "status": "published",
+          "is_internal": false,
+          "internal_kind": null,
+          "source_lines": [
+            "Petrecere pe plajă: băuturi răcoritoare."
+          ],
+          "suggested_brands": [
+            {
+              "brand": "Coca-Cola",
+              "reason": "Anda Ionescu (mock) already promotes Coca-Cola",
+              "is_affinity": true
+            }
+          ],
+          "blocked_brands": [
+            {
+              "brand": "Pepsi",
+              "reason": "Anda Ionescu (mock) plays ANDA and posted a paid Coca-Cola ad on 2026-11-02; cooldown until 2027-01-01",
+              "exposure": {
+                "id": 1,
+                "creator_id": 1,
+                "creator_name": "Anda Ionescu (mock)",
+                "content_item_id": 101,
+                "brand": "Coca-Cola",
+                "category": "soft_drinks",
+                "exposure_type": "paid_ad",
+                "platform": "instagram",
+                "post_url": "https://example.com/mock/instagram/post/1",
+                "external_id": "mock-1",
+                "posted_at": "2026-11-02T18:00:00Z",
+                "timestamp_sec": null,
+                "evidence_url": "https://example.com/mock/instagram/post/1",
+                "evidence_frame_url": "https://placehold.co/640x360?text=Coca-Cola+frame",
+                "matched_text": "#ad @cocacola",
+                "confidence": 0.97
+              }
+            }
+          ],
+          "rewrite": {
+            "original_lines": [
+              "ANDA ia o doză din frigider."
+            ],
+            "subtle_lines": [
+              "ANDA ia o doză rece din frigiderul portabil."
+            ],
+            "hero_lines": [
+              "ANDA ridică doza spre cameră: «Zero zahăr, gust maxim.»"
+            ]
+          },
+          "previews": [
+            {
+              "slot_id": 7,
+              "brand": "Pepsi",
+              "variant": "hero",
+              "image_url": "https://placehold.co/1024x576?text=Pepsi+hero+preview"
+            }
+          ],
+          "available_from": "2027-01-02",
+          "available_to": null,
+          "offer_ids": [
+            1
+          ]
+        },
+        {
+          "id": 8,
+          "production_id": 1,
+          "production_title": "Weekend la mare",
+          "production_type": "film",
+          "scene_number": 7,
+          "scene_heading": "EXT. PLAJĂ — RĂSĂRIT",
+          "category": "smartphones",
+          "integration_level": "hero",
+          "character": "ANDA",
+          "fit_score": 9,
+          "fit_reason": "The scene already shows smartphones on screen",
+          "safety_flag": false,
+          "safety_reason": null,
+          "value_eur": 30000,
+          "status": "approved",
+          "is_internal": false,
+          "internal_kind": null,
+          "source_lines": [
+            "Anda filmează răsăritul cu telefonul."
+          ],
+          "suggested_brands": [
+            {
+              "brand": "Samsung",
+              "reason": "The phone is the scene's subject",
+              "is_affinity": false
+            }
+          ],
+          "blocked_brands": [],
+          "rewrite": null,
+          "previews": [],
+          "available_from": null,
+          "available_to": null,
+          "offer_ids": []
+        }
+      ],
+      "internal_slots": [
+        {
+          "id": 9,
+          "production_id": 1,
+          "production_title": "Weekend la mare",
+          "production_type": "film",
+          "scene_number": 6,
+          "scene_heading": "EXT. PLAJĂ — NOAPTE",
+          "category": "music",
+          "integration_level": null,
+          "character": null,
+          "fit_score": null,
+          "fit_reason": null,
+          "safety_flag": false,
+          "safety_reason": null,
+          "value_eur": 5000,
+          "status": "draft",
+          "is_internal": true,
+          "internal_kind": "music_sync",
+          "source_lines": [
+            "DJ set pe plajă."
+          ],
+          "suggested_brands": [],
+          "blocked_brands": [],
+          "rewrite": null,
+          "previews": [],
+          "available_from": null,
+          "available_to": null,
+          "offer_ids": []
+        },
+        {
+          "id": 10,
+          "production_id": 1,
+          "production_title": "Weekend la mare",
+          "production_type": "film",
+          "scene_number": 3,
+          "scene_heading": "EXT. TERASĂ — ZI",
+          "category": "events",
+          "integration_level": null,
+          "character": "ANDA",
+          "fit_score": null,
+          "fit_reason": null,
+          "safety_flag": false,
+          "safety_reason": null,
+          "value_eur": 20000,
+          "status": "draft",
+          "is_internal": true,
+          "internal_kind": "owned_event",
+          "source_lines": [
+            "Bilete la festival."
+          ],
+          "suggested_brands": [],
+          "blocked_brands": [],
+          "rewrite": null,
+          "previews": [],
+          "available_from": null,
+          "available_to": null,
+          "offer_ids": []
+        }
+      ],
+      "budget_recovery": {
+        "budget_eur": 250000,
+        "covered_eur": 60000,
+        "approved_slots": 3,
+        "percent": 24.0
+      }
+    }
   }
 ]

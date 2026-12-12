@@ -171,7 +171,16 @@ CREATE TABLE IF NOT EXISTS placement_slots (
     status TEXT NOT NULL DEFAULT 'draft',
     available_from TEXT,
     available_to TEXT,
-    offer_ids_json TEXT NOT NULL DEFAULT '[]'
+    offer_ids_json TEXT NOT NULL DEFAULT '[]',
+    price_edited INTEGER NOT NULL DEFAULT 0
+);
+
+-- The highest slot ID ever handed out by an analysis: `placement_slots.id` has no AUTOINCREMENT
+-- (a migration of a live table), so a re-analysis numbers new slots above this and a stale
+-- client never meets its old ID on a different spot.
+CREATE TABLE IF NOT EXISTS slot_id_floor (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    last_id INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS campaigns (
@@ -223,6 +232,15 @@ CREATE TABLE IF NOT EXISTS offers (
     share_token TEXT UNIQUE,
     created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS voice_snippets (
+    id TEXT PRIMARY KEY,
+    creator_id INTEGER NOT NULL REFERENCES creators(id),
+    content_item_id INTEGER NOT NULL REFERENCES content_items(id),
+    start_sec INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    rank INTEGER NOT NULL
+);
 """
 
 
@@ -250,12 +268,16 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("campaigns", "exposure_ids_json", "TEXT NOT NULL DEFAULT '[]'"),
     ("campaigns", "creators_json", "TEXT NOT NULL DEFAULT '[]'"),
     ("campaigns", "is_current", "INTEGER NOT NULL DEFAULT 1"),
+    ("placement_slots", "offer_ids_json", "TEXT NOT NULL DEFAULT '[]'"),
+    ("productions", "scenes_json", "TEXT"),
+    ("placement_slots", "price_edited", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 # Created after `_ensure_columns`, because they may index an added column.
 INDEXES = (
     "CREATE UNIQUE INDEX IF NOT EXISTS ux_exposure_detector"
     " ON brand_exposures (content_item_id, brand, detector)",
+    "CREATE INDEX IF NOT EXISTS ix_voice_snippets_creator ON voice_snippets (creator_id)",
 )
 
 

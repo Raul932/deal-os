@@ -3,7 +3,9 @@ offer (#11, AC 2 and AC 3)."""
 
 import asyncio
 import sqlite3
+import threading
 import time
+from contextlib import closing
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -12,27 +14,32 @@ import pytest
 
 from app.graphs import events as events_module
 from app.graphs import inbound
+from app.graphs.events import Update, stream_events
 from app.graphs.inbound import (
     STEPS,
     Candidate,
     CreatorAudit,
     ExcludedCreator,
+    InboundState,
     Tier1Pick,
     Tier2Pick,
     asking_brand,
     assemble_offer,
     audit_exposures,
+    build_inbound_graph,
     check_brief,
     price_excluded,
     run_inbound,
     select_tier1,
     select_tier2,
 )
+from app.models.db import connect
 from app.models.schemas import (
     Audience,
     BriefRunRequest,
     CompetitorExpansion,
     CreatorCreate,
+    Finding,
     Offer,
     OfferTier,
     Organization,
@@ -43,10 +50,14 @@ from app.models.schemas import (
 )
 from app.services import internal_assets
 from app.services.audience import store_estimate
-from app.services.llm import LlmError, ModelClient
+from app.services.llm import LlmConfigError, LlmError, ModelClient
 from app.services.offers import get_offer
 from app.services.orgs import add_creator, add_sponsor
 from app.services.pricing import creator_price, offer_total, tier2_cap
+from app.services.voice import load_snippets
+from tests.test_concepts import ConceptClient
+from tests.test_concepts import snippets as concept_snippets
+from tests.test_concepts import store as store_snippets
 from tests.test_inbound import Unreachable, add_exposure, add_post, owned_event, vault_slot
 from tests.test_sponsors_api import BRAUN, ScriptedClient
 from tests.test_vault import add_production, add_slot
@@ -381,7 +392,8 @@ def collect(
 ) -> list[RunEvent]:
     async def run() -> list[RunEvent]:
         client = llm or Unreachable()
-        return [e async for e in run_inbound(org_id, request, TODAY, MEDIA, client)]
+        strong = Unreachable()  # no creator has a voice profile: no concept call
+        return [e async for e in run_inbound(org_id, request, TODAY, MEDIA, client, strong=strong)]
 
     return asyncio.run(run())
 
@@ -619,6 +631,7 @@ def test_run_has_query_vault_step(conn: sqlite3.Connection, org: Organization) -
         "audit_exposures",
         "query_vault",
         "select_tiers",
+        "generate_concepts",
         "compute_pricing",
         "assemble_offer",
         "save_offer",
@@ -755,3 +768,247 @@ def test_run_tier2_searches_the_category_the_offer_shows(
     offer = saved_offer(conn, org, events)
     assert offer.category == "soft_drinks"
     assert [s.id for s in offer.tier2.slots] == [slot]
+
+
+def _match_detail_of(events: list[RunEvent]) -> str:
+    done = [e for e in events if (e.step, e.status) == ("match_creators", "done")]
+    assert done and done[0].detail
+    return done[0].detail
+
+
+def test_run_scores_tone_fit_from_profiles(conn: sqlite3.Connection, org: Organization) -> None:
+    ids = seed_run(conn, org)
+    for name in ("Alpha", "Bravo"):
+        conn.execute(
+            "UPDATE creators SET tone_summary = ? WHERE id = ?", (f"{name} voice", ids[name])
+        )
+    conn.commit()
+    client = ScriptedClient(
+        {
+            "fits": [
+                {"creator_id": ids["Alpha"], "tone_fit": 0.2},
+                {"creator_id": ids["Bravo"], "tone_fit": 0.9},
+            ]
+        }
+    )
+    events = collect(org.id, run_request(), client)
+    assert "tone fit unavailable" not in _match_detail_of(events)
+    parts = {c.creator_id: c.score_parts for c in saved_offer(conn, org, events).tier1.creators}
+    assert parts[ids["Alpha"]].tone_fit == 0.2
+    assert parts[ids["Bravo"]].tone_fit == 0.9
+    assert len(client.users) == 1
+
+
+def test_run_without_tone_model_still_scores(conn: sqlite3.Connection, org: Organization) -> None:
+    ids = seed_run(conn, org)
+    conn.execute("UPDATE creators SET tone_summary = 'calm' WHERE id = ?", (ids["Alpha"],))
+    conn.commit()
+    events = collect(org.id, run_request(), ScriptedClient(LlmError("Gemini returned 500")))
+    assert _match_detail_of(events).endswith("· tone fit unavailable")
+    offer = saved_offer(conn, org, events)
+    assert all(c.score_parts.tone_fit is None for c in offer.tier1.creators)
+
+
+# --- generate_concepts (#56) -----------------------------------------------------------------
+
+
+def seed_profiles(conn: sqlite3.Connection, *creator_ids: int) -> None:
+    for cid in creator_ids:
+        store_snippets(conn, concept_snippets(cid))
+
+
+def collect_with(
+    org_id: int, request: BriefRunRequest, strong: ModelClient, llm: ModelClient | None = None
+) -> list[RunEvent]:
+    async def run() -> list[RunEvent]:
+        fast = llm or Unreachable()
+        return [e async for e in run_inbound(org_id, request, TODAY, MEDIA, fast, strong=strong)]
+
+    return asyncio.run(run())
+
+
+# --- Counter-campaign hooks (#34) ---------------------------------------------------------
+
+
+def test_assemble_offer_carries_source(conn: sqlite3.Connection, org: Organization) -> None:
+    brief = parsed()
+    asking = asking_brand(conn, org.id, brief, EXPANSION)
+    tier1 = select_tier1([], {}, 1000)
+    offer = assemble_offer(
+        conn, org.id, brief, EXPANSION, asking, tier1, {}, [], TODAY, NOW,
+        tier2=no_tier2(tier1), source="radar", source_campaign_id=7,
+    )  # fmt: skip
+    assert (offer.source, offer.source_campaign_id) == ("radar", 7)
+
+
+FORCED = "Ran Coca-Cola's paid campaign: blocked for this counter-campaign"
+
+
+def forced_first_step(blocked: dict[int, Finding]) -> inbound.FirstStep:
+    """A first step like the counter-campaign's: the request's brief, checked, plus blocks."""
+
+    def node(state: InboundState) -> Update:
+        with closing(connect()) as conn:
+            brief = check_brief(conn, state["org_id"], state["request"].brief)
+        return {"brief": brief, "blocked": blocked, "source": "radar", "source_campaign_id": None}
+
+    return ("build_synthetic_brief", node, lambda state, update: "synthetic")
+
+
+def collect_graph(
+    org_id: int, request: BriefRunRequest, first: inbound.FirstStep
+) -> list[RunEvent]:
+    async def run() -> list[RunEvent]:
+        cancelled = threading.Event()
+        state: dict[str, Any] = {
+            "cancelled": cancelled,
+            "org_id": org_id,
+            "request": request,
+            "today": TODAY,
+            "media_base": MEDIA,
+            "llm": Unreachable(),
+            "strong": Unreachable(),
+            "source": "brief",
+            "source_campaign_id": None,
+            "blocked": {},
+        }
+        graph = build_inbound_graph(first)
+        return [e async for e in stream_events(graph, state, cancelled)]
+
+    return asyncio.run(run())
+
+
+def _detail_of(events: list[RunEvent], name: str) -> str:
+    done = [e for e in events if (e.step, e.status) == (name, "done")]
+    assert done and done[0].detail, name
+    return done[0].detail
+
+
+def test_offer_has_three_concepts_per_tier1_creator(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    ids = seed_run(conn, org)
+    seed_profiles(conn, ids["Alpha"], ids["Bravo"])
+    strong = ConceptClient()
+
+    events = collect_with(org.id, run_request(), strong)
+
+    offer = saved_offer(conn, org, events)
+    included = [c for c in offer.tier1.creators if c.included]
+    assert {c.creator_id for c in included} == {ids["Alpha"], ids["Bravo"]}
+    for c in included:
+        stored = {s.id for s in load_snippets(conn, org.id, c.creator_id)}
+        assert len(c.concepts) == 3
+        assert all(k.quoted_snippet_id in stored for k in c.concepts)
+    assert all(c.concepts == [] for c in offer.tier1.creators if not c.included)
+    assert len(strong.calls) == 2
+    assert _detail_of(events, "generate_concepts") == "6 concepts for 2 Tier 1 creators"
+
+
+def test_generate_concepts_step_streams(conn: sqlite3.Connection, org: Organization) -> None:
+    seed_run(conn, org)
+    events = collect_with(org.id, run_request(), ConceptClient())
+    steps = list(dict.fromkeys(e.step for e in events))
+    assert set(steps) == set(STEPS)
+    mine = [e.status for e in events if e.step == "generate_concepts"]
+    assert mine == ["running", "done"]
+    position = {(e.step, e.status): i for i, e in enumerate(events)}
+    assert position["select_tiers", "done"] < position["generate_concepts", "running"]
+    assert position["generate_concepts", "done"] < position["assemble_offer", "running"]
+
+
+def test_run_saves_offer_when_strong_llm_fails(conn: sqlite3.Connection, org: Organization) -> None:
+    ids = seed_run(conn, org)
+    seed_profiles(conn, ids["Alpha"], ids["Bravo"])
+
+    def no_key(_: str) -> None:
+        raise LlmConfigError("ANTHROPIC_API_KEY is not set")
+
+    events = collect_with(org.id, run_request(), ConceptClient(before=no_key))
+
+    offer = saved_offer(conn, org, events)
+    assert all(c.concepts == [] for c in offer.tier1.creators)
+    detail = _detail_of(events, "generate_concepts")
+    assert "concepts unavailable: ANTHROPIC_API_KEY is not set (Alpha, Bravo)" in detail
+
+
+def test_creator_without_profile_gets_no_concepts(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    ids = seed_run(conn, org)
+    seed_profiles(conn, ids["Alpha"])
+    strong = ConceptClient()
+
+    events = collect_with(org.id, run_request(), strong)
+
+    by_id = {c.creator_id: c for c in saved_offer(conn, org, events).tier1.creators}
+    assert len(by_id[ids["Alpha"]].concepts) == 3
+    assert by_id[ids["Bravo"]].concepts == []
+    assert len(strong.calls) == 1
+    assert _detail_of(events, "generate_concepts") == (
+        "3 concepts for 2 Tier 1 creators · 1 without a voice profile"
+    )
+
+
+def test_custom_first_step_replaces_parse_brief() -> None:
+    graph = build_inbound_graph(forced_first_step({}))
+    nodes = set(graph.get_graph().nodes)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+    assert "build_synthetic_brief" in nodes and "parse_brief" not in nodes
+    assert set(STEPS[1:]) <= nodes
+
+
+def test_forced_block_run_saves_a_radar_offer(conn: sqlite3.Connection, org: Organization) -> None:
+    ids = seed_run(conn, org)
+    blocked = {ids["Alpha"]: Finding(severity="hard_block", reason=FORCED)}
+    events = collect_graph(org.id, run_request(budget_eur=40000), forced_first_step(blocked))
+    assert events[0].step == "build_synthetic_brief"
+    assert {e.step for e in events} == {"build_synthetic_brief", *STEPS[1:]}
+    assert events[-1].status == "done", events[-1]
+    offer = saved_offer(conn, org, events)
+    assert offer.source == "radar"
+    assert ids["Alpha"] not in [c.creator_id for c in offer.tier1.creators]
+    [alpha] = [c for c in offer.excluded if c.creator_id == ids["Alpha"]]
+    assert alpha.severity == "hard_block" and alpha.findings[0].reason == FORCED
+
+
+def test_audience_excluded_rival_listed_once(conn: sqlite3.Connection, org: Organization) -> None:
+    ids = seed_run(conn, org)
+    teen = Audience(
+        source="estimated",
+        age_band_shares={"13-17": 0.34, "18-24": 0.66},
+        country_shares={"RO": 1.0},
+        language_mix={"ro": 1.0},
+        confidence=0.9,
+    )
+    store_estimate(conn, ids["Alpha"], teen)
+    blocked = {ids["Alpha"]: Finding(severity="hard_block", reason=FORCED)}
+    request = run_request(budget_eur=40000, max_under18_share=0.10)
+    offer = saved_offer(conn, org, collect_graph(org.id, request, forced_first_step(blocked)))
+    alphas = [c for c in offer.excluded if c.creator_id == ids["Alpha"]]
+    assert len(alphas) == 1
+    assert alphas[0].severity == "hard_block"
+    assert FORCED in [f.reason for f in alphas[0].findings]
+
+
+def test_run_saves_offer_when_a_concepts_call_is_late(
+    conn: sqlite3.Connection, org: Organization, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ids = seed_run(conn, org)
+    seed_profiles(conn, ids["Alpha"], ids["Bravo"])
+    monkeypatch.setattr(inbound, "RUN_TIMEOUT_S", inbound.CONCEPTS_MARGIN_S + 3.0)
+    release = threading.Event()
+
+    def slow_for_alpha(system: str) -> None:
+        if "Alpha" in system:
+            release.wait(8)
+
+    try:
+        events = collect_with(org.id, run_request(), ConceptClient(before=slow_for_alpha))
+    finally:
+        release.set()
+
+    offer = saved_offer(conn, org, events)
+    by_id = {c.creator_id: c for c in offer.tier1.creators}
+    assert by_id[ids["Alpha"]].concepts == []
+    assert len(by_id[ids["Bravo"]].concepts) == 3
+    assert "concepts unavailable: timed out (Alpha)" in _detail_of(events, "generate_concepts")

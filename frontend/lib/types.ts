@@ -286,7 +286,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create Pitch */
+        /**
+         * Create Pitch
+         * @description A pitch for exactly one of `offer_id` or `campaign_id`. A campaign is pitched to
+         *     `brand`, or else to its best-scoring opportunity. 404 for another org's offer or campaign;
+         *     503 without an LLM key, 502 when the model's draft fails twice.
+         */
         post: operations["create_pitch"];
         delete?: never;
         options?: never;
@@ -324,7 +329,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Production */
+        /**
+         * Get Production
+         * @description The production with its saved scenes, slots and budget recovery. Before the first
+         *     analysis `scenes` and `slots` are empty. 404 for another organization's production.
+         */
         get: operations["get_production"];
         put?: never;
         post?: never;
@@ -345,7 +354,11 @@ export interface paths {
         put?: never;
         /**
          * Analyze Production
-         * @description SSE: one `RunEvent` per step; the last one carries the production ID in `result_id`.
+         * @description SSE: one event per step (split_scenes, detect_opportunities, price_slots,
+         *     cast_conflict_check, sponsor_match, generate_rewrites, place_internal, save_slots); an
+         *     `error` event ends the stream. The last `done` event carries the production ID in
+         *     `result_id` and the full analysis in `result`. 404 before the stream for an unknown or
+         *     another organization's production.
          */
         post: operations["analyze_production"];
         delete?: never;
@@ -363,7 +376,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Publish Production */
+        /**
+         * Publish Production
+         * @description Publishes the approved slots to the Vault and returns their IDs. Draft, rejected and
+         *     unsafe slots stay where they are; a second call returns no IDs. 404 for another
+         *     organization's production.
+         */
         post: operations["publish_production"];
         delete?: never;
         options?: never;
@@ -412,7 +430,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Cooldowns */
+        /**
+         * List Cooldowns
+         * @description Roster creators whose last paid exposure plus the brand's cooldown ends in the next
+         *     30 days (today included), soonest first.
+         */
         get: operations["list_cooldowns"];
         put?: never;
         post?: never;
@@ -493,7 +515,13 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Update Slot */
+        /**
+         * Update Slot
+         * @description Approves, rejects or reprices a slot; the change is saved. A price is rounded to cents.
+         *     Errors: 422 for an empty body or a price that is not above 0, 409 for a slot that is no
+         *     longer in review (published, reserved, sold) or for approving an unsafe slot, 404 for
+         *     another organization's slot.
+         */
         patch: operations["update_slot"];
         trace?: never;
     };
@@ -506,7 +534,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Preview Slot */
+        /**
+         * Preview Slot
+         * @description A "Concept preview" image of the brand's product in the slot's scene, subtle or hero,
+         *     made with the brand's packshot as the reference. The same slot, brand and variant is
+         *     served from the slot the second time. Errors: 404 for another organization's slot, 409
+         *     for an internal, unsafe or rejected slot, 422 for a brand with no packshot, 502 when the
+         *     image model fails, 503 for a missing key or a demo-mode cache miss.
+         */
         post: operations["preview_slot"];
         delete?: never;
         options?: never;
@@ -595,7 +630,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Vault */
+        /**
+         * List Vault
+         * @description The organization's published, reserved and sold slots; `status` lists only that status
+         *     instead (any status). `category` matches case- and accent-insensitively.
+         */
         get: operations["list_vault"];
         put?: never;
         post?: never;
@@ -1311,6 +1350,25 @@ export interface components {
             scenes: components["schemas"]["SceneAnalysis"][];
             /** Slots */
             slots: components["schemas"]["Slot"][];
+        };
+        /**
+         * ProductionAnalyzeEvent
+         * @description A `RunEvent`; the final `save_slots` event of `/api/productions/{id}/analyze` also
+         *     carries the full analysis.
+         */
+        ProductionAnalyzeEvent: {
+            /** Detail */
+            detail: string;
+            result?: components["schemas"]["ProductionAnalysis"] | null;
+            /** Result Id */
+            result_id?: number | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "running" | "done" | "error";
+            /** Step */
+            step: string;
         };
         /** ProductionCreated */
         ProductionCreated: {
