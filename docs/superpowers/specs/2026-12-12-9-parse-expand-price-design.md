@@ -116,3 +116,57 @@ cache file, error or log, a cached invalid answer.
   model on the same free key, if AI Studio lists one as free.
 - Ask Marcu to add the same keys to his `.env` through the password manager.
 
+
+## Real runs (2026-12-12, gemini-3.8-flash, demo org)
+
+`gemini-3.8-flash` is in the live model list, so the default stands. Briefs from `docs/plan/prep-pack.md`; each read against its text.
+
+**Brief 3 (Pepsi, RO)**
+
+```json
+```
+
+**Brief 2 (Glovo, RO)**
+
+```json
+```
+
+**Brief 5 (Revolut, EN)**
+
+```json
+{
+  "brand": "Revolut",
+  "category": "banking",
+  "budget_eur": 35000.0,
+  "target_age_bands": [
+    "18-24"
+  ],
+  "target_countries": [
+    "RO"
+  ],
+  "objectives": [
+    "student account sign-ups before the spring semester"
+  ],
+  "mandatory_messages": [
+    "split bills and save for trips in one app"
+  ],
+  "exclusions": [
+    "crypto",
+    "gambling",
+    "get_rich_quick"
+  ],
+  "timeline": "before the spring semester"
+}
+```
+
+**Brief 3 without the budget line (budget null)**
+
+```json
+```
+
+**Brief 3 with `Buget: 200.000 RON` (budget null, no conversion)**
+
+```json
+```
+
+Notes: Brief 2's "18–35" gives `35+` too, because 35 falls in that band (the overlap rule); the plan's expected list omitted it. Brief 5's category is `banking` because the demo catalog lists Revolut. A repeat Brief 3 call added no cache file, and no file in `data/cache/llm` contains the key. Gemini answered 503 (overloaded) twice on the first try; nothing was cached, and a retry succeeded.
