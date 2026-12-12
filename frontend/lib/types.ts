@@ -303,7 +303,13 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create Production */
+        /**
+         * Create Production
+         * @description Multipart: the script as a PDF or a UTF-8 text file, saved for the organization with its
+         *     extracted text. Errors: 413 over 10 MB, 415 for a file that is neither a readable PDF nor
+         *     UTF-8 text, 422 for a file with no text, an invalid `cast`, or an entity or cast creator
+         *     outside the organization (then nothing is saved).
+         */
         post: operations["create_production"];
         delete?: never;
         options?: never;
@@ -462,7 +468,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Scan Radar */
+        /**
+         * Scan Radar
+         * @description Re-clusters the org's paid exposures and replaces its campaigns and opportunities.
+         *     503 without an LLM key or on a demo-mode cache miss, 502 on another LLM error.
+         */
         post: operations["scan_radar"];
         delete?: never;
         options?: never;
@@ -770,6 +780,11 @@ export interface components {
             creators: components["schemas"]["CampaignCreator"][];
             /** Est Spend Eur */
             est_spend_eur: number;
+            /**
+             * Est Spend Is Estimate
+             * @default true
+             */
+            est_spend_is_estimate: boolean;
             /** Evidence */
             evidence: components["schemas"]["Exposure"][];
             /**
@@ -1166,6 +1181,8 @@ export interface components {
             budget_tier: "low" | "mid" | "high";
             /** Campaign Brand */
             campaign_brand: string;
+            /** Campaign Brand Is Partner */
+            campaign_brand_is_partner: boolean;
             /** Campaign Id */
             campaign_id: number;
             /** Category */

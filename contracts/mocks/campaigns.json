@@ -37,6 +37,7 @@
     "last_seen": "2026-12-05",
     "total_views": 2100000,
     "est_spend_eur": 21000,
+    "est_spend_is_estimate": true,
     "angle_summary": "Late-night cravings delivered in 20 minutes",
     "key_messages": [
       "#adorpeWolt",
@@ -141,6 +142,7 @@
     "last_seen": "2026-11-28",
     "total_views": 1500000,
     "est_spend_eur": 15000,
+    "est_spend_is_estimate": true,
     "angle_summary": "Unlimited 5G for gamers",
     "key_messages": [
       "5G nelimitat",

@@ -511,3 +511,19 @@ def test_profile_ignores_a_malformed_verified_audience(
     r = client.get(f"/api/creators/{world.selly}", headers=_h(world.org_a))
     assert r.status_code == 200
     assert r.json()["verified_audience"] is None
+
+
+def test_paid_count_counts_video_and_brand_once(
+    conn: sqlite3.Connection, client: TestClient, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    conn.execute(
+        "INSERT INTO brand_exposures (creator_id, content_item_id, brand, category,"
+        " exposure_type, timestamp_sec, evidence_url, matched_text, confidence, posted_at,"
+        " detector) VALUES (?, ?, 'Glovo', 'food_delivery', 'paid_ad', 12, 'u', 'q', 0.9,"
+        " '2026-12-01T10:00:00+00:00', 'layer2_audio')",
+        (world.selly, world.paid_item),
+    )
+    conn.commit()
+    _today(monkeypatch, PAID_DAY + timedelta(days=10))
+    [selly, _] = client.get("/api/creators", headers=_h(world.org_a)).json()
+    assert selly["paid_exposures_count"] == 1

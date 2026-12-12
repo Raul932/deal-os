@@ -1,29 +1,40 @@
-"""Market Radar. Stub until the radar graph lands."""
+"""Market Radar: the scan re-clusters the org's evidence ledger into campaigns and
+opportunities, and the feed reads them. Cooldowns (#35) and the counter-campaign build (#34)
+are still stubs."""
 
 from collections.abc import AsyncIterator
+from typing import Annotated
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends, Request
 from fastapi.sse import EventSourceResponse
 
-from app.api.mocks import mock, mock_events, mock_list
+from app.api import creators as creators_api
+from app.api.deps import CurrentOrg, Db, fast_llm, llm_http_errors
+from app.api.mocks import mock_events, mock_list
+from app.graphs import radar
 from app.models.schemas import Campaign, Cooldown, Opportunity, RunEvent, ScanCounts
+from app.services import radar as radar_store
+from app.services.llm import ModelClient
 
 router = APIRouter(tags=["radar"])
 
 
 @router.post("/radar/scan", response_model=ScanCounts)
-def scan_radar() -> ScanCounts:
-    return mock("scan_counts", ScanCounts)
+def scan_radar(org: CurrentOrg, llm: Annotated[ModelClient, Depends(fast_llm)]) -> ScanCounts:
+    """Re-clusters the org's paid exposures and replaces its campaigns and opportunities.
+    503 without an LLM key or on a demo-mode cache miss, 502 on another LLM error."""
+    with llm_http_errors():
+        return radar.run_scan(org.id, creators_api.today(), llm)
 
 
 @router.get("/radar/campaigns", response_model=list[Campaign])
-def list_campaigns() -> list[Campaign]:
-    return mock_list("campaigns", Campaign)
+def list_campaigns(org: CurrentOrg, conn: Db, request: Request) -> list[Campaign]:
+    return radar_store.list_campaigns(conn, org.id, str(request.base_url))
 
 
 @router.get("/radar/opportunities", response_model=list[Opportunity])
-def list_opportunities() -> list[Opportunity]:
-    return mock_list("opportunities", Opportunity)
+def list_opportunities(org: CurrentOrg, conn: Db) -> list[Opportunity]:
+    return radar_store.list_opportunities(conn, org.id)
 
 
 @router.get("/radar/cooldowns", response_model=list[Cooldown])

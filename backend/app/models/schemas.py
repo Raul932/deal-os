@@ -518,6 +518,7 @@ class Campaign(BaseModel):
     last_seen: date
     total_views: int
     est_spend_eur: float
+    est_spend_is_estimate: bool = True
     angle_summary: str
     key_messages: list[str]
     evidence: list[Exposure]
@@ -527,6 +528,7 @@ class Opportunity(BaseModel):
     id: int
     campaign_id: int
     campaign_brand: str
+    campaign_brand_is_partner: bool
     brand: str
     category: str
     is_active: bool
