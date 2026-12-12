@@ -115,15 +115,27 @@ model, `extra="forbid"`):
     followers_max: 100000
     growth_min_pct: 10
     growth_months: 3
-    limit: 50                  # 10 while developing
+    page_size: 50              # the API's maximum per request; 10 while developing
+    max_creators_per_platform: 100
+    credit_floor: 0.5          # stop paging when the next page would go below this
+    credit_per_creator: 0.03
 ```
 
-**Discover**: `_influencers_club(...)` runs after `_youtube` in `discover_prospects`, one call
-per platform, in order. With no key, it adds the note "INFLUENCERS_CLUB_API_KEY is not set:
+**Paging (Emanuel, 13 Dec: spend the trial down to 0.5 credit, about 300 creators).** Each page
+is its own request (the body holds `paging.page`), so each page is cached on its own. Pages go
+round-robin: page 0 of each platform, then page 1 of each, and so on. A platform stops when its
+`max_creators_per_platform` is reached, when a page returns fewer than `page_size` accounts, or
+when `page × page_size ≥ total`. All paging stops when `credits_left − page_size ×
+credit_per_creator < credit_floor`. The run uses the `credits_left` of the newest answer. A
+cached page costs nothing and is always read.
+
+**Discover**: `_influencers_club(...)` runs after `_youtube` in `discover_prospects`, paging
+as above. With no key, it adds the note "INFLUENCERS_CLUB_API_KEY is not set:
 Influencers.club skipped" (like APIFY_TOKEN). It is not stopped by the shared 120 s deadline
 (my call). On an uncached day TikTok and YouTube can use all 120 s, and IC would never run.
-Instead each IC call has its own 20 s timeout, so IC adds at most 60 s, and a cached run adds
-nothing. The Discover button's "up to 2 minutes" text becomes "up to 3 minutes". The key comes from `index_deps()` as a new
+Instead each IC call has its own 20 s timeout. A fully uncached run of 6 pages adds at most
+2 minutes, and a cached run adds nothing. The Discover button's "up to 2 minutes" text becomes
+"up to 4 minutes". The key comes from `index_deps()` as a new
 `IndexDeps.influencers_club_key`.
 
 **Each hit becomes a `ProspectFound`**: `source="influencers_club"`, `country="RO"`,
@@ -161,10 +173,22 @@ again on an old queue does no harm: the import keys checks by prospect id.
  "checkedAt": "ISO 8601", "found": true, "private": false, "followers": 41200,
  "accountKind": "person|brand|fan_page|repost_page|unclear", "accountKindReason": "...",
  "romanian": true, "romanianReason": "...",
- "posts": [{"url": "...", "postedAt": "YYYY-MM-DD", "views": 1200, "paidLabel": false}],
- "screenshot": "screens/<platform>-<handle>.png"}
+ "posts": [{"url": "...", "postedAt": "YYYY-MM-DD", "views": 1200, "paidLabel": null}],
+ "screenshot": "<platform>-<handle>.png"}
 ```
-`posts` holds the newest 12. `screenshot` is a path under `prospect_checks/`.
+`posts` holds the newest 12. `screenshot` is the file name in `prospect_checks/screens/`.
+
+**Faster checks (Emanuel, 13 Dec):**
+- The session reads views (and YouTube dates) from the profile grid, without opening posts.
+- TikTok: the session does not open videos for dates. The import derives `postedAt` from the
+  video id in the URL when it is null (the top 32 bits of a TikTok video id are its Unix upload
+  time).
+- Instagram and TikTok dates: where a date needs the post opened, the session opens posts
+  newest first and stops at the first one older than 30 days. The rest get `postedAt: null`.
+  The 30-day rule counts only dated recent posts, so the result is the same.
+- `paidLabel` is `true`, `false` or `null`. It is `null` when the session did not open the
+  post. It is not part of the verdict.
+- The overnight run checks 30 prospects (3 rounds of "Prepare next 10").
 
 **Import** `POST /radar/future-stars/checks/import` → `CheckImport` (`loaded`, `skipped`,
 `warnings`, `prospects`). It reads every `*.json` in the folder except `queue.json`, using
@@ -255,7 +279,7 @@ the reason) at the end.
 - [ ] With no key, Discover runs the other sources and returns the "not set" note (test).
 - [ ] "Prepare next 10" writes `queue.json` with 10 unchecked, not-dismissed prospects in list
       order (test plus the real file).
-- [ ] A Chrome session run from the prompt checks 10 prospects. After "Load check results"
+- [ ] A Chrome session run from the prompt checks 30 prospects. After "Load check results"
       their cards show a verdict, the facts and a working screenshot link.
 - [ ] Verdict rules: one test per Rejected and Doubtful rule, null-skips, and Confirmed.
 - [ ] A prospect found by TikTok or YouTube search and by Influencers.club shows both sources

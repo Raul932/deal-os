@@ -1,6 +1,6 @@
 # Future Stars: Influencers.club source and Chrome profile check — Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement
+> **For agentic workers:** an orchestrator runs this plan (Emanuel, 13 Dec): one implementer subagent per task, one at a time in this working tree, no reviewer subagents (CLAUDE.md). Implementers follow superpowers:executing-plans to implement
 > this plan task-by-task (CLAUDE.md forbids reviewer subagents, so not subagent-driven). Steps
 > use checkbox (`- [ ]`) syntax for tracking.
 
@@ -110,28 +110,35 @@ Probe notes (fill in during Step 4):
 **Interfaces:**
 - Produces, in `app.config`:
   - `FutureStarsInfluencersClub(platforms: list[Platform], location: str, followers_min: int,
-    followers_max: int, growth_min_pct: float, growth_months: int, limit: int)`
+    followers_max: int, growth_min_pct: float, growth_months: int, page_size: int,
+    max_creators_per_platform: int, credit_floor: float, credit_per_creator: float)`
   - `FutureStarsProfileCheck(queue_size: int, followers_tolerance: float, min_posts_30d: int,
     posts_window_days: int, min_views_ratio: float)`
   - Both are `extra="forbid"`, on `FutureStarsConfig` as `influencers_club` and
     `profile_check`. The values are those in the spec. `location` is the probe's string, and
-    `limit` is 10 until Task 9.
+    `page_size` is 10 until Task 9.
 - Produces, in `app.services.influencers_club`:
   - `class InfluencersClubError(RuntimeError)`
   - `@dataclass(frozen=True) class IcCreator: platform: Platform; user_id: str | None;
     username: str; full_name: str | None; picture: str | None; followers: int | None;
     growth_pct: float | None; channel_id: str | None`
-  - `def request_body(platform: Platform, cfg: FutureStarsInfluencersClub) -> dict[str, JsonValue]`
-  - `def parse_accounts(platform: Platform, answer: JsonValue) -> tuple[list[IcCreator], float | None]`
-    (the creators and `credits_left`)
-  - `def discover(platform: Platform, cfg: FutureStarsInfluencersClub, key: str,
-    http: httpx2.Client | None = None) -> tuple[list[IcCreator], float | None]`
+  - `def request_body(platform: Platform, cfg: FutureStarsInfluencersClub, page: int) ->
+    dict[str, JsonValue]`
+  - `@dataclass(frozen=True) class IcPage: creators: list[IcCreator]; credits_left: float | None;
+    total: int | None; cached: bool`
+  - `def parse_page(platform: Platform, answer: JsonValue) -> IcPage` (with `cached=False`)
+  - `def fetch_page(platform: Platform, cfg: FutureStarsInfluencersClub, page: int, key: str,
+    http: httpx2.Client | None = None) -> IcPage`. `cached` is True when the answer came from
+    the disk cache: check `cache._path(...)`'s file before calling `cached`, or compare
+    `cache.stats.misses` before and after.
   - `IC_TIMEOUT_S = 20.0`
 
 - [ ] **Step 1: Write the failing tests** in `test_influencers_club.py`, using the Task 1
   fixtures and the `data` fixture pattern from `test_prospects.py` (a `DATA_DIR` tmp dir, no
   `DEMO_MODE`):
-  - `test_request_body_tiktok`: `request_body("tiktok", cfg)["filters"]["number_of_followers"]
+  - `test_request_body_page`: `request_body("tiktok", cfg, 2)["paging"] == {"limit":
+    cfg.page_size, "page": 2}`.
+  - `test_request_body_tiktok`: `request_body("tiktok", cfg, 0)["filters"]["number_of_followers"]
     == {"min": 1000, "max": 100000}`, `sort == {"sort_by": "growth_rate", "sort_order": "desc"}`,
     and `"Authorization"` appears nowhere in the body.
   - `test_request_body_youtube_uses_subscribers`: the body has `number_of_subscribers` and
@@ -141,9 +148,10 @@ Probe notes (fill in during Step 4):
   - `test_parse_tolerates_missing_fields`: in `{"accounts": [{}, {"profile": {"username": "x",
     "followers": "12"}}, "junk"]}`, the first and third items are skipped, and the second gives
     `IcCreator(username="x", followers=12, growth_pct=None, …)`.
-  - `test_second_call_hits_cache`: the first `discover` goes through a MockTransport that
-    returns the fixture. The second uses a transport that raises AssertionError, and it
-    returns the same creators.
+  - `test_second_call_hits_cache`: the first `fetch_page` goes through a MockTransport that
+    returns the fixture (`cached is False`). The second uses a transport that raises
+    AssertionError, and it returns the same creators with `cached is True`.
+  - `test_parse_reads_total_and_credits`: `total` and `credits_left` equal the fixture's.
   - `test_key_not_in_cache_file`: after a call, no file under `DATA_DIR/cache` contains the key
     string.
   - `test_http_error_raises`: a 402 answer raises `InfluencersClubError`, and nothing is cached
@@ -209,6 +217,17 @@ Probe notes (fill in during Step 4):
   - `test_discover_ic_runs_after_deadline`: with `deadline_s=0`, the TikTok and YouTube notes
     say "not run", and IC prospects are still recorded.
   - `test_discover_twice_no_ic_call`: the second run makes 0 IC requests.
+  - `test_ic_pages_round_robin`: with `page_size=2`, `max_creators_per_platform=4` and full
+    pages, the IC requests come in the order tiktok p0, instagram p0, youtube p0, tiktok p1,
+    instagram p1, youtube p1.
+  - `test_ic_platform_stops_on_short_page_or_total`: a page with fewer than `page_size`
+    accounts, or `page × page_size ≥ total`, stops that platform only.
+  - `test_ic_stops_at_credit_floor`: an answer with `credits_left=0.55`, `page_size=2` and
+    `credit_per_creator=0.03` (next page 0.06, which would leave 0.49 < 0.5) makes no further
+    uncached request. The note says `"Influencers.club: stopped at the credit floor (0.55
+    credits left)"`.
+  - `test_ic_cached_pages_ignore_floor`: pages already in the cache are always read, even
+    below the floor.
   - `test_ic_and_search_merge_into_one`: a TikTok hashtag sighting of `@ana` and an IC TikTok
     hit for `ana` give one prospect with reasons from 2 sources.
   - `test_growth_stays_on_its_own_platform`: `same_person` matches a shared handle on any
@@ -221,9 +240,13 @@ Probe notes (fill in during Step 4):
 - [ ] **Step 2:** `uv run pytest tests/test_prospects.py -q`. Expect the new tests to FAIL.
 - [ ] **Step 3:** Implement it:
   - `_influencers_club(conn, org_id, key, http, today, cfg, tally, notes)`. It runs after
-    `_youtube`, ignores the deadline, loops over `cfg.influencers_club.platforms`, catches
-    `InfluencersClubError | CacheMissError` into notes, and records `ic_found(...)`. With a
-    `credits_left` it adds the note `"Influencers.club: N credits left"`.
+    `_youtube` and ignores the deadline. It pages round-robin over
+    `cfg.influencers_club.platforms` by the spec's paging rules. It catches
+    `InfluencersClubError | CacheMissError` into notes (an error stops that platform only) and
+    records `ic_found(...)` per page. Before an uncached page it checks the newest known
+    `credits_left` against the floor: a page that would go below the floor is not fetched. It
+    is fetched when no credit figure is known yet. At the end it adds the note
+    `"Influencers.club: N credits left"`.
   - `_record_locked`: the insert writes `instagram_handle`, `growth_pct` and `growth_months`.
     The update adds `instagram_handle = COALESCE(instagram_handle, ?)`. The growth columns
     change only when `found.platform == match["platform"]` and `found.growth_pct is not None`.
@@ -255,7 +278,7 @@ Probe notes (fill in during Step 4):
     `account_kind_reason: str | None`, `romanian_reason: str | None`,
     `screenshot_url: str | None`.
   - `@dataclass(frozen=True) class CheckPost: url: str; posted_at: date | None; views: int | None;
-    paid_label: bool`
+    paid_label: bool | None`
   - `@dataclass(frozen=True) class CheckFacts`: `checked_at: datetime`, `found: bool`,
     `private: bool`, `followers: int | None`, `account_kind: AccountKind | None`,
     `account_kind_reason: str | None`, `romanian: bool | None`, `romanian_reason: str | None`,
@@ -349,6 +372,12 @@ Probe notes (fill in during Step 4):
   - `test_import_rejects_unsafe_screenshot`: `"screenshot": "../../etc/x.png"` gives a stored
     check with `screenshot_url is None` and nothing copied outside `media/prospect_checks`.
   - `test_import_ignores_queue_file`
+  - `test_tiktok_date_from_video_id`: a TikTok post with `postedAt: null` and URL
+    `https://www.tiktok.com/@x/video/<id>` gets `posted_at` = the UTC date of `id >> 32`. Build
+    the id in the test from a known Unix time: `(ts << 32) | 12345`. A non-TikTok post or an
+    unparseable URL stays null. Put the helper in `prospect_checks.py` as
+    `tiktok_posted_on(url: str) -> date | None`.
+  - `test_paid_label_null_kept`: `paidLabel: null` is stored as null and does not crash.
   - `test_threshold_change_applies_without_reimport`: change `min_posts_30d` in the cfg passed
     to `list_prospects`/`load_check`, and the verdict changes.
   - API, in `test_radar_api.py`: `test_checks_queue_and_import_routes`. With org headers, the
@@ -446,7 +475,7 @@ Probe notes (fill in during Step 4):
   - The Profile check box has a `<dl>` of the facts, a list of the reasons, the kind and
     Romanian reasons, and a Screenshot link that opens in a new tab and has the sr-only text.
   - Tap targets are `min-h-11`, as elsewhere.
-  - `DiscoverButton` running text: "Searching TikTok, YouTube and Influencers.club, up to 3
+  - `DiscoverButton` running text: "Searching TikTok, YouTube and Influencers.club, up to 4
     minutes. …" (the rest unchanged).
   - `ProspectCard` uses `prospectHandle(p)` instead of its TikTok/YouTube ternary.
 - [ ] **Step 4:** Run the tests (PASS), eslint on the touched files and
@@ -470,6 +499,12 @@ Probe notes (fill in during Step 4):
   - The screenshot is `ROOT\chrome\prospect_checks\screens\<platform>-<handle>.png`, and the
     JSON field `screenshot` holds the file name only.
   - On a login wall it writes found=true, with what it can see and null for the rest.
+  - Speed rules from the spec's "Faster checks": read views (and YouTube dates) from the grid;
+    on TikTok do not open videos for dates (leave `postedAt` null: code derives it); on
+    Instagram open posts newest first only until one is older than 30 days; `paidLabel` is
+    null for a post it did not open.
+  - Before each profile, the session skips a prospect whose check file already exists (so a
+    stopped session can be resumed with "continue").
   - It never invents a value.
   - "1.2M" is written as 1200000.
   - The report lists checked, skipped and why.
@@ -481,16 +516,19 @@ Probe notes (fill in during Step 4):
 
 ### Task 9: Real-data run and PR
 
-- [ ] **Step 1:** Set `influencers_club.limit` to 50 in `pricing.yaml`. This is one paid run
-  of about 4.5 credits. Ask Emanuel before running it, and mention the credits left from the
-  last note. Then run `pnpm dev` and press Discover on the Future Stars tab. Check that IC
+- [ ] **Step 1:** Set `influencers_club.page_size` to 50 in `pricing.yaml`. Emanuel approved
+  (13 Dec) spending the trial down to the 0.5 credit floor, about 300 creators. Run `pnpm dev`
+  and run Discover (the button, or `POST /api/radar/future-stars/discover` with the org
+  header). Check that IC
   prospects show a growth line and that the run notes have no IC error.
 - [ ] **Step 2:** Press Discover again. The notes show no new credit use, and the cache
   `data/cache/influencers_club/` file count does not change.
 - [ ] **Step 3:** Press "Prepare next 10". Check that `queue.json` lists 10 prospects.
-- [ ] **Step 4:** Emanuel starts a Claude in Chrome session with the shared rules plus
-  Session D. When it reports, press "Load check results". Then check:
-  - 10 cards show a verdict, the facts and a screenshot link that opens.
+- [ ] **Step 4:** The orchestrator runs a Claude in Chrome subagent with the shared rules plus
+  Session D, 3 rounds of 10 (30 prospects). If the subagent stops, the orchestrator counts the
+  check files and tells it to continue. After each round, run "Load check results" and then
+  "Prepare next 10". Then check:
+  - 30 cards show a verdict, the facts and a screenshot link that opens.
   - A rejected prospect is in the Rejected group only.
   - One prospect shows "Found by 2 sources" (or note in the PR that no overlap occurred on
     real data).
