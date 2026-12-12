@@ -13,12 +13,20 @@ ORGANIC_WINDOW_DAYS = 90
 SAFETY_WINDOW_DAYS = 180
 SAFETY_HARD_CONFIDENCE = 0.8
 
-# Brief exclusion tags (from `parse_brief`) → the catalog categories that carry them. A tag
+# Brief exclusion tags (from `parse_brief`) → the catalog categories and Layer 3 risk categories
+# that carry them. A tag
 # that is not a group matches a category of its own name (`beer` → beer).
 EXCLUSION_CATEGORIES: dict[str, frozenset[str]] = {
     "alcohol": frozenset({"beer", "spirits", "wine"}),
     "gambling": frozenset({"betting"}),
     "crypto": frozenset({"crypto"}),
+    # Layer 3 safety risks (`RiskCategory` in detection.py) stored under their own names.
+    "driving": frozenset({"dangerous_driving"}),
+    "dangerous_driving": frozenset({"dangerous_driving"}),
+    "explicit_language": frozenset({"explicit"}),
+    "smoking": frozenset({"tobacco"}),
+    "vaping": frozenset({"tobacco"}),
+    "tobacco": frozenset({"tobacco"}),
 }
 
 SEVERITY_RANK: dict[Severity, int] = {
@@ -43,11 +51,13 @@ class AskingBrand:
 
 
 def excluded_categories(exclusions: Iterable[str]) -> frozenset[str]:
-    """Every category the exclusion tags rule out, lower case."""
+    """Every category the exclusion tags rule out, lower case. A group tag also rules out a
+    category of its own name: a Layer 3 safety risk is stored as `alcohol`, not `beer`."""
     categories: set[str] = set()
     for tag in exclusions:
         key = tag.strip().casefold()
-        categories.update(EXCLUSION_CATEGORIES.get(key, {key}))
+        categories.add(key)
+        categories.update(EXCLUSION_CATEGORIES.get(key, ()))
     return frozenset(categories)
 
 
