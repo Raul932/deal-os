@@ -49,3 +49,11 @@ export function sourceLabel(audience: Audience): string {
   const level = confidenceLevel(audience.confidence);
   return level ? `Estimated · ${level} confidence` : "Estimated";
 }
+
+/** Sentiment from -1 to 1 as a word: Positive above 0.2, Negative below -0.2, else Mixed. */
+export function sentimentLabel(sentiment: number | null | undefined): string | null {
+  if (sentiment === null || sentiment === undefined) return null;
+  if (sentiment > 0.2) return "Positive";
+  if (sentiment < -0.2) return "Negative";
+  return "Mixed";
+}

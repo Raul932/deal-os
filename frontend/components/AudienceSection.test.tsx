@@ -1,0 +1,43 @@
+import { render, screen, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+
+import profile from "../../contracts/mocks/creator_profile.json";
+import type { Audience } from "@/lib/audience";
+import { AudienceSection } from "./AudienceSection";
+
+const estimate = profile.estimated_audience as Audience;
+const verified = profile.verified_audience as Audience;
+
+describe("AudienceSection", () => {
+  it("shows an estimate with its confidence, every age band and the sentiment", () => {
+    render(<AudienceSection audience={estimate} />);
+    const region = screen.getByRole("region", { name: "Audience" });
+    expect(region).toHaveTextContent("Estimated · High confidence");
+    const ages = within(screen.getByRole("list", { name: "Age bands" })).getAllByRole("listitem");
+    expect(ages.map((li) => li.textContent)).toEqual(["13–1712%", "18–2448%", "25–3428%", "35+12%"]);
+    const countries = within(screen.getByRole("list", { name: "Countries" })).getAllByRole("listitem");
+    expect(countries[0]).toHaveTextContent("RO82%");
+    expect(countries[1]).toHaveTextContent("MD7%");
+    expect(screen.getByRole("list", { name: "Languages" })).toHaveTextContent("ro93%");
+    expect(region).toHaveTextContent("Positive · 0.64");
+  });
+
+  it("shows a missing age band as 0%", () => {
+    render(<AudienceSection audience={{ ...estimate, age_band_shares: { "18-24": 1 } }} />);
+    const ages = within(screen.getByRole("list", { name: "Age bands" })).getAllByRole("listitem");
+    expect(ages[0]).toHaveTextContent("13–170%");
+  });
+
+  it("shows a dash for empty languages and no sentiment row without one", () => {
+    render(<AudienceSection audience={verified} />);
+    const region = screen.getByRole("region", { name: "Audience" });
+    expect(region).toHaveTextContent("Verified audience");
+    expect(screen.getByRole("list", { name: "Languages" })).toHaveTextContent("—");
+    expect(region).not.toHaveTextContent("Sentiment");
+  });
+
+  it("says when there is no audience data", () => {
+    render(<AudienceSection audience={null} />);
+    expect(screen.getByRole("region", { name: "Audience" })).toHaveTextContent("No audience data yet");
+  });
+});

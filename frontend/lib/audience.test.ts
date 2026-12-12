@@ -6,6 +6,7 @@ import {
   bandLabel,
   confidenceLevel,
   formatShare,
+  sentimentLabel,
   sortedShares,
   sourceLabel,
   type Audience,
@@ -80,5 +81,19 @@ describe("sourceLabel", () => {
     expect(sourceLabel(estimate)).toBe("Estimated · High confidence");
     expect(sourceLabel({ ...estimate, confidence: 0.5 })).toBe("Estimated · Medium confidence");
     expect(sourceLabel({ ...estimate, confidence: null })).toBe("Estimated");
+  });
+});
+
+describe("sentimentLabel", () => {
+  it("is Positive above 0.2, Negative below -0.2, else Mixed", () => {
+    expect(sentimentLabel(0.64)).toBe("Positive");
+    expect(sentimentLabel(0.2)).toBe("Mixed");
+    expect(sentimentLabel(-0.2)).toBe("Mixed");
+    expect(sentimentLabel(-0.21)).toBe("Negative");
+  });
+
+  it("is null without a sentiment", () => {
+    expect(sentimentLabel(null)).toBeNull();
+    expect(sentimentLabel(undefined)).toBeNull();
   });
 });

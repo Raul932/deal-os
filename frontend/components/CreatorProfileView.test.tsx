@@ -175,4 +175,24 @@ describe("CreatorProfileView", () => {
     render(await view("12"));
     expect(screen.getByText("No brand exposures in the ledger.")).toBeInTheDocument();
   });
+
+  it("shows the verified audience when there is one, else the estimate", async () => {
+    const estimate = {
+      source: "estimated" as const,
+      age_band_shares: { "18-24": 0.6, "25-34": 0.4 },
+      country_shares: { RO: 1 },
+      language_mix: { ro: 1 },
+      confidence: 0.5,
+    };
+    get.mockResolvedValue(ok({ ...profile, estimated_audience: estimate }));
+    const { unmount } = render(await view("12"));
+    const section = within(screen.getByRole("region", { name: "Audience" }));
+    expect(section.getByText("Estimated · Medium confidence")).toBeInTheDocument();
+    unmount();
+
+    const verified = { ...estimate, source: "verified" as const, verified_via: "oauth" as const, confidence: null };
+    get.mockResolvedValue(ok({ ...profile, estimated_audience: estimate, verified_audience: verified }));
+    render(await view("12"));
+    expect(screen.getByRole("region", { name: "Audience" })).toHaveTextContent("Verified audience");
+  });
 });
