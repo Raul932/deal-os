@@ -95,11 +95,36 @@ parts, with display logic in `frontend/lib/prospects.ts`.
 - [ ] **Step 5:** Remove anything secret from the fixtures (`grep -ri bearer` finds nothing).
   Commit `.env.example` and the fixtures.
 
-Probe notes (fill in during Step 4):
-- location string: …
-- growth path: …
-- growth_percentage is a minimum: yes/no
-- time_range_months allowed: …
+Probe notes (Task 1 done by the orchestrator, 13 Dec 00:35; real answers):
+- location string: `"Romania"` (same on all three platforms; city strings also exist).
+- Answer keys: `total`, `limit`, `accounts`, `credits_left`, `credits_cost`,
+  `trial_searches_left`. The trial has two limits: credits (9.7 at the start) and 30 searches.
+- Account: `user_id` ("uc_…"), `profile.{full_name, username, picture, followers,
+  engagement_percent}`, `matched_filters.{number_of_followers | number_of_subscribers,
+  creator_growth, location}`.
+- Growth is `matched_filters.creator_growth`, a float in percent (2010.51 = +2011%). It was
+  present on all 300 accounts. `growth_percentage: 10` worked as a minimum (lowest seen: 51).
+- `time_range_months: 3` was accepted.
+- Usernames: TikTok and Instagram without `@`; YouTube WITH `@` ("@sacalov.vision"). Strip a
+  leading `@` before building handles. YouTube gives no channel id: `channel_id` stays None.
+- Totals: TikTok 80884, Instagram 8017, YouTube 794.
+- **Real data already fetched into the disk cache** (`data/cache/influencers_club/`, 7 files):
+  page 0 and page 1 at limit 50 for each platform (300 unique creators), plus one TikTok page 0
+  at limit 10. 0.7 credit left, so **no more uncached IC calls are possible on the trial**.
+  `request_body` MUST produce exactly this body for the cache to hit (keys are sorted by the
+  cache, but `10` and `10.0` differ, so `growth_min_pct` is an **int**):
+  ```json
+  {"platform": "tiktok", "paging": {"limit": 50, "page": 0},
+   "sort": {"sort_by": "growth_rate", "sort_order": "desc"},
+   "filters": {"location": ["Romania"],
+               "number_of_followers": {"min": 1000, "max": 100000},
+               "follower_growth": {"growth_percentage": 10, "time_range_months": 3}}}
+  ```
+  YouTube: `number_of_subscribers` and `subscriber_growth` in place of the two follower keys.
+  So `page_size` is 50 in `pricing.yaml` from the start (not 10), and `growth_min_pct: 10`
+  is an int. Task 2 adds a test that `request_body("tiktok", cfg, 0)` equals the body above.
+- Fixtures: `tiktok.json` (limit 10 answer), `instagram.json` and `youtube.json` (page 0,
+  trimmed to 10 accounts), `locations_<platform>.json`.
 
 ### Task 2: Config and the Influencers.club client
 
@@ -110,13 +135,13 @@ Probe notes (fill in during Step 4):
 **Interfaces:**
 - Produces, in `app.config`:
   - `FutureStarsInfluencersClub(platforms: list[Platform], location: str, followers_min: int,
-    followers_max: int, growth_min_pct: float, growth_months: int, page_size: int,
+    followers_max: int, growth_min_pct: int, growth_months: int, page_size: int,
     max_creators_per_platform: int, credit_floor: float, credit_per_creator: float)`
   - `FutureStarsProfileCheck(queue_size: int, followers_tolerance: float, min_posts_30d: int,
     posts_window_days: int, min_views_ratio: float)`
   - Both are `extra="forbid"`, on `FutureStarsConfig` as `influencers_club` and
-    `profile_check`. The values are those in the spec. `location` is the probe's string, and
-    `page_size` is 10 until Task 9.
+    `profile_check`. The values are those in the spec, except `growth_min_pct: int`. `location` is the probe's string, and
+    `page_size` is 50 and `growth_min_pct` is an int (see the Task 1 probe notes).
 - Produces, in `app.services.influencers_club`:
   - `class InfluencersClubError(RuntimeError)`
   - `@dataclass(frozen=True) class IcCreator: platform: Platform; user_id: str | None;
