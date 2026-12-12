@@ -1,60 +1,33 @@
 import { describe, expect, it } from "vitest";
 import raw from "../../contracts/mocks/production_analysis.json";
 import {
-  budgetFigures,
   budgetSentence,
+  diffLines,
   diffWords,
   formatEurWhole,
-  isCovered,
   slotsByScene,
   type ProductionAnalysis,
-  type Slot,
 } from "./production";
 
 const fixture = raw as ProductionAnalysis;
 
-describe("isCovered", () => {
-  it("counts approved, published, reserved and sold sponsor slots", () => {
-    expect(fixture.slots.filter(isCovered).map((s) => s.id)).toEqual([3, 7, 8]);
-  });
-
-  it("never counts internal slots, drafts or rejected slots", () => {
-    const base = fixture.slots[0] as Slot;
-    expect(isCovered({ ...base, is_internal: true, status: "approved" })).toBe(false);
-    expect(isCovered({ ...base, status: "draft" })).toBe(false);
-    expect(isCovered({ ...base, status: "rejected" })).toBe(false);
-    expect(isCovered({ ...base, status: "reserved" })).toBe(true);
-    expect(isCovered({ ...base, status: "sold" })).toBe(true);
-  });
-});
-
-describe("budgetFigures and budgetSentence", () => {
-  it("writes the bar sentence for the fixture", () => {
-    expect(budgetSentence(budgetFigures(250000, [15000, 15000, 30000]))).toBe(
-      "Budget €250,000 → €60,000 covered by 3 approved slots (24%)",
+describe("budgetSentence", () => {
+  it("writes the backend's budget_recovery for the fixture, as sent", () => {
+    expect(budgetSentence(fixture.budget_recovery)).toBe(
+      "Budget €250,000 → €45,000 covered by 2 approved slots (18%)",
     );
   });
 
   it("uses the singular for one slot", () => {
-    expect(budgetSentence(budgetFigures(250000, [15000]))).toMatch(
-      /covered by 1 approved slot \(6%\)$/,
-    );
+    expect(
+      budgetSentence({ budget_eur: 250000, covered_eur: 15000, approved_slots: 1, percent: 6 }),
+    ).toMatch(/covered by 1 approved slot \(6%\)$/);
   });
 
-  it("shows 0% for a zero budget", () => {
-    const f = budgetFigures(0, [5000]);
-    expect(f.percent).toBe(0);
-    expect(f.barPercent).toBe(0);
-  });
-
-  it("caps the bar at 100% but keeps the real percent", () => {
-    const f = budgetFigures(250000, [300000]);
-    expect(f.percent).toBe(120);
-    expect(f.barPercent).toBe(100);
-  });
-
-  it("rounds the percent to a whole number", () => {
-    expect(budgetFigures(3, [1]).percent).toBe(33);
+  it("does not re-round the backend percent", () => {
+    expect(
+      budgetSentence({ budget_eur: 3, covered_eur: 1, approved_slots: 1, percent: 33.3 }),
+    ).toMatch(/\(33.3%\)$/);
   });
 });
 
@@ -90,5 +63,30 @@ describe("diffWords", () => {
   it("marks nothing for an identical line and everything against an empty one", () => {
     expect(diffWords("a b", "a b").some((t) => t.changed)).toBe(false);
     expect(diffWords("", "x y").filter((t) => t.changed).map((t) => t.text)).toEqual(["x", "y"]);
+  });
+});
+
+describe("diffLines", () => {
+  const texts = (line: { text: string }[]) => line.map((t) => t.text).join("");
+  const changed = (line: { text: string; changed: boolean }[]) =>
+    line.filter((t) => t.changed).map((t) => t.text);
+
+  it("marks only the inserted line when a rewrite adds one", () => {
+    const lines = diffLines(["A b c", "D e f"], ["New line", "A b c", "D e f"]);
+    expect(lines.map(texts)).toEqual(["New line", "A b c", "D e f"]);
+    expect(changed(lines[0]!)).toEqual(["New", "line"]);
+    expect(changed(lines[1]!)).toEqual([]);
+    expect(changed(lines[2]!)).toEqual([]);
+  });
+
+  it("keeps later lines aligned when a rewrite drops one", () => {
+    const lines = diffLines(["A b c", "D e f", "G h i"], ["A b c", "G h i"]);
+    expect(lines.map((l) => changed(l))).toEqual([[], []]);
+  });
+
+  it("returns one token list per rewritten line, empty lines included", () => {
+    const lines = diffLines(["a"], ["a", "", "b"]);
+    expect(lines.map(texts)).toEqual(["a", "", "b"]);
+    expect(changed(lines[2]!)).toEqual(["b"]);
   });
 });

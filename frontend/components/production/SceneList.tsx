@@ -1,6 +1,5 @@
 import { ChevronRight, TriangleAlert } from "lucide-react";
-import { offerTotalCents } from "@/lib/pricing";
-import { formatEurWhole, slotsByScene, type SceneAnalysis, type Slot } from "@/lib/production";
+import { slotsByScene, type SceneAnalysis, type Slot } from "@/lib/production";
 import { SlotCard } from "./SlotCard";
 
 /** Every scene in script order; scenes with slots start open. Unsafe scenes carry no slots. */
@@ -15,9 +14,7 @@ export function SceneList({ scenes, slots }: { scenes: SceneAnalysis[]; slots: S
         const summary =
           sceneSlots.length === 0
             ? "No slots"
-            : `${sceneSlots.length} ${sceneSlots.length === 1 ? "slot" : "slots"} · ${formatEurWhole(
-                offerTotalCents(sceneSlots.map((s) => s.value_eur)),
-              )}`;
+            : `${sceneSlots.length} ${sceneSlots.length === 1 ? "slot" : "slots"}`;
         return (
           <details
             key={scene.scene_number}

@@ -47,11 +47,11 @@ describe("ProductionResults", () => {
     });
   });
 
-  it("shows the production and the Budget Recovery Bar from the slots", async () => {
+  it("shows the production and the Budget Recovery Bar from budget_recovery", async () => {
     await renderResults();
     expect(screen.getByRole("heading", { name: "Weekend la mare" })).toBeInTheDocument();
     expect(
-      screen.getByText("Budget €250,000 → €60,000 covered by 3 approved slots (24%)"),
+      screen.getByText("Budget €250,000 → €45,000 covered by 2 approved slots (18%)"),
     ).toBeInTheDocument();
   });
 

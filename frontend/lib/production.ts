@@ -1,47 +1,10 @@
-import { offerTotalCents, toCents } from "./pricing";
+import { toCents } from "./pricing";
 import type { components } from "./types";
 
 export type ProductionAnalysis = components["schemas"]["ProductionAnalysis"];
 export type Slot = components["schemas"]["Slot"];
 export type SceneAnalysis = components["schemas"]["SceneAnalysis"];
 export type SceneRewrite = components["schemas"]["SceneRewrite"];
-
-/** Statuses at which a sponsor slot's money counts as covering the budget. */
-export const COVERED_STATUSES: ReadonlySet<Slot["status"]> = new Set([
-  "approved",
-  "published",
-  "reserved",
-  "sold",
-]);
-
-/** A sponsor slot that counts in the Budget Recovery Bar. Internal slots never do. */
-export function isCovered(slot: Slot): boolean {
-  return !slot.is_internal && COVERED_STATUSES.has(slot.status);
-}
-
-export interface BudgetFigures {
-  budgetCents: number;
-  coveredCents: number;
-  slots: number;
-  /** Whole percent of the budget covered; may pass 100. */
-  percent: number;
-  /** `percent` capped at 100, for the bar's width. */
-  barPercent: number;
-}
-
-/** The bar's figures from backend values: an exact cents sum, no other arithmetic on money. */
-export function budgetFigures(budgetEur: number, coveredValuesEur: readonly number[]): BudgetFigures {
-  const budgetCents = toCents(budgetEur);
-  const coveredCents = offerTotalCents(coveredValuesEur);
-  const percent = budgetCents > 0 ? Math.round((coveredCents / budgetCents) * 100) : 0;
-  return {
-    budgetCents,
-    coveredCents,
-    slots: coveredValuesEur.length,
-    percent,
-    barPercent: Math.min(percent, 100),
-  };
-}
 
 const EUR_WHOLE = new Intl.NumberFormat("en-IE", {
   style: "currency",
@@ -60,9 +23,12 @@ export function formatEurWhole(cents: number): string {
   return cents % 100 === 0 ? EUR_WHOLE.format(cents / 100) : EUR_CENTS.format(cents / 100);
 }
 
-export function budgetSentence(f: BudgetFigures): string {
-  const noun = f.slots === 1 ? "approved slot" : "approved slots";
-  return `Budget ${formatEurWhole(f.budgetCents)} → ${formatEurWhole(f.coveredCents)} covered by ${f.slots} ${noun} (${f.percent}%)`;
+export type BudgetRecovery = components["schemas"]["BudgetRecovery"];
+
+/** The bar's sentence, exactly the backend's `budget_recovery` values: no money arithmetic here. */
+export function budgetSentence(r: BudgetRecovery): string {
+  const noun = r.approved_slots === 1 ? "approved slot" : "approved slots";
+  return `Budget ${formatEurWhole(toCents(r.budget_eur))} → ${formatEurWhole(toCents(r.covered_eur))} covered by ${r.approved_slots} ${noun} (${r.percent}%)`;
 }
 
 export function slotsByScene(slots: readonly Slot[]): Map<number, Slot[]> {
@@ -108,4 +74,19 @@ export function diffWords(original: string, rewritten: string): DiffToken[] {
     if (/^\s+$/.test(text)) return { text, changed: false };
     return { text, changed: !kept.has(word++) };
   });
+}
+
+/**
+ * `diffWords` over a whole column: the lines are diffed as one text, so an inserted or dropped
+ * line shifts the alignment only once. Returns one token list per rewritten line.
+ */
+export function diffLines(original: readonly string[], rewritten: readonly string[]): DiffToken[][] {
+  const lines: DiffToken[][] = [[]];
+  for (const token of diffWords(original.join("\n"), rewritten.join("\n"))) {
+    token.text.split("\n").forEach((piece, k) => {
+      if (k > 0) lines.push([]);
+      if (piece !== "") lines[lines.length - 1]!.push({ text: piece, changed: token.changed });
+    });
+  }
+  return lines;
 }

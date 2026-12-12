@@ -3,7 +3,7 @@ import { LoadError } from "@/components/LoadError";
 import { unwrap } from "@/lib/api";
 import { serverApi } from "@/lib/api.server";
 import { loadErrorMessage } from "@/lib/creators";
-import { isCovered, type ProductionAnalysis } from "@/lib/production";
+import { type ProductionAnalysis } from "@/lib/production";
 import { BudgetRecoveryBar } from "./BudgetRecoveryBar";
 import { SceneList } from "./SceneList";
 
@@ -41,10 +41,7 @@ export async function ProductionResults({ productionId }: { productionId: number
         <h2 className="text-xl font-semibold tracking-tight">{production.title}</h2>
         <p className="mt-1 text-sm text-muted-foreground">{details.join(" · ")}</p>
       </header>
-      <BudgetRecoveryBar
-        budgetEur={production.budget_eur}
-        coveredValuesEur={slots.filter(isCovered).map((s) => s.value_eur)}
-      />
+      <BudgetRecoveryBar recovery={analysis.budget_recovery} />
       <SceneList scenes={scenes} slots={slots} />
     </div>
   );
