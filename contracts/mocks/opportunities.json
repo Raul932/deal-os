@@ -1,0 +1,50 @@
+[
+  {
+    "id": 1,
+    "campaign_id": 1,
+    "campaign_brand": "Wolt",
+    "brand": "Glovo",
+    "category": "food_delivery",
+    "is_active": false,
+    "budget_tier": "high",
+    "score": 0.91,
+    "why_now": "Wolt has run #adorpeWolt on 4 creators since 2026-11-10 and Glovo has no campaign live",
+    "est_budget_eur": 30000
+  },
+  {
+    "id": 2,
+    "campaign_id": 1,
+    "campaign_brand": "Wolt",
+    "brand": "Bolt Food",
+    "category": "food_delivery",
+    "is_active": false,
+    "budget_tier": "high",
+    "score": 0.74,
+    "why_now": "Same audience as the Wolt campaign; Bolt Food last advertised in the summer",
+    "est_budget_eur": 20000
+  },
+  {
+    "id": 3,
+    "campaign_id": 2,
+    "campaign_brand": "Vodafone",
+    "brand": "Orange",
+    "category": "telecom",
+    "is_active": true,
+    "budget_tier": "high",
+    "score": 0.66,
+    "why_now": "Vodafone is courting gamers; Orange can answer with its own 5G offer",
+    "est_budget_eur": 25000
+  },
+  {
+    "id": 4,
+    "campaign_id": 2,
+    "campaign_brand": "Vodafone",
+    "brand": "Digi",
+    "category": "telecom",
+    "is_active": true,
+    "budget_tier": "high",
+    "score": 0.55,
+    "why_now": "Price-led answer to the Vodafone 5G push",
+    "est_budget_eur": 15000
+  }
+]

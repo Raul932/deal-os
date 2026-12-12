@@ -1,0 +1,35 @@
+{
+  "id": 3,
+  "production_id": 1,
+  "production_title": "Weekend la mare",
+  "production_type": "film",
+  "scene_number": 2,
+  "scene_heading": "INT. MAȘINĂ — ZI",
+  "category": "ride_hailing",
+  "integration_level": "prop",
+  "character": "ANDA",
+  "fit_score": 8,
+  "fit_reason": "The scene already shows ride hailing on screen",
+  "safety_flag": false,
+  "safety_reason": null,
+  "value_eur": 15000,
+  "status": "approved",
+  "is_internal": false,
+  "internal_kind": null,
+  "source_lines": [
+    "Anda plătește cursa din telefon."
+  ],
+  "suggested_brands": [
+    {
+      "brand": "Bolt",
+      "reason": "Payment shown on screen",
+      "is_affinity": false
+    }
+  ],
+  "blocked_brands": [],
+  "rewrite": null,
+  "previews": [],
+  "available_from": null,
+  "available_to": null,
+  "offer_ids": []
+}

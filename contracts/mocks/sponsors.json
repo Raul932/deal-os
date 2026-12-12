@@ -1,0 +1,109 @@
+[
+  {
+    "id": 1,
+    "brand": "Pepsi",
+    "category": "soft_drinks",
+    "competitors": [
+      "Coca-Cola"
+    ],
+    "adjacent_categories": [
+      "energy_drinks"
+    ],
+    "cooldown_days": 60,
+    "budget_tier": "high",
+    "age_restriction": null,
+    "is_ecosystem_partner": false,
+    "name_variants": [
+      "Pepsi",
+      "Pepsi Max",
+      "PepsiCo"
+    ],
+    "notes": null
+  },
+  {
+    "id": 2,
+    "brand": "Coca-Cola",
+    "category": "soft_drinks",
+    "competitors": [
+      "Pepsi"
+    ],
+    "adjacent_categories": [
+      "energy_drinks"
+    ],
+    "cooldown_days": 60,
+    "budget_tier": "high",
+    "age_restriction": null,
+    "is_ecosystem_partner": true,
+    "name_variants": [
+      "Coca-Cola",
+      "Coke",
+      "Coca-Cola Zero"
+    ],
+    "notes": null
+  },
+  {
+    "id": 3,
+    "brand": "Wolt",
+    "category": "food_delivery",
+    "competitors": [
+      "Glovo",
+      "Bolt Food",
+      "Uber Eats"
+    ],
+    "adjacent_categories": [
+      "quick_service_restaurants",
+      "grocery_retail"
+    ],
+    "cooldown_days": 60,
+    "budget_tier": "high",
+    "age_restriction": null,
+    "is_ecosystem_partner": false,
+    "name_variants": [
+      "Wolt"
+    ],
+    "notes": null
+  },
+  {
+    "id": 4,
+    "brand": "Glovo",
+    "category": "food_delivery",
+    "competitors": [
+      "Bolt Food",
+      "Wolt",
+      "Uber Eats"
+    ],
+    "adjacent_categories": [
+      "quick_service_restaurants",
+      "grocery_retail"
+    ],
+    "cooldown_days": 60,
+    "budget_tier": "high",
+    "age_restriction": null,
+    "is_ecosystem_partner": false,
+    "name_variants": [
+      "Glovo"
+    ],
+    "notes": null
+  },
+  {
+    "id": 5,
+    "brand": "Red Bull",
+    "category": "energy_drinks",
+    "competitors": [
+      "Monster",
+      "Hell"
+    ],
+    "adjacent_categories": [
+      "soft_drinks"
+    ],
+    "cooldown_days": 60,
+    "budget_tier": "high",
+    "age_restriction": "not for audiences mostly under 16",
+    "is_ecosystem_partner": false,
+    "name_variants": [
+      "Red Bull",
+      "RedBull"
+    ],
+    "notes": null
+  }
+]

@@ -1,0 +1,17 @@
+{
+  "category": "soft_drinks",
+  "competitors": [
+    "Coca-Cola",
+    "Fanta",
+    "Dorna"
+  ],
+  "adjacent_categories": [
+    "energy_drinks"
+  ],
+  "cooldown_days": 60,
+  "name_variants": [
+    "Pepsi",
+    "Pepsi Max",
+    "PepsiCo"
+  ]
+}

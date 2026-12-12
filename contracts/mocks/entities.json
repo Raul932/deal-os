@@ -1,0 +1,17 @@
+[
+  {
+    "id": 1,
+    "name": "Global Records",
+    "kind": "label"
+  },
+  {
+    "id": 2,
+    "name": "Selly Media Network",
+    "kind": "agency"
+  },
+  {
+    "id": 3,
+    "name": "Vidra Productions",
+    "kind": "production_company"
+  }
+]

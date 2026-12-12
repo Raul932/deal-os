@@ -1,0 +1,170 @@
+[
+  {
+    "id": 1,
+    "brand": "Wolt",
+    "category": "food_delivery",
+    "creators": [
+      {
+        "creator_id": 6,
+        "name": "Radu Marin (mock)",
+        "avatar_url": null,
+        "is_roster": false,
+        "views": 800000
+      },
+      {
+        "creator_id": 7,
+        "name": "Elena Voicu (mock)",
+        "avatar_url": null,
+        "is_roster": false,
+        "views": 600000
+      },
+      {
+        "creator_id": 8,
+        "name": "Bianca Pop (mock)",
+        "avatar_url": null,
+        "is_roster": false,
+        "views": 400000
+      },
+      {
+        "creator_id": 9,
+        "name": "Cosmin Ilie (mock)",
+        "avatar_url": null,
+        "is_roster": false,
+        "views": 300000
+      }
+    ],
+    "first_seen": "2026-11-10",
+    "last_seen": "2026-12-05",
+    "total_views": 2100000,
+    "est_spend_eur": 21000,
+    "angle_summary": "Late-night cravings delivered in 20 minutes",
+    "key_messages": [
+      "#adorpeWolt",
+      "Free delivery on the first order"
+    ],
+    "evidence": [
+      {
+        "id": 10,
+        "creator_id": 6,
+        "creator_name": "Radu Marin (mock)",
+        "content_item_id": 110,
+        "brand": "Wolt",
+        "category": "food_delivery",
+        "exposure_type": "paid_ad",
+        "platform": "tiktok",
+        "post_url": "https://example.com/mock/tiktok/post/10",
+        "external_id": "mock-10",
+        "posted_at": "2026-11-10T20:00:00Z",
+        "timestamp_sec": null,
+        "evidence_url": "https://example.com/mock/tiktok/post/10",
+        "evidence_frame_url": "https://placehold.co/640x360?text=Wolt+frame",
+        "matched_text": "#adorpeWolt",
+        "confidence": 0.94
+      },
+      {
+        "id": 11,
+        "creator_id": 7,
+        "creator_name": "Elena Voicu (mock)",
+        "content_item_id": 111,
+        "brand": "Wolt",
+        "category": "food_delivery",
+        "exposure_type": "paid_ad",
+        "platform": "tiktok",
+        "post_url": "https://example.com/mock/tiktok/post/11",
+        "external_id": "mock-11",
+        "posted_at": "2026-11-16T20:00:00Z",
+        "timestamp_sec": null,
+        "evidence_url": "https://example.com/mock/tiktok/post/11",
+        "evidence_frame_url": "https://placehold.co/640x360?text=Wolt+frame",
+        "matched_text": "#adorpeWolt",
+        "confidence": 0.94
+      },
+      {
+        "id": 12,
+        "creator_id": 8,
+        "creator_name": "Bianca Pop (mock)",
+        "content_item_id": 112,
+        "brand": "Wolt",
+        "category": "food_delivery",
+        "exposure_type": "paid_ad",
+        "platform": "tiktok",
+        "post_url": "https://example.com/mock/tiktok/post/12",
+        "external_id": "mock-12",
+        "posted_at": "2026-11-22T20:00:00Z",
+        "timestamp_sec": null,
+        "evidence_url": "https://example.com/mock/tiktok/post/12",
+        "evidence_frame_url": "https://placehold.co/640x360?text=Wolt+frame",
+        "matched_text": "#adorpeWolt",
+        "confidence": 0.94
+      },
+      {
+        "id": 13,
+        "creator_id": 9,
+        "creator_name": "Cosmin Ilie (mock)",
+        "content_item_id": 113,
+        "brand": "Wolt",
+        "category": "food_delivery",
+        "exposure_type": "paid_ad",
+        "platform": "tiktok",
+        "post_url": "https://example.com/mock/tiktok/post/13",
+        "external_id": "mock-13",
+        "posted_at": "2026-11-28T20:00:00Z",
+        "timestamp_sec": null,
+        "evidence_url": "https://example.com/mock/tiktok/post/13",
+        "evidence_frame_url": "https://placehold.co/640x360?text=Wolt+frame",
+        "matched_text": "#adorpeWolt",
+        "confidence": 0.94
+      }
+    ]
+  },
+  {
+    "id": 2,
+    "brand": "Vodafone",
+    "category": "telecom",
+    "creators": [
+      {
+        "creator_id": 2,
+        "name": "Tudor Pavel (mock)",
+        "avatar_url": null,
+        "is_roster": true,
+        "views": 900000
+      },
+      {
+        "creator_id": 6,
+        "name": "Radu Marin (mock)",
+        "avatar_url": null,
+        "is_roster": false,
+        "views": 600000
+      }
+    ],
+    "first_seen": "2026-10-20",
+    "last_seen": "2026-11-28",
+    "total_views": 1500000,
+    "est_spend_eur": 15000,
+    "angle_summary": "Unlimited 5G for gamers",
+    "key_messages": [
+      "5G nelimitat",
+      "Gaming fără lag"
+    ],
+    "evidence": [
+      {
+        "id": 20,
+        "creator_id": 2,
+        "creator_name": "Tudor Pavel (mock)",
+        "content_item_id": 120,
+        "brand": "Vodafone",
+        "category": "telecom",
+        "exposure_type": "paid_ad",
+        "platform": "youtube",
+        "post_url": "https://example.com/mock/youtube/post/20",
+        "external_id": "mock-20",
+        "posted_at": "2026-10-20T17:00:00Z",
+        "timestamp_sec": 15,
+        "evidence_url": "https://example.com/mock/youtube/post/20",
+        "evidence_frame_url": "https://placehold.co/640x360?text=Vodafone+frame",
+        "matched_text": "Videoclip susținut de Vodafone",
+        "confidence": 0.9
+      }
+    ]
+  }
+]

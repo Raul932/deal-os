@@ -1,0 +1,732 @@
+{
+  "id": 1,
+  "source": "brief",
+  "brand": "Pepsi",
+  "category": "soft_drinks",
+  "created_at": "2026-12-12T10:00:00Z",
+  "parsed_brief": {
+    "brand": "Pepsi",
+    "category": "soft_drinks",
+    "budget_eur": 40000,
+    "target_age_bands": [
+      "16-24"
+    ],
+    "target_countries": [
+      "Romania"
+    ],
+    "objectives": [
+      "Launch Pepsi Max Zero for summer 2027",
+      "Reach Gen Z on YouTube and TikTok"
+    ],
+    "mandatory_messages": [
+      "Pepsi Max: gust maxim, zero zahăr"
+    ],
+    "exclusions": [
+      "Creators with a paid soft-drink deal in the last 60 days"
+    ],
+    "timeline": "January–February 2027"
+  },
+  "competitors": [
+    "Coca-Cola"
+  ],
+  "cooldown_days": 60,
+  "tier1": {
+    "creators": [
+      {
+        "creator_id": 2,
+        "name": "Tudor Pavel (mock)",
+        "avatar_url": null,
+        "entity_name": "Global Records",
+        "match_score": 0.86,
+        "score_parts": {
+          "audience_fit": 0.9,
+          "engagement_momentum": 0.8,
+          "category_affinity": 0.85,
+          "tone_fit": 0.88
+        },
+        "severity": "clean",
+        "findings": [],
+        "audience": {
+          "source": "estimated",
+          "age_band_shares": {
+            "13-17": 0.12,
+            "18-24": 0.48,
+            "25-34": 0.28,
+            "35+": 0.12
+          },
+          "country_shares": {
+            "RO": 0.82,
+            "MD": 0.07,
+            "IT": 0.06,
+            "ES": 0.05
+          },
+          "language_mix": {
+            "ro": 0.93,
+            "en": 0.07
+          },
+          "gender_shares": null,
+          "sentiment": 0.64,
+          "confidence": 0.7
+        },
+        "median_views_10": 820000,
+        "cpm_eur": 10,
+        "price_eur": 8200.0,
+        "included": true,
+        "concepts": [
+          {
+            "title": "Tudor tries the zero-sugar challenge",
+            "hook": "Pot să ghicesc care e cea fără zahăr?",
+            "format": "YouTube Short, 45 s",
+            "beats": [
+              "Blind taste test with friends",
+              "Reveal Pepsi Max",
+              "Call to action"
+            ],
+            "quoted_snippet_id": "snippet-2-1"
+          }
+        ]
+      },
+      {
+        "creator_id": 3,
+        "name": "Mara Stan (mock)",
+        "avatar_url": null,
+        "entity_name": "Selly Media Network",
+        "match_score": 0.78,
+        "score_parts": {
+          "audience_fit": 0.82,
+          "engagement_momentum": 0.75,
+          "category_affinity": 0.7,
+          "tone_fit": 0.8
+        },
+        "severity": "soft_warning",
+        "findings": [
+          {
+            "severity": "soft_warning",
+            "reason": "Paid Red Bull video on 2026-11-20: energy drinks are adjacent to soft drinks",
+            "exposure": {
+              "id": 2,
+              "creator_id": 3,
+              "creator_name": "Mara Stan (mock)",
+              "content_item_id": 102,
+              "brand": "Red Bull",
+              "category": "energy_drinks",
+              "exposure_type": "paid_ad",
+              "platform": "youtube",
+              "post_url": "https://example.com/mock/youtube/post/2",
+              "external_id": "mock-2",
+              "posted_at": "2026-11-20T16:30:00Z",
+              "timestamp_sec": 42,
+              "evidence_url": "https://example.com/mock/youtube/post/2",
+              "evidence_frame_url": "https://placehold.co/640x360?text=Red+Bull+frame",
+              "matched_text": "Videoclip sponsorizat de Red Bull",
+              "confidence": 0.92
+            }
+          }
+        ],
+        "audience": {
+          "source": "estimated",
+          "age_band_shares": {
+            "13-17": 0.12,
+            "18-24": 0.48,
+            "25-34": 0.28,
+            "35+": 0.12
+          },
+          "country_shares": {
+            "RO": 0.82,
+            "MD": 0.07,
+            "IT": 0.06,
+            "ES": 0.05
+          },
+          "language_mix": {
+            "ro": 0.93,
+            "en": 0.07
+          },
+          "gender_shares": null,
+          "sentiment": 0.64,
+          "confidence": 0.7
+        },
+        "median_views_10": 450000,
+        "cpm_eur": 10,
+        "price_eur": 4500.0,
+        "included": true,
+        "concepts": [
+          {
+            "title": "Mara tries the zero-sugar challenge",
+            "hook": "Pot să ghicesc care e cea fără zahăr?",
+            "format": "YouTube Short, 45 s",
+            "beats": [
+              "Blind taste test with friends",
+              "Reveal Pepsi Max",
+              "Call to action"
+            ],
+            "quoted_snippet_id": "snippet-3-1"
+          }
+        ]
+      },
+      {
+        "creator_id": 4,
+        "name": "Vlad Dobre (mock)",
+        "avatar_url": null,
+        "entity_name": "Selly Media Network",
+        "match_score": 0.81,
+        "score_parts": {
+          "audience_fit": 0.78,
+          "engagement_momentum": 0.7,
+          "category_affinity": 0.9,
+          "tone_fit": null
+        },
+        "severity": "prior_partner",
+        "findings": [
+          {
+            "severity": "prior_partner",
+            "reason": "Already worked with Pepsi on 2026-06-10",
+            "exposure": {
+              "id": 3,
+              "creator_id": 4,
+              "creator_name": "Vlad Dobre (mock)",
+              "content_item_id": 103,
+              "brand": "Pepsi",
+              "category": "soft_drinks",
+              "exposure_type": "paid_ad",
+              "platform": "tiktok",
+              "post_url": "https://example.com/mock/tiktok/post/3",
+              "external_id": "mock-3",
+              "posted_at": "2026-06-10T12:00:00Z",
+              "timestamp_sec": null,
+              "evidence_url": "https://example.com/mock/tiktok/post/3",
+              "evidence_frame_url": "https://placehold.co/640x360?text=Pepsi+frame",
+              "matched_text": "#parteneriat @pepsi",
+              "confidence": 0.96
+            }
+          }
+        ],
+        "audience": {
+          "source": "verified",
+          "age_band_shares": {
+            "13-17": 0.12,
+            "18-24": 0.48,
+            "25-34": 0.28,
+            "35+": 0.12
+          },
+          "country_shares": {
+            "RO": 0.82,
+            "MD": 0.07,
+            "IT": 0.06,
+            "ES": 0.05
+          },
+          "language_mix": {
+            "ro": 0.93,
+            "en": 0.07
+          },
+          "gender_shares": {
+            "female": 0.44,
+            "male": 0.56
+          },
+          "sentiment": null,
+          "confidence": null
+        },
+        "median_views_10": 1200000,
+        "cpm_eur": 14,
+        "price_eur": 16800.0,
+        "included": true,
+        "concepts": [
+          {
+            "title": "Vlad tries the zero-sugar challenge",
+            "hook": "Pot să ghicesc care e cea fără zahăr?",
+            "format": "YouTube Short, 45 s",
+            "beats": [
+              "Blind taste test with friends",
+              "Reveal Pepsi Max",
+              "Call to action"
+            ],
+            "quoted_snippet_id": "snippet-4-1"
+          }
+        ]
+      },
+      {
+        "creator_id": 5,
+        "name": "Ioana Radu (mock)",
+        "avatar_url": null,
+        "entity_name": "Global Records",
+        "match_score": 0.74,
+        "score_parts": {
+          "audience_fit": 0.8,
+          "engagement_momentum": 0.85,
+          "category_affinity": 0.6,
+          "tone_fit": 0.7
+        },
+        "severity": "clean",
+        "findings": [],
+        "audience": {
+          "source": "estimated",
+          "age_band_shares": {
+            "13-17": 0.12,
+            "18-24": 0.48,
+            "25-34": 0.28,
+            "35+": 0.12
+          },
+          "country_shares": {
+            "RO": 0.82,
+            "MD": 0.07,
+            "IT": 0.06,
+            "ES": 0.05
+          },
+          "language_mix": {
+            "ro": 0.93,
+            "en": 0.07
+          },
+          "gender_shares": null,
+          "sentiment": 0.64,
+          "confidence": 0.7
+        },
+        "median_views_10": 300000,
+        "cpm_eur": 8,
+        "price_eur": 2400.0,
+        "included": true,
+        "concepts": [
+          {
+            "title": "Ioana tries the zero-sugar challenge",
+            "hook": "Pot să ghicesc care e cea fără zahăr?",
+            "format": "YouTube Short, 45 s",
+            "beats": [
+              "Blind taste test with friends",
+              "Reveal Pepsi Max",
+              "Call to action"
+            ],
+            "quoted_snippet_id": "snippet-5-1"
+          }
+        ]
+      }
+    ],
+    "slots": [],
+    "internal_assets": [],
+    "total_eur": 31900.0
+  },
+  "tier2": {
+    "creators": [
+      {
+        "creator_id": 2,
+        "name": "Tudor Pavel (mock)",
+        "avatar_url": null,
+        "entity_name": "Global Records",
+        "match_score": 0.86,
+        "score_parts": {
+          "audience_fit": 0.9,
+          "engagement_momentum": 0.8,
+          "category_affinity": 0.85,
+          "tone_fit": 0.88
+        },
+        "severity": "clean",
+        "findings": [],
+        "audience": {
+          "source": "estimated",
+          "age_band_shares": {
+            "13-17": 0.12,
+            "18-24": 0.48,
+            "25-34": 0.28,
+            "35+": 0.12
+          },
+          "country_shares": {
+            "RO": 0.82,
+            "MD": 0.07,
+            "IT": 0.06,
+            "ES": 0.05
+          },
+          "language_mix": {
+            "ro": 0.93,
+            "en": 0.07
+          },
+          "gender_shares": null,
+          "sentiment": 0.64,
+          "confidence": 0.7
+        },
+        "median_views_10": 820000,
+        "cpm_eur": 10,
+        "price_eur": 8200.0,
+        "included": true,
+        "concepts": [
+          {
+            "title": "Tudor tries the zero-sugar challenge",
+            "hook": "Pot să ghicesc care e cea fără zahăr?",
+            "format": "YouTube Short, 45 s",
+            "beats": [
+              "Blind taste test with friends",
+              "Reveal Pepsi Max",
+              "Call to action"
+            ],
+            "quoted_snippet_id": "snippet-2-1"
+          }
+        ]
+      },
+      {
+        "creator_id": 3,
+        "name": "Mara Stan (mock)",
+        "avatar_url": null,
+        "entity_name": "Selly Media Network",
+        "match_score": 0.78,
+        "score_parts": {
+          "audience_fit": 0.82,
+          "engagement_momentum": 0.75,
+          "category_affinity": 0.7,
+          "tone_fit": 0.8
+        },
+        "severity": "soft_warning",
+        "findings": [
+          {
+            "severity": "soft_warning",
+            "reason": "Paid Red Bull video on 2026-11-20: energy drinks are adjacent to soft drinks",
+            "exposure": {
+              "id": 2,
+              "creator_id": 3,
+              "creator_name": "Mara Stan (mock)",
+              "content_item_id": 102,
+              "brand": "Red Bull",
+              "category": "energy_drinks",
+              "exposure_type": "paid_ad",
+              "platform": "youtube",
+              "post_url": "https://example.com/mock/youtube/post/2",
+              "external_id": "mock-2",
+              "posted_at": "2026-11-20T16:30:00Z",
+              "timestamp_sec": 42,
+              "evidence_url": "https://example.com/mock/youtube/post/2",
+              "evidence_frame_url": "https://placehold.co/640x360?text=Red+Bull+frame",
+              "matched_text": "Videoclip sponsorizat de Red Bull",
+              "confidence": 0.92
+            }
+          }
+        ],
+        "audience": {
+          "source": "estimated",
+          "age_band_shares": {
+            "13-17": 0.12,
+            "18-24": 0.48,
+            "25-34": 0.28,
+            "35+": 0.12
+          },
+          "country_shares": {
+            "RO": 0.82,
+            "MD": 0.07,
+            "IT": 0.06,
+            "ES": 0.05
+          },
+          "language_mix": {
+            "ro": 0.93,
+            "en": 0.07
+          },
+          "gender_shares": null,
+          "sentiment": 0.64,
+          "confidence": 0.7
+        },
+        "median_views_10": 450000,
+        "cpm_eur": 10,
+        "price_eur": 4500.0,
+        "included": true,
+        "concepts": [
+          {
+            "title": "Mara tries the zero-sugar challenge",
+            "hook": "Pot să ghicesc care e cea fără zahăr?",
+            "format": "YouTube Short, 45 s",
+            "beats": [
+              "Blind taste test with friends",
+              "Reveal Pepsi Max",
+              "Call to action"
+            ],
+            "quoted_snippet_id": "snippet-3-1"
+          }
+        ]
+      },
+      {
+        "creator_id": 4,
+        "name": "Vlad Dobre (mock)",
+        "avatar_url": null,
+        "entity_name": "Selly Media Network",
+        "match_score": 0.81,
+        "score_parts": {
+          "audience_fit": 0.78,
+          "engagement_momentum": 0.7,
+          "category_affinity": 0.9,
+          "tone_fit": null
+        },
+        "severity": "prior_partner",
+        "findings": [
+          {
+            "severity": "prior_partner",
+            "reason": "Already worked with Pepsi on 2026-06-10",
+            "exposure": {
+              "id": 3,
+              "creator_id": 4,
+              "creator_name": "Vlad Dobre (mock)",
+              "content_item_id": 103,
+              "brand": "Pepsi",
+              "category": "soft_drinks",
+              "exposure_type": "paid_ad",
+              "platform": "tiktok",
+              "post_url": "https://example.com/mock/tiktok/post/3",
+              "external_id": "mock-3",
+              "posted_at": "2026-06-10T12:00:00Z",
+              "timestamp_sec": null,
+              "evidence_url": "https://example.com/mock/tiktok/post/3",
+              "evidence_frame_url": "https://placehold.co/640x360?text=Pepsi+frame",
+              "matched_text": "#parteneriat @pepsi",
+              "confidence": 0.96
+            }
+          }
+        ],
+        "audience": {
+          "source": "verified",
+          "age_band_shares": {
+            "13-17": 0.12,
+            "18-24": 0.48,
+            "25-34": 0.28,
+            "35+": 0.12
+          },
+          "country_shares": {
+            "RO": 0.82,
+            "MD": 0.07,
+            "IT": 0.06,
+            "ES": 0.05
+          },
+          "language_mix": {
+            "ro": 0.93,
+            "en": 0.07
+          },
+          "gender_shares": {
+            "female": 0.44,
+            "male": 0.56
+          },
+          "sentiment": null,
+          "confidence": null
+        },
+        "median_views_10": 1200000,
+        "cpm_eur": 14,
+        "price_eur": 16800.0,
+        "included": true,
+        "concepts": [
+          {
+            "title": "Vlad tries the zero-sugar challenge",
+            "hook": "Pot să ghicesc care e cea fără zahăr?",
+            "format": "YouTube Short, 45 s",
+            "beats": [
+              "Blind taste test with friends",
+              "Reveal Pepsi Max",
+              "Call to action"
+            ],
+            "quoted_snippet_id": "snippet-4-1"
+          }
+        ]
+      },
+      {
+        "creator_id": 5,
+        "name": "Ioana Radu (mock)",
+        "avatar_url": null,
+        "entity_name": "Global Records",
+        "match_score": 0.74,
+        "score_parts": {
+          "audience_fit": 0.8,
+          "engagement_momentum": 0.85,
+          "category_affinity": 0.6,
+          "tone_fit": 0.7
+        },
+        "severity": "clean",
+        "findings": [],
+        "audience": {
+          "source": "estimated",
+          "age_band_shares": {
+            "13-17": 0.12,
+            "18-24": 0.48,
+            "25-34": 0.28,
+            "35+": 0.12
+          },
+          "country_shares": {
+            "RO": 0.82,
+            "MD": 0.07,
+            "IT": 0.06,
+            "ES": 0.05
+          },
+          "language_mix": {
+            "ro": 0.93,
+            "en": 0.07
+          },
+          "gender_shares": null,
+          "sentiment": 0.64,
+          "confidence": 0.7
+        },
+        "median_views_10": 300000,
+        "cpm_eur": 8,
+        "price_eur": 2400.0,
+        "included": true,
+        "concepts": [
+          {
+            "title": "Ioana tries the zero-sugar challenge",
+            "hook": "Pot să ghicesc care e cea fără zahăr?",
+            "format": "YouTube Short, 45 s",
+            "beats": [
+              "Blind taste test with friends",
+              "Reveal Pepsi Max",
+              "Call to action"
+            ],
+            "quoted_snippet_id": "snippet-5-1"
+          }
+        ]
+      }
+    ],
+    "slots": [
+      {
+        "id": 7,
+        "production_id": 1,
+        "production_title": "Weekend la mare",
+        "production_type": "film",
+        "scene_number": 6,
+        "scene_heading": "EXT. PLAJĂ — NOAPTE",
+        "category": "soft_drinks",
+        "integration_level": "prop",
+        "character": "ANDA",
+        "fit_score": 9,
+        "fit_reason": "The scene already shows soft drinks on screen",
+        "safety_flag": false,
+        "safety_reason": null,
+        "value_eur": 15000,
+        "status": "published",
+        "is_internal": false,
+        "internal_kind": null,
+        "source_lines": [
+          "Petrecere pe plajă: băuturi răcoritoare."
+        ],
+        "suggested_brands": [
+          {
+            "brand": "Coca-Cola",
+            "reason": "Anda Ionescu (mock) already promotes Coca-Cola",
+            "is_affinity": true
+          }
+        ],
+        "blocked_brands": [
+          {
+            "brand": "Pepsi",
+            "reason": "Anda Ionescu (mock) plays ANDA and posted a paid Coca-Cola ad on 2026-11-02; cooldown until 2027-01-01",
+            "exposure": {
+              "id": 1,
+              "creator_id": 1,
+              "creator_name": "Anda Ionescu (mock)",
+              "content_item_id": 101,
+              "brand": "Coca-Cola",
+              "category": "soft_drinks",
+              "exposure_type": "paid_ad",
+              "platform": "instagram",
+              "post_url": "https://example.com/mock/instagram/post/1",
+              "external_id": "mock-1",
+              "posted_at": "2026-11-02T18:00:00Z",
+              "timestamp_sec": null,
+              "evidence_url": "https://example.com/mock/instagram/post/1",
+              "evidence_frame_url": "https://placehold.co/640x360?text=Coca-Cola+frame",
+              "matched_text": "#ad @cocacola",
+              "confidence": 0.97
+            }
+          }
+        ],
+        "rewrite": {
+          "original_lines": [
+            "ANDA ia o doză din frigider."
+          ],
+          "subtle_lines": [
+            "ANDA ia o doză rece din frigiderul portabil."
+          ],
+          "hero_lines": [
+            "ANDA ridică doza spre cameră: «Zero zahăr, gust maxim.»"
+          ]
+        },
+        "previews": [
+          {
+            "slot_id": 7,
+            "brand": "Pepsi",
+            "variant": "hero",
+            "image_url": "https://placehold.co/1024x576?text=Pepsi+hero+preview"
+          }
+        ],
+        "available_from": "2027-01-02",
+        "available_to": null,
+        "offer_ids": [
+          1
+        ]
+      }
+    ],
+    "internal_assets": [
+      {
+        "id": "owned-event-beach-festival",
+        "kind": "owned_event",
+        "name": "Beach festival stage branding (mock)",
+        "description": "Stage branding and sampling at the group's own summer festival",
+        "price_eur": 20000
+      }
+    ],
+    "total_eur": 66900.0
+  },
+  "excluded": [
+    {
+      "creator_id": 1,
+      "name": "Anda Ionescu (mock)",
+      "avatar_url": null,
+      "entity_name": "Global Records",
+      "match_score": 0.88,
+      "score_parts": {
+        "audience_fit": 0.92,
+        "engagement_momentum": 0.84,
+        "category_affinity": 0.9,
+        "tone_fit": 0.86
+      },
+      "severity": "hard_block",
+      "findings": [
+        {
+          "severity": "hard_block",
+          "reason": "Paid Coca-Cola post on 2026-11-02: cooldown runs until 2027-01-01",
+          "exposure": {
+            "id": 1,
+            "creator_id": 1,
+            "creator_name": "Anda Ionescu (mock)",
+            "content_item_id": 101,
+            "brand": "Coca-Cola",
+            "category": "soft_drinks",
+            "exposure_type": "paid_ad",
+            "platform": "instagram",
+            "post_url": "https://example.com/mock/instagram/post/1",
+            "external_id": "mock-1",
+            "posted_at": "2026-11-02T18:00:00Z",
+            "timestamp_sec": null,
+            "evidence_url": "https://example.com/mock/instagram/post/1",
+            "evidence_frame_url": "https://placehold.co/640x360?text=Coca-Cola+frame",
+            "matched_text": "#ad @cocacola",
+            "confidence": 0.97
+          }
+        }
+      ],
+      "audience": {
+        "source": "estimated",
+        "age_band_shares": {
+          "13-17": 0.12,
+          "18-24": 0.48,
+          "25-34": 0.28,
+          "35+": 0.12
+        },
+        "country_shares": {
+          "RO": 0.82,
+          "MD": 0.07,
+          "IT": 0.06,
+          "ES": 0.05
+        },
+        "language_mix": {
+          "ro": 0.93,
+          "en": 0.07
+        },
+        "gender_shares": null,
+        "sentiment": 0.64,
+        "confidence": 0.7
+      },
+      "median_views_10": 950000,
+      "cpm_eur": 10,
+      "price_eur": 9500.0,
+      "included": false,
+      "concepts": []
+    }
+  ],
+  "share_token": "mock-share-token-1",
+  "source_campaign_id": null
+}

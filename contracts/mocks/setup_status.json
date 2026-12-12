@@ -1,0 +1,12 @@
+{
+  "organization": {
+    "id": 1,
+    "name": "Global Records Group",
+    "slug": "global-records-group",
+    "created_at": "2026-12-12T08:00:00Z"
+  },
+  "entities_count": 3,
+  "creators_count": 7,
+  "sponsors_count": 5,
+  "creators_indexing": 1
+}
