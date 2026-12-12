@@ -19,6 +19,7 @@ TABLES: tuple[str, ...] = (
     "campaigns",
     "opportunities",
     "offers",
+    "offer_events",
     "watch_candidates",
     "watch_reasons",
 )
@@ -244,7 +245,20 @@ CREATE TABLE IF NOT EXISTS offers (
     tier2_json TEXT,
     total_eur REAL,
     share_token TEXT UNIQUE,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'draft',
+    edits_json TEXT NOT NULL DEFAULT '{}',
+    updated_at TEXT,
+    archived_at TEXT
+);
+
+-- A deal's activity. The "built" event is not stored: it comes from the offer itself.
+CREATE TABLE IF NOT EXISTS offer_events (
+    id INTEGER PRIMARY KEY,
+    offer_id INTEGER NOT NULL REFERENCES offers(id),
+    at TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    detail TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS watch_candidates (
@@ -329,6 +343,10 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("creators", "refused_categories_json", "TEXT NOT NULL DEFAULT '[]'"),
     ("creators", "category_factors_json", "TEXT NOT NULL DEFAULT '{}'"),
     ("organizations", "pricing_rules_json", "TEXT"),
+    ("offers", "status", "TEXT NOT NULL DEFAULT 'draft'"),
+    ("offers", "edits_json", "TEXT NOT NULL DEFAULT '{}'"),
+    ("offers", "updated_at", "TEXT"),
+    ("offers", "archived_at", "TEXT"),
 )
 
 # Created after `_ensure_columns`, because they may index an added column.

@@ -2,9 +2,11 @@
 
 import sqlite3
 from datetime import UTC, datetime
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from app.models.db import create_tables
 from app.models.schemas import (
     Exposure,
     Finding,
@@ -136,6 +138,34 @@ def test_offer_api_returns_saved_offer(
     for creator in [*body["tier1"]["creators"], *body["excluded"]]:
         assert creator["median_views_10"] is not None
         assert creator["cpm_eur"] is not None
+
+
+def test_saved_offer_starts_as_a_draft(conn: sqlite3.Connection, org: Organization) -> None:
+    saved = save_offer(conn, org.id, sample_offer())
+    offer = get_offer(conn, org.id, saved.id)
+    assert offer is not None
+    assert offer.status == "draft"
+    assert offer.edits == {}
+    assert offer.updated_at is None
+    assert offer.archived_at is None
+
+
+def test_database_made_before_gets_the_columns(tmp_path: Path) -> None:
+    old = sqlite3.connect(tmp_path / "before_123.db")
+    old.execute(
+        "CREATE TABLE offers (id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL, source TEXT NOT"
+        " NULL, brand TEXT NOT NULL, category TEXT NOT NULL, competitors_json TEXT NOT NULL"
+        " DEFAULT '[]', cooldown_days INTEGER NOT NULL DEFAULT 60, excluded_json TEXT NOT NULL"
+        " DEFAULT '[]', source_campaign_id INTEGER, parsed_brief_json TEXT, tier1_json TEXT,"
+        " tier2_json TEXT, total_eur REAL, share_token TEXT UNIQUE, created_at TEXT NOT NULL)"
+    )
+    old.commit()
+    create_tables(old)
+    columns = {r[1] for r in old.execute("PRAGMA table_info(offers)")}
+    assert {"status", "edits_json", "updated_at", "archived_at"} <= columns
+    tables = {r[0] for r in old.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert "offer_events" in tables
+    old.close()
 
 
 def test_offer_api_404s(client: TestClient, conn: sqlite3.Connection, org: Organization) -> None:
