@@ -5,7 +5,6 @@ import { useId } from "react";
 
 import {
   FORMAT_LABEL,
-  MAX_QUANTITY,
   mainFormat,
   packageLines,
   type DeliverableFormat,
@@ -20,8 +19,6 @@ export interface DeliverablesEditorProps {
   /** The creator price in euros: one post in the main format. Each line is a share of it. */
   priceEur: number;
   onQuantity(format: DeliverableFormat, quantity: number): void;
-  /** A Won deal (#131): the package shows and cannot change. */
-  disabled?: boolean;
 }
 
 const STEP =
@@ -34,19 +31,14 @@ const STEP =
  * only: the card reprices through `pricing.ts`, Save sends the quantities. Nothing for a creator
  * with no formats (an offer saved before deliverables).
  */
-export function DeliverablesEditor({
-  creator,
-  quantities,
-  priceEur,
-  onQuantity,
-  disabled = false,
-}: DeliverablesEditorProps) {
+export function DeliverablesEditor({ creator, quantities, priceEur, onQuantity }: DeliverablesEditorProps) {
   const addId = useId();
   const formats = creator.formats ?? [];
   if (formats.length === 0) return null;
   const main = mainFormat(creator);
   const lines = packageLines(creator, quantities);
   const count = lines.reduce((sum, l) => sum + l.quantity, 0);
+  const maxOf = (format: DeliverableFormat) => formats.find((f) => f.format === format)?.max_quantity ?? 0;
   const missing = formats.filter((f) => (quantities[f.format] ?? 0) === 0);
 
   return (
@@ -66,7 +58,7 @@ export function DeliverablesEditor({
               <button
                 type="button"
                 aria-label={`One less ${label}`}
-                disabled={disabled || count <= 1}
+                disabled={count <= 1}
                 onClick={() => onQuantity(line.format, line.quantity - 1)}
                 className={STEP}
               >
@@ -78,7 +70,7 @@ export function DeliverablesEditor({
               <button
                 type="button"
                 aria-label={`One more ${label}`}
-                disabled={disabled || line.quantity >= MAX_QUANTITY}
+                disabled={line.quantity >= maxOf(line.format)}
                 onClick={() => onQuantity(line.format, line.quantity + 1)}
                 className={STEP}
               >
@@ -94,7 +86,7 @@ export function DeliverablesEditor({
           );
         })}
       </ul>
-      {missing.length > 0 && !disabled && (
+      {missing.length > 0 && (
         <div className="flex flex-col gap-1">
           <label htmlFor={addId} className="sr-only">
             Add a deliverable

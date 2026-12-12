@@ -10,7 +10,13 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from app.config import MAX_BRAND_FACTOR, Platform
+from app.config import (
+    MAX_BRAND_FACTOR,
+    DeliverableFormat,
+    Exclusivity,
+    Platform,
+    load_pricing,
+)
 
 IndexStatus = Literal["pending", "indexing", "ready", "failed"]
 ExposureType = Literal["paid_ad", "organic_visual", "audio_mention", "safety_risk"]
@@ -442,25 +448,18 @@ class PriceBuild(BaseModel):
 # line, or the list was already full.
 BenchReason = Literal["over_budget", "weak_fit", "not_needed"]
 
-# A deliverable a creator's price can buy (#131): the formats of `deliverables.formats` in
-# `config/pricing.yaml`, plus "package", the one line of an offer saved before deliverables.
-DeliverableFormat = Literal[
-    "youtube_integration",
-    "youtube_dedicated",
-    "youtube_short",
-    "tiktok_video",
-    "instagram_reel",
-    "instagram_story_set",
-    "package",
-]
-
 
 class FormatOption(BaseModel):
     """A format the creator can deliver and its share of the creator's price (1.0 for the main
     format of their main platform)."""
 
+    # Required in the generated type: the frontend takes its bound from here.
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
     format: DeliverableFormat
     share: float
+    # The most of this format one package may hold: `deliverables.max_quantity` in pricing.yaml.
+    max_quantity: int = Field(default_factory=lambda: load_pricing().deliverables.max_quantity)
 
 
 class Deliverable(BaseModel):
@@ -531,41 +530,10 @@ OfferSlotState = Literal[
     "not_held",
     "gone",
 ]
-OfferEventKind = Literal["built", "edited", "status", "archived", "restored", "terms", "client"]
-
-# The client's answer on the link (#131): accept the offer, or ask for changes. An accept takes
-# the creators only (Tier 1) or the creators and the Tier 2 extras.
-AnswerKind = Literal["accepted", "changes"]
-AcceptTier = Literal["tier1", "tier2"]
-
-
-class ClientAnswerRequest(BaseModel):
-    """`POST /api/share/{token}/answer`: the client's name, an optional note and, for an accept,
-    what is accepted (`tier1` when not sent)."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    kind: AnswerKind
-    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
-    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] | None = None
-    tier: AcceptTier | None = None
-
-
-class ClientAnswer(BaseModel):
-    """The answer stored on the deal. `tier` and `total_eur` (the Tier 1 or Tier 2 total when it
-    was accepted) are None for "changes"."""
-
-    kind: AnswerKind
-    name: str
-    note: str | None
-    tier: AcceptTier | None
-    total_eur: float | None
-    at: datetime
-
+OfferEventKind = Literal["built", "edited", "status", "archived", "restored", "terms"]
 
 # Deal terms (#131): each one set multiplies every creator's price by its factor in
 # `deal_terms` of `config/pricing.yaml`. Slots, owned events and tracks are not surcharged.
-Exclusivity = Literal["none", "3_months", "6_months"]
 
 
 class DealTerms(BaseModel):
@@ -619,7 +587,7 @@ class CreatorEdit(BaseModel):
         None  # base-fee creators only
     )
     # The creator's package (#131): quantity by format, each 0-10; None keeps the run's package.
-    deliverables: dict[DeliverableFormat, Annotated[int, Field(ge=0, le=10)]] | None = None
+    deliverables: dict[DeliverableFormat, Annotated[int, Field(ge=0)]] | None = None
 
 
 class OfferEvent(BaseModel):
@@ -693,13 +661,14 @@ class Offer(BaseModel):
     # ones with their factors) and `term_options` (every configured factor) are set when the
     # offer is read.
     terms: DealTerms = DealTerms()
+    # The factors of the set terms as saved with the deal ("exclusivity", "usage_rights",
+    # "peak_season"): pricing reads these, never the config, so a changed config leaves a saved
+    # deal at its price. Empty for an offer saved before they were kept: the config's then.
+    term_factors: dict[str, float] = Field(default_factory=dict, exclude=True)
     term_lines: list[TermLine] = []
     term_options: TermOptions | None = None
     # Projected views and the offer CPM (#131), from `offers.reach_of`; set when the offer is read.
     reach: OfferReach | None = None
-    # The client's answer on the link (#131); None until it answers. An accept is cleared when
-    # the status leaves Won, a "changes" answer when the rep saves new edits or terms.
-    answer: ClientAnswer | None = None
 
 
 class SharedAudience(BaseModel):
@@ -779,50 +748,6 @@ class SharedOffer(BaseModel):
     # those views. A projection from each creator's median views; creators only.
     projected_views: int = 0
     cpm_eur: float | None = None
-    # The client's answer (#131). `can_answer`: the deal is Draft or Sent, not archived, not
-    # answered and has an included creator. `has_tier2`: the offer has Tier 2 extras, so an
-    # accept chooses "Creators only" or "Creators and Tier 2 extras".
-    answer: ClientAnswer | None = None
-    can_answer: bool = False
-    has_tier2: bool = False
-
-
-# --- Contract draft (#131) ------------------------------------------------------------------
-
-
-class ContractCreator(BaseModel):
-    """One included creator in the contract draft: what they deliver and one price (terms in)."""
-
-    name: str
-    deliverables: list[SharedDeliverable]
-    price_eur: float
-
-
-class ContractExtra(BaseModel):
-    """A Tier 2 slot or owned event, listed only when the client accepted the Tier 2 extras."""
-
-    label: str
-    detail: str | None
-    price_eur: float
-
-
-class ContractDraft(BaseModel):
-    """`GET /api/offers/{id}/contract`: a printable draft built from the saved offer. `total_eur`
-    is the deal page's total (the Tier 2 total when the client accepted the extras).
-    `exclusivity_line` is the exclusivity set on the deal, else the brief's cooldown, else None."""
-
-    offer_id: int
-    organization: str
-    brand: str
-    saved_at: datetime
-    creators: list[ContractCreator]
-    extras: list[ContractExtra]
-    total_eur: float
-    timeline: str | None
-    mandatory_messages: list[str]
-    term_lines: list[TermLine]
-    exclusivity_line: str | None
-    answer: ClientAnswer | None
 
 
 # --- Production and the Vault ------------------------------------------------------------

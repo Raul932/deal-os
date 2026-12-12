@@ -12,8 +12,6 @@ export interface FeeEditorProps {
   runFeeEur: number;
   onChange(feeEur: number): void;
   onReset(): void;
-  /** A Won deal (#131): the fee shows and cannot change. */
-  disabled?: boolean;
 }
 
 /**
@@ -21,7 +19,7 @@ export interface FeeEditorProps {
  * value (above 0, at most the backend's ceiling) and never fetches. Text that is not a valid
  * fee stays in the box but is not reported, so the price on screen is always a real one.
  */
-export function FeeEditor({ label, valueEur, runFeeEur, onChange, onReset, disabled = false }: FeeEditorProps) {
+export function FeeEditor({ label, valueEur, runFeeEur, onChange, onReset }: FeeEditorProps) {
   const id = useId();
   const [draft, setDraft] = useState<string | null>(null);
   const edited = valueEur !== runFeeEur;
@@ -38,7 +36,7 @@ export function FeeEditor({ label, valueEur, runFeeEur, onChange, onReset, disab
         <label htmlFor={id} className="text-sm font-medium">
           Base fee (€)
         </label>
-        {edited && !disabled && (
+        {edited && (
           <button
             type="button"
             onClick={() => {
@@ -62,10 +60,9 @@ export function FeeEditor({ label, valueEur, runFeeEur, onChange, onReset, disab
         max={MAX_FEE_EUR}
         step={0.01}
         value={draft ?? String(valueEur)}
-        disabled={disabled}
         onChange={(e) => change(e.currentTarget.value)}
         onBlur={() => setDraft(null)}
-        className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm tabular-nums outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
+        className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm tabular-nums outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
       />
     </div>
   );

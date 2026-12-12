@@ -145,7 +145,11 @@ describe("OfferCreatorCard", () => {
   it("a left-out card keeps its text at full contrast", () => {
     editable(TUDOR, { included: false });
     const card = screen.getByRole("article", { name: TUDOR.name });
-    expect(card.querySelector('[class*="opacity-"]')).toBeNull();
+    // Only a plain opacity class dims text: the disabled: variant on a − button does not.
+    const dimmed = [...card.querySelectorAll("*")].filter((el) =>
+      [...el.classList].some((c) => c.startsWith("opacity-")),
+    );
+    expect(dimmed).toEqual([]);
     expect(card.className).toContain("border-dashed");
   });
 

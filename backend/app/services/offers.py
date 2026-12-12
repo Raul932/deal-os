@@ -4,9 +4,8 @@ edits) for listings.
 
 A deal is an offer. The run's tiers are never rewritten: saved edits are overrides on the
 editable Tier 1 creators, repriced here through `pricing`; the deal terms (#131), saved in
-`terms_json`, multiply every editable creator's price. The client's answer on the link (#131)
-is saved in `answer_json`; an accept sets the deal Won, and a Won deal takes no edits or terms.
-The "built" event is computed from the offer; the other events are rows of `offer_events`."""
+`terms_json`, multiply every editable creator's price. The "built" event is computed from
+the offer; the other events are rows of `offer_events`."""
 
 import hashlib
 import json
@@ -19,10 +18,7 @@ from pydantic import TypeAdapter
 
 from app.config import load_pricing
 from app.models.schemas import (
-    AcceptTier,
     Audience,
-    ClientAnswer,
-    ClientAnswerRequest,
     CreatorEdit,
     DealTerms,
     Deliverable,
@@ -59,24 +55,8 @@ _SOURCE_NAMES = {"brief": "a brief", "radar": "the Radar", "production": "a prod
 
 
 class EditError(ValueError):
-    """Saved edits the offer cannot take: a creator that is not editable, a price of the
-    wrong kind, or any edit or term on a Won deal. Nothing is saved."""
-
-
-class AnswerError(ValueError):
-    """The client link is closed (answered, Won, Lost, archived, or no creator in the offer):
-    the answer is refused and nothing is saved (409)."""
-
-
-class AnswerTierError(ValueError):
-    """An accept of the Tier 2 extras on an offer that has none (422). Nothing is saved."""
-
-
-WON_LOCKED = "The deal is Won: set the status back to Sent or Draft to change it"
-_TIER_NAMES: dict[AcceptTier, str] = {
-    "tier1": "Creators only",
-    "tier2": "Creators and Tier 2 extras",
-}
+    """Saved edits the offer cannot take: a creator that is not editable, or a price of the
+    wrong kind. Nothing is saved."""
 
 
 def _eur(x: float) -> str:
@@ -123,28 +103,28 @@ def save_offer(conn: sqlite3.Connection, org_id: int, offer: Offer) -> Offer:
             token,
             offer.created_at.isoformat(),
             offer.selection_note,
-            offer.terms.model_dump_json(),
+            _terms_json(offer.terms, _factor_map(offer.terms)),
         ),
     )
     conn.commit()
     assert cur.lastrowid is not None
     saved = offer.model_copy(
         update={
+            "term_factors": _factor_map(offer.terms),
             "id": cur.lastrowid,
             "share_token": token,
             "status": "draft",
             "edits": {},
             "updated_at": None,
             "archived_at": None,
-            "answer": None,
         }
     )
     return saved.model_copy(
         update={
             "events": [built_event(saved)],
             "current_total": current_total(saved),
-            "term_lines": term_lines(saved.terms),
-            "term_options": term_options(),
+            "term_lines": term_lines(saved),
+            "term_options": term_options(saved),
             "reach": reach_of(saved),
         }
     )
@@ -164,6 +144,7 @@ def find_radar_offer(
 
 def _offer(row: sqlite3.Row) -> Offer:
     """The offer of a row, without its events."""
+    terms, factors = _read_terms(row["terms_json"])
     return Offer(
         id=row["id"],
         source=row["source"],
@@ -183,10 +164,8 @@ def _offer(row: sqlite3.Row) -> Offer:
         updated_at=row["updated_at"],
         archived_at=row["archived_at"],
         selection_note=row["selection_note"],
-        terms=DealTerms.model_validate_json(row["terms_json"]),
-        answer=(
-            ClientAnswer.model_validate_json(row["answer_json"]) if row["answer_json"] else None
-        ),
+        terms=terms,
+        term_factors=factors,
     )
 
 
@@ -214,8 +193,8 @@ def get_offer(conn: sqlite3.Connection, org_id: int, offer_id: int) -> Offer | N
             "events": [built_event(offer), *stored],
             "current_total": current_total(offer),
             "slot_states": slot_states,
-            "term_lines": term_lines(offer.terms),
-            "term_options": term_options(),
+            "term_lines": term_lines(offer),
+            "term_options": term_options(offer),
             "reach": reach_of(offer),
         }
     )
@@ -303,25 +282,68 @@ def current_price(
     return pricing.apply_terms(package, factors)
 
 
-def term_lines(terms: DealTerms) -> list[TermLine]:
-    """The set terms with their factors, in `pricing.term_lines` order (#131)."""
-    lines = pricing.term_lines(terms.exclusivity, terms.usage_rights, terms.peak_season)
+def _factor_map(terms: DealTerms, saved: Mapping[str, float] | None = None) -> dict[str, float]:
+    return pricing.term_factor_map(terms.exclusivity, terms.usage_rights, terms.peak_season, saved)
+
+
+def _terms_json(terms: DealTerms, factors: Mapping[str, float]) -> str:
+    """`terms_json`: the terms and, with them, the factor each set term had when it was set."""
+    return json.dumps({**terms.model_dump(), "factors": dict(factors)})
+
+
+def _read_terms(raw: str) -> tuple[DealTerms, dict[str, float]]:
+    """The terms and the factors saved with them. An offer saved with names only has no
+    factors: its terms price at the config's."""
+    data = json.loads(raw)
+    factors = data.pop("factors", {})
+    return DealTerms.model_validate(data), {k: float(v) for k, v in factors.items()}
+
+
+def _kept_factors(before: Offer, terms: DealTerms) -> dict[str, float]:
+    """The factors of `terms` once saved over `before`'s: a term that did not change keeps the
+    factor it was saved with, a term newly set (or changed) takes the config's."""
+    kept = {
+        key: factor
+        for key, factor in before.term_factors.items()
+        if (key == "exclusivity" and terms.exclusivity == before.terms.exclusivity)
+        or (key == "usage_rights" and terms.usage_rights == before.terms.usage_rights)
+        or (key == "peak_season" and terms.peak_season == before.terms.peak_season)
+    }
+    return _factor_map(terms, kept)
+
+
+def term_lines(offer: Offer) -> list[TermLine]:
+    """The set terms with the factors saved with the deal, in `pricing.term_lines` order."""
+    t = offer.terms
+    lines = pricing.term_lines(
+        t.exclusivity, t.usage_rights, t.peak_season, saved=offer.term_factors
+    )
     return [TermLine(label=label, factor=factor) for label, factor in lines]
 
 
-def term_factors(terms: DealTerms) -> list[float]:
+def term_factors(offer: Offer) -> list[float]:
     """The factors of the set terms, the multipliers on every creator's price."""
-    return [line.factor for line in term_lines(terms)]
+    return [line.factor for line in term_lines(offer)]
 
 
-def term_options() -> TermOptions:
-    """Every configured term factor, for the deal page's terms panel."""
+def term_options(offer: Offer | None = None) -> TermOptions:
+    """Every configured term factor, for the deal page's terms panel. The terms the deal has
+    set show the factor saved with them."""
     cfg = load_pricing().deal_terms
-    return TermOptions(
+    options = TermOptions(
         exclusivity=dict(cfg.exclusivity),
         usage_rights=cfg.usage_rights,
         peak_season=cfg.peak_season,
     )
+    if offer is not None:
+        saved = offer.term_factors
+        if offer.terms.exclusivity != "none" and "exclusivity" in saved:
+            options.exclusivity[offer.terms.exclusivity] = saved["exclusivity"]
+        if offer.terms.usage_rights and "usage_rights" in saved:
+            options.usage_rights = saved["usage_rights"]
+        if offer.terms.peak_season and "peak_season" in saved:
+            options.peak_season = saved["peak_season"]
+    return options
 
 
 def _deliverables(price_eur: float, package: list[PackageLine]) -> list[Deliverable]:
@@ -341,7 +363,7 @@ def current_creators(offer: Offer) -> list[OfferCreator]:
     price and the priced deliverables). Bench creators carry the terms too. The deliverables
     are priced before the terms, and the CPM is the creator price's, one post in the main
     format."""
-    factors = term_factors(offer.terms)
+    factors = term_factors(offer)
     result: list[OfferCreator] = []
     for creator in editable_creators(offer):
         edit = offer.edits.get(creator.creator_id)
@@ -369,9 +391,14 @@ def current_total(offer: Offer) -> float:
 
 
 def _reach(included: Sequence[OfferCreator]) -> OfferReach:
-    """The reach of these included current creators: their median views summed, and their
-    total over those views."""
-    views = pricing.projected_views(c.median_views_10 for c in included)
+    """The reach of these included current creators: each one's median views per post × the posts
+    in its package, summed, and their total over those views."""
+    views = pricing.projected_views(
+        pricing.package_views(
+            c.median_views_10, pricing.package_posts(d.quantity for d in c.deliverables)
+        )
+        for c in included
+    )
     total = pricing.offer_total(c.price_eur for c in included)
     return OfferReach(
         projected_views=views,
@@ -396,6 +423,10 @@ def _normal_package(
     for fmt in quantities:
         if fmt not in offered:
             raise EditError(f"{creator.name} cannot deliver {fmt}")
+    limit = load_pricing().deliverables.max_quantity
+    for fmt, quantity in quantities.items():
+        if quantity > limit:
+            raise EditError(f"{creator.name}: at most {limit} of {fmt}")
     package: dict[DeliverableFormat, int] = {
         f.format: quantities[f.format] for f in creator.formats if quantities.get(f.format, 0) > 0
     }
@@ -480,8 +511,8 @@ def describe_edits(
 
 def brief_key(offer: Offer) -> str:
     """The same brief gives the same key: source, rival campaign, brand, category, budget,
-    ages, countries, the under-18 limit, exclusions, competitors and cooldown days, order and
-    case ignored."""
+    ages, countries, the under-18 limit, the number of creators wanted, exclusions, competitors
+    and cooldown days, order and case ignored."""
     brief = offer.parsed_brief
     parts = [
         offer.source,
@@ -492,6 +523,7 @@ def brief_key(offer: Offer) -> str:
         sorted(brief.target_age_bands),
         sorted(c.upper() for c in brief.target_countries),
         brief.max_under18_share,
+        brief.creators_wanted,
         sorted(fold(e) for e in brief.exclusions),
         sorted(fold(c) for c in offer.competitors),
         offer.cooldown_days,
@@ -631,28 +663,9 @@ def shared_offer(offer: Offer, organization: str) -> SharedOffer:
                 *(a.price_eur for a in offer.tier2.internal_assets),
             ]
         ),
-        term_lines=term_lines(offer.terms),
+        term_lines=term_lines(offer),
         projected_views=reach.projected_views,
         cpm_eur=reach.cpm_eur,
-        answer=offer.answer,
-        can_answer=_can_answer(offer, creators),
-        has_tier2=has_tier2(offer),
-    )
-
-
-def has_tier2(offer: Offer) -> bool:
-    """The offer has Tier 2 extras (Vault slots or owned events) the client may accept."""
-    return bool(offer.tier2.slots or offer.tier2.internal_assets)
-
-
-def _can_answer(offer: Offer, included: Sequence[OfferCreator]) -> bool:
-    """The link takes an answer: the deal is Draft or Sent, not archived, not answered, and has
-    an included creator."""
-    return (
-        offer.status in ("draft", "sent")
-        and offer.archived_at is None
-        and offer.answer is None
-        and len(included) > 0
     )
 
 
@@ -669,104 +682,6 @@ def get_shared_offer(conn: sqlite3.Connection, token: str) -> SharedOffer | None
     if row is None:
         return None
     return shared_offer(_offer(row), row["org_name"])
-
-
-def _quoted(note: str | None) -> str:
-    return f": “{note}”" if note else ""
-
-
-def answer_offer(
-    conn: sqlite3.Connection, token: str, body: ClientAnswerRequest, now: datetime
-) -> SharedOffer | None:
-    """Saves the client's answer on the link with this token (#131) and returns the client view;
-    None for an unknown or empty token. Raises `AnswerError` when the link is closed and
-    `AnswerTierError` for a Tier 2 accept without Tier 2 extras; nothing is saved then.
-
-    An accept ("tier1" unless sent) sets the deal Won with the accepted total and writes a
-    "status" event and a "client" event ("Accepted by Maria · Creators only · €9,457.50"); with
-    "Creators only" the deal's Vault slots are released, not sold. "Changes" writes the client
-    event ("Changes asked by Maria") and keeps the status. Both store the answer, which closes
-    the link. The write lock is taken before the row is read, so a second answer sent at the
-    same time reads the first one and gets `AnswerError`."""
-    if not token:
-        return None
-    try:
-        if not conn.in_transaction:
-            conn.execute("BEGIN IMMEDIATE")
-        row = conn.execute(
-            "SELECT o.*, g.name AS org_name FROM offers o JOIN organizations g ON g.id = o.org_id"
-            " WHERE o.share_token = ?",
-            (token,),
-        ).fetchone()
-        if row is None:
-            conn.rollback()
-            return None
-        offer = _offer(row)
-        shared = shared_offer(offer, row["org_name"])
-        if not shared.can_answer:
-            if offer.answer is not None:
-                raise AnswerError("This offer was already answered")
-            if not shared.creators:
-                raise AnswerError("This offer has no creator to accept")
-            raise AnswerError("This offer can no longer be answered")
-        note = body.note or None
-        stamp = now.isoformat()
-        if body.kind == "accepted":
-            tier: AcceptTier = body.tier or "tier1"
-            if tier == "tier2" and not shared.has_tier2:
-                raise AnswerTierError("This offer has no Tier 2 extras to accept")
-            total = shared.tier2_total_eur if tier == "tier2" else shared.tier1_total_eur
-            answer = ClientAnswer(
-                kind="accepted", name=body.name, note=note, tier=tier, total_eur=total, at=now
-            )
-            conn.execute(
-                "UPDATE offers SET status = 'won', answer_json = ? WHERE id = ?",
-                (answer.model_dump_json(), offer.id),
-            )
-            if offer.status != "won":
-                _add_event(conn, offer.id, now, "status", "Status set to Won")
-            detail = f"Accepted by {body.name} · {_TIER_NAMES[tier]} · {_eur(total)}"
-            _add_event(conn, offer.id, now, "client", detail + _quoted(note))
-            if tier == "tier1":
-                # Creators only: the deal's Vault slots are released, not sold.
-                conn.executemany(
-                    "INSERT OR IGNORE INTO slot_releases (slot_id, offer_id, released_at)"
-                    " VALUES (?, ?, ?)",
-                    [(slot.id, offer.id, stamp) for slot in offer.tier2.slots],
-                )
-            holds.sync_slot_statuses(conn, row["org_id"])
-        else:
-            answer = ClientAnswer(
-                kind="changes", name=body.name, note=note, tier=None, total_eur=None, at=now
-            )
-            conn.execute(
-                "UPDATE offers SET answer_json = ? WHERE id = ?",
-                (answer.model_dump_json(), offer.id),
-            )
-            _add_event(
-                conn, offer.id, now, "client", f"Changes asked by {body.name}{_quoted(note)}"
-            )
-        conn.commit()
-    except BaseException:
-        conn.rollback()
-        raise
-    return get_shared_offer(conn, token)
-
-
-def _forget_accept_releases(conn: sqlite3.Connection, offer_id: int, answer: ClientAnswer) -> None:
-    """Deletes the slot releases a "Creators only" accept wrote (their time is the answer's), so
-    a deal set back to Sent holds its slots again. Releases made by hand in the Vault stay."""
-    rows = conn.execute(
-        "SELECT slot_id, released_at FROM slot_releases WHERE offer_id = ?", (offer_id,)
-    ).fetchall()
-    conn.executemany(
-        "DELETE FROM slot_releases WHERE slot_id = ? AND offer_id = ?",
-        [
-            (r["slot_id"], offer_id)
-            for r in rows
-            if datetime.fromisoformat(r["released_at"]) == answer.at
-        ],
-    )
 
 
 def describe_terms(before: DealTerms, after: DealTerms) -> list[str]:
@@ -817,36 +732,21 @@ def update_offer(
     conn: sqlite3.Connection, org_id: int, offer_id: int, patch: OfferPatch, now: datetime
 ) -> Offer | None:
     """Applies the patch in one transaction and returns the offer, or None outside the
-    organization. Raises `EditError` (nothing saved) for edits the offer cannot take, and for
-    new edits or terms on a Won deal that the patch does not move out of Won (#131).
-
-    The client's answer (#131): new edits or terms clear a "changes" answer (the link opens
-    again); a status leaving Won clears an accept, and the slot releases a "Creators only"
-    accept wrote."""
+    organization. Raises `EditError` (nothing saved) for edits the offer cannot take."""
     offer = get_offer(conn, org_id, offer_id)
     if offer is None:
         return None
     edits = normalize_edits(offer, patch.edits) if patch.edits is not None else None
     terms = patch.terms if patch.terms is not None and patch.terms != offer.terms else None
-    new_edits = edits is not None and edits != offer.edits
-    stays_won = offer.status == "won" and patch.status in (None, "won")
-    if stays_won and (new_edits or terms is not None):
-        raise EditError(WON_LOCKED)
-    leaves_won = offer.status == "won" and patch.status is not None and patch.status != "won"
     # The edited event's total is the one saved: with the new terms when they change too.
-    termed = offer.model_copy(update={"terms": terms}) if terms is not None else offer
+    termed = (
+        offer.model_copy(update={"terms": terms, "term_factors": _kept_factors(offer, terms)})
+        if terms is not None
+        else offer
+    )
     changed = False
     try:
-        answer = offer.answer
-        if answer is not None and (
-            (answer.kind == "changes" and (new_edits or terms is not None))
-            or (answer.kind == "accepted" and leaves_won)
-        ):
-            conn.execute("UPDATE offers SET answer_json = NULL WHERE id = ?", (offer_id,))
-            if answer.kind == "accepted":
-                _forget_accept_releases(conn, offer_id, answer)
-        if new_edits:
-            assert edits is not None
+        if edits is not None and edits != offer.edits:
             edited = termed.model_copy(update={"edits": edits})
             conn.execute(
                 "UPDATE offers SET edits_json = ?, total_eur = ? WHERE id = ?",
@@ -863,7 +763,7 @@ def update_offer(
             priced = termed.model_copy(update={"edits": saved_edits})
             conn.execute(
                 "UPDATE offers SET terms_json = ?, total_eur = ? WHERE id = ?",
-                (terms.model_dump_json(), current_total(priced), offer_id),
+                (_terms_json(terms, termed.term_factors), current_total(priced), offer_id),
             )
             for detail in describe_terms(offer.terms, terms):
                 _add_event(conn, offer_id, now, "terms", detail)

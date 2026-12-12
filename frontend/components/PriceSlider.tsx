@@ -12,8 +12,6 @@ export interface PriceSliderProps {
   offerCpmEur: number;
   onChange(cpmEur: number): void;
   onReset(): void;
-  /** A Won deal (#131): the slider shows the CPM and cannot move. */
-  disabled?: boolean;
 }
 
 /**
@@ -21,7 +19,7 @@ export interface PriceSliderProps {
  * value and never fetches. An off-grid offer CPM (e.g. €12.25) is shown as is; the thumb
  * snaps to the grid only when the user moves it.
  */
-export function PriceSlider({ label, valueEur, offerCpmEur, onChange, onReset, disabled = false }: PriceSliderProps) {
+export function PriceSlider({ label, valueEur, offerCpmEur, onChange, onReset }: PriceSliderProps) {
   const id = useId();
   const { min, max, step } = cpmRange(offerCpmEur);
   const edited = valueEur !== offerCpmEur;
@@ -33,7 +31,7 @@ export function PriceSlider({ label, valueEur, offerCpmEur, onChange, onReset, d
         <label htmlFor={id} className="text-sm font-medium tabular-nums">
           {`${formatEur(toCents(valueEur))} CPM`}
         </label>
-        {edited && !disabled && (
+        {edited && (
           <button
             type="button"
             onClick={onReset}
@@ -53,9 +51,8 @@ export function PriceSlider({ label, valueEur, offerCpmEur, onChange, onReset, d
         max={max}
         step={step}
         value={valueEur}
-        disabled={disabled}
         onChange={(e) => onChange(Number(e.currentTarget.value))}
-        className="h-11 w-full cursor-pointer accent-primary disabled:cursor-not-allowed disabled:opacity-50"
+        className="h-11 w-full cursor-pointer accent-primary"
       />
     </div>
   );

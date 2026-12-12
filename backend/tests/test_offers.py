@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api.mocks import mock
+from app.config import load_pricing
 from app.models.db import create_tables
 from app.models.schemas import (
     CreatorEdit,
@@ -207,9 +208,7 @@ def test_database_made_before_gets_the_columns(tmp_path: Path) -> None:
     old.commit()
     create_tables(old)
     columns = {r[1] for r in old.execute("PRAGMA table_info(offers)")}
-    assert {"status", "edits_json", "updated_at", "archived_at", "terms_json", "answer_json"} <= (
-        columns
-    )
+    assert {"status", "edits_json", "updated_at", "archived_at", "terms_json"} <= columns
     tables = {r[0] for r in old.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert "offer_events" in tables
     old.close()
@@ -344,6 +343,21 @@ def test_a_different_under18_limit_or_cooldown_is_another_brief(
     rows = list_offers(conn, org.id)
     assert len(rows) == 3
     assert all(row.earlier_runs == [] for row in rows)
+
+
+def test_a_different_creators_wanted_is_another_brief(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    base = sample_offer()
+    wanting_five = base.model_copy(
+        update={"parsed_brief": base.parsed_brief.model_copy(update={"creators_wanted": 5})}
+    )
+    save_offer(conn, org.id, base)
+    save_offer(conn, org.id, wanting_five)
+    save_offer(conn, org.id, base)  # a rerun of the first brief still folds with it
+    rows = list_offers(conn, org.id)
+    assert len(rows) == 2
+    assert sorted(len(row.earlier_runs) for row in rows) == [0, 1]
 
 
 def test_list_row_has_counts_and_total(conn: sqlite3.Connection, org: Organization) -> None:
@@ -971,6 +985,21 @@ def test_reach_by_hand_on_the_offer_and_the_list(
     assert (shared.projected_views, shared.cpm_eur) == (140_000, 27.86)
 
 
+def test_reach_counts_the_posts_in_the_package(conn: sqlite3.Connection, org: Organization) -> None:
+    """I2: 3 integrations at the same unit price cost 3x and project 3x the views, so the offer
+    CPM does not move (€35.00): a package's price is not divided by one post's views."""
+    saved = save_offer(conn, org.id, packaged_offer())
+    assert saved.reach is not None and saved.reach.cpm_eur == 35.0
+    patch = OfferPatch(
+        edits={1: CreatorEdit(included=True, deliverables={"youtube_integration": 3})}
+    )
+    offer = update_offer(conn, org.id, saved.id, patch, NOW)
+    assert offer is not None and offer.reach is not None
+    assert offer.current_total == 14_000.0  # 3 x 3,500 + 3,500
+    assert (offer.reach.projected_views, offer.reach.cpm_eur) == (400_000, 35.0)
+    assert reach_of(offer) == offer.reach
+
+
 def test_no_included_creator_gives_no_reach(conn: sqlite3.Connection, org: Organization) -> None:
     saved = save_offer(conn, org.id, reach_offer())
     patch = OfferPatch(edits={1: CreatorEdit(included=False), 2: CreatorEdit(included=False)})
@@ -1019,10 +1048,91 @@ def test_tier2_changes_no_reach() -> None:
     assert (shared.projected_views, shared.cpm_eur) == (140_000, 27.86)
 
 
-def test_a_patch_rejects_a_quantity_over_ten(
+def test_a_patch_rejects_a_quantity_over_the_configured_maximum(
     client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
 ) -> None:
     saved = save_offer(conn, org.id, packaged_offer())
     body = {"edits": {"1": {"included": True, "deliverables": {"youtube_short": 11}}}}
     r = client.patch(f"/api/offers/{saved.id}", headers=org_headers, json=body)
     assert r.status_code == 422, r.text
+
+
+def test_max_quantity_comes_from_the_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    cfg = load_pricing()
+    cfg.deliverables.max_quantity = 3
+    monkeypatch.setattr("app.services.offers.load_pricing", lambda: cfg)
+    offer = packaged_offer()
+    ok: dict[DeliverableFormat, int] = {"youtube_integration": 1, "youtube_short": 3}
+    assert normalize_edits(offer, {1: CreatorEdit(included=True, deliverables=ok)}) != {}
+    with pytest.raises(EditError, match="^Alpha: at most 3 of youtube_short$"):
+        normalize_edits(
+            offer,
+            {1: CreatorEdit(included=True, deliverables={"youtube_short": 4})},
+        )
+
+
+def test_a_format_option_carries_the_configured_maximum() -> None:
+    assert FormatOption(format="youtube_short", share=0.25).max_quantity == 10
+
+
+def _retuned(monkeypatch: pytest.MonkeyPatch, **terms: object) -> None:
+    """Changes the deal-term factors in the config, as the team editing pricing.yaml would."""
+    cfg = load_pricing()
+    new = cfg.model_copy(update={"deal_terms": cfg.deal_terms.model_copy(update=terms)})
+    monkeypatch.setattr("app.services.pricing.load_pricing", lambda: new)
+    monkeypatch.setattr("app.services.offers.load_pricing", lambda: new)
+
+
+def test_a_config_change_leaves_a_saved_deal_at_its_factors(
+    conn: sqlite3.Connection, org: Organization, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    offer = _both_included(conn, org)
+    patch = OfferPatch(terms=DealTerms(exclusivity="6_months"))
+    saved = update_offer(conn, org.id, offer.id, patch, NOW)
+    assert saved is not None and saved.current_total == 6750.0  # 4500 × 1.5
+    before_share = shared_offer(saved, "Test Org")
+
+    _retuned(monkeypatch, exclusivity={"3_months": 1.3, "6_months": 2.0}, usage_rights=1.4)
+    again = get_offer(conn, org.id, offer.id)
+    assert again is not None
+    assert again.current_total == saved.current_total == 6750.0
+    assert [c.price_eur for c in current_creators(again)] == [3750.0, 3000.0]
+    assert again.term_lines == [TermLine(label="Exclusivity, 6 months", factor=1.5)]
+    assert shared_offer(again, "Test Org") == before_share
+    assert again.term_options is not None
+    assert again.term_options.exclusivity["6_months"] == 1.5  # the saved deal's
+    assert again.term_options.exclusivity["3_months"] == 1.3
+    assert again.term_options.usage_rights == 1.4  # not set: the config's
+
+    # A term set later takes the config's factor now; the saved one keeps its own.
+    both = update_offer(
+        conn,
+        org.id,
+        offer.id,
+        OfferPatch(terms=DealTerms(exclusivity="6_months", usage_rights=True)),
+        NOW,
+    )
+    assert both is not None
+    assert both.term_lines == [
+        TermLine(label="Exclusivity, 6 months", factor=1.5),
+        TermLine(label="Usage rights", factor=1.4),
+    ]
+    assert both.current_total == 9450.0  # 4500 × 1.5 × 1.4
+
+
+def test_an_offer_saved_with_names_only_prices_at_the_config(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    saved = save_offer(conn, org.id, sample_offer())
+    conn.execute(
+        "UPDATE offers SET terms_json = ? WHERE id = ?",
+        (
+            json.dumps({"exclusivity": "3_months", "usage_rights": False, "peak_season": False}),
+            saved.id,
+        ),
+    )
+    conn.commit()
+    offer = get_offer(conn, org.id, saved.id)
+    assert offer is not None
+    assert offer.term_lines == [TermLine(label="Exclusivity, 3 months", factor=1.3)]
+    assert offer.current_total == 3250.0

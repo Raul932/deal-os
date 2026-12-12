@@ -33,8 +33,6 @@ export type OfferCreatorCardProps =
       edit: CreatorEdit;
       /** The run left this creator out: the card says why (`benchReasonLabel`). */
       benchedAtRun: boolean;
-      /** A Won deal (#131): the switch, the deliverables and the CPM or fee are shown, not editable. */
-      locked?: boolean;
       onToggle(): void;
       onCpmChange(cpmEur: number): void;
       onCpmReset(): void;
@@ -53,7 +51,6 @@ export function OfferCreatorCard(props: OfferCreatorCardProps) {
   const { creator, priceCents, variant } = props;
   const blocked = variant === "blocked";
   const included = !blocked && props.edit.included;
-  const locked = !blocked && (props.locked ?? false);
   const terms = blocked ? [] : (props.terms ?? []);
   const pkg: PackageOnScreen | undefined = blocked
     ? undefined
@@ -125,7 +122,7 @@ export function OfferCreatorCard(props: OfferCreatorCardProps) {
             >
               {formatEur(priceCents)}
             </span>
-            <IncludeSwitch name={creator.name} checked={included} disabled={locked} onToggle={props.onToggle} />
+            <IncludeSwitch name={creator.name} checked={included} onToggle={props.onToggle} />
           </div>
           <CpmAtPrice cpmCents={props.cpmCents ?? null} high={props.highCpm ?? false} />
           {props.edit.feeEur !== null ? (
@@ -152,7 +149,6 @@ export function OfferCreatorCard(props: OfferCreatorCardProps) {
               quantities={props.edit.deliverables}
               priceEur={props.unitPriceCents / 100}
               onQuantity={props.onQuantity}
-              disabled={locked}
             />
           ) : (
             <p className="text-sm text-muted-foreground">1 × {FORMAT_LABEL.package}</p>
@@ -164,7 +160,6 @@ export function OfferCreatorCard(props: OfferCreatorCardProps) {
               runFeeEur={creator.price_build.base_eur}
               onChange={props.onFeeChange}
               onReset={props.onFeeReset}
-              disabled={locked}
             />
           ) : (
             <PriceSlider
@@ -173,7 +168,6 @@ export function OfferCreatorCard(props: OfferCreatorCardProps) {
               offerCpmEur={creator.cpm_eur}
               onChange={props.onCpmChange}
               onReset={props.onCpmReset}
-              disabled={locked}
             />
           )}
         </div>
@@ -275,12 +269,10 @@ function Findings({ creator }: { creator: OfferCreator }) {
 function IncludeSwitch({
   name,
   checked,
-  disabled,
   onToggle,
 }: {
   name: string;
   checked: boolean;
-  disabled: boolean;
   onToggle(): void;
 }) {
   return (
@@ -289,9 +281,8 @@ function IncludeSwitch({
       role="switch"
       aria-checked={checked}
       aria-label={`Include ${name} in offer`}
-      disabled={disabled}
       onClick={onToggle}
-      className="group inline-flex min-h-11 items-center gap-2 rounded-md px-1 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50"
+      className="group inline-flex min-h-11 items-center gap-2 rounded-md px-1 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
     >
       <span aria-hidden className="text-muted-foreground group-aria-checked:text-foreground">
         {checked ? "Included" : "Left out"}

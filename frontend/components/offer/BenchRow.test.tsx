@@ -34,15 +34,3 @@ describe("BenchRow reach (#131)", () => {
     expect(screen.queryByText("High price for the reach")).toBeNull();
   });
 });
-
-describe("BenchRow on a Won deal (#131)", () => {
-  it("disables Add", () => {
-    const onAdd = vi.fn();
-    render(
-      <ul>
-        <BenchRow creator={SORINA} priceCents={1_500_000} effectCents={null} onAdd={onAdd} disabled />
-      </ul>,
-    );
-    expect(screen.getByRole("button", { name: `Add ${SORINA.name} to the offer` })).toBeDisabled();
-  });
-});

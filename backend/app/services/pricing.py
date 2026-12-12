@@ -142,21 +142,44 @@ def package_total(price_eur: float, lines: Iterable[tuple[float, int]]) -> float
     return float(total.quantize(Decimal("0.01"), ROUND_HALF_UP))
 
 
+def term_factor_map(
+    exclusivity: str,
+    usage_rights: bool,
+    peak_season: bool,
+    saved: Mapping[str, float] | None = None,
+    cfg: PricingConfig | None = None,
+) -> dict[str, float]:
+    """The factor of each set deal term (#131), keyed "exclusivity", "usage_rights",
+    "peak_season", in that order. A factor in `saved` (saved with the deal) wins over the
+    config's, so a changed config never reprices a deal that has them."""
+    terms = (cfg or load_pricing()).deal_terms
+    saved = saved or {}
+    factors: dict[str, float] = {}
+    if exclusivity != "none":
+        factors["exclusivity"] = saved.get("exclusivity", terms.exclusivity[exclusivity])
+    if usage_rights:
+        factors["usage_rights"] = saved.get("usage_rights", terms.usage_rights)
+    if peak_season:
+        factors["peak_season"] = saved.get("peak_season", terms.peak_season)
+    return factors
+
+
 def term_lines(
-    exclusivity: str, usage_rights: bool, peak_season: bool, cfg: PricingConfig | None = None
+    exclusivity: str,
+    usage_rights: bool,
+    peak_season: bool,
+    cfg: PricingConfig | None = None,
+    saved: Mapping[str, float] | None = None,
 ) -> list[tuple[str, float]]:
     """The deal terms that are set (#131), as (label, factor) in this order: exclusivity
     ("Exclusivity, 3 months"), usage rights, peak season. "none" sets no exclusivity."""
-    terms = (cfg or load_pricing()).deal_terms
-    lines: list[tuple[str, float]] = []
-    if exclusivity != "none":
-        label = f"Exclusivity, {exclusivity.replace('_', ' ')}"
-        lines.append((label, terms.exclusivity[exclusivity]))
-    if usage_rights:
-        lines.append(("Usage rights", terms.usage_rights))
-    if peak_season:
-        lines.append(("Peak season", terms.peak_season))
-    return lines
+    factors = term_factor_map(exclusivity, usage_rights, peak_season, saved, cfg)
+    labels = {
+        "exclusivity": f"Exclusivity, {exclusivity.replace('_', ' ')}",
+        "usage_rights": "Usage rights",
+        "peak_season": "Peak season",
+    }
+    return [(labels[key], factor) for key, factor in factors.items()]
 
 
 def apply_terms(amount_eur: float, factors: Iterable[float]) -> float:
@@ -175,8 +198,23 @@ def effective_cpm(price_eur: float, median_views_10: int) -> float:
     return cents(price_eur / median_views_10 * 1000)
 
 
+def package_posts(quantities: Iterable[int]) -> int:
+    """The posts a creator's package buys (#131): the sum of its deliverable quantities, each
+    deliverable counting as one post whatever its format. A package with none (the standard
+    package) is 1 post."""
+    return max(sum(q for q in quantities if q > 0), 1)
+
+
+def package_views(median_views_10: int, posts: int) -> int:
+    """A creator's projected views (#131): the median views per post × the posts in its package.
+    0 without views (unknown stays unknown: the CPM then says None, never divides by 0)."""
+    if median_views_10 <= 0:
+        return 0
+    return median_views_10 * posts
+
+
 def projected_views(views: Iterable[int]) -> int:
-    """An offer's projected views (#131): the sum of its included creators' median views."""
+    """An offer's projected views (#131): the sum of its included creators' package views."""
     return sum(views)
 
 

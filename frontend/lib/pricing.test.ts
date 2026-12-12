@@ -6,6 +6,8 @@ import {
   cpmRange,
   creatorPriceCents,
   effectiveCpmCents,
+  packagePosts,
+  packageViews,
   isHighCpm,
   offerPriceCents,
   formatEur,
@@ -154,5 +156,21 @@ describe("effectiveCpmCents and isHighCpm, the same cases as the reach tests in 
     expect(isHighCpm(8358, 2786, 3)).toBe(true); // 3 × 27.86, exact
     expect(isHighCpm(5688, 2425, 3)).toBe(false);
     expect(isHighCpm(5000, null, 3)).toBe(false);
+  });
+});
+
+describe("packagePosts and packageViews, the same cases as test_package_posts_and_views", () => {
+  it("counts each deliverable as one post, and the standard package as one", () => {
+    expect(packagePosts([1])).toBe(1);
+    expect(packagePosts([2, 1])).toBe(3);
+    expect(packagePosts([])).toBe(1);
+    expect(packagePosts([0, 2])).toBe(2);
+  });
+
+  it("projects the median views per post times the posts, 0 without views", () => {
+    expect(packageViews(2_427, 3)).toBe(7_281);
+    expect(packageViews(0, 3)).toBe(0);
+    expect(effectiveCpmCents(3 * 3500, packageViews(2_427, 3))).toBe(effectiveCpmCents(3500, 2_427));
+    expect(effectiveCpmCents(10500, packageViews(0, 3))).toBeNull();
   });
 });

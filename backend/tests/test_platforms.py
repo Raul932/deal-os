@@ -71,14 +71,28 @@ def test_tie_goes_to_youtube(conn: sqlite3.Connection, org: Organization) -> Non
     assert main_platform(conn, cid) == "youtube"
 
 
-def test_no_posts_uses_the_first_handle(conn: sqlite3.Connection, org: Organization) -> None:
-    both = _with_handles(conn, org, "Both", instagram_handle="both", tiktok_handle="@both")
-    insta = _with_handles(conn, org, "Insta", instagram_handle="insta")
+def test_no_posts_means_an_unknown_main_platform(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    both = _with_handles(conn, org, "Both", youtube_handle="@both", tiktok_handle="@both")
     nothing = _with_handles(conn, org, "Nothing")
-    assert creator_platforms(_row(conn, both)) == ["tiktok", "instagram"]
-    assert main_platform(conn, both) == "tiktok"
-    assert main_platform(conn, insta) == "instagram"
+    assert creator_platforms(_row(conn, both)) == ["youtube", "tiktok"]
+    assert main_platform(conn, both) is None  # never guessed from the first handle
     assert main_platform(conn, nothing) is None
+    assert creator_formats(["youtube", "tiktok"], None) == []
+
+
+def test_main_platform_without_a_handle_is_unknown(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    cid = _with_handles(conn, org, "NoInsta", tiktok_handle="@noinsta")
+    _posts(conn, cid, "instagram", [1, 2, 3])
+    assert main_platform(conn, cid) is None
+
+
+def test_formats_are_not_offered_for_a_platform_without_a_handle() -> None:
+    # Main platform instagram, but only a TikTok handle: no Reel or Story set to sell.
+    assert creator_formats(["tiktok"], "instagram") == []
 
 
 def test_formats_only_for_platforms_with_a_handle(
@@ -87,6 +101,7 @@ def test_formats_only_for_platforms_with_a_handle(
     cid = _with_handles(conn, org, "Tuber", youtube_channel_id="UC123")
     platforms = creator_platforms(_row(conn, cid))
     assert platforms == ["youtube"]
+    _posts(conn, cid, "youtube", [1, 2, 3])
     assert creator_formats(platforms, main_platform(conn, cid)) == [
         FormatOption(format="youtube_integration", share=1.0),
         FormatOption(format="youtube_dedicated", share=2.0),
@@ -105,6 +120,7 @@ def test_built_offer_carries_the_default_package(
 ) -> None:
     alpha = priced_creator(conn, org.id, "Alpha", 350_000, 10.0)  # €3,500
     conn.execute("UPDATE creators SET youtube_handle = '@alpha' WHERE id = ?", (alpha,))
+    _posts(conn, alpha, "youtube", [1, 2, 3])
     conn.commit()
     audits = {alpha: CreatorAudit(alpha, "clean", [])}
     brief = parsed(budget_eur=5000)

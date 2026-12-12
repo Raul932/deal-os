@@ -79,7 +79,7 @@ link lists the set terms once.
 
 **Part F · Reach**: projected views = sum of the included creators' median views; offer CPM =
 creators' total over those views. On the totals bar, the deal list ("Reach" column), the client
-link. Label: "A projection from the median of each creator's last 10 posts. Creators only."
+link. Label: "A projection from each creator's median views per post (last 10 posts) times the posts in their package. Creators only."
 
 **Part G · Funnel role**: table in `backend/config/funnel.yaml`: TikTok and Instagram creators
 awareness, YouTube creators consideration; slots subtle awareness, prop consideration, hero

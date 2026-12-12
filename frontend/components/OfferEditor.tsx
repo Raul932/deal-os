@@ -36,7 +36,6 @@ import { TierSwitch } from "./TierSwitch";
 import { BenchRow } from "./offer/BenchRow";
 import { BlockedRow } from "./offer/BlockedRow";
 import { BriefSummary } from "./offer/BriefSummary";
-import { ClientAnswerBanner, WonLockNote } from "./offer/ClientAnswerBanner";
 import { DealActivity } from "./offer/DealActivity";
 import { DealHeader } from "./offer/DealHeader";
 import { DealTermsPanel } from "./offer/DealTermsPanel";
@@ -69,10 +68,6 @@ function saveErrorMessage(error: unknown): string {
  * The deal page. Toggles, Add, CPMs, fees, deliverable quantities and the deal terms reprice on the
  * client; Save sends the edits and the terms to the backend, which reprices them with `pricing.py`. Tier 2 shows the same creators (same edits)
  * plus the Vault slots, owned events and catalog tracks the backend picked.
- *
- * A Won deal is locked (#131): switches, sliders, fees, deliverables, Add and the terms are
- * disabled and Save is hidden until the status goes back to Sent or Draft. The client's answer on
- * the link shows above the brief.
  */
 export function OfferEditor({ offer: loaded }: { offer: Offer }) {
   const router = useRouter();
@@ -99,8 +94,6 @@ export function OfferEditor({ offer: loaded }: { offer: Offer }) {
   const tracks = assets.filter((a) => a.kind === "music_sync");
   const unsaved = unsavedCount(offer, state);
   const status = pendingStatus ?? offer.status;
-  const locked = status === "won";
-  const answer = offer.answer ?? null;
   const terms = termLines(state.terms, offer.term_options);
   const shown = totals(offer, state, tier);
   // A creator's CPM against the offer CPM on screen (#131): shown only, never used to pick.
@@ -197,14 +190,7 @@ export function OfferEditor({ offer: loaded }: { offer: Offer }) {
       );
       if (controller.signal.aborted) return;
       // Only the status and the activity: unsaved creator edits stay as they are.
-      // Leaving Won clears the client's accept (#131), so the answer comes back too.
-      setOffer((current) => ({
-        ...current,
-        status: saved.status,
-        events: saved.events,
-        updated_at: saved.updated_at,
-        answer: saved.answer,
-      }));
+      setOffer((current) => ({ ...current, status: saved.status, events: saved.events, updated_at: saved.updated_at }));
       setPendingStatus(null);
       router.refresh();
     } catch (error) {
@@ -236,13 +222,11 @@ export function OfferEditor({ offer: loaded }: { offer: Offer }) {
                 <RotateCcw aria-hidden />
                 Edit brief and run again
               </Link>
-              <ShareActions offerId={offer.id} token={offer.share_token} unsaved={unsaved} />
+              <ShareActions token={offer.share_token} unsaved={unsaved} />
             </>
           }
         />
         {statusError ? <ErrorNote message={statusError} /> : null}
-        {answer ? <ClientAnswerBanner answer={answer} /> : null}
-        {locked && answer?.kind !== "accepted" ? <WonLockNote /> : null}
         <BriefSummary offer={offer} />
         <div>
           <TierSwitch value={tier} onChange={setTier} />
@@ -260,7 +244,6 @@ export function OfferEditor({ offer: loaded }: { offer: Offer }) {
                 terms={state.terms}
                 options={offer.term_options}
                 onChange={(next) => dispatch({ type: "setTerms", terms: next })}
-                disabled={locked}
               />
             </section>
           ) : null}
@@ -296,7 +279,6 @@ export function OfferEditor({ offer: loaded }: { offer: Offer }) {
                       {...cpmOf(id)}
                       edit={edit}
                       benchedAtRun={!c.included}
-                      locked={locked}
                       onToggle={() => dispatch({ type: "toggle", id })}
                       onCpmChange={(cpmEur) => dispatch({ type: "setCpm", id, cpmEur })}
                       onCpmReset={() => dispatch({ type: "resetCpm", id })}
@@ -375,7 +357,6 @@ export function OfferEditor({ offer: loaded }: { offer: Offer }) {
                         effectCents={benchEffectCents(offer, state, id)}
                         {...cpmOf(id)}
                         onAdd={() => dispatch({ type: "toggle", id })}
-                        disabled={locked}
                       />
                     );
                   })}
@@ -414,7 +395,6 @@ export function OfferEditor({ offer: loaded }: { offer: Offer }) {
               dispatch({ type: "resetAll" });
             }}
             onClearEdits={() => dispatch({ type: "clearEdits" })}
-            locked={locked}
             className="sticky bottom-0 z-10 shadow-lg lg:static lg:shadow-none"
           />
           <DealActivity events={offer.events} />
