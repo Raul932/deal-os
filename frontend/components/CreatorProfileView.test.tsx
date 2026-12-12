@@ -63,6 +63,7 @@ const profile: CreatorProfile = {
       exposure_type: "organic_visual",
     }),
   ],
+  watch_reasons: [],
   cooldowns: [
     {
       creator_id: 12,
