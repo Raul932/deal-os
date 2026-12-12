@@ -93,6 +93,29 @@ class FutureStarsWeights(BaseModel):
     engagement: float
 
 
+class FutureStarsSeeds(BaseModel):
+    """Where Future Stars discovery searches: TikTok hashtags (no `#`) and keywords, YouTube
+    queries (Romania, Romanian, last `published_days` days)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    tiktok_hashtags: list[str]
+    tiktok_queries: list[str]
+    youtube_queries: list[str]
+
+
+class FutureStarsDiscovery(BaseModel):
+    """Result sizes and the YouTube search cap (100 quota units a search)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    tiktok_results_per_seed: int
+    youtube_results_per_query: int
+    youtube_max_searches: int
+    youtube_published_days: int
+    trending_results: int
+
+
 class FutureStarsConfig(BaseModel):
     """Future Stars (#96): momentum windows, model-check caps and score weights."""
 
@@ -108,6 +131,8 @@ class FutureStarsConfig(BaseModel):
     engagement_target: float
     weights: FutureStarsWeights
     restricted_categories: list[str]  # exclusion tags, expanded by `excluded_categories`
+    seeds: FutureStarsSeeds
+    discovery: FutureStarsDiscovery
 
 
 class PricingConfig(BaseModel):

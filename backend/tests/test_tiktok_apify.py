@@ -1,5 +1,6 @@
 import json
 import shutil
+from datetime import date
 from pathlib import Path
 from typing import Any, cast
 
@@ -15,6 +16,7 @@ from app.services.tiktok_apify import (
     import_path,
     latest_posts,
     parse_items,
+    search_posts,
 )
 
 FIXTURE = Path(__file__).parent / "fixtures" / "tiktok" / "profile.json"
@@ -246,3 +248,91 @@ def test_fetch_post_token_not_in_cache_key(tmp_path: Path) -> None:
     assert files
     for path in files:
         assert "SECRET-TOKEN" not in path.read_text(encoding="utf-8")
+
+
+# --- Future Stars: hashtag and keyword search ---------------------------------------------
+
+SEARCH_DAY = date(2026, 12, 12)
+
+
+def _seed_item(handle: str, video: str, **author: Any) -> dict[str, Any]:
+    return {
+        "id": video,
+        "webVideoUrl": f"https://www.tiktok.com/@{handle}/video/{video}",
+        "text": "ce faceți fraților #romania",
+        "createTimeISO": "2026-12-10T10:00:00.000Z",
+        "playCount": 120000,
+        "commentCount": 300,
+        "authorMeta": {"name": handle, **author},
+    }
+
+
+SEARCH_ITEMS: list[dict[str, Any]] = [
+    _seed_item(
+        "Ana.Pop",
+        "7447000000000000001",
+        nickName="Ana Pop",
+        fans=42000,
+        region="ro",
+        avatar="https://p16.tiktokcdn.com/ana.jpeg",
+    ),
+    _seed_item("fara.fani", "7447000000000000002", nickName="Fără Fani"),
+    {"id": "7447000000000000003", "webVideoUrl": "https://www.tiktok.com/@x/video/3"},
+]
+
+
+def _search_client(requests: list[httpx2.Request]) -> httpx2.Client:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        return httpx2.Response(201, json=SEARCH_ITEMS)
+
+    return httpx2.Client(transport=httpx2.MockTransport(handler))
+
+
+def test_search_posts_hashtag_input() -> None:
+    requests: list[httpx2.Request] = []
+    search_posts("hashtag", "romania", SEARCH_DAY, 30, "TOKEN", _search_client(requests))
+    body = json.loads(requests[0].content)
+    assert POST_ACTOR in str(requests[0].url)
+    assert body["hashtags"] == ["romania"] and "searchQueries" not in body
+    assert body["resultsPerPage"] == 30
+    assert body["shouldDownloadVideos"] is False
+
+
+def test_search_posts_query_input() -> None:
+    requests: list[httpx2.Request] = []
+    search_posts("query", "vlog romania", SEARCH_DAY, 30, "TOKEN", _search_client(requests))
+    body = json.loads(requests[0].content)
+    assert body["searchQueries"] == ["vlog romania"] and "hashtags" not in body
+
+
+def test_search_posts_parses_author() -> None:
+    posts = search_posts("hashtag", "romania", SEARCH_DAY, 30, "TOKEN", _search_client([]))
+    assert len(posts) == 2  # the item without an author is skipped
+    ana = posts[0].author
+    assert (ana.handle, ana.nickname, ana.fans, ana.region) == ("ana.pop", "Ana Pop", 42000, "RO")
+    assert ana.avatar_url == "https://p16.tiktokcdn.com/ana.jpeg"
+    assert posts[0].post.views == 120000
+
+
+def test_author_without_fans() -> None:
+    posts = search_posts("hashtag", "romania", SEARCH_DAY, 30, "TOKEN", _search_client([]))
+    author = posts[1].author
+    assert author.fans is None and author.region is None
+
+
+def test_search_posts_cached_per_day(tmp_path: Path) -> None:
+    requests: list[httpx2.Request] = []
+    http = _search_client(requests)
+    search_posts("hashtag", "romania", SEARCH_DAY, 30, "TOKEN", http)
+    search_posts("hashtag", "romania", SEARCH_DAY, 30, "TOKEN", http)
+    assert len(requests) == 1
+    search_posts("hashtag", "romania", date(2026, 12, 13), 30, "TOKEN", http)
+    assert len(requests) == 2
+    for path in (tmp_path / "cache").rglob("*.json"):
+        assert "TOKEN" not in path.read_text(encoding="utf-8")
+
+
+def test_search_no_token_raises() -> None:
+    with pytest.raises(ApifyError, match="APIFY_TOKEN is not set"):
+        search_posts("hashtag", "romania", SEARCH_DAY, 30, None, _failing_client())

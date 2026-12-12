@@ -23,6 +23,7 @@ from app.models.schemas import (
     ProductionCreated,
     ProductionSummary,
     ProofReport,
+    Prospect,
     PublishResult,
     RunEvent,
     ScanCounts,
@@ -71,4 +72,5 @@ FIXTURES: dict[str, tuple[type[BaseModel], bool]] = {
     "watch_candidates": (WatchCandidate, True),
     "chrome_discovery": (ChromeDiscoveryRow, True),
     "future_stars": (FutureStars, False),
+    "star_prospects": (Prospect, True),
 }

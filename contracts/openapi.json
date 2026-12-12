@@ -3761,6 +3761,197 @@
         "title": "ProofRequest",
         "type": "object"
       },
+      "Prospect": {
+        "description": "A new creator Future Stars discovery found: not on the roster or the watchlist.",
+        "properties": {
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Url"
+          },
+          "country": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country"
+          },
+          "first_seen": {
+            "format": "date",
+            "title": "First Seen",
+            "type": "string"
+          },
+          "followers": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Followers"
+          },
+          "handles": {
+            "$ref": "#/components/schemas/Handles"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "last_seen": {
+            "format": "date",
+            "title": "Last Seen",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "platform": {
+            "enum": [
+              "youtube",
+              "tiktok",
+              "instagram"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/ProspectReason"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "romanian_by": {
+            "enum": [
+              "country",
+              "language"
+            ],
+            "title": "Romanian By",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "new",
+              "shortlisted",
+              "dismissed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "platform",
+          "handles",
+          "romanian_by",
+          "status",
+          "first_seen",
+          "last_seen",
+          "reasons"
+        ],
+        "title": "Prospect",
+        "type": "object"
+      },
+      "ProspectDiscovery": {
+        "properties": {
+          "new_prospects": {
+            "title": "New Prospects",
+            "type": "integer"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "prospects": {
+            "items": {
+              "$ref": "#/components/schemas/Prospect"
+            },
+            "title": "Prospects",
+            "type": "array"
+          },
+          "seen_again": {
+            "title": "Seen Again",
+            "type": "integer"
+          },
+          "skipped_known": {
+            "title": "Skipped Known",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "new_prospects",
+          "seen_again",
+          "skipped_known",
+          "notes",
+          "prospects"
+        ],
+        "title": "ProspectDiscovery",
+        "type": "object"
+      },
+      "ProspectReason": {
+        "description": "Where Future Stars discovery found a prospect: the seed and the post that proves it.",
+        "properties": {
+          "evidence_url": {
+            "title": "Evidence Url",
+            "type": "string"
+          },
+          "seen_on": {
+            "format": "date",
+            "title": "Seen On",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "tiktok_hashtag",
+              "tiktok_search",
+              "youtube_search",
+              "youtube_trending"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "subject",
+          "evidence_url",
+          "seen_on"
+        ],
+        "title": "ProspectReason",
+        "type": "object"
+      },
       "PublishResult": {
         "properties": {
           "published_slot_ids": {
@@ -4019,6 +4210,23 @@
           "creators_indexing"
         ],
         "title": "SetupStatus",
+        "type": "object"
+      },
+      "ShortlistRequest": {
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "title": "ShortlistRequest",
         "type": "object"
       },
       "Slot": {
@@ -7429,6 +7637,259 @@
           }
         },
         "summary": "Get Future Stars",
+        "tags": [
+          "radar"
+        ]
+      }
+    },
+    "/api/radar/future-stars/discover": {
+      "post": {
+        "description": "Searches TikTok and YouTube for new Romanian creators and records them as prospects.\n`notes` says which source or seed was skipped and why.",
+        "operationId": "discover_prospects",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProspectDiscovery"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Discover Prospects",
+        "tags": [
+          "radar"
+        ]
+      }
+    },
+    "/api/radar/future-stars/prospects": {
+      "get": {
+        "description": "The org's prospects: most reasons first, then the newest.",
+        "operationId": "list_prospects",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "new",
+                    "shortlisted",
+                    "dismissed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Prospect"
+                  },
+                  "title": "Response List Prospects",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Prospects",
+        "tags": [
+          "radar"
+        ]
+      }
+    },
+    "/api/radar/future-stars/prospects/{prospect_id}/dismiss": {
+      "post": {
+        "description": "Hides a prospect; discovery never brings it back. 404 when it is not found.",
+        "operationId": "dismiss_prospect",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "prospect_id",
+            "required": true,
+            "schema": {
+              "title": "Prospect Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Prospect"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dismiss Prospect",
+        "tags": [
+          "radar"
+        ]
+      }
+    },
+    "/api/radar/future-stars/prospects/{prospect_id}/shortlist": {
+      "post": {
+        "description": "Marks a prospect to contact first, with an optional note. 404 when it is not found.",
+        "operationId": "shortlist_prospect",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "prospect_id",
+            "required": true,
+            "schema": {
+              "title": "Prospect Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShortlistRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Prospect"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Shortlist Prospect",
         "tags": [
           "radar"
         ]

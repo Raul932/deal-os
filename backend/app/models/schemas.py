@@ -941,6 +941,51 @@ class FutureStars(BaseModel):
     not_enough_data: list[NotEnoughData] = []
 
 
+ProspectSource = Literal["tiktok_hashtag", "tiktok_search", "youtube_search", "youtube_trending"]
+ProspectStatus = Literal["new", "shortlisted", "dismissed"]
+
+
+class ProspectReason(BaseModel):
+    """Where Future Stars discovery found a prospect: the seed and the post that proves it."""
+
+    source: ProspectSource
+    subject: str  # the hashtag, the query, or "trending"
+    evidence_url: str
+    seen_on: date
+
+
+class Prospect(BaseModel):
+    """A new creator Future Stars discovery found: not on the roster or the watchlist."""
+
+    id: int
+    name: str
+    platform: Platform  # where first found
+    handles: Handles
+    avatar_url: str | None = None
+    followers: int | None = None  # on `platform`; None is unknown, never 0
+    country: str | None = None  # ISO alpha-2 when the source gives it
+    # "country": a platform gave a Romanian country. "language": an estimate, from the
+    # Romanian text of a caption, title or description.
+    romanian_by: Literal["country", "language"]
+    status: ProspectStatus
+    note: str | None = None
+    first_seen: date
+    last_seen: date
+    reasons: list[ProspectReason]  # newest first
+
+
+class ProspectDiscovery(BaseModel):
+    new_prospects: int
+    seen_again: int
+    skipped_known: int  # roster, watchlist or non-creator
+    notes: list[str]
+    prospects: list[Prospect]  # not dismissed; most reasons first, then newest
+
+
+class ShortlistRequest(BaseModel):
+    note: str | None = None
+
+
 # --- Live URL and proof ------------------------------------------------------------------
 
 
