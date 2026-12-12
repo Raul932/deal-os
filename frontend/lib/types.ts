@@ -294,7 +294,13 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create Production */
+        /**
+         * Create Production
+         * @description Multipart: the script as a PDF or a UTF-8 text file, saved for the organization with its
+         *     extracted text. Errors: 413 over 10 MB, 415 for a file that is neither a readable PDF nor
+         *     UTF-8 text, 422 for a file with no text, an invalid `cast`, or an entity or cast creator
+         *     outside the organization (then nothing is saved).
+         */
         post: operations["create_production"];
         delete?: never;
         options?: never;
