@@ -27,10 +27,6 @@ export async function DealHistory() {
       </h2>
       {deals === null ? (
         <LoadError message={loadErrorMessage(failure)} />
-      ) : deals.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
-          No deals yet. Paste a brief above to build the first offer.
-        </p>
       ) : (
         <DealHistoryList deals={deals} />
       )}

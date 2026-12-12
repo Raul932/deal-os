@@ -472,9 +472,15 @@ OfferEventKind = Literal["built", "edited", "status", "archived", "restored"]
 class CreatorEdit(BaseModel):
     """A saved override on one editable Tier 1 creator. The run's tiers are never rewritten."""
 
+    model_config = ConfigDict(extra="forbid")
+
     included: bool
-    cpm_eur: Annotated[float, Field(gt=0)] | None = None  # CPM creators only
-    fee_eur: Annotated[float, Field(gt=0)] | None = None  # base-fee creators only
+    cpm_eur: Annotated[float, Field(gt=0, le=1000, allow_inf_nan=False)] | None = (
+        None  # CPM creators only
+    )
+    fee_eur: Annotated[float, Field(gt=0, le=1_000_000, allow_inf_nan=False)] | None = (
+        None  # base-fee creators only
+    )
 
 
 class OfferEvent(BaseModel):
@@ -487,6 +493,7 @@ class OfferRun(BaseModel):
     id: int
     created_at: datetime
     total_eur: float
+    status: OfferStatus
 
 
 class OfferSummary(BaseModel):
@@ -506,6 +513,8 @@ class OfferSummary(BaseModel):
 
 
 class OfferPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     status: OfferStatus | None = None
     edits: dict[int, CreatorEdit] | None = None  # replaces the saved edits
     archived: bool | None = None
@@ -544,17 +553,78 @@ class CastMember(BaseModel):
     creator_id: int
     name: str
     character: str | None = None
+    median_views_10: int | None = None
+    reach_uplift_percent: float = 0.0  # (cast reach factor - 1) * 100, one decimal
+
+
+AnalysisStatus = Literal["analyzing", "ready", "failed"]
+TypeSource = Literal["pending", "detected", "user"]
+
+
+class ProductionRun(BaseModel):
+    """The production's analysis run, saved in its row (#116)."""
+
+    status: AnalysisStatus
+    step_names: list[str]  # app.graphs.production.STEPS, in order
+    events: list[RunEvent] = []  # one per step that has started, its latest status
+    error: str | None = None  # failed: why. ready: a warning (scenes not checked)
+    started_at: datetime | None = None
 
 
 class Production(BaseModel):
     id: int
     title: str
     type: ProductionType
+    type_source: TypeSource = "user"
     entity_id: int | None = None
     entity_name: str | None = None
-    budget_eur: float
+    budget_eur: float | None = None  # None: not set
     cast: list[CastMember]
+    dismissed_cast: list[int] = []  # creators whose "named in the script" suggestion was dismissed
     created_at: datetime
+    run: ProductionRun
+
+
+class ProductionSummary(BaseModel):
+    """One row of the organization's scripts (#116)."""
+
+    id: int
+    title: str
+    type: ProductionType
+    type_source: TypeSource
+    entity_name: str | None = None
+    created_at: datetime
+    status: AnalysisStatus
+    step: str | None = None  # the running step, or the step that failed
+    step_number: int | None = None  # 1-based position of `step`
+    step_count: int
+    error: str | None = None
+    slot_count: int  # sponsor slots that are not rejected
+    draft_slots: int
+    slots_value_eur: float  # pricing.offer_total over the same slots
+    removable: bool  # not analyzing, no published/reserved/sold slot
+
+
+class ProductionUpdate(BaseModel):
+    """Only the fields that are sent are applied; `null` clears `entity_id` and `budget_eur`."""
+
+    title: str | None = None
+    type: ProductionType | None = None
+    entity_id: int | None = None
+    budget_eur: float | None = None  # a number must be > 0
+    cast: list[CastMemberInput] | None = None
+    dismissed_cast: list[int] | None = None
+
+
+class CharacterSlots(BaseModel):
+    name: str
+    slots: int
+
+
+class CastSuggestion(BaseModel):
+    creator_id: int
+    name: str
+    character: str | None = None  # set when the name is also a character of the script
 
 
 class ProductionCreated(BaseModel):
@@ -663,10 +733,10 @@ class SceneAnalysis(BaseModel):
 
 
 class BudgetRecovery(BaseModel):
-    budget_eur: float
+    budget_eur: float | None = None  # None: no budget set
     covered_eur: float
     approved_slots: int
-    percent: float
+    percent: float | None = None
 
 
 class ProductionAnalysis(BaseModel):
@@ -675,6 +745,8 @@ class ProductionAnalysis(BaseModel):
     slots: list[Slot]
     internal_slots: list[Slot]
     budget_recovery: BudgetRecovery
+    characters: list[CharacterSlots] = []
+    cast_suggestions: list[CastSuggestion] = []
 
 
 class PublishResult(BaseModel):

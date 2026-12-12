@@ -1,9 +1,9 @@
 "use client";
 
-import { Archive, ChevronDown, ExternalLink, MoreHorizontal, RotateCcw, Search, Undo2 } from "lucide-react";
+import { Archive, ChevronDown, ExternalLink, MoreHorizontal, Search, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Fragment, useId, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 
 import { ErrorNote } from "@/components/BriefIntake";
 import {
@@ -25,14 +25,22 @@ import {
   type DealFilter,
   type OfferSummary,
 } from "@/lib/deals";
-import { formatEur } from "@/lib/pricing";
-import { useNow } from "@/lib/use-now";
+import { formatEur, toCents } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
 import { StatusPill } from "./StatusPill";
 
 type Chip = DealFilter | "archived";
 
-const cents = (eur: number) => Math.round(eur * 100);
+// The built time depends on the browser's clock and time zone: the server renders no time,
+// and the browser fills it in after hydration, so the two never disagree.
+let firstSeen: number | null = null;
+const noSubscribe = () => () => {};
+const browserNow = () => (firstSeen ??= Date.now());
+const serverNow = () => null;
+function useNow(): Date | null {
+  const now = useSyncExternalStore(noSubscribe, browserNow, serverNow);
+  return now === null ? null : new Date(now);
+}
 
 /** The organization's deals: status chips, a brand search, and one row per brief. */
 export function DealHistoryList({ deals }: { deals: OfferSummary[] }) {
@@ -48,46 +56,87 @@ export function DealHistoryList({ deals }: { deals: OfferSummary[] }) {
   const [busy, setBusy] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const now = useNow();
+  const abortRef = useRef<AbortController | null>(null);
+
+  // The page stays alive while hidden (Activity): leaving it aborts the requests and drops the
+  // cached archived list, the errors and the chip, so coming back shows a fresh list.
+  useEffect(
+    () => () => {
+      abortRef.current?.abort();
+      abortRef.current = null;
+      setChip("all");
+      setArchived(null);
+      setLoadingArchived(false);
+      setBusy(null);
+      setError(null);
+    },
+    [],
+  );
 
   const live = deals.filter((deal) => !hidden.has(deal.id));
   const counts = statusCounts(live);
   const rows =
     chip === "archived" ? filterDeals(archived ?? [], "all", query) : filterDeals(live, chip, query);
 
-  async function showArchived() {
-    setChip("archived");
-    if (archived !== null || loadingArchived) return;
+  /** Loads the archived list, replacing the cached one. */
+  async function loadArchived(signal: AbortSignal) {
     setLoadingArchived(true);
     setError(null);
     try {
-      setArchived(await unwrap(api.GET("/api/offers", { params: { query: { archived: true } } })));
+      setArchived(await unwrap(api.GET("/api/offers", { params: { query: { archived: true } }, signal })));
     } catch (failure) {
+      if (signal.aborted) return;
       setError(loadErrorMessage(failure));
     } finally {
-      setLoadingArchived(false);
+      if (!signal.aborted) setLoadingArchived(false);
     }
   }
 
+  function newRequest(): AbortSignal {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    return controller.signal;
+  }
+
+  async function showArchived() {
+    setChip("archived");
+    if (archived !== null || loadingArchived) return;
+    await loadArchived(newRequest());
+  }
+
   async function setArchivedFlag(deal: OfferSummary, flag: boolean) {
+    const signal = newRequest();
     setBusy(deal.id);
     setError(null);
     try {
       await unwrap(
-        api.PATCH("/api/offers/{offer_id}", { params: { path: { offer_id: deal.id } }, body: { archived: flag } }),
+        api.PATCH("/api/offers/{offer_id}", {
+          params: { path: { offer_id: deal.id } },
+          body: { archived: flag },
+          signal,
+        }),
       );
       if (flag) {
         setHidden((current) => new Set(current).add(deal.id));
-        // The archived list changed: load it again on the next press.
-        setArchived(null);
       } else {
-        setArchived((current) => current?.filter((row) => row.id !== deal.id) ?? null);
+        // The restored deal is live again: take it out of `hidden`.
+        setHidden((current) => {
+          const next = new Set(current);
+          next.delete(deal.id);
+          return next;
+        });
       }
+      // The archived list changed (a restore may bring back sibling runs too): reload it.
+      setArchived(null);
       // The server list (and the earlier runs folded under it) follow on the next render.
       router.refresh();
+      if (!flag) await loadArchived(signal);
     } catch (failure) {
+      if (signal.aborted) return;
       setError(loadErrorMessage(failure));
     } finally {
-      setBusy(null);
+      if (!signal.aborted) setBusy(null);
     }
   }
 
@@ -140,9 +189,13 @@ export function DealHistoryList({ deals }: { deals: OfferSummary[] }) {
         <p aria-busy="true" className="text-sm text-muted-foreground">
           Loading archived deals…
         </p>
-      ) : rows.length === 0 ? (
+      ) : chip === "archived" && archived === null ? null : rows.length === 0 ? (
         <p className="rounded-xl border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
-          {chip === "archived" && !query ? "No archived deals." : "No deal matches. Clear the search or pick another status."}
+          {chip === "archived" && !query
+            ? "No archived deals."
+            : chip !== "archived" && live.length === 0 && !query
+              ? "No deals yet. Paste a brief above to build the first offer."
+              : "No deal matches. Clear the search or pick another status."}
         </p>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-border">
@@ -169,7 +222,6 @@ export function DealHistoryList({ deals }: { deals: OfferSummary[] }) {
                   archivedView={chip === "archived"}
                   busy={busy === deal.id}
                   onOpen={() => router.push(`/offers/${deal.id}`)}
-                  onRunAgain={() => router.push(`/deal-room?from=${deal.id}`)}
                   onArchive={(flag) => void setArchivedFlag(deal, flag)}
                 />
               ))}
@@ -187,11 +239,10 @@ interface DealRowProps {
   archivedView: boolean;
   busy: boolean;
   onOpen: () => void;
-  onRunAgain: () => void;
   onArchive: (archived: boolean) => void;
 }
 
-function DealRow({ deal, now, archivedView, busy, onOpen, onRunAgain, onArchive }: DealRowProps) {
+function DealRow({ deal, now, archivedView, busy, onOpen, onArchive }: DealRowProps) {
   const [open, setOpen] = useState(false);
   const runsId = useId();
   const runs = deal.earlier_runs;
@@ -249,10 +300,7 @@ function DealRow({ deal, now, archivedView, busy, onOpen, onRunAgain, onArchive 
                 <ExternalLink aria-hidden />
                 Open
               </DropdownMenuItem>
-              <DropdownMenuItem className="min-h-10" onClick={onRunAgain}>
-                <RotateCcw aria-hidden />
-                Edit brief and run again
-              </DropdownMenuItem>
+              {/* TODO(#127): add "Edit brief and run again" (/deal-room?from=<id>) once #127 reads ?from=. */}
               {archivedView ? (
                 <DropdownMenuItem className="min-h-10" onClick={() => onArchive(false)}>
                   <Undo2 aria-hidden />
@@ -278,7 +326,7 @@ function DealRow({ deal, now, archivedView, busy, onOpen, onRunAgain, onArchive 
                     #{run.id}
                   </Link>
                   <time dateTime={run.created_at}>{now ? formatBuilt(run.created_at, now) : null}</time>
-                  <span className="tabular-nums">{formatEur(cents(run.total_eur))}</span>
+                  <span className="tabular-nums">{formatEur(toCents(run.total_eur))}</span>
                 </li>
               ))}
             </ul>
@@ -294,12 +342,12 @@ function BudgetCell({ total, budget }: { total: number; budget: number | null | 
   const over = budget != null && share !== null && total > budget;
   return (
     <div className="flex min-w-36 flex-col gap-1.5">
-      <span className="font-medium tabular-nums">{formatEur(cents(total))}</span>
+      <span className="font-medium tabular-nums">{formatEur(toCents(total))}</span>
       {share !== null && budget != null ? (
         <>
           <div
             role="meter"
-            aria-label={`${formatEur(cents(total))} of a ${formatEur(cents(budget))} budget`}
+            aria-label={`${formatEur(toCents(total))} of a ${formatEur(toCents(budget))} budget`}
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={Math.round(share * 100)}
@@ -311,7 +359,7 @@ function BudgetCell({ total, budget }: { total: number; budget: number | null | 
               style={{ width: `${share * 100}%` }}
             />
           </div>
-          <span className="text-xs text-muted-foreground tabular-nums">of {formatEur(cents(budget))}</span>
+          <span className="text-xs text-muted-foreground tabular-nums">of {formatEur(toCents(budget))}</span>
         </>
       ) : null}
     </div>

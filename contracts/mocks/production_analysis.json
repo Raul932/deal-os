@@ -3,6 +3,7 @@
     "id": 1,
     "title": "Weekend la mare",
     "type": "film",
+    "type_source": "user",
     "entity_id": 3,
     "entity_name": "Vidra Productions",
     "budget_eur": 250000,
@@ -18,7 +19,23 @@
         "character": "TUDOR"
       }
     ],
-    "created_at": "2026-12-12T09:00:00Z"
+    "created_at": "2026-12-12T09:00:00Z",
+    "run": {
+      "status": "ready",
+      "step_names": [
+        "split_scenes",
+        "detect_opportunities",
+        "price_slots",
+        "cast_conflict_check",
+        "sponsor_match",
+        "generate_rewrites",
+        "place_internal",
+        "save_slots"
+      ],
+      "events": [],
+      "error": null,
+      "started_at": null
+    }
   },
   "scenes": [
     {
@@ -453,5 +470,16 @@
     "covered_eur": 60000,
     "approved_slots": 3,
     "percent": 24.0
-  }
+  },
+  "characters": [
+    {
+      "name": "ANDA",
+      "slots": 4
+    },
+    {
+      "name": "TUDOR",
+      "slots": 3
+    }
+  ],
+  "cast_suggestions": []
 }
