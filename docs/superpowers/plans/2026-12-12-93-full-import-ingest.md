@@ -116,3 +116,10 @@ Field map: `external_id=shortCode`, `url`, `caption` (+ `Co-authors:` line), `ha
 
 - Unit: the per-task pytest commands, then `pnpm check:be`.
 - End to end on real data: Task 6 counts, the detect report, three hand-checked Instagram `paid_ad` rows with screenshot evidence served at `http://localhost:8000/media/frames/instagram-<shortCode>.png`.
+
+## Execution notes (what changed against this plan)
+
+- Issue #93's real-data criterion and "Done when" now say roster creators: outside creators are #92 (a non-goal here).
+- The Instagram co-author line leaves out the post's owner (real exports list the owner as a co-author of their own post).
+- `covers_missing` stays TikTok-only: its hint ("rerun ingest --refresh") only fixes TikTok covers. `scripts.detect` prints `| image <path>` for every platform.
+- Task 5's brand list came from the real BRAND UNKNOWN output (139 sponsored posts without a brand before, 39 after). 31 brands added (no Doritos: no post names it); new categories `jewelry`, `snacks`, `packaged_food`, `fashion`, `home_appliances`, `investing`, `spirits`. No bare "Happy" or "Spartan" term. Left unknown on purpose: music releases, festivals (Untold, Always Forever, Nibiru), posts that name no brand.

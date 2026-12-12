@@ -43,14 +43,14 @@ def tiktok_posts() -> list[IngestedPost]:
 
 
 def no_cover(*args: object, **kwargs: object) -> None:
-    """Stands in for `ledger.download_cover`: no network."""
+    """Stands in for `ledger.evidence_image`: no network."""
 
 
 @pytest.fixture(autouse=True)
 def offline(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("DEMO_MODE", raising=False)
     cache.reset_stats()
-    monkeypatch.setattr(ledger, "download_cover", no_cover)
+    monkeypatch.setattr(ledger, "evidence_image", no_cover)
 
 
 @pytest.fixture
@@ -191,7 +191,7 @@ def test_no_write_lock_is_held_during_cover_download(  # I2
         finally:
             other.close()
 
-    monkeypatch.setattr(ledger, "download_cover", download)
+    monkeypatch.setattr(ledger, "evidence_image", download)
     index_creators(org.id, [cid], IndexDeps(None, "TOKEN"))
     assert writes == [True, True]
     assert row(conn, cid)["index_status"] == "ready"
