@@ -5,6 +5,7 @@ import {
   diffLines,
   diffWords,
   formatEurWhole,
+  playedBy,
   slotsByScene,
   type ProductionAnalysis,
 } from "./production";
@@ -37,6 +38,22 @@ describe("budgetSentence", () => {
     expect(
       budgetSentence({ budget_eur: 3, covered_eur: 1, approved_slots: 1, percent: 33.3 }),
     ).toMatch(/\(33.3%\)$/);
+  });
+});
+
+describe("playedBy", () => {
+  const cast = [
+    { creator_id: 7, name: "Theo Zeciu", character: " anda ", reach_uplift_percent: 3.6 },
+    { creator_id: 8, name: "Selly", character: null, reach_uplift_percent: 0 },
+  ];
+
+  it("finds the cast member playing the slot's character, trimmed and case ignored", () => {
+    expect(playedBy({ character: "ANDA" }, cast)?.name).toBe("Theo Zeciu");
+  });
+
+  it("finds no one for a slot without a character or a character nobody plays", () => {
+    expect(playedBy({ character: null }, cast)).toBeUndefined();
+    expect(playedBy({ character: "TUDOR" }, cast)).toBeUndefined();
   });
 });
 

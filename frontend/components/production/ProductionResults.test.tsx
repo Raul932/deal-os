@@ -1,6 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import creators from "../../../contracts/mocks/creators.json";
 import entities from "../../../contracts/mocks/entities.json";
 import raw from "../../../contracts/mocks/production_analysis.json";
 import type { ProductionAnalysis } from "@/lib/production";
@@ -15,10 +16,13 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 import { ProductionResults } from "./ProductionResults";
 
 const fixture = raw as ProductionAnalysis;
+const roster = creators.filter((c) => c.is_roster);
 const ok = (data: unknown) => ({ data, response: { ok: true, status: 200 } });
 
 async function renderResults(data: unknown = fixture) {
-  get.mockImplementation(async (path: string) => ok(path === "/api/entities" ? entities : data));
+  get.mockImplementation(async (path: string) =>
+    ok(path === "/api/entities" ? entities : path === "/api/creators" ? roster : data),
+  );
   render(await ProductionResults({ productionId: 1 }));
 }
 
@@ -50,11 +54,12 @@ describe("ProductionResults", () => {
     });
     get.mockImplementation(async (path: string) => {
       order.push("get");
-      return ok(path === "/api/entities" ? entities : fixture);
+      return ok(path === "/api/entities" ? entities : path === "/api/creators" ? roster : fixture);
     });
     render(await ProductionResults({ productionId: 1 }));
-    expect(order).toEqual(["io", "get", "get"]);
+    expect(order).toEqual(["io", "get", "get", "get"]);
     expect(get).toHaveBeenCalledWith("/api/entities");
+    expect(get).toHaveBeenCalledWith("/api/creators", { params: { query: { is_roster: true } } });
     expect(get).toHaveBeenCalledWith("/api/productions/{production_id}", {
       params: { path: { production_id: 1 } },
     });
@@ -80,7 +85,10 @@ describe("ProductionResults", () => {
 
   it("puts every scene in the heading outline, slots one level below", async () => {
     await renderResults();
-    const scenes = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+    const scenes = screen
+      .getAllByRole("heading", { level: 3 })
+      .map((h) => h.textContent)
+      .filter((text) => text !== "Cast");
     expect(scenes).toEqual(fixture.scenes.map((s) => `Scene ${s.scene_number}`));
     expect(screen.getAllByRole("heading", { level: 4 }).length).toBe(8);
   });
@@ -178,6 +186,14 @@ describe("ProductionResults", () => {
     expect(screen.getByRole("button", { name: "Publish to Vault" })).toBeDisabled();
     for (const approve of screen.getAllByRole("button", { name: "Approve" })) expect(approve).toBeDisabled();
     expect(screen.getByRole("button", { name: "Film" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add a creator with no character" })).toBeDisabled();
+  });
+
+  it("puts the cast box between the details and the budget bar", async () => {
+    await renderResults();
+    const cast = screen.getByRole("heading", { name: "Cast" });
+    const bar = screen.getByRole("progressbar");
+    expect(cast.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("shows a run's warning above the results with Run again", async () => {
