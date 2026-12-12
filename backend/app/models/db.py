@@ -184,7 +184,7 @@ CREATE TABLE IF NOT EXISTS campaigns (
 );
 
 CREATE TABLE IF NOT EXISTS opportunities (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     org_id INTEGER NOT NULL REFERENCES organizations(id),
     campaign_id INTEGER NOT NULL REFERENCES campaigns(id),
     brand TEXT NOT NULL,

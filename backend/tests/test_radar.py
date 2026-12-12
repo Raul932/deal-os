@@ -1,6 +1,8 @@
 import sqlite3
 from datetime import date, datetime, timedelta
 
+import pytest
+
 from app.config import load_pricing
 from app.graphs.radar import (
     Cluster,
@@ -415,3 +417,61 @@ def test_why_now_has_code_numbers(conn: sqlite3.Connection, org: Organization) -
         "Wolt ran paid posts with 2 creators from 2026-12-02 to 2026-12-09;"
         " Bolt Food has no paid post in the last 30 days"
     )
+
+
+def test_summary_allows_numbers_from_the_brand_line(conn: sqlite3.Connection) -> None:
+    fake = FakeClient(['{"angle": "7-Eleven is open all night", "key_messages": []}'])
+    summary = summarize_campaign("Ana · tiktok · 2026-12-07\nCafea #7eleven", "7-Eleven", fake)
+    assert summary.angle == "7-Eleven is open all night"
+    assert len(fake.calls) == 1
+
+
+def test_failed_summary_is_cached_and_replayed_in_demo_mode(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bad = '{"angle": "Reached 2 million people", "key_messages": []}'
+    first = FakeClient([bad, bad])
+    assert summarize_campaign(SOURCE, "Wolt", first) == CampaignSummary(angle="", key_messages=[])
+    assert len(first.calls) == 2
+    monkeypatch.setenv("DEMO_MODE", "1")
+    second = FakeClient([])
+    assert summarize_campaign(SOURCE, "Wolt", second) == CampaignSummary(angle="", key_messages=[])
+    assert second.calls == []
+
+
+def test_competitor_variants_list_one_opportunity(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    add_sponsor(
+        conn,
+        org.id,
+        SponsorCreate(
+            brand="Wolt",
+            category="food_delivery",
+            name_variants=["Wolt Romania"],
+            competitors=["Bolt Food", "Bolt", "Wolt Romania"],
+        ),
+    )
+    add_sponsor(
+        conn,
+        org.id,
+        SponsorCreate(brand="Bolt Food", category="food_delivery", name_variants=["Bolt"]),
+    )
+    opps = score_opportunities(conn, org.id, [draft()], [], TODAY, CFG)
+    assert [o.brand for o in opps] == ["Bolt Food"]
+
+
+def test_paid_row_without_content_item_makes_competitor_active(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    wolt_catalog(conn, org)
+    glovo_creator = creator(conn, org, "Gina", 1000)
+    conn.execute(
+        "INSERT INTO brand_exposures (creator_id, content_item_id, brand, category,"
+        " exposure_type, confidence, posted_at) VALUES (?, NULL, 'Glovo', 'food_delivery',"
+        " 'paid_ad', 0.9, ?)",
+        (glovo_creator, datetime(2026, 12, 2, 12).isoformat()),
+    )
+    conn.commit()
+    opps = score_opportunities(conn, org.id, [draft()], [], TODAY, CFG)
+    assert {o.brand: o.is_active for o in opps}["Glovo"] is True

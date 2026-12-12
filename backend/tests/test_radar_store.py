@@ -1,6 +1,9 @@
 import sqlite3
 from datetime import date, datetime
 
+import pytest
+
+from app.models.db import connect
 from app.models.schemas import CampaignCreator, Organization
 from app.services.orgs import create_org
 from app.services.radar import (
@@ -145,3 +148,28 @@ def test_lists_only_the_orgs_rows(conn: sqlite3.Connection, org: Organization) -
     assert [c.brand for c in list_campaigns(conn, other.id, MEDIA)] == ["eMAG"]
     assert [o.brand for o in list_opportunities(conn, org.id)] == ["Glovo"]
     assert list_opportunities(conn, other.id) == []
+
+
+def test_save_scan_takes_the_write_lock_before_reading(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    ids = exposures(conn, org.id, 2)
+    other = connect()
+    other.execute("PRAGMA busy_timeout = 0")
+    try:
+        other.execute("BEGIN IMMEDIATE")  # a scan already holds the write lock
+        with pytest.raises(sqlite3.OperationalError, match="locked"):
+            save_scan(conn, org.id, [campaign(ids)], [])
+    finally:
+        other.rollback()
+        other.close()
+    assert list_campaigns(conn, org.id, MEDIA) == []
+
+
+def test_opportunity_ids_are_never_reused(conn: sqlite3.Connection, org: Organization) -> None:
+    ids = exposures(conn, org.id, 2)
+    save_scan(conn, org.id, [campaign(ids)], [opportunity("Glovo", 0.9), opportunity("Bolt", 0.4)])
+    last = max(o.id for o in list_opportunities(conn, org.id))
+    save_scan(conn, org.id, [campaign(ids)], [opportunity("Glovo", 0.9)])
+    save_scan(conn, org.id, [campaign(ids)], [opportunity("Glovo", 0.9), opportunity("Uber", 0.1)])
+    assert [o.id for o in list_opportunities(conn, org.id) if o.brand == "Uber"] > [last]

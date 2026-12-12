@@ -69,3 +69,17 @@ def test_run_scan_surfaces_llm_errors(conn: sqlite3.Connection, org: Organizatio
     seed_wolt_campaign(conn, org)
     with pytest.raises(LlmConfigError):
         run_scan(org.id, TODAY, NoKey())
+
+
+def test_demo_mode_scan_replays_a_failed_summary(
+    conn: sqlite3.Connection, org: Organization, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seed_wolt_campaign(conn, org)
+    bad = '{"angle": "Reached 2 million people", "key_messages": []}'
+    assert run_scan(org.id, TODAY, FakeClient([bad, bad])).campaigns == 1
+    monkeypatch.setenv("DEMO_MODE", "1")
+    again = FakeClient([])
+    assert run_scan(org.id, TODAY, again).campaigns == 1
+    assert again.calls == []
+    [found] = list_campaigns(conn, org.id, "/")
+    assert found.angle_summary == ""

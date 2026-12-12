@@ -25,6 +25,7 @@ from app.config import PricingConfig, load_pricing
 from app.graphs.events import StepFailed, Update, step
 from app.models.db import connect
 from app.models.schemas import BudgetTier, CampaignCreator, CampaignSummary, ScanCounts
+from app.services.cache import CacheMissError, JsonValue, cached
 from app.services.creators import local_day
 from app.services.llm import LlmValidationError, ModelClient, call_llm
 from app.services.orgs import find_sponsor, fold
@@ -227,12 +228,13 @@ NUMBER = re.compile(r"\d[\d.,]*\d|\d")
 MAX_KEY_MESSAGES = 3
 
 
-def _summary_schema(source: str) -> type[CampaignSummary]:
-    """`CampaignSummary` that rejects any number not written as such in the posts (whole number
-    tokens are compared, so "2" does not pass on the strength of "2026"), and more than three
-    key messages, so such an answer goes through `call_llm`'s retry."""
+def _summary_schema(shown: str) -> type[CampaignSummary]:
+    """`CampaignSummary` that rejects any number not written as such in the text the model is
+    shown (the brand line and the posts; whole number tokens are compared, so "2" does not pass
+    on the strength of "2026"), and more than three key messages, so such an answer goes through
+    `call_llm`'s retry."""
 
-    allowed = set(NUMBER.findall(source))
+    allowed = set(NUMBER.findall(shown))
 
     class SourcedSummary(CampaignSummary):
         @model_validator(mode="after")
@@ -248,17 +250,34 @@ def _summary_schema(source: str) -> type[CampaignSummary]:
     return SourcedSummary
 
 
+class _NoFallback(Exception):
+    """The fallback cache holds nothing for this request."""
+
+
 def summarize_campaign(source: str, brand: str, client: ModelClient) -> CampaignSummary:
     """The campaign's angle and key messages from the model. An answer that fails validation
-    twice leaves both empty; other LLM errors propagate."""
+    twice leaves both empty, and that empty summary is cached (`llm_fallback`) so a later scan
+    replays it, also under DEMO_MODE, instead of asking again. Other LLM errors propagate."""
+    shown = f"Brand: {brand}\n\n{source}"
+    request: dict[str, JsonValue] = {
+        "model": client.model_id,
+        "prompt": "campaign_summary",
+        "user": shown,
+    }
+
+    def no_fallback() -> JsonValue:
+        raise _NoFallback
+
     try:
-        answer = call_llm(
-            "campaign_summary",
-            f"Brand: {brand}\n\n{source}",
-            _summary_schema(source),
-            client=client,
-        )
+        cached("llm_fallback", request, no_fallback)
+        return CampaignSummary(angle="", key_messages=[])
+    except (_NoFallback, CacheMissError):
+        pass
+    try:
+        answer = call_llm("campaign_summary", shown, _summary_schema(shown), client=client)
     except LlmValidationError:
+        empty: JsonValue = {"angle": "", "key_messages": []}
+        cached("llm_fallback", request, lambda: empty)
         return CampaignSummary(angle="", key_messages=[])
     return CampaignSummary(angle=answer.angle, key_messages=answer.key_messages)
 
@@ -288,6 +307,26 @@ def _why_now(draft: CampaignDraft, brand: str, active: bool, cfg: PricingConfig)
     return seen + f"{brand} has no paid post in the last {cfg.opportunity_active_days} days"
 
 
+def recent_paid_brands(
+    conn: sqlite3.Connection, org_id: int, today: date, cfg: PricingConfig
+) -> set[str]:
+    """Folded brands with a `paid_ad` ledger row of the org's creators within
+    `opportunity_active_days`, including rows without a content item (which `load_paid_posts`
+    leaves out)."""
+    rows = conn.execute(
+        "SELECT b.brand, b.posted_at FROM brand_exposures b"
+        " JOIN creators c ON c.id = b.creator_id"
+        " WHERE c.org_id = ? AND b.exposure_type = 'paid_ad'",
+        (org_id,),
+    ).fetchall()
+    return {
+        fold(r["brand"])
+        for r in rows
+        if r["posted_at"]
+        and 0 <= (today - local_day(r["posted_at"])).days <= cfg.opportunity_active_days
+    }
+
+
 def score_opportunities(
     conn: sqlite3.Connection,
     org_id: int,
@@ -303,7 +342,7 @@ def score_opportunities(
     max_views = max((d.total_views for d in drafts), default=0)
     recent = {
         fold(p.brand) for p in paid if 0 <= (today - p.day).days <= cfg.opportunity_active_days
-    }
+    } | recent_paid_brands(conn, org_id, today, cfg)
     found: list[OpportunityDraft] = []
     for index, draft in enumerate(drafts):
         sponsor = find_sponsor(conn, org_id, draft.brand)
@@ -313,9 +352,12 @@ def score_opportunities(
         for name in sponsor.competitors:
             if fold(name) in seen:
                 continue
-            seen.add(fold(name))
             rival = find_sponsor(conn, org_id, name)
             brand = rival.brand if rival else name.strip()
+            seen.add(fold(name))
+            if fold(brand) in seen and fold(brand) != fold(name):
+                continue
+            seen.add(fold(brand))
             category = rival.category if rival else draft.category
             tier: BudgetTier = rival.budget_tier if rival else "mid"
             names = (rival.brand, *rival.name_variants) if rival else (brand,)
@@ -353,6 +395,7 @@ class RadarState(TypedDict):
     drafts: list[CampaignDraft]
     opportunities: list[OpportunityDraft]
     counts: ScanCounts
+    save: bool
 
 
 def _in_window(paid: Sequence[PaidPost], today: date, cfg: PricingConfig) -> list[PaidPost]:
@@ -402,8 +445,9 @@ def _score_detail(state: RadarState, update: Update) -> str:
 
 
 def _save_node(state: RadarState) -> Update:
-    with closing(connect()) as conn:
-        save_scan(conn, state["org_id"], state["drafts"], state["opportunities"])
+    if state["save"]:
+        with closing(connect()) as conn:
+            save_scan(conn, state["org_id"], state["drafts"], state["opportunities"])
     counts = ScanCounts(
         exposures_scanned=sum(
             len(p.exposure_ids) for p in _in_window(state["paid"], state["today"], state["cfg"])
@@ -416,7 +460,8 @@ def _save_node(state: RadarState) -> Update:
 
 def _save_detail(state: RadarState, update: Update) -> str:
     counts: ScanCounts = update["counts"]
-    return f"saved {counts.campaigns} campaigns and {counts.opportunities} opportunities"
+    verb = "saved" if state["save"] else "found (dry run, not saved)"
+    return f"{verb} {counts.campaigns} campaigns and {counts.opportunities} opportunities"
 
 
 def build_radar_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
@@ -437,21 +482,33 @@ def build_radar_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
     return graph.compile()  # pyright: ignore[reportUnknownMemberType]
 
 
-def run_scan(
-    org_id: int, today: date, llm: ModelClient, cfg: PricingConfig | None = None
-) -> ScanCounts:
-    """Re-clusters the org's ledger and replaces its radar feed. A failing step re-raises its
-    cause, so an `LlmError` reaches the caller as itself."""
+def scan_state(
+    org_id: int,
+    today: date,
+    llm: ModelClient,
+    cfg: PricingConfig | None = None,
+    save: bool = True,
+) -> dict[str, Any]:
+    """Runs the scan graph and returns its final state. With `save=False` the org's stored
+    radar feed is left untouched. A failing step re-raises its cause, so an `LlmError` reaches
+    the caller as itself."""
     state: dict[str, Any] = {
         "org_id": org_id,
         "today": today,
         "llm": llm,
         "cfg": cfg or load_pricing(),
+        "save": save,
     }
     try:
-        final = build_radar_graph().invoke(state)  # pyright: ignore[reportUnknownMemberType]
+        return build_radar_graph().invoke(state)  # pyright: ignore[reportUnknownMemberType]
     except StepFailed as failed:
         if failed.__cause__ is not None:
             raise failed.__cause__ from None
         raise
-    return final["counts"]
+
+
+def run_scan(
+    org_id: int, today: date, llm: ModelClient, cfg: PricingConfig | None = None
+) -> ScanCounts:
+    """Re-clusters the org's ledger and replaces its radar feed."""
+    return scan_state(org_id, today, llm, cfg)["counts"]

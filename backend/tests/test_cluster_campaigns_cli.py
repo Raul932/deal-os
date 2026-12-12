@@ -70,3 +70,14 @@ def test_cli_llm_error_exits_1(
     monkeypatch.setattr(cli, "client_for", no_key)
     assert cli.main(["--org", org.slug]) == 1
     assert "GEMINI_API_KEY is not set" in capsys.readouterr().out
+
+
+def test_cli_does_not_change_the_stored_feed_unless_saved(
+    conn: sqlite3.Connection, org: Organization, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seed_wolt_campaign(conn, org)
+    assert cli.main(["--org", org.slug]) == 0
+    assert "dry run, feed not changed" in capsys.readouterr().out
+    assert conn.execute("SELECT COUNT(*) FROM campaigns").fetchone()[0] == 0
+    assert cli.main(["--org", org.slug, "--save"]) == 0
+    assert conn.execute("SELECT COUNT(*) FROM campaigns").fetchone()[0] == 1

@@ -9,7 +9,7 @@ from datetime import date
 
 from pydantic import TypeAdapter
 
-from app.models.schemas import BudgetTier, Campaign, CampaignCreator, Opportunity
+from app.models.schemas import BudgetTier, Campaign, CampaignCreator, Exposure, Opportunity
 from app.services.creators import EXPOSURE_SELECT, exposure_from_row
 
 _CREATORS = TypeAdapter(list[CampaignCreator])
@@ -72,6 +72,10 @@ def save_scan(
     so offers built from them stay linked. A stored campaign the scan no longer finds is deleted
     with its opportunities, unless an offer refers to it: then it is kept, hidden."""
     with conn:
+        if not conn.in_transaction:
+            # Take the write lock before reading, so overlapping scans run one after the
+            # other and the second sees the first one's rows.
+            conn.execute("BEGIN IMMEDIATE")
         existing = conn.execute(
             "SELECT id, brand, exposure_ids_json FROM campaigns WHERE org_id = ? ORDER BY id",
             (org_id,),
@@ -157,6 +161,21 @@ def save_scan(
     return ids
 
 
+def campaign_evidence(
+    conn: sqlite3.Connection, org_id: int, exposure_ids: Sequence[int], media_base: str
+) -> list[Exposure]:
+    """The org's ledger rows with these ids, oldest post first."""
+    marks = ",".join("?" * len(exposure_ids))
+    return [
+        exposure_from_row(r, media_base)
+        for r in conn.execute(
+            EXPOSURE_SELECT
+            + f" WHERE b.id IN ({marks}) AND c.org_id = ? ORDER BY b.posted_at, b.id",
+            (*exposure_ids, org_id),
+        )
+    ]
+
+
 def list_campaigns(conn: sqlite3.Connection, org_id: int, media_base: str) -> list[Campaign]:
     """The org's current campaigns, newest last post first, with their ledger rows."""
     rows = conn.execute(
@@ -166,15 +185,7 @@ def list_campaigns(conn: sqlite3.Connection, org_id: int, media_base: str) -> li
     found: list[Campaign] = []
     for row in rows:
         exposure_ids: list[int] = json.loads(row["exposure_ids_json"])
-        marks = ",".join("?" * len(exposure_ids))
-        evidence = [
-            exposure_from_row(r, media_base)
-            for r in conn.execute(
-                EXPOSURE_SELECT
-                + f" WHERE b.id IN ({marks}) AND c.org_id = ? ORDER BY b.posted_at, b.id",
-                (*exposure_ids, org_id),
-            )
-        ]
+        evidence = campaign_evidence(conn, org_id, exposure_ids, media_base)
         found.append(
             Campaign(
                 id=row["id"],
