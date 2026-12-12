@@ -1,5 +1,5 @@
 """YouTube Data API v3 through three endpoints only: `channels`, `playlistItems` and
-`videos`. Never `search.list` (100 units a call). Every request is cached to disk; the API
+`videos`. Never the search endpoint (100 units a call). Every request is cached to disk; the API
 key is added at send time, so it is never part of the cache key, a cache file or an error."""
 
 from typing import Literal
