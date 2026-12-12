@@ -31,6 +31,7 @@ from app.models.schemas import (
     Slot,
     SlotPreview,
     Sponsor,
+    VaultOverview,
     WatchCandidate,
 )
 from app.services.watchlist import ChromeDiscoveryRow
@@ -59,6 +60,7 @@ FIXTURES: dict[str, tuple[type[BaseModel], bool]] = {
     "slot": (Slot, False),
     "slot_preview": (SlotPreview, False),
     "vault": (Slot, True),
+    "vault_overview": (VaultOverview, False),
     "scan_counts": (ScanCounts, False),
     "campaigns": (Campaign, True),
     "opportunities": (Opportunity, True),

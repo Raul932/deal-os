@@ -27,7 +27,7 @@ from app.models.schemas import (
     OfferTier,
     ParsedBrief,
 )
-from app.services import pricing
+from app.services import holds, pricing
 from app.services.orgs import brand_key, fold
 
 _CREATORS = TypeAdapter(list[OfferCreator])
@@ -427,6 +427,8 @@ def update_offer(
             conn.execute(
                 "UPDATE offers SET updated_at = ? WHERE id = ?", (now.isoformat(), offer_id)
             )
+            # A status or archive change moves the Vault slots this deal lists (#136).
+            holds.sync_slot_statuses(conn, org_id)
         conn.commit()
     except BaseException:
         conn.rollback()

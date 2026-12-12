@@ -1,10 +1,19 @@
 """The Vault: the organization's published inventory across productions."""
 
-from fastapi import APIRouter, Request
+from datetime import UTC, datetime
+
+from fastapi import APIRouter, HTTPException, Request
 
 from app.api.deps import CurrentOrg, Db
-from app.models.schemas import Slot, SlotStatus
-from app.services import vault
+from app.models.schemas import (
+    Slot,
+    SlotRelease,
+    SlotStatus,
+    VaultOverview,
+    VaultSlot,
+    VaultSlotUpdate,
+)
+from app.services import analysis_runs, holds, slots, vault, vault_overview
 
 router = APIRouter(tags=["vault"])
 
@@ -28,3 +37,52 @@ def list_vault(
         production_id=production_id,
         media_base=str(request.base_url),
     )
+
+
+@router.get("/vault/overview", response_model=VaultOverview)
+def vault_overview_route(org: CurrentOrg, conn: Db, request: Request) -> VaultOverview:
+    """The Vault screen in one response: the published, reserved and sold slots, each with
+    the live deals that list it in Tier 2 and the hold each deal has, and the count and value
+    of the slots in review, available, reserved and sold."""
+    return vault_overview.overview(conn, org.id, str(request.base_url))
+
+
+@router.patch("/vault/slots/{slot_id}", response_model=VaultSlot)
+def update_vault_slot(
+    slot_id: int, body: VaultSlotUpdate, org: CurrentOrg, conn: Db, request: Request
+) -> VaultSlot:
+    """Reprices an available slot or, with `published: false`, takes it out of the Vault: it
+    is approved again in its production's review. A price is rounded to cents; saved deals
+    keep the price they were built with. Errors: 422 for an empty body or a price that is not
+    above 0, 409 for a reserved or sold slot (release it first) and while its production is
+    being analyzed, 404 for another organization's slot."""
+    production_id = slots.slot_production_id(conn, org.id, slot_id)
+    if production_id is not None and analysis_runs.is_busy(conn, production_id):
+        raise HTTPException(409, "The analysis of this script is still running")
+    try:
+        slot = vault_overview.update_vault_slot(conn, org.id, slot_id, body, str(request.base_url))
+    except vault_overview.VaultInvalid as error:
+        raise HTTPException(422, str(error)) from None
+    except vault_overview.VaultConflict as error:
+        raise HTTPException(409, str(error)) from None
+    if slot is None:
+        raise HTTPException(404, f"Unknown slot: {slot_id}")
+    return slot
+
+
+@router.post("/vault/slots/{slot_id}/release", response_model=VaultSlot)
+def release_slot(
+    slot_id: int, body: SlotRelease, org: CurrentOrg, conn: Db, request: Request
+) -> VaultSlot:
+    """Ends one deal's hold on the slot, for a client who took Tier 1 only: the deal keeps
+    its status, and the slot is available again unless another deal holds it. Errors: 404 for
+    another organization's slot, 409 when that deal does not hold the slot."""
+    media_base = str(request.base_url)
+    if vault_overview.vault_slot(conn, org.id, slot_id, media_base) is None:
+        raise HTTPException(404, f"Unknown slot: {slot_id}")
+    if not holds.release(conn, org.id, slot_id, body.offer_id, datetime.now(UTC)):
+        raise HTTPException(409, "That deal does not hold this slot")
+    slot = vault_overview.vault_slot(conn, org.id, slot_id, media_base)
+    if slot is None:
+        raise HTTPException(404, f"Unknown slot: {slot_id}")
+    return slot
