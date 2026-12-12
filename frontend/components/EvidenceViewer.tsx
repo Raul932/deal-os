@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type MouseEvent } from "react";
+import { useRef, useState, type MouseEvent } from "react";
 import { ExternalLink, LoaderCircle } from "lucide-react";
 import {
   Dialog,
@@ -13,6 +13,7 @@ import {
   SEVERITY_META,
   formatPostedAt,
   youtubeEmbedUrl,
+  zoomOrigin,
   youtubeThumbnailUrl,
   type Exposure,
 } from "@/lib/exposure";
@@ -70,12 +71,17 @@ function ZoomableImage({ src, alt }: { src: string; alt: string }) {
   const [zoomed, setZoomed] = useState(false);
   const [origin, setOrigin] = useState("50% 50%");
 
+  const imgRef = useRef<HTMLImageElement>(null);
+
   function toggle(event: MouseEvent<HTMLButtonElement>) {
-    const box = event.currentTarget.getBoundingClientRect();
-    if (!zoomed && box.width > 0 && box.height > 0) {
-      const x = ((event.clientX - box.left) / box.width) * 100;
-      const y = ((event.clientY - box.top) / box.height) * 100;
-      setOrigin(`${x}% ${y}%`);
+    if (!zoomed) {
+      // detail is 0 for keyboard-triggered clicks: zoom from the centre.
+      const box = imgRef.current?.getBoundingClientRect();
+      setOrigin(
+        event.detail === 0 || !box
+          ? "50% 50%"
+          : zoomOrigin(event.clientX, event.clientY, box),
+      );
     }
     setZoomed((z) => !z);
   }
@@ -91,6 +97,7 @@ function ZoomableImage({ src, alt }: { src: string; alt: string }) {
       {/* Evidence images come from arbitrary hosts; next/image would need each one allow-listed. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
+        ref={imgRef}
         src={src}
         alt={alt}
         className="mx-auto max-h-[50dvh] w-auto transition-transform duration-200 motion-reduce:transition-none"

@@ -65,7 +65,7 @@
   - `TopBar`: `orgName="Global Records Group"` shows that text; `orgName={null}` shows "No organization"; the button with accessible name "Live URL Analyzer" calls `onAnalyzeUrl` once on click.
 - [ ] **Step 2:** `pnpm test components/`. Expected: FAIL, modules not found.
 - [ ] **Step 3:** Implement `Sidebar` (`next/link`, icon + label, `min-h-11`, active style from `activeWorkspace`) and `TopBar` (`<header>`, org name, shadcn `Button` with `Radar`-style lucide icon; button `min-h-11`).
-- [ ] **Step 4:** Implement `(console)/layout.tsx`: grid with fixed-width sidebar and a column of `TopBar orgName={null}` above `<main>{children}</main>`. Each page: `<h1>` with the workspace label and one line of placeholder copy. `app/page.tsx` calls `redirect("/deal-room")`.
+- [ ] **Step 4:** Implement `(console)/layout.tsx`: flex row with fixed-width sidebar and a column of `TopBar orgName={null}` above `<main>{children}</main>`. Each page: `<h1>` with the workspace label and one line of placeholder copy. `app/page.tsx` calls `redirect("/deal-room")`.
 - [ ] **Step 5:** `pnpm test`. Expected: PASS.
 - [ ] **Step 6:** `pnpm build`. Expected: succeeds; the five routes listed in the build output.
 - [ ] **Step 7:** UI check: `pnpm dev`, screenshot `/deal-room` at 1440×900 and 1920×1080 with `impeccable shot`, look at it; run `impeccable detect --json --changed` from repo root and fix applicable findings.
@@ -102,7 +102,7 @@
   - Caption: shows brand, exposure type, `formatPostedAt(postedAt)` and matched text; link named "Open original post" has `href` = exposure url, `target="_blank"`, `rel="noopener noreferrer"`.
   - Invalid `postedAt: "unknown"` renders "unknown" without throwing.
 - [ ] **Step 2:** Run. Expected: FAIL.
-- [ ] **Step 3:** Implement on shadcn `Dialog`. Zoom state lives in the component and resets in an effect when `open` becomes false; zoom uses `transform: scale(2)` with `transform-origin` from the click's offset (percent). Dialog title = brand + severity label; the video frame keeps 16:9.
+- [ ] **Step 3:** Implement on shadcn `Dialog`. Zoom state lives in `ZoomableImage` and needs no reset effect: the dialog unmounts its content when closed (and `key={exposure.id}` remounts on exposure change), so zoom always starts off. Zoom uses `transform: scale(2)` with `transform-origin` from the click position relative to the `<img>` (`zoomOrigin`, clamped to 0-100%); keyboard clicks (`detail === 0`) zoom from the centre. Dialog title = brand + severity label; the video frame keeps 16:9.
 - [ ] **Step 4:** Run. Expected: PASS. Commit `EvidenceViewer with video, zoomable image and caption (#6)`.
 
 ### Task 5: SeverityBadge and /dev/evidence (AC5, AC3, AC4 on screen)

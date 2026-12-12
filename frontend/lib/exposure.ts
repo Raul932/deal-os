@@ -61,7 +61,7 @@ export const SEVERITY_META: Record<
 };
 
 export function youtubeEmbedUrl(videoId: string, startSeconds: number): string {
-  const start = Math.max(0, Math.floor(startSeconds));
+  const start = Number.isFinite(startSeconds) ? Math.max(0, Math.floor(startSeconds)) : 0;
   return `https://www.youtube-nocookie.com/embed/${encodeURIComponent(videoId)}?start=${start}&autoplay=1`;
 }
 
@@ -79,4 +79,17 @@ export function formatPostedAt(iso: string): string {
 
 export function youtubeThumbnailUrl(videoId: string): string {
   return `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/hqdefault.jpg`;
+}
+
+/** CSS transform-origin for a click inside `box`, clamped to the box (0-100%). */
+export function zoomOrigin(
+  clientX: number,
+  clientY: number,
+  box: { left: number; top: number; width: number; height: number },
+): string {
+  if (box.width <= 0 || box.height <= 0) return "50% 50%";
+  const pct = (v: number) => Math.min(100, Math.max(0, v));
+  const x = pct(((clientX - box.left) / box.width) * 100);
+  const y = pct(((clientY - box.top) / box.height) * 100);
+  return `${x}% ${y}%`;
 }

@@ -59,6 +59,13 @@ describe("EvidenceViewer", () => {
     expect(zoom).toHaveAttribute("aria-pressed", "false");
   });
 
+  it("zooms from the centre when toggled with the keyboard", async () => {
+    render(<EvidenceViewer exposure={image} open onOpenChange={noop} />);
+    screen.getByRole("button", { name: /zoom/i }).focus();
+    await userEvent.keyboard("{Enter}");
+    expect(screen.getByAltText("Mock cover")).toHaveStyle({ transformOrigin: "50% 50%" });
+  });
+
   it("resets zoom when the viewer reopens", async () => {
     const { rerender } = render(
       <EvidenceViewer exposure={image} open onOpenChange={noop} />,
