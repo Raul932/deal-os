@@ -4499,7 +4499,7 @@
     },
     "/api/productions/{production_id}/analyze": {
       "post": {
-        "description": "SSE: one event per step (split_scenes, detect_opportunities, price_slots,\ncast_conflict_check, sponsor_match, generate_rewrites, save_slots); an `error` event ends\nthe stream. The last `done` event carries the production ID in\n`result_id` and the full analysis in `result`. 404 before the stream for an unknown or\nanother organization's production.",
+        "description": "SSE: one event per step (split_scenes, detect_opportunities, price_slots,\ncast_conflict_check, sponsor_match, generate_rewrites, place_internal, save_slots); an\n`error` event ends the stream. The last `done` event carries the production ID in\n`result_id` and the full analysis in `result`. 404 before the stream for an unknown or\nanother organization's production.",
         "operationId": "analyze_production",
         "parameters": [
           {
@@ -5058,6 +5058,7 @@
     },
     "/api/slots/{slot_id}/preview": {
       "post": {
+        "description": "A \"Concept preview\" image of the brand's product in the slot's scene, subtle or hero,\nmade with the brand's packshot as the reference. The same slot, brand and variant is\nserved from the slot the second time. Errors: 404 for another organization's slot, 409\nfor an internal, unsafe or rejected slot, 422 for a brand with no packshot, 502 when the\nimage model fails, 503 for a missing key or a demo-mode cache miss.",
         "operationId": "preview_slot",
         "parameters": [
           {

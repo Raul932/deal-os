@@ -1010,6 +1010,7 @@ def _vault_node(state: InboundState) -> Update:
             expansion.adjacent_categories if expansion else [],
             asking,
             state["today"],
+            state["media_base"],
         )
         org = get_org(conn, state["org_id"])
     events = OwnedEvents([], [])

@@ -16,6 +16,7 @@ from app.config import load_env
 from app.graphs.url_analysis import AnalyzeDeps
 from app.models.db import connect
 from app.models.schemas import Organization
+from app.services import images
 from app.services.cache import CacheMissError
 from app.services.google_oauth import OAuthConfig, oauth_config
 from app.services.indexing import IndexDeps
@@ -67,6 +68,11 @@ def fast_llm() -> ModelClient:
 def strong_llm() -> ModelClient:
     """The strong-tier client (Claude). Never raises: a missing key surfaces when it is used."""
     return client_for("strong")
+
+
+def image_gen() -> images.ImageClient:
+    """The image client. Never raises: a missing key surfaces when it is used."""
+    return images.image_client()
 
 
 def csv_text(file: UploadFile) -> str:

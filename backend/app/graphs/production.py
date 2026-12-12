@@ -17,6 +17,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any, Self, TypedDict
 
+import yaml
 from langgraph.graph import END, START, StateGraph  # pyright: ignore[reportMissingTypeStubs]
 from langgraph.graph.state import (  # pyright: ignore[reportMissingTypeStubs]
     CompiledStateGraph,
@@ -42,8 +43,9 @@ from app.models.schemas import (
 )
 from app.services.cache import CacheMissError
 from app.services.creators import DEFAULT_COOLDOWN_DAYS, EXPOSURE_SELECT, exposure_from_row
+from app.services.internal_assets import InternalSlotDraft, place_internal_assets
 from app.services.llm import LlmError, LlmValidationError, ModelClient, call_llm
-from app.services.orgs import brand_key, fold, list_sponsors, match_sponsor
+from app.services.orgs import brand_key, fold, get_org, list_sponsors, match_sponsor
 from app.services.pricing import slot_price
 from app.services.productions import production_raw
 from app.services.scenes import normalize_match, split_by_headings
@@ -662,6 +664,7 @@ STEPS = (
     "cast_conflict_check",
     "sponsor_match",
     "generate_rewrites",
+    "place_internal",
     "save_slots",
 )
 
@@ -685,7 +688,10 @@ class ProductionState(TypedDict):
     sponsors: list[Sponsor]
     conflicts: CastConflicts
     rewrites_asked: int
+    internal: list[InternalSlotDraft] | None
+    internal_skipped: str | None
     saved: int
+    saved_internal: int
 
 
 def _split_node(state: ProductionState) -> Update:
@@ -812,13 +818,42 @@ class PartialAnalysis(Exception):
     """Some batches of the detection failed: what could be saved was saved."""
 
 
+def _place_node(state: ProductionState) -> Update:
+    """The org's own assets placed in the safe scenes (#27). A failed placement call places
+    none and says so in the step detail: the sponsor slots are still saved, and the internal
+    slots of an earlier analysis are kept."""
+    with closing(connect()) as conn:
+        org = get_org(conn, state["org_id"])
+    safe = [s for s in state["detection"].scenes if not s.safety_flag]
+    if org is None:
+        return {"internal": [], "internal_skipped": None}
+    try:
+        drafts = place_internal_assets(org.slug, safe, client=state["client"])
+    except (LlmError, CacheMissError, ValueError, OSError, yaml.YAMLError) as error:
+        return {"internal": None, "internal_skipped": str(error) or type(error).__name__}
+    return {"internal": drafts, "internal_skipped": None}
+
+
+def _place_detail(state: ProductionState, update: Update) -> str:
+    skipped: str | None = update["internal_skipped"]
+    if skipped:
+        return f"internal slots skipped: {skipped}"
+    return f"{len(update['internal'])} internal slots placed"
+
+
 def _save_node(state: ProductionState) -> Update:
     if state["cancelled"].is_set():
         raise RuntimeError("The run ended before the slots were saved")
+    internal = state.get("internal")
     with closing(connect()) as conn:
         detection = state["detection"]
         save_analysis(
-            conn, state["production_id"], detection.scenes, state["priced"], detection.failed_scenes
+            conn,
+            state["production_id"],
+            detection.scenes,
+            state["priced"],
+            detection.failed_scenes,
+            internal,
         )
     if detection.failed_scenes:  # saved, but not complete: the run does not end as `done`
         numbers = ", ".join(str(n) for n in detection.failed_scenes)
@@ -826,16 +861,18 @@ def _save_node(state: ProductionState) -> Update:
             f"Saved, but the safety check failed for scenes {numbers}. Their earlier slots were"
             " kept and none were added: run the analysis again"
         )
-    return {"saved": len(state["priced"])}
+    return {"saved": len(state["priced"]), "saved_internal": len(internal or [])}
 
 
 def _save_detail(state: ProductionState, update: Update) -> str:
-    return f"{update['saved']} slots saved for review"
+    internal = update.get("saved_internal", 0)
+    extra = f" · {internal} internal" if internal else ""
+    return f"{update['saved']} slots saved for review{extra}"
 
 
 def build_production_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
     """split_scenes → detect_opportunities → price_slots → cast_conflict_check →
-    sponsor_match → generate_rewrites → save_slots. No checkpointer."""
+    sponsor_match → generate_rewrites → place_internal → save_slots. No checkpointer."""
     graph = StateGraph(ProductionState)
     nodes = [
         step("split_scenes", _split_node, _split_detail),
@@ -844,6 +881,7 @@ def build_production_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
         step("cast_conflict_check", _conflicts_node, _conflicts_detail),
         step("sponsor_match", _sponsor_node, _sponsor_detail),
         step("generate_rewrites", _rewrite_node, _rewrite_detail),
+        step("place_internal", _place_node, _place_detail),
         step("save_slots", _save_node, _save_detail),
     ]
     for name, node in zip(STEPS, nodes, strict=True):
@@ -884,7 +922,7 @@ async def run_analyze(
         if event.step == STEPS[-1] and event.status == "done":
             try:
                 with closing(connect()) as conn:
-                    out.result = get_analysis(conn, org_id, production_id)
+                    out.result = get_analysis(conn, org_id, production_id, media_base)
             except Exception as error:  # the slots are saved; reading them back failed
                 detail = str(error) or type(error).__name__
                 yield ProductionAnalyzeEvent(step=event.step, status="error", detail=detail)
