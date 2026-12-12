@@ -944,6 +944,11 @@ export interface components {
             /** Tone Summary */
             tone_summary?: string | null;
             verified_audience?: components["schemas"]["Audience"] | null;
+            /**
+             * Watch Reasons
+             * @default []
+             */
+            watch_reasons: components["schemas"]["WatchReason"][];
         };
         /** CreatorSummary */
         CreatorSummary: {
@@ -1733,6 +1738,26 @@ export interface components {
             kind: "logo" | "product" | "text" | "risk";
             /** Tile Index */
             tile_index: number;
+        };
+        /**
+         * WatchReason
+         * @description Why an outside creator is watched: a source, a sentence and the post that proves it.
+         */
+        WatchReason: {
+            /** Evidence Url */
+            evidence_url: string;
+            /**
+             * Seen On
+             * Format: date
+             */
+            seen_on: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "youtube_trending" | "paid_post" | "manual";
+            /** Text */
+            text: string;
         };
     };
     responses: never;

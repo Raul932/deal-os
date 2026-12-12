@@ -813,6 +813,14 @@
                 "type": "null"
               }
             ]
+          },
+          "watch_reasons": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/WatchReason"
+            },
+            "title": "Watch Reasons",
+            "type": "array"
           }
         },
         "required": [
@@ -3274,6 +3282,41 @@
           "confidence"
         ],
         "title": "VisualDetection",
+        "type": "object"
+      },
+      "WatchReason": {
+        "description": "Why an outside creator is watched: a source, a sentence and the post that proves it.",
+        "properties": {
+          "evidence_url": {
+            "title": "Evidence Url",
+            "type": "string"
+          },
+          "seen_on": {
+            "format": "date",
+            "title": "Seen On",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "youtube_trending",
+              "paid_post",
+              "manual"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "text",
+          "evidence_url",
+          "seen_on"
+        ],
+        "title": "WatchReason",
         "type": "object"
       }
     }

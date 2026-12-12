@@ -29,6 +29,8 @@ DetectionKind = Literal["logo", "product", "text", "risk"]
 Shares = dict[str, float]  # label → share between 0 and 1
 FitScore = Annotated[int, Field(ge=1, le=10)]
 AgeBand = Literal["13-17", "18-24", "25-34", "35+"]
+WatchStatus = Literal["candidate", "watching", "dismissed"]
+WatchSource = Literal["youtube_trending", "paid_post", "manual"]
 
 
 # --- Organizations and setup -------------------------------------------------------------
@@ -224,6 +226,15 @@ class CreatorMetrics(BaseModel):
     content_items_count: int
 
 
+class WatchReason(BaseModel):
+    """Why an outside creator is watched: a source, a sentence and the post that proves it."""
+
+    source: WatchSource
+    text: str
+    evidence_url: str
+    seen_on: date
+
+
 class CreatorProfile(BaseModel):
     creator: CreatorSummary
     metrics: CreatorMetrics
@@ -232,6 +243,30 @@ class CreatorProfile(BaseModel):
     tone_summary: str | None = None
     exposures: list[Exposure]
     cooldowns: list[Cooldown]
+    watch_reasons: list[WatchReason] = []
+
+
+# --- Watchlist ---------------------------------------------------------------------------
+
+
+class WatchCandidate(BaseModel):
+    id: int
+    name: str
+    platform: Platform  # where the person was first found
+    handles: Handles
+    avatar_url: str | None = None
+    status: WatchStatus
+    creator_id: int | None = None
+    first_seen: date
+    last_seen: date
+    reasons: list[WatchReason]  # newest evidence first
+
+
+class WatchDiscovery(BaseModel):
+    new_candidates: int
+    promoted_ids: list[int]  # candidate ids promoted by this run
+    notes: list[str]
+    candidates: list[WatchCandidate]  # strongest first
 
 
 # --- Inbound -----------------------------------------------------------------------------

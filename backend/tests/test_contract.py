@@ -243,6 +243,10 @@ def test_operation_ids_are_unique_function_names() -> None:  # Decision 9
     assert {"get_offer", "run_brief", "list_organizations"} <= set(ids)
 
 
+# Fixtures of files the app reads, not of responses it sends.
+IMPORT_SHAPES = {"ChromeDiscoveryRow"}
+
+
 def test_every_response_model_is_in_the_openapi_document() -> None:  # AC 11
     names = set(app.openapi()["components"]["schemas"])
-    assert {model.__name__ for model, _ in FIXTURES.values()} <= names
+    assert {model.__name__ for model, _ in FIXTURES.values()} - IMPORT_SHAPES <= names
