@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError, ORG_HEADER } from "./api";
 import { setOrgId } from "./org";
-import { readSse, RunError, type RunEvent, type SseMessage, stepLabel, streamRun, upsertStep } from "./sse";
+import { readSse, RunError, type RunEvent, type SseMessage, stepLabel, streamEvents, streamRun, upsertStep } from "./sse";
 
 /** A body that emits each chunk separately, as a network would. */
 function stream(...chunks: (string | Uint8Array)[]): ReadableStream<Uint8Array> {
@@ -92,6 +92,29 @@ describe("streamRun", () => {
       ["save_offer", "done"],
     ]);
     expect(result).toBe(1);
+  });
+
+  it("streamEvents resolves with the whole final event", async () => {
+    const fetch = serveEvents(
+      ev({ step: "a", status: "running", detail: "", result_id: null }),
+      `data: ${JSON.stringify({ step: "a", status: "done", detail: "", result_id: 7, result: { x: 1 } })}\n\n`,
+    );
+    await expect(streamEvents(RUN, { body: BRIEF, fetch })).resolves.toEqual({
+      step: "a",
+      status: "done",
+      detail: "",
+      result_id: 7,
+      result: { x: 1 },
+    });
+  });
+
+  it("streamEvents stops at the first event with a result_id", async () => {
+    const fetch = serveEvents(
+      ev({ step: "a", status: "done", detail: "", result_id: 3 }),
+      ev({ step: "b", status: "done", detail: "", result_id: 4 }),
+    );
+    const event = await streamEvents(RUN, { body: BRIEF, fetch });
+    expect(event.result_id).toBe(3);
   });
 
   it("ignores a null result_id", async () => {
