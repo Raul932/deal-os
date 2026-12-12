@@ -1076,6 +1076,166 @@
         "title": "ContactStatusUpdate",
         "type": "object"
       },
+      "ContractCreator": {
+        "description": "One included creator in the contract draft: what they deliver and one price (terms in).",
+        "properties": {
+          "deliverables": {
+            "items": {
+              "$ref": "#/components/schemas/SharedDeliverable"
+            },
+            "title": "Deliverables",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "price_eur": {
+            "title": "Price Eur",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "deliverables",
+          "price_eur"
+        ],
+        "title": "ContractCreator",
+        "type": "object"
+      },
+      "ContractDraft": {
+        "description": "`GET /api/offers/{id}/contract`: a printable draft built from the saved offer. `total_eur`\nis the deal page's total (the Tier 2 total when the client accepted the extras).\n`exclusivity_line` is the exclusivity set on the deal, else the brief's cooldown, else None.",
+        "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClientAnswer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "brand": {
+            "title": "Brand",
+            "type": "string"
+          },
+          "creators": {
+            "items": {
+              "$ref": "#/components/schemas/ContractCreator"
+            },
+            "title": "Creators",
+            "type": "array"
+          },
+          "exclusivity_line": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exclusivity Line"
+          },
+          "extras": {
+            "items": {
+              "$ref": "#/components/schemas/ContractExtra"
+            },
+            "title": "Extras",
+            "type": "array"
+          },
+          "mandatory_messages": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Mandatory Messages",
+            "type": "array"
+          },
+          "offer_id": {
+            "title": "Offer Id",
+            "type": "integer"
+          },
+          "organization": {
+            "title": "Organization",
+            "type": "string"
+          },
+          "saved_at": {
+            "format": "date-time",
+            "title": "Saved At",
+            "type": "string"
+          },
+          "term_lines": {
+            "items": {
+              "$ref": "#/components/schemas/TermLine"
+            },
+            "title": "Term Lines",
+            "type": "array"
+          },
+          "timeline": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeline"
+          },
+          "total_eur": {
+            "title": "Total Eur",
+            "type": "number"
+          }
+        },
+        "required": [
+          "offer_id",
+          "organization",
+          "brand",
+          "saved_at",
+          "creators",
+          "extras",
+          "total_eur",
+          "timeline",
+          "mandatory_messages",
+          "term_lines",
+          "exclusivity_line",
+          "answer"
+        ],
+        "title": "ContractDraft",
+        "type": "object"
+      },
+      "ContractExtra": {
+        "description": "A Tier 2 slot or owned event, listed only when the client accepted the Tier 2 extras.",
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "price_eur": {
+            "title": "Price Eur",
+            "type": "number"
+          }
+        },
+        "required": [
+          "label",
+          "detail",
+          "price_eur"
+        ],
+        "title": "ContractExtra",
+        "type": "object"
+      },
       "Cooldown": {
         "properties": {
           "brand": {
@@ -8516,6 +8676,65 @@
           }
         },
         "summary": "Update Offer",
+        "tags": [
+          "offers"
+        ]
+      }
+    },
+    "/api/offers/{offer_id}/contract": {
+      "get": {
+        "description": "The deal's contract draft (#131), built from the saved offer: its total is the deal\npage's. 404 outside the organization.",
+        "operationId": "get_contract_draft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "offer_id",
+            "required": true,
+            "schema": {
+              "title": "Offer Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractDraft"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Contract Draft",
         "tags": [
           "offers"
         ]

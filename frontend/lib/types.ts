@@ -332,6 +332,27 @@ export interface paths {
         patch: operations["update_offer"];
         trace?: never;
     };
+    "/api/offers/{offer_id}/contract": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Contract Draft
+         * @description The deal's contract draft (#131), built from the saved offer: its total is the deal
+         *     page's. 404 outside the organization.
+         */
+        get: operations["get_contract_draft"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orgs": {
         parameters: {
             query?: never;
@@ -1655,6 +1676,64 @@ export interface components {
              * @enum {string}
              */
             status: "unverified" | "verified" | "bounced" | "opted_out";
+        };
+        /**
+         * ContractCreator
+         * @description One included creator in the contract draft: what they deliver and one price (terms in).
+         */
+        ContractCreator: {
+            /** Deliverables */
+            deliverables: components["schemas"]["SharedDeliverable"][];
+            /** Name */
+            name: string;
+            /** Price Eur */
+            price_eur: number;
+        };
+        /**
+         * ContractDraft
+         * @description `GET /api/offers/{id}/contract`: a printable draft built from the saved offer. `total_eur`
+         *     is the deal page's total (the Tier 2 total when the client accepted the extras).
+         *     `exclusivity_line` is the exclusivity set on the deal, else the brief's cooldown, else None.
+         */
+        ContractDraft: {
+            answer: components["schemas"]["ClientAnswer"] | null;
+            /** Brand */
+            brand: string;
+            /** Creators */
+            creators: components["schemas"]["ContractCreator"][];
+            /** Exclusivity Line */
+            exclusivity_line: string | null;
+            /** Extras */
+            extras: components["schemas"]["ContractExtra"][];
+            /** Mandatory Messages */
+            mandatory_messages: string[];
+            /** Offer Id */
+            offer_id: number;
+            /** Organization */
+            organization: string;
+            /**
+             * Saved At
+             * Format: date-time
+             */
+            saved_at: string;
+            /** Term Lines */
+            term_lines: components["schemas"]["TermLine"][];
+            /** Timeline */
+            timeline: string | null;
+            /** Total Eur */
+            total_eur: number;
+        };
+        /**
+         * ContractExtra
+         * @description A Tier 2 slot or owned event, listed only when the client accepted the Tier 2 extras.
+         */
+        ContractExtra: {
+            /** Detail */
+            detail: string | null;
+            /** Label */
+            label: string;
+            /** Price Eur */
+            price_eur: number;
         };
         /** Cooldown */
         Cooldown: {
@@ -4478,6 +4557,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Offer"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_contract_draft: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path: {
+                offer_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractDraft"];
                 };
             };
             /** @description Validation Error */
