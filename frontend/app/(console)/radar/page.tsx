@@ -1,9 +1,13 @@
 import { Suspense } from "react";
-import { RadarFeed } from "@/components/radar/RadarFeed";
 import { RadarSkeleton } from "@/components/radar/RadarSkeleton";
+import { RadarTabs } from "@/components/radar/RadarTabs";
 import { ScanButton } from "@/components/radar/ScanButton";
 
-export default function Page() {
+export default function Page({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   return (
     <section className="flex flex-col gap-8">
       <header className="flex flex-wrap items-start justify-between gap-4">
@@ -15,9 +19,9 @@ export default function Page() {
         </div>
         <ScanButton />
       </header>
-      {/* The feed calls the backend per request, so it streams in. */}
+      {/* The tabs read the URL and call the backend per request, so they stream in. */}
       <Suspense fallback={<RadarSkeleton />}>
-        <RadarFeed />
+        <RadarTabs searchParams={searchParams} />
       </Suspense>
     </section>
   );
