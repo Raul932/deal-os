@@ -47,6 +47,7 @@ const profile: CreatorProfile = {
     is_premium: false,
     refused_categories: [],
     category_factors: {},
+    platforms: [],
   },
   metrics: {
     median_views_10: 950000,
