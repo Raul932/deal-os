@@ -429,6 +429,26 @@
         "title": "Body_parse_brief",
         "type": "object"
       },
+      "Body_upload_packshot": {
+        "properties": {
+          "brand": {
+            "title": "Brand",
+            "type": "string"
+          },
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "format": "binary",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "brand",
+          "file"
+        ],
+        "title": "Body_upload_packshot",
+        "type": "object"
+      },
       "BrandContact": {
         "description": "One public business contact for a brand, scraped and unverified until a rep says so.",
         "properties": {
@@ -3411,6 +3431,25 @@
           }
         },
         "title": "OwnAssetUpdate",
+        "type": "object"
+      },
+      "PackshotCheck": {
+        "description": "A brand's product image check: the organization's own image or a shared seed one.",
+        "properties": {
+          "brand": {
+            "title": "Brand",
+            "type": "string"
+          },
+          "has_image": {
+            "title": "Has Image",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "brand",
+          "has_image"
+        ],
+        "title": "PackshotCheck",
         "type": "object"
       },
       "ParsedBrief": {
@@ -8289,6 +8328,132 @@
         "summary": "Read Track",
         "tags": [
           "vault"
+        ]
+      }
+    },
+    "/api/packshots": {
+      "post": {
+        "description": "Multipart: the brand's product image (PNG or JPEG), saved for this organization as\n`data/packshots/<org_id>/<slug>.png` and replacing its earlier one; other organizations\nand the shared seed images are untouched. Errors: 413 over 5 MB, 422 for a file that is\nnot a PNG or JPEG, an image over 40 megapixels or a brand with no letter or digit;\nnothing is written then.",
+        "operationId": "upload_packshot",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_packshot"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackshotCheck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload Packshot",
+        "tags": [
+          "packshots"
+        ]
+      }
+    },
+    "/api/packshots/check": {
+      "get": {
+        "description": "Whether each brand asked has a product image for this organization (its own, or a\nshared seed image), one answer per `brand`, in order.",
+        "operationId": "check_packshots",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand",
+            "required": true,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Brand",
+              "type": "array"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PackshotCheck"
+                  },
+                  "title": "Response Check Packshots",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Packshots",
+        "tags": [
+          "packshots"
         ]
       }
     },

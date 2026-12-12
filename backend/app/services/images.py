@@ -6,16 +6,19 @@ import hashlib
 import io
 import os
 import re
+import tempfile
+import time
 from functools import lru_cache
 from pathlib import Path
 from typing import Protocol, cast
 
 import httpx2
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from app.config import data_dir, load_env
 from app.models.schemas import PreviewVariant, Scene, SceneAnalysis
 from app.services.cache import JsonValue, as_dict, as_list, as_str, cached
+from app.services.import_files import path_under
 from app.services.llm import GEMINI_URL, LlmConfigError, LlmError, load_prompt
 from app.services.orgs import fold
 
@@ -70,13 +73,80 @@ def brand_slug(brand: str) -> str:
     return re.sub(r"[\W_]+", "-", fold(brand), flags=re.ASCII).strip("-")
 
 
-def packshot_path(brand: str) -> Path | None:
-    """`data/packshots/<slug>.png` when it exists."""
+def _packshot_folder(org_id: int) -> Path | None:
+    return path_under(data_dir() / "packshots", str(org_id), "")
+
+
+def packshot_path(org_id: int, brand: str) -> Path | None:
+    """The brand's product image: the organization's own `data/packshots/<org_id>/<slug>.png`
+    first, then the shared seed image `data/packshots/<slug>.png` (read-only). `None` when
+    neither exists."""
     slug = brand_slug(brand)
     if not slug:
         return None
-    path = data_dir() / "packshots" / f"{slug}.png"
-    return path if path.is_file() else None
+    folder = _packshot_folder(org_id)
+    own = path_under(folder, slug, ".png") if folder is not None else None
+    if own is not None and own.is_file():
+        return own
+    shared = path_under(data_dir() / "packshots", slug, ".png")
+    return shared if shared is not None and shared.is_file() else None
+
+
+MAX_PACKSHOT_BYTES = 5 * 1024 * 1024
+MAX_PACKSHOT_PIXELS = 40_000_000
+REPLACE_ATTEMPTS = 10
+PACKSHOT_FORMATS = ["PNG", "JPEG"]
+PACKSHOT_CONTENT_TYPES = {"image/png", "image/jpeg"}
+
+
+def _replace(source: str, target: Path) -> None:
+    """`os.replace`, retried a few times: on Windows it fails with PermissionError while another
+    upload is replacing the same file."""
+    for attempt in range(REPLACE_ATTEMPTS):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if attempt == REPLACE_ATTEMPTS - 1:
+                raise
+            time.sleep(0.02 * (attempt + 1))
+
+
+def save_packshot(org_id: int, brand: str, data: bytes) -> Path:
+    """Saves `data` as the organization's product image for the brand,
+    `data/packshots/<org_id>/<slug>.png`, converted to PNG (EXIF orientation applied) and
+    replacing that organization's earlier one. The shared seed folder is never written.
+    `ValueError` for a brand with no letter or digit, for bytes that are not a PNG or JPEG, or
+    for an image over 40 megapixels; nothing is written then. The size limit is the caller's."""
+    slug = brand_slug(brand)
+    if not slug:
+        raise ValueError("Send a brand name with a letter or a digit")
+    try:
+        with Image.open(io.BytesIO(data), formats=PACKSHOT_FORMATS) as image:
+            width, height = image.size
+            if width * height > MAX_PACKSHOT_PIXELS:
+                raise ValueError("The image is too large: at most 40 megapixels")
+            image.load()
+            converted = ImageOps.exif_transpose(image).convert("RGBA")
+    except (OSError, SyntaxError, Image.DecompressionBombError):
+        raise ValueError("The file is not a PNG or JPEG image") from None
+    out = io.BytesIO()
+    converted.save(out, format="PNG")
+    folder = data_dir() / "packshots" / str(org_id)  # an int: a safe single name
+    folder.mkdir(parents=True, exist_ok=True)
+    path = path_under(folder, slug, ".png")
+    if path is None:
+        raise ValueError("Send a brand name with a letter or a digit")
+    # A temp file of its own per upload, so two uploads for one brand never share one.
+    descriptor, partial = tempfile.mkstemp(dir=folder, prefix=".upload-", suffix=".part")
+    try:
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(out.getvalue())
+        _replace(partial, path)  # a reader never sees a half-written image
+    except BaseException:
+        Path(partial).unlink(missing_ok=True)
+        raise
+    return path
 
 
 class ImageClient(Protocol):

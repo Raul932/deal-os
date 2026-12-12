@@ -1,13 +1,15 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import sponsors from "../../../contracts/mocks/sponsors.json";
 import raw from "../../../contracts/mocks/vault_overview.json";
-import { LAYOUT_KEY, type OwnAsset, type VaultOverview } from "@/lib/vault";
+import { LAYOUT_KEY, type OwnAsset, type Sponsor, type VaultOverview } from "@/lib/vault";
 
 const get = vi.fn();
 const post = vi.fn();
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
+  // The preview's product-image check never answers by default: other tests are about the board.
   api: {
     GET: (...args: unknown[]) => get(...args),
     POST: (...args: unknown[]) => post(...args),
@@ -25,6 +27,8 @@ const panel = () => screen.getByRole("region", { name: /·/ });
 beforeEach(() => {
   window.localStorage.clear();
   vi.clearAllMocks();
+  get.mockReset();
+  get.mockImplementation(() => new Promise(() => {}));
 });
 
 describe("VaultBoard", () => {
@@ -164,6 +168,20 @@ describe("VaultBoard tabs and own assets", () => {
     expect(screen.getByRole("link", { name: "Go to Script-to-Sponsors" })).toHaveAttribute("href", "/script-to-sponsors");
     expect(groups()).toEqual(["Events", "Catalog tracks"]);
     expect(screen.getByRole("button", { name: /Beach, Please!/ })).toHaveAttribute("aria-current", "true");
+  });
+
+  it("offers the slot's suggested brands, then the catalog brands of its category, in the preview", async () => {
+    render(<VaultBoard overview={overview} sponsors={sponsors as Sponsor[]} />);
+    // Slot 7 (soft drinks) suggests Coca-Cola and blocks Pepsi; its Pepsi preview lists Pepsi last.
+    const brandsIn = () =>
+      within(within(panel()).getByRole("combobox", { name: "Brand for the preview" }))
+        .getAllByRole("option")
+        .map((o) => o.textContent);
+    expect(within(panel()).getByRole("region", { name: "Concept preview" })).toBeInTheDocument();
+    expect(brandsIn()).toEqual(["Coca-Cola", "Pepsi", "Other brand…"]);
+    // Slot 8 (food delivery) suggests Bolt Food and Tazz; the catalog adds Wolt and Glovo.
+    await userEvent.click(slotButtons()[1]!);
+    expect(brandsIn()).toEqual(["Bolt Food", "Tazz", "Wolt", "Glovo", "Other brand…"]);
   });
 });
 

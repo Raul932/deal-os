@@ -212,6 +212,24 @@ REAL_CASES: list[Case] = [
         None,
         json={"brand": "Pepsi", "variant": "hero"},
     ),
+    # Product images for previews: tested in test_packshots.py. A file that is not an image → 422.
+    Case(
+        "POST",
+        "/api/packshots",
+        "/api/packshots",
+        422,
+        None,
+        data={"brand": "Pepsi"},
+        files={"file": ("p.png", b"not an image", "image/png")},
+    ),
+    Case(
+        "GET",
+        "/api/packshots/check",
+        "/api/packshots/check",
+        200,
+        None,
+        params={"brand": "Pepsi"},
+    ),
     # The Vault: tested in test_vault_api.py. Empty on the empty database.
     Case("GET", "/api/vault", "/api/vault", 200, None, params={"category": "soft_drinks"}),
     # The Vault overview, price change and release: tested in test_vault_overview.py.
@@ -369,9 +387,9 @@ def declared_operations() -> set[tuple[str, str]]:
     }
 
 
-def test_the_contract_has_67_operations_and_each_one_has_a_test() -> None:  # AC 1
+def test_the_contract_has_69_operations_and_each_one_has_a_test() -> None:  # AC 1
     covered = {(c.method, c.template) for c in JSON_CASES + REAL_CASES} | UNSCOPED
-    assert declared_operations() == covered and len(covered) == 67
+    assert declared_operations() == covered and len(covered) == 69
 
 
 def test_operation_ids_are_unique_function_names() -> None:  # Decision 9
