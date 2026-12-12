@@ -43,11 +43,13 @@ class AskingBrand:
 
 
 def excluded_categories(exclusions: Iterable[str]) -> frozenset[str]:
-    """Every category the exclusion tags rule out, lower case."""
+    """Every category the exclusion tags rule out, lower case. A group tag also rules out a
+    category of its own name: a Layer 3 safety risk is stored as `alcohol`, not `beer`."""
     categories: set[str] = set()
     for tag in exclusions:
         key = tag.strip().casefold()
-        categories.update(EXCLUSION_CATEGORIES.get(key, {key}))
+        categories.add(key)
+        categories.update(EXCLUSION_CATEGORIES.get(key, ()))
     return frozenset(categories)
 
 

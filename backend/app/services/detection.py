@@ -1,17 +1,22 @@
-"""Layer 1: rule-based detection of paid brand collaborations in a post's text. Pure: no
-database writes and no network. `ledger.py` stores what this finds."""
+"""Layer 1: rule-based detection of paid brand collaborations in a post's text. Layer 3: the
+mapping of contact-sheet sightings to ledger rows. Pure: no database writes and no network.
+`ledger.py` stores what this finds."""
 
 import csv
 import json
 import re
 import sqlite3
 import unicodedata
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
 
+from pydantic import BaseModel, Field
+
 from app.config import SEED_DIR
+from app.models.schemas import VisualDetection
+from app.services.contact_sheet import tile_label
 
 MatchMode = Literal["word", "case", "tag", "exclude"]
 Strength = Literal["strong", "weak"]
@@ -282,3 +287,166 @@ def detect_post(
         Detection(brand, categories[brand], conf, snippet(text, hit.start, hit.end, signal))
         for brand, (conf, hit, signal) in ordered
     ]
+
+
+# --- Layer 3, visual -----------------------------------------------------------------------
+
+RiskCategory = Literal[
+    "alcohol", "gambling", "tobacco", "crypto", "explicit", "dangerous_driving", "other"
+]
+OverrideAction = Literal["drop", "rename"]
+
+MIN_VISUAL_CONFIDENCE = 0.5
+VISUAL_OVERRIDES_PATH = SEED_DIR / "visual_overrides.csv"
+
+
+class VisualFinding(VisualDetection):
+    """The LLM schema for one sighting: `VisualDetection` with bounds and a risk category."""
+
+    tile_index: int = Field(ge=0, le=8)
+    confidence: float = Field(ge=0, le=1)
+    risk_category: RiskCategory | None = None
+
+
+class VisualFindings(BaseModel):
+    items: list[VisualFinding]
+
+
+@dataclass(frozen=True)
+class VisualOverride:
+    """A hand-check fix from `seed/visual_overrides.csv`, applied on every run."""
+
+    external_id: str
+    brand: str
+    action: OverrideAction
+    new_brand: str
+
+
+def load_visual_overrides(path: Path = VISUAL_OVERRIDES_PATH) -> list[VisualOverride]:
+    """`external_id,brand,action,new_brand,notes`. A missing file is no overrides; an unknown
+    action, or a rename with no new brand, raises `ValueError`."""
+    if not path.is_file():
+        return []
+    overrides: list[VisualOverride] = []
+    for number, row in enumerate(_read_rows(path), start=1):
+        if not row.get("external_id"):
+            continue
+        action = row.get("action", "")
+        new_brand = row.get("new_brand", "")
+        if action not in ("drop", "rename") or (action == "rename" and not new_brand):
+            raise ValueError(f"{path.name} row {number}: bad action {action!r}")
+        overrides.append(
+            VisualOverride(row["external_id"], row.get("brand", ""), action, new_brand)
+        )
+    return overrides
+
+
+def _same(a: str, b: str) -> bool:
+    return " ".join(fold(a).split()) == " ".join(fold(b).split())
+
+
+def resolve_brand(name: str, brands: Sequence[Brand]) -> Brand | None:
+    """The catalog brand the model named: the brand's name or one of its terms (folded), or
+    else the one brand `find_brand_hits` finds in the name. Two brands or none → None."""
+    if not name.strip():
+        return None
+    for brand in brands:
+        if _same(name, brand.name) or any(
+            t.match != "exclude" and _same(name, t.term.lstrip("#@")) for t in brand.terms
+        ):
+            return brand
+    hits = {h.brand for h in find_brand_hits(name, brands)}
+    if len(hits) != 1:
+        return None
+    (only,) = hits
+    return next(b for b in brands if b.name == only)
+
+
+@dataclass(frozen=True)
+class VisualExposure:
+    brand: str
+    category: str
+    exposure_type: Literal["organic_visual", "safety_risk"]
+    tile_index: int
+    timestamp_sec: int
+    frame_path: str
+    confidence: float
+    matched_text: str
+
+
+@dataclass
+class VisualResult:
+    exposures: list[VisualExposure]
+    unknown: list[str]
+
+
+def _apply_overrides(
+    finding: VisualFinding, external_id: str, overrides: Sequence[VisualOverride]
+) -> VisualFinding | None:
+    for override in overrides:
+        if override.external_id == external_id and _same(override.brand, finding.brand):
+            if override.action == "drop":
+                return None
+            return finding.model_copy(update={"brand": override.new_brand})
+    return finding
+
+
+def visual_exposures(
+    findings: Sequence[VisualFinding],
+    brands: Sequence[Brand],
+    times: Sequence[float],
+    frames: Sequence[str],
+    *,
+    external_id: str,
+    paid_brands: Collection[str] = (),
+    overrides: Sequence[VisualOverride] = (),
+) -> VisualResult:
+    """Layer 3 rows for one post (Design 6). Never `paid_ad`: a frame shows a brand, not a
+    deal. Logos, products and text need a catalog brand; risks are stored either way. One row
+    per brand: a risk beats a sighting, then the highest confidence, then the lowest tile."""
+    paid = {" ".join(fold(b).split()) for b in paid_brands}
+    best: dict[str, VisualExposure] = {}
+    unknown: list[str] = []
+    for raw in findings:
+        finding = _apply_overrides(raw, external_id, overrides)
+        if finding is None or finding.confidence < MIN_VISUAL_CONFIDENCE:
+            continue
+        brand = resolve_brand(finding.brand, brands)
+        if finding.kind == "risk":
+            if brand is not None:
+                name, category = brand.name, brand.category
+            else:
+                category = finding.risk_category or "other"
+                name = category.replace("_", " ").capitalize()
+            kind: Literal["organic_visual", "safety_risk"] = "safety_risk"
+        else:
+            if brand is None:
+                label = finding.brand.strip()
+                if label and label not in unknown:
+                    unknown.append(label)
+                continue
+            if " ".join(fold(brand.name).split()) in paid:
+                continue
+            name, category, kind = brand.name, brand.category, "organic_visual"
+        i = finding.tile_index
+        where = f"{finding.kind}, tile {i}, {tile_label(times[i])}"
+        exposure = VisualExposure(
+            brand=name,
+            category=category,
+            exposure_type=kind,
+            tile_index=i,
+            timestamp_sec=int(times[i]),
+            frame_path=frames[i],
+            confidence=finding.confidence,
+            matched_text=f"{finding.description} [{where}]",
+        )
+        key = fold(name)
+        current = best.get(key)
+        if current is None or _visual_rank(exposure) < _visual_rank(current):
+            best[key] = exposure
+    ordered = sorted(best.values(), key=lambda e: (e.tile_index, e.brand))
+    return VisualResult(ordered, unknown)
+
+
+def _visual_rank(exposure: VisualExposure) -> tuple[int, float, int]:
+    return (exposure.exposure_type != "safety_risk", -exposure.confidence, exposure.tile_index)

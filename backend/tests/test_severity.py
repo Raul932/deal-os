@@ -5,6 +5,7 @@ from app.services.severity import (
     AskingBrand,
     creator_severity,
     excluded_categories,
+    matching_exclusion,
     severity,
 )
 
@@ -132,9 +133,20 @@ def test_creator_severity_takes_the_worst() -> None:
 
 def test_excluded_categories() -> None:
     assert excluded_categories(["Alcohol", "gambling", "beer", "explicit_language"]) == {
+        "alcohol",
         "beer",
         "spirits",
         "wine",
+        "gambling",
         "betting",
         "explicit_language",
     }
+
+
+def test_exclusion_tag_matches_its_own_category() -> None:
+    assert matching_exclusion("alcohol", ["alcohol"]) == "alcohol"
+    assert matching_exclusion("beer", ["alcohol"]) == "alcohol"
+    assert matching_exclusion("gambling", ["gambling"]) == "gambling"
+    finding = sev(exp("safety_risk", "Alcohol", "alcohol", 10, 0.9))
+    assert finding is not None
+    assert finding.severity == "hard_block"
