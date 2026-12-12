@@ -1,0 +1,103 @@
+"""`POST /api/briefs/run` on the inbound graph (#11, AC 1, AC 5 and AC 6)."""
+
+import sqlite3
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.api import creators as creators_api
+from app.graphs.inbound import STEPS
+from app.models.schemas import Offer, Organization
+from app.services.orgs import create_org
+from tests.test_inbound_graph import TODAY, parsed, priced_creator, seed_run
+from tests.test_sse import read_events
+
+
+@pytest.fixture(autouse=True)
+def fixed_today(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(creators_api, "today", lambda: TODAY)
+
+
+def _run(
+    client: TestClient, org_id: int, competitors: list[str] | None = None, **brief: object
+) -> list[dict[str, Any]]:
+    body: dict[str, Any] = {"brief": parsed(**brief).model_dump(mode="json")}
+    if competitors is not None:
+        body["competitors"] = competitors
+    with client.stream(
+        "POST", "/api/briefs/run", headers={"X-Org-Id": str(org_id)}, json=body
+    ) as r:
+        assert r.status_code == 200
+        assert r.headers["content-type"].startswith("text/event-stream")
+        return read_events(r)
+
+
+def _offer(client: TestClient, org_id: int, offer_id: int) -> Offer:
+    r = client.get(f"/api/offers/{offer_id}", headers={"X-Org-Id": str(org_id)})
+    assert r.status_code == 200, r.text
+    return Offer.model_validate(r.json())
+
+
+def test_run_endpoint_streams_and_saves(
+    client: TestClient, conn: sqlite3.Connection, org: Organization
+) -> None:
+    seed_run(conn, org)
+    other = create_org(conn, "Other Org")
+    priced_creator(conn, other.id, "Elsewhere", 100_000, 1.0)
+
+    events = _run(client, org.id, budget_eur=40000)
+
+    assert len(events) == 2 * len(STEPS)
+    assert all({"step", "status", "detail"} <= set(e) for e in events)
+    last = events[-1]
+    assert (last["step"], last["status"]) == ("save_offer", "done")
+    assert isinstance(last["result_id"], int)
+    offer = _offer(client, org.id, last["result_id"])
+    [selly] = [c for c in offer.excluded if c.name == "Selly"]
+    assert selly.severity == "hard_block" and not selly.included
+    exposure = selly.findings[0].exposure
+    assert exposure is not None and exposure.evidence_url
+    assert "Selly" not in {c.name for c in offer.tier1.creators}
+    assert offer.tier1.total_eur <= 40000
+    assert "Elsewhere" not in offer.model_dump_json()
+
+
+def test_run_with_chips_overrides_competitors(
+    client: TestClient, conn: sqlite3.Connection, org: Organization
+) -> None:
+    seed_run(conn, org)
+    events = _run(client, org.id, competitors=["Wolt"])
+    offer = _offer(client, org.id, events[-1]["result_id"])
+    assert offer.competitors == ["Wolt"]
+    assert offer.excluded == []
+    assert "Selly" in {c.name for c in offer.tier1.creators if c.included}
+
+
+def test_offer_from_other_org_is_404(
+    client: TestClient, conn: sqlite3.Connection, org: Organization
+) -> None:
+    seed_run(conn, org)
+    other = create_org(conn, "Other Org")
+    offer_id = _run(client, org.id)[-1]["result_id"]
+    r = client.get(f"/api/offers/{offer_id}", headers={"X-Org-Id": str(other.id)})
+    assert r.status_code == 404
+
+
+def test_run_with_no_indexed_creators(
+    client: TestClient, conn: sqlite3.Connection, org: Organization
+) -> None:
+    events = _run(client, org.id)
+    assert events[-1]["status"] == "done"
+    offer = _offer(client, org.id, events[-1]["result_id"])
+    assert offer.tier1.creators == [] and offer.tier1.total_eur == 0
+
+
+def test_run_reports_a_bad_brief_as_an_error_event(client: TestClient, org: Organization) -> None:
+    events = _run(client, org.id, budget_eur=None)
+    assert events[-1] == {
+        "step": "parse_brief",
+        "status": "error",
+        "detail": "The brief needs a budget in euros",
+        "result_id": None,
+    }

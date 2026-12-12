@@ -51,7 +51,7 @@ EXPANSION = CompetitorExpansion(
 )
 
 
-def _parsed(**fields: object) -> ParsedBrief:
+def parsed(**fields: object) -> ParsedBrief:
     base: dict[str, object] = {
         "brand": "Pepsi",
         "category": "soft_drinks",
@@ -88,7 +88,7 @@ def _days_ago(days: int) -> datetime:
     return datetime(2026, 12, 12, 12, 0) - timedelta(days=days)
 
 
-def _priced_creator(
+def priced_creator(
     conn: sqlite3.Connection, org_id: int, name: str, views: int, cpm: float | None
 ) -> int:
     cid = _creator(conn, org_id, name)
@@ -110,15 +110,15 @@ def _candidate(cid: int, name: str, views: int, cpm: float | None, score: float)
 
 def test_check_brief_requires_brand_and_budget(conn: sqlite3.Connection, org: Organization) -> None:
     with pytest.raises(ValueError, match="^The brief needs a brand$"):
-        check_brief(conn, org.id, _parsed(brand=None))
+        check_brief(conn, org.id, parsed(brand=None))
     with pytest.raises(ValueError, match="^The brief needs a budget in euros$"):
-        check_brief(conn, org.id, _parsed(budget_eur=None))
+        check_brief(conn, org.id, parsed(budget_eur=None))
 
 
 def test_check_brief_takes_catalog_spelling(conn: sqlite3.Connection, org: Organization) -> None:
     _pepsi(conn, org)
     checked = check_brief(
-        conn, org.id, _parsed(brand="pepsi", category=None, target_countries=["ro"])
+        conn, org.id, parsed(brand="pepsi", category=None, target_countries=["ro"])
     )
     assert checked.brand == "Pepsi"
     assert checked.category == "soft_drinks"
@@ -126,7 +126,7 @@ def test_check_brief_takes_catalog_spelling(conn: sqlite3.Connection, org: Organ
 
 
 def test_check_brief_keeps_unknown_brand(conn: sqlite3.Connection, org: Organization) -> None:
-    checked = check_brief(conn, org.id, _parsed(brand="Glovo", category="delivery"))
+    checked = check_brief(conn, org.id, parsed(brand="Glovo", category="delivery"))
     assert (checked.brand, checked.category) == ("Glovo", "delivery")
 
 
@@ -136,7 +136,7 @@ def test_check_brief_keeps_unknown_brand(conn: sqlite3.Connection, org: Organiza
 def test_price_excluded_prices_and_carries_the_exposure(
     conn: sqlite3.Connection, org: Organization
 ) -> None:
-    cid = _priced_creator(conn, org.id, "Drinker", 200_000, 12.5)
+    cid = priced_creator(conn, org.id, "Drinker", 200_000, 12.5)
     exposure_id = add_exposure(conn, cid, "Ursus", "beer", "paid_ad", _days_ago(10))
     [priced] = price_excluded(
         conn, org.id, [ExcludedCreator(cid, "Drinker", "alcohol", exposure_id)], MEDIA
@@ -150,7 +150,7 @@ def test_price_excluded_is_org_scoped(conn: sqlite3.Connection, org: Organizatio
     from app.services.orgs import create_org
 
     other = create_org(conn, "Other Org")
-    cid = _priced_creator(conn, other.id, "Elsewhere", 200_000, 12.5)
+    cid = priced_creator(conn, other.id, "Elsewhere", 200_000, 12.5)
     exposure_id = add_exposure(conn, cid, "Ursus", "beer", "paid_ad", _days_ago(10))
     assert (
         price_excluded(
@@ -164,15 +164,15 @@ def test_price_excluded_is_org_scoped(conn: sqlite3.Connection, org: Organizatio
 
 
 def test_assemble_places_every_creator(conn: sqlite3.Connection, org: Organization) -> None:
-    alpha = _priced_creator(conn, org.id, "Alpha", 100_000, 10.0)  # €1,000
-    bravo = _priced_creator(conn, org.id, "Bravo", 300_000, 10.0)  # €3,000: over budget
-    charlie = _priced_creator(conn, org.id, "Charlie", 100_000, 5.0)  # €500
-    selly = _priced_creator(conn, org.id, "Selly", 100_000, 10.0)  # blocked
-    drinker = _priced_creator(conn, org.id, "Drinker", 200_000, 12.5)
+    alpha = priced_creator(conn, org.id, "Alpha", 100_000, 10.0)  # €1,000
+    bravo = priced_creator(conn, org.id, "Bravo", 300_000, 10.0)  # €3,000: over budget
+    charlie = priced_creator(conn, org.id, "Charlie", 100_000, 5.0)  # €500
+    selly = priced_creator(conn, org.id, "Selly", 100_000, 10.0)  # blocked
+    drinker = priced_creator(conn, org.id, "Drinker", 200_000, 12.5)
     add_exposure(conn, selly, "Coca-Cola", "soft_drinks", "paid_ad", _days_ago(4))
     beer = add_exposure(conn, drinker, "Ursus", "beer", "paid_ad", _days_ago(10))
 
-    brief = _parsed(budget_eur=2000)
+    brief = parsed(budget_eur=2000)
     asking = asking_brand(brief, EXPANSION)
     audits = audit_exposures(
         conn, org.id, [alpha, bravo, charlie, selly, drinker], asking, TODAY, MEDIA
@@ -229,10 +229,10 @@ def test_totals_recompute_to_the_cent(conn: sqlite3.Connection, org: Organizatio
     ]
     candidates: list[Candidate] = []
     for name, views, cpm, score in specs:
-        cid = _priced_creator(conn, org.id, name, views, cpm)
+        cid = priced_creator(conn, org.id, name, views, cpm)
         candidates.append(_candidate(cid, name, views, cpm, score))
     audits = {c.creator_id: CreatorAudit(c.creator_id, "clean", []) for c in candidates}
-    brief = _parsed(budget_eur=1300)
+    brief = parsed(budget_eur=1300)
     tier1 = select_tier1(candidates, audits, 1300)
 
     offer = assemble_offer(
@@ -249,7 +249,7 @@ def test_totals_recompute_to_the_cent(conn: sqlite3.Connection, org: Organizatio
 
 
 def test_offer_category_fallback(conn: sqlite3.Connection, org: Organization) -> None:
-    brief = _parsed(brand="Glovo", category=None)
+    brief = parsed(brand="Glovo", category=None)
     empty = select_tier1([], {}, 1000)
     offer = assemble_offer(
         conn, org.id, brief, None, asking_brand(brief, None), empty, {}, [], TODAY, NOW
@@ -259,8 +259,8 @@ def test_offer_category_fallback(conn: sqlite3.Connection, org: Organization) ->
     assert offer.tier1.creators == [] and offer.tier1.total_eur == 0
 
     from_expansion = assemble_offer(
-        conn, org.id, _parsed(category=None), EXPANSION,
-        asking_brand(_parsed(), EXPANSION, ["Wolt"]), empty, {}, [], TODAY, NOW,
+        conn, org.id, parsed(category=None), EXPANSION,
+        asking_brand(parsed(), EXPANSION, ["Wolt"]), empty, {}, [], TODAY, NOW,
     )  # fmt: skip
     assert from_expansion.category == "soft_drinks"
     assert from_expansion.competitors == ["Wolt"]
@@ -269,14 +269,14 @@ def test_offer_category_fallback(conn: sqlite3.Connection, org: Organization) ->
 # --- The graph and its event stream (Task 4) ---------------------------------------------
 
 
-def _seed_run(conn: sqlite3.Connection, org: Organization) -> dict[str, int]:
+def seed_run(conn: sqlite3.Connection, org: Organization) -> dict[str, int]:
     """Pepsi with Coca-Cola as competitor, a Selly-like creator with a Coca-Cola paid post 4
     days ago and two clean creators, all indexed with posts."""
     _pepsi(conn, org)
     ids = {
-        "Selly": _priced_creator(conn, org.id, "Selly", 100_000, 10.0),
-        "Alpha": _priced_creator(conn, org.id, "Alpha", 100_000, 10.0),
-        "Bravo": _priced_creator(conn, org.id, "Bravo", 50_000, 10.0),
+        "Selly": priced_creator(conn, org.id, "Selly", 100_000, 10.0),
+        "Alpha": priced_creator(conn, org.id, "Alpha", 100_000, 10.0),
+        "Bravo": priced_creator(conn, org.id, "Bravo", 50_000, 10.0),
     }
     for cid in ids.values():
         add_post(conn, cid, _days_ago(2))
@@ -286,8 +286,8 @@ def _seed_run(conn: sqlite3.Connection, org: Organization) -> dict[str, int]:
     return ids
 
 
-def _request(**fields: object) -> BriefRunRequest:
-    return BriefRunRequest(brief=_parsed(**fields))
+def run_request(**fields: object) -> BriefRunRequest:
+    return BriefRunRequest(brief=parsed(**fields))
 
 
 def collect(org_id: int, request: BriefRunRequest) -> list[RunEvent]:
@@ -300,8 +300,8 @@ def collect(org_id: int, request: BriefRunRequest) -> list[RunEvent]:
 def test_run_streams_every_step_and_ends_with_the_offer(
     conn: sqlite3.Connection, org: Organization
 ) -> None:  # AC 1
-    _seed_run(conn, org)
-    events = collect(org.id, _request(budget_eur=40000))
+    seed_run(conn, org)
+    events = collect(org.id, run_request(budget_eur=40000))
 
     for name in STEPS:
         mine = [(i, e) for i, e in enumerate(events) if e.step == name]
@@ -321,13 +321,13 @@ def test_run_streams_every_step_and_ends_with_the_offer(
 def test_failing_parallel_step_ends_the_stream(
     conn: sqlite3.Connection, org: Organization, monkeypatch: pytest.MonkeyPatch
 ) -> None:  # AC 6
-    _seed_run(conn, org)
+    seed_run(conn, org)
 
     def boom(*args: object, **kwargs: object) -> object:
         raise RuntimeError("boom")
 
     monkeypatch.setattr(inbound, "audit_exposures", boom)
-    events = collect(org.id, _request())
+    events = collect(org.id, run_request())
     assert events[-1] == RunEvent(step="audit_exposures", status="error", detail="boom")
     assert not any(e.step == "save_offer" for e in events)
     assert conn.execute("SELECT COUNT(*) FROM offers").fetchone()[0] == 0
@@ -336,7 +336,7 @@ def test_failing_parallel_step_ends_the_stream(
 def test_brief_without_brand_fails_at_parse_brief(
     conn: sqlite3.Connection, org: Organization
 ) -> None:  # AC 6
-    events = collect(org.id, _request(brand=None))
+    events = collect(org.id, run_request(brand=None))
     assert [(e.step, e.status, e.detail) for e in events] == [
         ("parse_brief", "running", events[0].detail),
         ("parse_brief", "error", "The brief needs a brand"),
@@ -347,7 +347,7 @@ def test_brief_without_brand_fails_at_parse_brief(
 def test_stuck_step_times_out(
     conn: sqlite3.Connection, org: Organization, monkeypatch: pytest.MonkeyPatch
 ) -> None:  # AC 6
-    _seed_run(conn, org)
+    seed_run(conn, org)
     real_match = inbound.match_creators
 
     def slow(*args: Any, **kwargs: Any) -> Any:
@@ -357,7 +357,7 @@ def test_stuck_step_times_out(
     monkeypatch.setattr(events_module, "RUN_TIMEOUT_S", 0.2)
     monkeypatch.setattr(inbound, "match_creators", slow)
     started = time.monotonic()
-    events = collect(org.id, _request())
+    events = collect(org.id, run_request())
     assert time.monotonic() - started < 2
     assert events[-1].status == "error"
     assert "longer than" in events[-1].detail
