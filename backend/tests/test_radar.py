@@ -23,9 +23,14 @@ from app.models.schemas import (
     SponsorCreate,
 )
 from app.services.orgs import add_sponsor, create_org
-from app.services.pricing import creator_price, offer_total
+from app.services.pricing import creator_price, offer_total, premium_price
 from app.services.radar import CampaignDraft
-from tests.test_inbound import _creator, add_exposure, add_post  # pyright: ignore[reportPrivateUsage]
+from tests.test_inbound import (
+    _creator,  # pyright: ignore[reportPrivateUsage]
+    add_exposure,
+    add_post,
+    make_premium,
+)
 from tests.test_llm import FakeClient
 
 TODAY = date(2026, 12, 12)
@@ -475,3 +480,18 @@ def test_paid_row_without_content_item_makes_competitor_active(
     conn.commit()
     opps = score_opportunities(conn, org.id, [draft()], [], TODAY, CFG)
     assert {o.brand: o.is_active for o in opps}["Glovo"] is True
+
+
+def test_premium_creator_spend_is_the_offer_price(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    make_premium(conn, premium := creator(conn, org, "Inna", 50_000), 15000)
+    other = creator(conn, org, "Ana", 200_000)
+    paid(conn, premium, 10, 400_000)
+    paid(conn, other, 6, 300_000)
+    draft = describe_campaign(conn, org.id, only_cluster(conn, org), CFG)
+    # Wolt is a food_delivery brand: category factor 1.0 (default), no partner factor
+    assert draft.est_spend_eur == offer_total(
+        [premium_price(15000, "food_delivery", False, CFG), creator_price(200_000, 10)]
+    )
+    assert draft.est_spend_eur == 17000.0

@@ -16,6 +16,8 @@ const anda: CreatorSummary = {
   index_status: "ready",
   paid_exposures_count: 1,
   active_cooldowns_count: 1,
+  is_premium: false,
+  refused_categories: [],
 };
 
 describe("CreatorCard", () => {

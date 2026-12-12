@@ -7,7 +7,8 @@
  *
  * Wire format (backend #2, FastAPI EventSourceResponse): data-only messages, one `RunEvent`
  * each, e.g. data: {"step": "parse_brief", "status": "running", "detail": "...", "result_id": null}
- * The run succeeds at the first event with a `result_id` (the offer, analysis, ... ID).
+ * The run succeeds at the first event with a `result_id` (the offer, analysis, ... ID):
+ * `streamRun` returns that ID, `streamEvents` the whole event.
  * It fails on an event with status "error", or on a named `event: error` message.
  */
 import { api, ApiError, BackendUnreachableError } from "./api";
@@ -138,6 +139,20 @@ export async function streamRun<P extends SsePath>(
   path: P,
   options: StreamRunOptions<P>,
 ): Promise<number> {
+  const event = await streamEvents(path, options);
+  // streamEvents only resolves with an event that carries a result_id.
+  return event.result_id as number;
+}
+
+/**
+ * Like `streamRun`, but resolves with the whole final event (the first with a `result_id`),
+ * for endpoints whose last event carries the result itself (`/api/analyze-url`).
+ * `E` is that endpoint's event schema.
+ */
+export async function streamEvents<P extends SsePath, E extends RunEvent = RunEvent>(
+  path: P,
+  options: StreamRunOptions<P>,
+): Promise<E> {
   const { body, params, onEvent, signal, fetch: fetchOverride } = options;
   let result: { data?: unknown; error?: unknown; response: Response };
   try {
@@ -175,7 +190,7 @@ export async function streamRun<P extends SsePath>(
     const event = payload as RunEvent;
     onEvent?.(event);
     if (event.status === "error") throw new RunError(errorDetail(event));
-    if (event.result_id != null) return event.result_id;
+    if (event.result_id != null) return payload as E;
   }
   throw new RunError("The run ended before sending a result.");
 }

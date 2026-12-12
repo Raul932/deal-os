@@ -167,7 +167,11 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Update Creator
+         * @description Sets a creator's premium terms: the flag, the base fee and the refused categories.
+         */
+        patch: operations["update_creator"];
         trace?: never;
     };
     "/api/creators/{creator_id}/reindex": {
@@ -1117,6 +1121,8 @@ export interface components {
             audience_source?: ("verified" | "estimated") | null;
             /** Avatar Url */
             avatar_url?: string | null;
+            /** Base Fee Eur */
+            base_fee_eur?: number | null;
             /** Comments To Views */
             comments_to_views?: number | null;
             /** Default Cpm Eur */
@@ -1135,6 +1141,11 @@ export interface components {
              * @enum {string}
              */
             index_status: "pending" | "indexing" | "ready" | "failed";
+            /**
+             * Is Premium
+             * @default false
+             */
+            is_premium: boolean;
             /** Is Roster */
             is_roster: boolean;
             /** Median Views 10 */
@@ -1143,6 +1154,23 @@ export interface components {
             name: string;
             /** Paid Exposures Count */
             paid_exposures_count: number;
+            /**
+             * Refused Categories
+             * @default []
+             */
+            refused_categories: string[];
+        };
+        /**
+         * CreatorUpdate
+         * @description A creator's premium pricing terms. A field left `None` keeps the stored value.
+         */
+        CreatorUpdate: {
+            /** Base Fee Eur */
+            base_fee_eur?: number | null;
+            /** Is Premium */
+            is_premium?: boolean | null;
+            /** Refused Categories */
+            refused_categories?: string[] | null;
         };
         /** Entity */
         Entity: {
@@ -1432,8 +1460,15 @@ export interface components {
             median_views_10: number;
             /** Name */
             name: string;
+            premium?: components["schemas"]["PremiumPrice"] | null;
             /** Price Eur */
             price_eur: number;
+            /**
+             * Pricing Mode
+             * @default cpm
+             * @enum {string}
+             */
+            pricing_mode: "cpm" | "premium";
             score_parts: components["schemas"]["ScoreParts"];
             /**
              * Severity
@@ -1547,6 +1582,20 @@ export interface components {
             offer_id?: number | null;
             /** Production Id */
             production_id?: number | null;
+        };
+        /**
+         * PremiumPrice
+         * @description How a premium creator's price was built: base fee × category factor × partner factor.
+         */
+        PremiumPrice: {
+            /** Base Fee Eur */
+            base_fee_eur: number;
+            /** Category */
+            category: string | null;
+            /** Category Factor */
+            category_factor: number;
+            /** Partner Factor */
+            partner_factor: number;
         };
         /** PreviewRequest */
         PreviewRequest: {
@@ -2368,6 +2417,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CreatorProfile"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_creator: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path: {
+                creator_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatorUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatorSummary"];
                 };
             };
             /** @description Validation Error */

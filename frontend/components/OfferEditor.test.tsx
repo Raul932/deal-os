@@ -11,12 +11,23 @@ const total = () => within(screen.getByRole("complementary", { name: "Offer tota
 afterEach(() => vi.restoreAllMocks());
 
 describe("OfferEditor", () => {
+  it("a radar offer shows the Radar tag", () => {
+    render(<OfferEditor offer={{ ...offer, source: "radar" }} />);
+    const header = screen.getByRole("heading", { level: 1 }).closest("header")!;
+    expect(within(header).getByText("Radar")).toBeInTheDocument();
+  });
+
+  it("a brief offer has no Radar tag", () => {
+    render(<OfferEditor offer={offer} />);
+    expect(screen.queryByText("Radar")).toBeNull();
+  });
+
   it("renders the header, Tier 1 cards and the blocked section", () => {
     render(<OfferEditor offer={offer} />);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Pepsi");
     expect(screen.getByText(/Competitors: Coca-Cola/)).toBeInTheDocument();
     expect(screen.getByText(/cooldown 60 days/)).toBeInTheDocument();
-    expect(screen.getAllByRole("switch")).toHaveLength(4);
+    expect(screen.getAllByRole("switch")).toHaveLength(5);
     const blocked = screen.getByRole("region", { name: /Blocked and excluded/ });
     expect(within(blocked).getByText("Anda Ionescu (mock)")).toBeInTheDocument();
     expect(within(blocked).queryByRole("switch")).toBeNull();
