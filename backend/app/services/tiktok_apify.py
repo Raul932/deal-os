@@ -10,7 +10,7 @@ import httpx2
 
 from app.config import data_dir
 from app.services.cache import JsonValue, as_dict, as_int, as_list, as_str, cached
-from app.services.content import IngestedPost
+from app.services.content import POSTS_KEPT, IngestedPost
 
 ACTOR = "clockworks~tiktok-profile-scraper"
 APIFY_URL = "https://api.apify.com/v2/acts/{actor}/run-sync-get-dataset-items"
@@ -53,7 +53,7 @@ def _post(item: dict[str, JsonValue]) -> IngestedPost | None:
     )
 
 
-def parse_items(items: list[JsonValue], limit: int = 10) -> list[IngestedPost]:
+def parse_items(items: list[JsonValue], limit: int = POSTS_KEPT) -> list[IngestedPost]:
     """The `limit` newest posts by date: old pinned posts at the top of a profile drop out.
     Items that are not objects, or have no id or URL, are skipped."""
     posts = [p for item in items if isinstance(item, dict) and (p := _post(item))]

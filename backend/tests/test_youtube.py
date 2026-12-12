@@ -196,3 +196,19 @@ def test_top_comments_other_403_raises() -> None:
     with pytest.raises(YouTubeError):
         yt.top_comments("vid00000000")
     assert len(rec.requests) == 2
+
+
+def test_videos_by_id_chunks_of_fifty_in_given_order() -> None:
+    rec = Recorder()
+    ids = ["vid00000003", "gone0000000", "vid00000001"] + [f"x{i:010d}" for i in range(50)]
+    posts = YouTubeClient("KEY", rec.client()).videos(ids)
+    assert [p.external_id for p in posts] == ["vid00000003", "vid00000001"]
+    calls = [r for r in rec.requests if r.url.path.endswith("/videos")]
+    assert [len(r.url.params["id"].split(",")) for r in calls] == [50, 3]
+
+
+def test_latest_videos_asks_for_fifty() -> None:
+    rec = Recorder()
+    YouTubeClient("KEY", rec.client()).latest_videos(CHANNEL)
+    page = next(r for r in rec.requests if r.url.path.endswith("/playlistItems"))
+    assert page.url.params["maxResults"] == "50"

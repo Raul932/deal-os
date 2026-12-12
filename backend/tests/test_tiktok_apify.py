@@ -28,13 +28,17 @@ def data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     cache.reset_stats()
 
 
-def test_parse_keeps_newest_ten() -> None:
-    posts = parse_items(_items())
+def test_parse_keeps_newest_limit() -> None:
+    posts = parse_items(_items(), limit=10)
     assert len(posts) == 10
     dates = [p.posted_at or "" for p in posts]
     assert dates == sorted(dates, reverse=True)
     pinned = {item["id"] for item in _raw() if item["isPinned"]}
     assert pinned.isdisjoint({p.external_id for p in posts})
+
+
+def test_parse_default_keeps_all_valid_items() -> None:
+    assert len(parse_items(_items())) == len(_raw())
 
 
 def test_parse_maps_fields() -> None:
@@ -88,7 +92,7 @@ def test_import_file_wins() -> None:
     assert path.name == "selly.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(FIXTURE, path)
-    assert len(latest_posts("@Selly", token=None, http=_failing_client())) == 10
+    assert len(latest_posts("@Selly", token=None, http=_failing_client())) == len(_raw())
 
 
 def test_actor_call_cached(tmp_path: Path) -> None:
@@ -99,13 +103,13 @@ def test_actor_call_cached(tmp_path: Path) -> None:
         return httpx2.Response(201, json=_items())
 
     http = httpx2.Client(transport=httpx2.MockTransport(handler))
-    assert len(latest_posts("@Selly", token="TOKEN", http=http)) == 10
+    assert len(latest_posts("@Selly", token="TOKEN", http=http)) == len(_raw())
     assert len(requests) == 1
     assert requests[0].method == "POST"
     body = json.loads(requests[0].content)
     assert body["profiles"] == ["selly"]
     assert body["resultsPerPage"] == 13
-    assert len(latest_posts("@Selly", token="TOKEN", http=http)) == 10
+    assert len(latest_posts("@Selly", token="TOKEN", http=http)) == len(_raw())
     assert len(requests) == 1
     for path in (tmp_path / "cache").rglob("*.json"):
         assert "TOKEN" not in path.read_text(encoding="utf-8")
