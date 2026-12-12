@@ -6,15 +6,20 @@ and `offer_total` for the live slider preview (it rounds with its own half-up `t
 float `Math.round(x * 100) / 100` gives 1.00 for 1.005). A change here must update
 `frontend/lib/pricing.ts` and `frontend/lib/pricing.test.ts` too.
 
-The premium functions (`category_factor`, `partner_factor`, `brand_factor`, `premium_price`,
-`effective_cpm`) are not mirrored in `frontend/lib/pricing.ts`: the frontend never reprices a
-premium creator, it shows the price and build-up the backend sent."""
+The pricing-rule functions (`category_part`, `offer_price`, `category_factor`,
+`partner_factor`, `brand_factor`, `premium_price`, `effective_cpm`) are not mirrored in
+`frontend/lib/pricing.ts`: every creator's offer price is base × category multiplier ×
+partner discount (`offer_price`), and the frontend shows the price and build-up the backend
+sent without repricing it."""
 
 import math
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from decimal import ROUND_HALF_UP, Decimal
+from typing import Literal
 
 from app.config import PricingConfig, load_pricing
+
+FactorSource = Literal["creator", "org", "default"]
 
 
 def cents(x: float) -> float:
@@ -65,18 +70,40 @@ def brand_factor(category: str | None, is_partner: bool, cfg: PricingConfig | No
     return category_factor(category, cfg) * partner_factor(is_partner, cfg)
 
 
+def category_part(
+    category: str | None, own_factors: Mapping[str, float], cfg: PricingConfig | None = None
+) -> tuple[float, FactorSource]:
+    """The category multiplier for one creator and where it comes from: the creator's own
+    multiplier for the category ("creator"), else the organization's default for it ("org"),
+    else the default for all other categories ("default", also with no category)."""
+    factors = (cfg or load_pricing()).brand_factor
+    if category is None:
+        return factors.default, "default"
+    if category in own_factors:
+        return own_factors[category], "creator"
+    if category in factors.by_category:
+        return factors.by_category[category], "org"
+    return factors.default, "default"
+
+
+def offer_price(base_eur: float, category_factor: float, partner_factor: float) -> float:
+    """base × category multiplier × partner factor, multiplied in exact decimals and rounded
+    to cents half-up once."""
+    exact = (
+        Decimal(repr(base_eur)) * Decimal(repr(category_factor)) * Decimal(repr(partner_factor))
+    )
+    return float(exact.quantize(Decimal("0.01"), ROUND_HALF_UP))
+
+
 def premium_price(
     base_fee_eur: float, category: str | None, is_partner: bool, cfg: PricingConfig | None = None
 ) -> float:
-    """A premium creator's price: base fee × category factor × partner factor, multiplied in
-    exact decimals and rounded to cents half-up."""
+    """A base-fee creator's price with no own multipliers: base fee × category factor ×
+    partner factor, multiplied in exact decimals and rounded to cents half-up."""
     cfg = cfg or load_pricing()
-    exact = (
-        Decimal(repr(base_fee_eur))
-        * Decimal(repr(category_factor(category, cfg)))
-        * Decimal(repr(partner_factor(is_partner, cfg)))
+    return offer_price(
+        base_fee_eur, category_factor(category, cfg), partner_factor(is_partner, cfg)
     )
-    return float(exact.quantize(Decimal("0.01"), ROUND_HALF_UP))
 
 
 def effective_cpm(price_eur: float, median_views_10: int) -> float:

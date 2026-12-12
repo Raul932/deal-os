@@ -6,6 +6,7 @@ from app.services.pricing import (
     budget_recovery_totals,
     cast_reach_factor,
     category_factor,
+    category_part,
     cents,
     counter_budget,
     creator_cpm,
@@ -13,6 +14,7 @@ from app.services.pricing import (
     creator_tier,
     effective_cpm,
     internal_asset_price,
+    offer_price,
     offer_total,
     partner_factor,
     premium_price,
@@ -148,3 +150,23 @@ def test_effective_cpm() -> None:
     assert effective_cpm(15000, 100_000) == 150.0
     assert effective_cpm(15000, 55_750) == 269.06
     assert effective_cpm(100, 0) == 0.0
+
+
+def test_offer_price_hand_calculations() -> None:
+    assert offer_price(25000, 5.0, 1.0) == 125000.00
+    assert offer_price(25000, 5.0, 0.9) == 112500.00
+    assert offer_price(200000 / 1000 * 10, 1.8, 1.0) == 3600.00
+    assert offer_price(19709 / 1000 * 8, 1.8, 1.0) == 283.81
+
+
+@pytest.mark.parametrize("base", [55750 / 1000 * 10, 2.675, 1.005, 19709 / 1000 * 8])
+def test_offer_price_at_one_is_cents(base: float) -> None:
+    assert offer_price(base, 1.0, 1.0) == cents(base)
+
+
+def test_category_part_sources() -> None:
+    cfg = load_pricing()
+    assert category_part("betting", {"betting": 5.0}, cfg) == (5.0, "creator")
+    assert category_part("betting", {}, cfg) == (1.8, "org")
+    assert category_part("soft_drinks", {"betting": 5.0}, cfg) == (1.0, "default")
+    assert category_part(None, {"betting": 5.0}, cfg) == (1.0, "default")
