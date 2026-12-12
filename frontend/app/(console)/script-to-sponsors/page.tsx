@@ -1,10 +1,7 @@
 import { Suspense } from "react";
 import { MockDataBanner } from "@/components/MockDataBanner";
-import { ProductionResults } from "@/components/production/ProductionResults";
-import { ProductionSkeleton } from "@/components/production/ProductionSkeleton";
-
-// The draft shows the stub's production. Phase 3's intake routes to the new production instead.
-const DRAFT_PRODUCTION_ID = 1;
+import { IntakeSkeleton } from "@/components/production/IntakeSkeleton";
+import { ScriptIntakeLoader } from "@/components/production/ScriptIntakeLoader";
 
 export default function Page() {
   return (
@@ -16,11 +13,12 @@ export default function Page() {
             Find sponsor moments in a production script and price them.
           </p>
         </div>
+        {/* The upload is real; the analysis behind Analyze is the backend's stub until #25. */}
         <MockDataBanner />
       </header>
-      {/* The results call the backend per request, so they stream in. */}
-      <Suspense fallback={<ProductionSkeleton />}>
-        <ProductionResults productionId={DRAFT_PRODUCTION_ID} />
+      {/* Own brands and roster are read per request, so the intake streams in. */}
+      <Suspense fallback={<IntakeSkeleton />}>
+        <ScriptIntakeLoader />
       </Suspense>
     </section>
   );
