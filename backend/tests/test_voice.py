@@ -27,6 +27,13 @@ from app.services.voice import (
 from scripts import voice_profiles as voice_cli
 from tests.chroma_fakes import FakeEmbedding
 
+
+@pytest.fixture(autouse=True)
+def private_data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The LLM cache goes to a temp directory, never to the shared data/."""
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+
+
 TONE = "Fast, ironic Romanian vlogger who talks straight to camera."
 
 
