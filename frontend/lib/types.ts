@@ -1105,6 +1105,8 @@ export interface components {
             external_id?: string | null;
             /** Id */
             id: number;
+            /** In Catalog */
+            in_catalog?: boolean | null;
             /** Matched Text */
             matched_text?: string | null;
             /**

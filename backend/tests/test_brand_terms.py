@@ -3,7 +3,14 @@ import sqlite3
 
 from app.config import SEED_DIR
 from app.models.schemas import Organization, SponsorCreate
-from app.services.detection import BrandTerm, load_brand_terms, load_disclosure_terms, org_brands
+from app.services.detection import (
+    Brand,
+    BrandTerm,
+    find_brand_hits,
+    load_brand_terms,
+    load_disclosure_terms,
+    org_brands,
+)
 from app.services.orgs import add_sponsor, create_org
 
 
@@ -69,3 +76,37 @@ def test_org_brands(conn: sqlite3.Connection, org: Organization) -> None:
 
     other = create_org(conn, "Other Org")
     assert org_brands(conn, other.id, file_terms) == []
+
+
+def _catalog_hits(text: str) -> list[str]:
+    with (SEED_DIR / "brands.csv").open(encoding="utf-8", newline="") as f:
+        categories = {row["brand"]: row["category"] for row in csv.DictReader(f)}
+    terms = load_brand_terms()
+    brands = [
+        Brand(name, category, tuple(t for t in terms if t.brand == name))
+        for name, category in categories.items()
+    ]
+    return sorted({hit.brand for hit in find_brand_hits(text, brands)})
+
+
+def test_imported_sponsors_match() -> None:  # #93: brands of real sponsored posts
+    assert _catalog_hits("codul HELI pe carVertical😘😘 #fy") == ["carVertical"]
+    assert _catalog_hits("🤣🤣 @Spartan.Restaurant #fy #fyp") == ["Spartan"]
+    assert _catalog_hits("La Happy găsești mereu ceva bun ❤️@happyrestaurants.ro #ad") == [
+        "Happy Restaurants"
+    ]
+    assert _catalog_hits("Am vesti de la @banca_transilvania") == ["Banca Transilvania"]
+    assert _catalog_hits("Anul acesta, ce bijuterii? @daar_labcreated_diamonds") == ["DAAR"]
+    assert _catalog_hits("spray-uri Victoria’s Secret reduse") == ["Victoria's Secret"]
+
+
+def test_brand_accounts_match_existing_brands() -> None:
+    assert _catalog_hits("Eu daca eram in anii '90 😂 @pepsiromania") == ["Pepsi"]
+    assert _catalog_hits("Black Friday la @emagromania e pe 6 noiembrie") == ["eMAG"]
+    assert _catalog_hits("Am dat startul sărbătorilor alături de @tuborgsound") == ["Tuborg"]
+    assert _catalog_hits("Co-authors: @brd_groupesocietegenerale") == ["BRD"]
+
+
+def test_happy_alone_is_no_brand() -> None:
+    assert _catalog_hits("Happy birthday, Happy new year!") == []
+    assert _catalog_hits("Un drum spartan prin munți") == []

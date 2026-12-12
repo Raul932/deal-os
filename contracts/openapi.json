@@ -1177,6 +1177,17 @@
             "title": "Id",
             "type": "integer"
           },
+          "in_catalog": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "In Catalog"
+          },
           "matched_text": {
             "anyOf": [
               {

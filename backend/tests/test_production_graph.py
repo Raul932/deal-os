@@ -265,9 +265,9 @@ def test_detect_accepts_wrapped_source_line() -> None:
 
 
 def test_detect_drops_unknown_category_and_foreign_scene() -> None:
-    jewelry = spot(1, ["Am comandat mic dejun din aplicație."], category="jewelry")
+    unlisted = spot(1, ["Am comandat mic dejun din aplicație."], category="lingerie")
     foreign = spot(6, ["Muzică tare."])
-    fake = BatchFake([jewelry, foreign], in_batch={1: 1})
+    fake = BatchFake([unlisted, foreign], in_batch={1: 1})
     detection = detect_opportunities(SCENES_A, client=fake)
     assert detection.opportunities == []
     assert detection.dropped == 2

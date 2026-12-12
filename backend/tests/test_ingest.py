@@ -1,6 +1,7 @@
 import json
 import shutil
 import sqlite3
+from collections.abc import Sequence
 from pathlib import Path
 
 import httpx2
@@ -10,9 +11,11 @@ from app.models.schemas import CreatorCreate, Organization
 from app.services import cache, ingest
 from app.services.content import IngestedPost
 from app.services.ingest import ingest_creator, select_creators
+from app.services.instagram_import import import_path as instagram_import_path
 from app.services.orgs import add_creator, create_org
 from app.services.tiktok_apify import import_path
 from app.services.youtube import YouTubeClient
+from app.services.youtube_paid import paid_import_path
 from scripts import ingest as ingest_cli
 from scripts.seed_org import DEMO_ORG_NAME
 from tests.test_youtube import CHANNEL, Recorder
@@ -148,7 +151,7 @@ def test_second_run_no_external_calls(conn: sqlite3.Connection, org: Organizatio
     first = ingest_creator(
         conn, row, YouTubeClient("KEY", first_yt.client()), "T", http=tiktok_http
     )
-    assert (first.youtube, first.tiktok, first.error) == (10, 10, None)
+    assert (first.youtube, first.tiktok, first.error) == (10, len(items), None)
     assert cache.stats.misses == 4 and len(first_yt.requests) == 3 and len(tiktok_calls) == 1
 
     cache.reset_stats()
@@ -157,7 +160,7 @@ def test_second_run_no_external_calls(conn: sqlite3.Connection, org: Organizatio
     second = ingest_creator(
         conn, row, YouTubeClient("KEY", second_yt.client()), "T", http=tiktok_http
     )
-    assert (second.youtube, second.tiktok) == (10, 10)
+    assert (second.youtube, second.tiktok) == (10, len(items))
     assert cache.stats.misses == 0
     assert second_yt.requests == [] and tiktok_calls == []
 
@@ -200,3 +203,173 @@ def test_youtube_failure_still_tries_tiktok(conn: sqlite3.Connection, org: Organ
     assert report.tiktok == 10
     assert _status(conn, row["id"])["index_status"] == "failed"
     assert _status(conn, row["id"])["median_views_10"] is not None
+
+
+def _video(vid: str) -> IngestedPost:
+    return IngestedPost(
+        platform="youtube",
+        external_id=vid,
+        url=f"https://www.youtube.com/watch?v={vid}",
+        posted_at="2026-12-01T00:00:00Z",
+        views=100,
+        comments_count=1,
+    )
+
+
+class FlagYouTube(FakeYouTube):
+    """Latest uploads are a, b, c; `videos()` knows a few more IDs and records each call."""
+
+    def __init__(self, known: tuple[str, ...] = ()) -> None:
+        super().__init__()
+        self.known = known
+        self.asked: list[list[str]] = []
+
+    def latest_videos(self, channel_id: str, limit: int = 50) -> list[IngestedPost]:
+        return [_video(v) for v in ("a", "b", "c")]
+
+    def videos(self, ids: Sequence[str]) -> list[IngestedPost]:
+        self.asked.append(list(ids))
+        return [_video(v) for v in ids if v in self.known]
+
+
+def _flags(handle: str, rows: list[dict[str, object]]) -> None:
+    path = paid_import_path(handle)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(rows), encoding="utf-8")
+
+
+def _sponsored(conn: sqlite3.Connection, creator_id: int) -> dict[str, int]:
+    rows = conn.execute(
+        "SELECT external_id, is_sponsored FROM content_items WHERE creator_id = ?"
+        " AND platform = 'youtube'",
+        (creator_id,),
+    ).fetchall()
+    return {r["external_id"]: r["is_sponsored"] for r in rows}
+
+
+def test_youtube_flags_mark_sponsored(conn: sqlite3.Connection, org: Organization) -> None:
+    row = _row(conn, org, youtube_channel_id="UCx", youtube_handle="@Theo.")
+    _flags(
+        "theo", [{"videoId": "b", "paidPromotion": True}, {"videoId": "c", "paidPromotion": False}]
+    )
+    yt = FlagYouTube()
+    report = ingest_creator(conn, row, yt, None)
+    assert report.error is None
+    assert _sponsored(conn, row["id"]) == {"a": 0, "b": 1, "c": 0}
+    assert yt.asked == []
+
+
+def test_flagged_video_outside_latest_is_fetched(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    row = _row(conn, org, youtube_channel_id="UCx", youtube_handle="@theo")
+    _flags(
+        "theo",
+        [{"videoId": "old", "paidPromotion": True}, {"videoId": "x", "paidPromotion": False}],
+    )
+    yt = FlagYouTube(known=("old",))
+    ingest_creator(conn, row, yt, None)
+    assert yt.asked == [["old"]]
+    assert _sponsored(conn, row["id"]) == {"a": 0, "b": 0, "c": 0, "old": 1}
+
+
+def test_flagged_video_missing_from_api_is_skipped(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    row = _row(conn, org, youtube_channel_id="UCx", youtube_handle="@theo")
+    _flags("theo", [{"videoId": "deleted", "paidPromotion": True}])
+    yt = FlagYouTube()
+    report = ingest_creator(conn, row, yt, None)
+    assert (report.error, report.youtube) == (None, 3)
+    assert _sponsored(conn, row["id"]) == {"a": 0, "b": 0, "c": 0}
+
+
+INSTAGRAM_FIXTURE = Path(__file__).parent / "fixtures" / "instagram" / "profile.json"
+
+
+def test_instagram_handle_without_file_indexes_ok(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    row = _row(conn, org, instagram_handle="@nofile")
+    report = ingest_creator(conn, row, None, None)
+    assert (report.instagram, report.error) == (0, None)
+    assert _status(conn, row["id"])["index_status"] == "ready"
+
+
+def test_ingest_instagram_twice_same_rows(conn: sqlite3.Connection, org: Organization) -> None:
+    row = _row(conn, org, instagram_handle="@AlinaEremia")
+    path = instagram_import_path("alinaeremia")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(INSTAGRAM_FIXTURE, path)
+    first = ingest_creator(conn, row, None, None)
+    second = ingest_creator(conn, row, None, None)
+    assert (first.instagram, second.instagram, second.error) == (6, 6, None)
+    rows = conn.execute(
+        "SELECT COUNT(*), SUM(is_sponsored) FROM content_items WHERE creator_id = ?"
+        " AND platform = 'instagram'",
+        (row["id"],),
+    ).fetchone()
+    assert tuple(rows) == (6, 2)
+    # Reel views count toward the median.
+    assert _status(conn, row["id"])["median_views_10"] is not None
+
+
+def _flags_file(key: str, content: str) -> Path:
+    path = paid_import_path(key)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+    return path
+
+
+@pytest.fixture
+def data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    return tmp_path
+
+
+def test_malformed_paid_flags_file_keeps_the_videos(  # S4
+    conn: sqlite3.Connection, org: Organization, data: Path
+) -> None:
+    _flags_file("selly", '[{"videoId": "youtube-1", "paidPromotion": tr')
+    row = _row(conn, org, youtube_channel_id="UCx", youtube_handle="@selly")
+    report = ingest_creator(conn, row, FakeYouTube(), None)
+    assert (report.youtube, report.error) == (10, None)
+    assert len(report.warnings) == 1 and "selly.json" in report.warnings[0]
+    assert _status(conn, row["id"])["index_status"] == "ready"
+
+
+def test_paid_flags_found_by_channel_id(  # S6
+    conn: sqlite3.Connection, org: Organization, data: Path
+) -> None:
+    _flags_file("UCchan", json.dumps([{"videoId": "youtube-2", "paidPromotion": True}]))
+    row = _row(conn, org, youtube_channel_id="UCchan")
+    ingest_creator(conn, row, FakeYouTube(), None)
+    sponsored = conn.execute(
+        "SELECT external_id FROM content_items WHERE is_sponsored = 1"
+    ).fetchall()
+    assert [r["external_id"] for r in sponsored] == ["youtube-2"]
+
+
+def test_instagram_malformed_file_is_reported_and_other_platforms_ingest(  # S4
+    conn: sqlite3.Connection, org: Organization, data: Path
+) -> None:
+    path = instagram_import_path("@selly_ig")
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"\xff\xfe not utf-8")
+    row = _row(conn, org, youtube_channel_id="UCx", instagram_handle="@selly_ig")
+    report = ingest_creator(conn, row, FakeYouTube(), None)
+    assert (report.youtube, report.instagram, report.error) == (10, 0, None)
+    assert "not UTF-8" in report.warnings[0]
+
+
+def test_demo_mode_uses_the_cached_ten_upload_request(  # S1
+    conn: sqlite3.Connection, org: Organization, data: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rec = Recorder()
+    YouTubeClient("KEY", rec.client()).latest_videos(CHANNEL, 10)  # cached before #93
+    monkeypatch.setenv("DEMO_MODE", "1")
+    offline = Recorder(lambda _: httpx2.Response(500))
+    row = _row(conn, org, youtube_channel_id=CHANNEL)
+    posts = ingest.fetch_youtube_posts(conn, row, YouTubeClient("KEY", offline.client()))
+    assert len(posts) == 10
+    assert offline.requests == []

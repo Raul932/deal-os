@@ -39,7 +39,7 @@ export function EvidenceViewer({ exposure, label, open, onOpenChange }: Evidence
 
         {media.kind === "youtube" ? (
           <EvidenceVideo key={exposure.id} videoId={media.videoId} startSeconds={media.startSeconds} />
-        ) : (
+        ) : media.kind === "none" ? null : (
           // Remounts on every open (the dialog unmounts its content when closed),
           // so zoom always starts off.
           <ZoomableImage key={exposure.id} src={media.src} alt={media.alt} />

@@ -202,10 +202,10 @@ class FakeYouTube(YouTubeClient):
         super().__init__("KEY")
         self.fail_for = fail_for
         self.empty = empty
-        self.videos: list[str] = []
+        self.commented: list[str] = []
 
     def top_comments(self, video_id: str, limit: int = 100) -> list[Comment]:
-        self.videos.append(video_id)
+        self.commented.append(video_id)
         if self.fail_for and video_id.startswith(self.fail_for):
             raise YouTubeError("commentThreads returned 500")
         if self.empty:
@@ -242,7 +242,7 @@ def test_index_audience_reads_newest_ten_videos(
     row = with_videos(conn, org, "Ana", 12)
     youtube = FakeYouTube()
     index_audience(conn, [row], youtube, collection=_collection(tmp_path), client=FakeClient())
-    assert youtube.videos == [f"Ana-v{i}" for i in range(11, 1, -1)]
+    assert youtube.commented == [f"Ana-v{i}" for i in range(11, 1, -1)]
 
 
 def test_index_audience_one_failure_does_not_stop_others(
