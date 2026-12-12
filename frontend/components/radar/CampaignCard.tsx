@@ -72,7 +72,14 @@ export function CampaignCard({ group: { campaign: c, opportunities } }: { group:
           <ul className="flex flex-col gap-2">
             {c.evidence.map((e) => (
               <li key={e.id} className="flex flex-wrap items-center justify-between gap-3 text-sm">
-                <span>{`${e.creator_name} · ${PLATFORM_LABEL[e.platform] ?? e.platform}`}</span>
+                <span className="inline-flex flex-wrap items-center gap-2">
+                  {`${e.creator_name} · ${PLATFORM_LABEL[e.platform] ?? e.platform}`}
+                  {e.is_story ? (
+                    <span className="rounded-full border border-border px-2.5 py-0.5 text-sm font-medium text-muted-foreground">
+                      Story
+                    </span>
+                  ) : null}
+                </span>
                 <EvidenceButton exposure={e} label={EXPOSURE_TYPE_LABEL[e.exposure_type]} />
               </li>
             ))}
