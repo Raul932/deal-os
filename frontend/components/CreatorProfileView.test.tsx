@@ -140,6 +140,19 @@ describe("CreatorProfileView", () => {
     expect(metrics.getByText("48")).toBeInTheDocument();
   });
 
+  it("shows the content profile when the creator has one", async () => {
+    const text = "She films comedy sketches about student life for young adults, in an ironic tone.";
+    const { unmount } = render(await view("12"));
+    expect(screen.queryByRole("region", { name: "Content profile" })).not.toBeInTheDocument();
+    unmount();
+    serve({ ...profile, creator: { ...profile.creator, content_profile: text } });
+    render(await view("12"));
+    const region = within(screen.getByRole("region", { name: "Content profile" }));
+    expect(region.getByText(text)).toBeInTheDocument();
+    const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(headings.indexOf("Content profile")).toBe(headings.indexOf("Metrics") + 1);
+  });
+
   it("shows the Pricing section before the metrics", async () => {
     render(await view("12"));
     const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);

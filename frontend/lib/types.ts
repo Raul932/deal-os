@@ -1755,6 +1755,8 @@ export interface components {
             };
             /** Comments To Views */
             comments_to_views?: number | null;
+            /** Content Profile */
+            content_profile?: string | null;
             /** Default Cpm Eur */
             default_cpm_eur?: number | null;
             /** Entity Id */

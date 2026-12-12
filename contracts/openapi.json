@@ -1475,6 +1475,17 @@
             ],
             "title": "Comments To Views"
           },
+          "content_profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Profile"
+          },
           "default_cpm_eur": {
             "anyOf": [
               {

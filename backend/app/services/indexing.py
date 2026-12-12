@@ -5,8 +5,9 @@ A run has two phases. The first platform (YouTube when the creator has it, else 
 the creator `ready`; a failure there makes it `failed` with the reason. TikTok follows as a
 second phase, so a slow Apify run never holds `ready` back; its failure only leaves a
 `TikTok: ...` note. A `ready` creator with YouTube videos then gets its audience estimated
-from their comments (#17); a failure there is logged and the creator stays `ready`. A run
-never raises and never leaves the creator `indexing`."""
+from their comments (#17); a failure there is logged and the creator stays `ready`. Last, a
+`ready` creator with posts gets its content profile (#131), with the same rule on failure. A
+run never raises and never leaves the creator `indexing`."""
 
 import logging
 import sqlite3
@@ -19,6 +20,7 @@ import httpx2
 from app.models.db import connect
 from app.services.audience import index_audience
 from app.services.content import IngestedPost, refresh_creator_metrics, upsert_content_items
+from app.services.content_profile import build_content_profile
 from app.services.ingest import (
     fetch_instagram_posts,
     fetch_tiktok_posts,
@@ -177,6 +179,7 @@ def index_creator(org_id: int, creator_id: int, deps: IndexDeps) -> None:
         if creator is not None:
             _run(conn, org_id, creator, deps)
             _estimate_audience(conn, creator_id, deps)
+            _write_content_profile(conn, creator_id)
     except Exception as error:  # noqa: BLE001
         try:
             conn.rollback()
@@ -211,6 +214,20 @@ def _estimate_audience(conn: sqlite3.Connection, creator_id: int, deps: IndexDep
     except Exception:  # noqa: BLE001 - the creator stays ready
         conn.rollback()
         log.exception("audience for creator %s failed", creator_id)
+
+
+def _write_content_profile(conn: sqlite3.Connection, creator_id: int) -> None:
+    """The content profile step for a `ready` creator (#131). Never raises and never changes
+    `index_status`: a model failure is logged only."""
+    try:
+        ready = conn.execute(
+            "SELECT 1 FROM creators WHERE id = ? AND index_status = 'ready'", (creator_id,)
+        ).fetchone()
+        if ready is not None:
+            build_content_profile(conn, creator_id)
+    except Exception:  # noqa: BLE001 - the creator stays ready
+        conn.rollback()
+        log.exception("content profile for creator %s failed", creator_id)
 
 
 def index_creators(org_id: int, creator_ids: Sequence[int], deps: IndexDeps) -> None:

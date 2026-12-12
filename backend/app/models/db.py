@@ -72,6 +72,7 @@ CREATE TABLE IF NOT EXISTS creators (
     refused_categories_json TEXT NOT NULL DEFAULT '[]',
     instagram_followers INTEGER,
     category_factors_json TEXT NOT NULL DEFAULT '{}',
+    content_profile TEXT,
     UNIQUE (org_id, name)
 );
 
@@ -453,6 +454,7 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("offers", "archived_at", "TEXT"),
     ("placement_slots", "asset_key", "TEXT"),
     ("own_assets", "category_reasons_json", "TEXT NOT NULL DEFAULT '{}'"),
+    ("creators", "content_profile", "TEXT"),
 )
 
 # Created after `_ensure_columns`, because they may index an added column.

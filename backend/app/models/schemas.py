@@ -185,6 +185,8 @@ class CreatorSummary(BaseModel):
     base_fee_eur: float | None = None
     refused_categories: list[str] = []
     category_factors: dict[str, float] = {}  # the creator's own multiplier per category
+    # what they make, for whom, in what tone: one model call over their posts (#131)
+    content_profile: str | None = None
 
 
 # A creator's own category multiplier: 0.01 to the shared maximum (the editor says so).

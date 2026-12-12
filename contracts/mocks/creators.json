@@ -24,7 +24,8 @@
     "is_premium": false,
     "base_fee_eur": null,
     "refused_categories": [],
-    "category_factors": {}
+    "category_factors": {},
+    "content_profile": "She makes pop music videos and behind-the-scenes vlogs for Romanian teenagers and young adults, in a warm, upbeat tone with a lot of direct talk to her fans."
   },
   {
     "id": 2,
