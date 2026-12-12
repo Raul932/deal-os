@@ -2,10 +2,21 @@ import sqlite3
 from datetime import date, datetime, timedelta
 
 from app.config import load_pricing
-from app.graphs.radar import PaidPost, cluster_campaigns, load_paid_posts
-from app.models.schemas import Organization
-from app.services.orgs import create_org
+from app.graphs.radar import (
+    Cluster,
+    PaidPost,
+    cluster_campaigns,
+    creator_spend,
+    describe_campaign,
+    load_paid_posts,
+    summarize_campaign,
+    summary_source,
+)
+from app.models.schemas import CampaignSummary, Organization, SponsorCreate
+from app.services.orgs import add_sponsor, create_org
+from app.services.pricing import creator_price, offer_total
 from tests.test_inbound import _creator, add_exposure, add_post  # pyright: ignore[reportPrivateUsage]
+from tests.test_llm import FakeClient
 
 TODAY = date(2026, 12, 12)
 CFG = load_pricing()
@@ -124,3 +135,138 @@ def test_load_paid_posts_reads_only_the_org_and_paid_rows(
     assert len(posts) == 2
     assert all(p.views == 0 for p in posts)
     assert sorted(p.day.month for p in posts) == [11, 12]
+
+
+def paid(
+    conn: sqlite3.Connection,
+    creator_id: int,
+    days_ago: int,
+    views: int | None,
+    brand: str = "Wolt",
+    category: str = "food_delivery",
+    caption: str | None = None,
+) -> int:
+    """A paid exposure on a new post `days_ago` days before TODAY; returns the exposure id."""
+    when = datetime(2026, 12, 12, 12, 0) - timedelta(days=days_ago)
+    exposure = add_exposure(conn, creator_id, brand, category, "paid_ad", when)
+    conn.execute(
+        "UPDATE content_items SET views = ?, caption = ? WHERE id ="
+        " (SELECT content_item_id FROM brand_exposures WHERE id = ?)",
+        (views, caption, exposure),
+    )
+    conn.commit()
+    return exposure
+
+
+def creator(conn: sqlite3.Connection, org: Organization, name: str, median: int | None) -> int:
+    creator_id = _creator(conn, org.id, name)
+    conn.execute("UPDATE creators SET median_views_10 = ? WHERE id = ?", (median, creator_id))
+    conn.commit()
+    return creator_id
+
+
+def only_cluster(conn: sqlite3.Connection, org: Organization) -> Cluster:
+    clusters = cluster_campaigns(load_paid_posts(conn, org.id), TODAY, CFG)
+    assert len(clusters) == 1
+    return clusters[0]
+
+
+def test_campaign_facts(conn: sqlite3.Connection, org: Organization) -> None:
+    a = creator(conn, org, "Ana", 200_000)
+    b = creator(conn, org, "Bogdan", 60_000)
+    ids = [paid(conn, a, 10, 400_000), paid(conn, b, 6, 300_000), paid(conn, a, 2, 100_000)]
+    draft = describe_campaign(conn, org.id, only_cluster(conn, org), CFG)
+    assert draft.brand == "Wolt"
+    assert draft.total_views == 800_000
+    assert [(c.name, c.views) for c in draft.creators] == [("Ana", 500_000), ("Bogdan", 300_000)]
+    assert draft.est_spend_eur == offer_total(
+        [creator_price(200_000, 10), creator_price(60_000, 10)]
+    )
+    assert draft.est_spend_eur == 2600.0
+    assert (draft.first_seen, draft.last_seen) == (date(2026, 12, 2), date(2026, 12, 10))
+    assert draft.exposure_ids == sorted(ids)
+
+
+def test_spend_falls_back_to_post_median_and_null_views_count_zero(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    assert creator_spend(None, None, [10_000, 0], CFG) == creator_price(5_000, 8)
+    assert creator_spend(None, None, [], CFG) == 0.0
+    c = creator(conn, org, "Cezar", None)
+    d = creator(conn, org, "Dana", 50_000)
+    paid(conn, c, 9, 10_000)
+    paid(conn, c, 5, None)
+    paid(conn, d, 4, None)
+    draft = describe_campaign(conn, org.id, only_cluster(conn, org), CFG)
+    assert draft.total_views == 10_000
+    assert draft.est_spend_eur == offer_total([creator_price(5_000, 8), creator_price(50_000, 10)])
+
+
+def test_category_comes_from_catalog(conn: sqlite3.Connection, org: Organization) -> None:
+    add_sponsor(conn, org.id, SponsorCreate(brand="Wolt", category="food_delivery"))
+    a = creator(conn, org, "Ana", 1000)
+    b = creator(conn, org, "Bogdan", 1000)
+    paid(conn, a, 5, 10, category="other")
+    paid(conn, b, 4, 10, category="other")
+    assert describe_campaign(conn, org.id, only_cluster(conn, org), CFG).category == "food_delivery"
+
+
+def test_category_outside_catalog_is_the_posts_category(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    a = creator(conn, org, "Ana", 1000)
+    b = creator(conn, org, "Bogdan", 1000)
+    paid(conn, a, 5, 10, category="food_delivery")
+    paid(conn, b, 4, 10, category="food_delivery")
+    assert describe_campaign(conn, org.id, only_cluster(conn, org), CFG).category == "food_delivery"
+
+
+def test_summary_source_has_no_views(conn: sqlite3.Connection, org: Organization) -> None:
+    a = creator(conn, org, "Ana", 1000)
+    b = creator(conn, org, "Bogdan", 1000)
+    paid(conn, a, 5, 400_000, caption="Comanda la 3 noaptea #adorpeWolt")
+    paid(conn, b, 4, 300_000, caption="Mancare rapida")
+    draft = describe_campaign(conn, org.id, only_cluster(conn, org), CFG)
+    source = summary_source(conn, draft)
+    assert "Comanda la 3 noaptea #adorpeWolt" in source
+    assert "Ana" in source and "Bogdan" in source
+    assert source.index("Ana") < source.index("Bogdan")
+    assert "400000" not in source and "400,000" not in source
+
+
+SOURCE = "Ana · tiktok · 2026-12-07\nLivrare in 20 de minute #adorpeWolt"
+
+
+def test_summary_rejects_numbers_not_in_posts(conn: sqlite3.Connection) -> None:
+    fake = FakeClient(
+        [
+            '{"angle": "Delivery in 15 minutes", "key_messages": []}',
+            '{"angle": "Fast delivery", "key_messages": ["#adorpeWolt"]}',
+        ]
+    )
+    summary = summarize_campaign(SOURCE, "Wolt", fake)
+    assert summary.angle == "Fast delivery"
+    assert summary.key_messages == ["#adorpeWolt"]
+    assert len(fake.calls) == 2
+
+
+def test_summary_keeps_numbers_from_posts(conn: sqlite3.Connection) -> None:
+    fake = FakeClient(['{"angle": "Food in 20 minutes", "key_messages": []}'])
+    assert summarize_campaign(SOURCE, "Wolt", fake).angle == "Food in 20 minutes"
+    assert len(fake.calls) == 1
+
+
+def test_summary_twice_invalid_leaves_angle_empty(conn: sqlite3.Connection) -> None:
+    bad = '{"angle": "Reached 2 million people", "key_messages": []}'
+    summary = summarize_campaign(SOURCE, "Wolt", FakeClient([bad, bad]))
+    assert summary == CampaignSummary(angle="", key_messages=[])
+
+
+def test_summary_allows_at_most_three_key_messages(conn: sqlite3.Connection) -> None:
+    four = '{"angle": "Fast", "key_messages": ["a", "b", "c", "d"]}'
+    three = '{"angle": "Fast", "key_messages": ["a", "b", "c"]}'
+    assert summarize_campaign(SOURCE, "Wolt", FakeClient([four, three])).key_messages == [
+        "a",
+        "b",
+        "c",
+    ]

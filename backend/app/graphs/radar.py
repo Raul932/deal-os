@@ -2,13 +2,25 @@
 competitor of a campaign brand becomes a ranked opportunity. The step functions stay plain;
 `build_radar_graph` wires them into LangGraph as steps."""
 
+import json
+import re
 import sqlite3
+import statistics
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
+from typing import Self
+
+from pydantic import model_validator
 
 from app.config import PricingConfig
+from app.models.schemas import CampaignCreator, CampaignSummary
 from app.services.creators import local_day
+from app.services.llm import LlmValidationError, ModelClient, call_llm
+from app.services.orgs import find_sponsor
+from app.services.pricing import creator_cpm, creator_price, offer_total
+from app.services.radar import CampaignDraft
 
 
 @dataclass(frozen=True)
@@ -95,3 +107,148 @@ def cluster_campaigns(posts: Sequence[PaidPost], today: date, cfg: PricingConfig
         clusters.append(Cluster(brand, tuple(run)))
     campaigns = [c for c in clusters if len(c.creator_ids) >= cfg.campaign_min_creators]
     return sorted(campaigns, key=lambda c: (c.brand, c.first_day))
+
+
+def creator_spend(
+    median_views_10: int | None,
+    default_cpm_eur: float | None,
+    post_views: Sequence[int],
+    cfg: PricingConfig,
+) -> float:
+    """The creator price formula on the creator's median views; with no `median_views_10`, on
+    the median views of their campaign posts (0 when there are none)."""
+    if median_views_10 is not None:
+        views = median_views_10
+    else:
+        views = int(statistics.median(post_views)) if post_views else 0
+    return creator_price(views, creator_cpm(views, default_cpm_eur, cfg))
+
+
+def describe_campaign(
+    conn: sqlite3.Connection, org_id: int, cluster: Cluster, cfg: PricingConfig
+) -> CampaignDraft:
+    """A cluster's facts: creators with their views, first and last day, total views and the
+    estimated spend (each creator's price, counted once per creator, summed)."""
+    views_by_creator: dict[int, list[int]] = {}
+    for p in cluster.posts:
+        views_by_creator.setdefault(p.creator_id, []).append(p.views)
+    ids = sorted(views_by_creator)
+    marks = ",".join("?" * len(ids))
+    rows: dict[int, sqlite3.Row] = {
+        r["id"]: r
+        for r in conn.execute(
+            "SELECT id, name, avatar_url, is_roster, median_views_10, default_cpm_eur"
+            f" FROM creators WHERE org_id = ? AND id IN ({marks})",
+            (org_id, *ids),
+        )
+    }
+    creators = sorted(
+        (
+            CampaignCreator(
+                creator_id=cid,
+                name=rows[cid]["name"],
+                avatar_url=rows[cid]["avatar_url"],
+                is_roster=bool(rows[cid]["is_roster"]),
+                views=sum(views_by_creator[cid]),
+            )
+            for cid in ids
+        ),
+        key=lambda c: (-c.views, c.name),
+    )
+    spend = offer_total(
+        creator_spend(
+            rows[cid]["median_views_10"], rows[cid]["default_cpm_eur"], views_by_creator[cid], cfg
+        )
+        for cid in ids
+    )
+    sponsor = find_sponsor(conn, org_id, cluster.brand)
+    if sponsor is not None:
+        category = sponsor.category
+    else:
+        counts = Counter(p.category for p in cluster.posts)
+        category = min(counts, key=lambda c: (-counts[c], c))
+    return CampaignDraft(
+        brand=cluster.brand,
+        category=category,
+        creators=creators,
+        first_seen=cluster.first_day,
+        last_seen=cluster.last_day,
+        total_views=sum(p.views for p in cluster.posts),
+        est_spend_eur=spend,
+        exposure_ids=sorted(i for p in cluster.posts for i in p.exposure_ids),
+    )
+
+
+CAPTION_LIMIT = 600
+
+
+def summary_source(conn: sqlite3.Connection, draft: CampaignDraft) -> str:
+    """What the model reads about a campaign: one block per post, ordered by day, with the
+    creator, platform, day, title, caption, hashtags and transcript summary. No views and no
+    prices."""
+    marks = ",".join("?" * len(draft.exposure_ids))
+    rows = conn.execute(
+        "SELECT ci.id, c.name, ci.platform, b.posted_at, ci.title, ci.caption,"
+        " ci.hashtags_json, ci.transcript_summary FROM brand_exposures b"
+        " JOIN content_items ci ON ci.id = b.content_item_id"
+        " JOIN creators c ON c.id = b.creator_id"
+        f" WHERE b.id IN ({marks}) ORDER BY b.id",
+        draft.exposure_ids,
+    ).fetchall()
+    blocks: dict[int, tuple[date, str]] = {}
+    for r in rows:
+        if r["id"] in blocks:
+            continue
+        day = local_day(r["posted_at"])
+        hashtags: list[str] = json.loads(r["hashtags_json"] or "[]")
+        tags = " ".join("#" + str(t).lstrip("#") for t in hashtags)
+        parts = [
+            f"{r['name']} · {r['platform']} · {day}",
+            r["title"] or "",
+            (r["caption"] or "")[:CAPTION_LIMIT],
+            tags,
+            r["transcript_summary"] or "",
+        ]
+        blocks[r["id"]] = (day, "\n".join(p for p in parts if p))
+    ordered = sorted(blocks.items(), key=lambda kv: (kv[1][0], kv[0]))
+    return "\n\n".join(text for _, (_, text) in ordered)
+
+
+NUMBER = re.compile(r"\d[\d.,]*\d|\d")
+MAX_KEY_MESSAGES = 3
+
+
+def _summary_schema(source: str) -> type[CampaignSummary]:
+    """`CampaignSummary` that rejects any number not written as such in the posts (whole number
+    tokens are compared, so "2" does not pass on the strength of "2026"), and more than three
+    key messages, so such an answer goes through `call_llm`'s retry."""
+
+    allowed = set(NUMBER.findall(source))
+
+    class SourcedSummary(CampaignSummary):
+        @model_validator(mode="after")
+        def _numbers_from_posts(self) -> Self:
+            if len(self.key_messages) > MAX_KEY_MESSAGES:
+                raise ValueError(f"key_messages holds at most {MAX_KEY_MESSAGES} items")
+            for text in (self.angle, *self.key_messages):
+                for number in NUMBER.findall(text):
+                    if number not in allowed:
+                        raise ValueError(f"{number!r} is not written in the posts: drop it")
+            return self
+
+    return SourcedSummary
+
+
+def summarize_campaign(source: str, brand: str, client: ModelClient) -> CampaignSummary:
+    """The campaign's angle and key messages from the model. An answer that fails validation
+    twice leaves both empty; other LLM errors propagate."""
+    try:
+        answer = call_llm(
+            "campaign_summary",
+            f"Brand: {brand}\n\n{source}",
+            _summary_schema(source),
+            client=client,
+        )
+    except LlmValidationError:
+        return CampaignSummary(angle="", key_messages=[])
+    return CampaignSummary(angle=answer.angle, key_messages=answer.key_messages)
