@@ -145,6 +145,18 @@ def test_import_twice_counts_updates(conn: sqlite3.Connection, org: Organization
     )
 
 
+def test_reimport_after_rename_matches_by_handle(
+    conn: sqlite3.Connection, org: Organization
+) -> None:  # S1
+    text = CREATOR_HEADER + "Alice,,true,,@alice_yt,Alice_TT,,\n"
+    import_creators_csv(conn, org.id, text)
+    conn.execute("UPDATE creators SET name = 'Alice M' WHERE org_id = ?", (org.id,))
+    conn.commit()
+    counts = import_creators_csv(conn, org.id, text.replace("@alice_yt", "ALICE_YT"))
+    assert counts == ImportCounts(created=0, updated=1, skipped=0, errors=[])
+    assert [r[0] for r in conn.execute("SELECT name FROM creators")] == ["Alice M"]
+
+
 def test_force_watchlist(conn: sqlite3.Connection, org: Organization) -> None:
     import_creators_csv(conn, org.id, CREATOR_HEADER + "A,,true,,,,,\n", force_watchlist=True)
     assert conn.execute("SELECT is_roster FROM creators").fetchone()[0] == 0

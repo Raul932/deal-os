@@ -472,9 +472,15 @@ OfferEventKind = Literal["built", "edited", "status", "archived", "restored"]
 class CreatorEdit(BaseModel):
     """A saved override on one editable Tier 1 creator. The run's tiers are never rewritten."""
 
+    model_config = ConfigDict(extra="forbid")
+
     included: bool
-    cpm_eur: Annotated[float, Field(gt=0)] | None = None  # CPM creators only
-    fee_eur: Annotated[float, Field(gt=0)] | None = None  # base-fee creators only
+    cpm_eur: Annotated[float, Field(gt=0, le=1000, allow_inf_nan=False)] | None = (
+        None  # CPM creators only
+    )
+    fee_eur: Annotated[float, Field(gt=0, le=1_000_000, allow_inf_nan=False)] | None = (
+        None  # base-fee creators only
+    )
 
 
 class OfferEvent(BaseModel):
@@ -487,6 +493,7 @@ class OfferRun(BaseModel):
     id: int
     created_at: datetime
     total_eur: float
+    status: OfferStatus
 
 
 class OfferSummary(BaseModel):
@@ -506,6 +513,8 @@ class OfferSummary(BaseModel):
 
 
 class OfferPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     status: OfferStatus | None = None
     edits: dict[int, CreatorEdit] | None = None  # replaces the saved edits
     archived: bool | None = None
@@ -530,6 +539,27 @@ class Offer(BaseModel):
     updated_at: datetime | None = None
     archived_at: datetime | None = None
     events: list[OfferEvent] = []
+    # Tier 1 with the saved edits, from `offers.current_total`; set when the offer is read.
+    current_total: float | None = None
+
+
+class SharedAudience(BaseModel):
+    """A creator audience as the client sees it: no sentiment, confidence or verified_via."""
+
+    source: AudienceSource
+    age_band_shares: Shares
+    country_shares: Shares
+    language_mix: Shares
+    gender_shares: Shares | None = None
+
+
+class SharedConcept(BaseModel):
+    """An integration idea as the client sees it: no quoted_snippet_id."""
+
+    title: str
+    hook: str
+    format: str
+    beats: list[str]
 
 
 class SharedCreator(BaseModel):
@@ -539,8 +569,8 @@ class SharedCreator(BaseModel):
     entity_name: str | None
     avatar_url: str | None
     median_views_10: int
-    audience: Audience | None
-    concepts: list[InVoiceConcept]
+    audience: SharedAudience | None
+    concepts: list[SharedConcept]
     price_eur: float
 
 
@@ -589,17 +619,78 @@ class CastMember(BaseModel):
     creator_id: int
     name: str
     character: str | None = None
+    median_views_10: int | None = None
+    reach_uplift_percent: float = 0.0  # (cast reach factor - 1) * 100, one decimal
+
+
+AnalysisStatus = Literal["analyzing", "ready", "failed"]
+TypeSource = Literal["pending", "detected", "user"]
+
+
+class ProductionRun(BaseModel):
+    """The production's analysis run, saved in its row (#116)."""
+
+    status: AnalysisStatus
+    step_names: list[str]  # app.graphs.production.STEPS, in order
+    events: list[RunEvent] = []  # one per step that has started, its latest status
+    error: str | None = None  # failed: why. ready: a warning (scenes not checked)
+    started_at: datetime | None = None
 
 
 class Production(BaseModel):
     id: int
     title: str
     type: ProductionType
+    type_source: TypeSource = "user"
     entity_id: int | None = None
     entity_name: str | None = None
-    budget_eur: float
+    budget_eur: float | None = None  # None: not set
     cast: list[CastMember]
+    dismissed_cast: list[int] = []  # creators whose "named in the script" suggestion was dismissed
     created_at: datetime
+    run: ProductionRun
+
+
+class ProductionSummary(BaseModel):
+    """One row of the organization's scripts (#116)."""
+
+    id: int
+    title: str
+    type: ProductionType
+    type_source: TypeSource
+    entity_name: str | None = None
+    created_at: datetime
+    status: AnalysisStatus
+    step: str | None = None  # the running step, or the step that failed
+    step_number: int | None = None  # 1-based position of `step`
+    step_count: int
+    error: str | None = None
+    slot_count: int  # sponsor slots that are not rejected
+    draft_slots: int
+    slots_value_eur: float  # pricing.offer_total over the same slots
+    removable: bool  # not analyzing, no published/reserved/sold slot
+
+
+class ProductionUpdate(BaseModel):
+    """Only the fields that are sent are applied; `null` clears `entity_id` and `budget_eur`."""
+
+    title: str | None = None
+    type: ProductionType | None = None
+    entity_id: int | None = None
+    budget_eur: float | None = None  # a number must be > 0
+    cast: list[CastMemberInput] | None = None
+    dismissed_cast: list[int] | None = None
+
+
+class CharacterSlots(BaseModel):
+    name: str
+    slots: int
+
+
+class CastSuggestion(BaseModel):
+    creator_id: int
+    name: str
+    character: str | None = None  # set when the name is also a character of the script
 
 
 class ProductionCreated(BaseModel):
@@ -708,10 +799,10 @@ class SceneAnalysis(BaseModel):
 
 
 class BudgetRecovery(BaseModel):
-    budget_eur: float
+    budget_eur: float | None = None  # None: no budget set
     covered_eur: float
     approved_slots: int
-    percent: float
+    percent: float | None = None
 
 
 class ProductionAnalysis(BaseModel):
@@ -720,10 +811,70 @@ class ProductionAnalysis(BaseModel):
     slots: list[Slot]
     internal_slots: list[Slot]
     budget_recovery: BudgetRecovery
+    characters: list[CharacterSlots] = []
+    cast_suggestions: list[CastSuggestion] = []
 
 
 class PublishResult(BaseModel):
     published_slot_ids: list[int]
+
+
+# --- The Vault's overview (#136) ----------------------------------------------------------
+
+SlotHold = Literal["none", "reserved", "sold"]
+
+
+class DealRef(BaseModel):
+    """A live deal that lists a slot in Tier 2. `hold` is what the deal does to the slot now;
+    `released` marks a Sent or Won deal whose hold was ended by hand in the Vault."""
+
+    offer_id: int
+    brand: str
+    status: OfferStatus
+    created_at: datetime
+    hold: SlotHold
+    released: bool
+
+
+class VaultSlot(Slot):
+    """A slot with the deals that list it, newest offer first. Archived deals are left out."""
+
+    deals: list[DealRef]
+
+
+class StatusTotal(BaseModel):
+    count: int
+    value_eur: float
+
+
+class VaultTotals(BaseModel):
+    """`in_review`: sponsor slots still draft or approved and not flagged unsafe."""
+
+    in_review: StatusTotal
+    available: StatusTotal
+    reserved: StatusTotal
+    sold: StatusTotal
+
+
+class VaultOverview(BaseModel):
+    totals: VaultTotals
+    slots: list[VaultSlot]
+
+
+class VaultSlotUpdate(BaseModel):
+    """A change to an available slot: a new price, `published: false` to take it out of the
+    Vault (back to approved), or both."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    value_eur: Annotated[float, Field(gt=0, le=1_000_000, allow_inf_nan=False)] | None = None
+    published: Literal[False] | None = None
+
+
+class SlotRelease(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    offer_id: int
 
 
 # --- Market Radar and pitches ------------------------------------------------------------
@@ -852,6 +1003,51 @@ class FutureStars(BaseModel):
     recommended: list[FutureStar] = []
     not_recommended: list[FutureStar] = []
     not_enough_data: list[NotEnoughData] = []
+
+
+ProspectSource = Literal["tiktok_hashtag", "tiktok_search", "youtube_search", "youtube_trending"]
+ProspectStatus = Literal["new", "shortlisted", "dismissed"]
+
+
+class ProspectReason(BaseModel):
+    """Where Future Stars discovery found a prospect: the seed and the post that proves it."""
+
+    source: ProspectSource
+    subject: str  # the hashtag, the query, or "trending"
+    evidence_url: str
+    seen_on: date
+
+
+class Prospect(BaseModel):
+    """A new creator Future Stars discovery found: not on the roster or the watchlist."""
+
+    id: int
+    name: str
+    platform: Platform  # where first found
+    handles: Handles
+    avatar_url: str | None = None
+    followers: int | None = None  # on `platform`; None is unknown, never 0
+    country: str | None = None  # ISO alpha-2 when the source gives it
+    # "country": a platform gave a Romanian country. "language": an estimate, from the
+    # Romanian text of a caption, title or description.
+    romanian_by: Literal["country", "language"]
+    status: ProspectStatus
+    note: str | None = None
+    first_seen: date
+    last_seen: date
+    reasons: list[ProspectReason]  # newest first
+
+
+class ProspectDiscovery(BaseModel):
+    new_prospects: int
+    seen_again: int
+    skipped_known: int  # roster, watchlist or non-creator
+    notes: list[str]
+    prospects: list[Prospect]  # not dismissed; most reasons first, then newest
+
+
+class ShortlistRequest(BaseModel):
+    note: str | None = None
 
 
 # --- Live URL and proof ------------------------------------------------------------------

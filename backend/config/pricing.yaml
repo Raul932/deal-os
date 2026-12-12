@@ -45,3 +45,13 @@ future_stars:
   engagement_target: 0.01
   weights: { growth: 0.6, cadence: 0.2, engagement: 0.2 }
   restricted_categories: [alcohol, gambling, tobacco, crypto]
+  seeds:
+    tiktok_hashtags: [romania, fypromania, romanesc, bucuresti, umorromanesc, tiktokromania]
+    tiktok_queries: [vlog romania, provocare, reactie]
+    youtube_queries: [vlog, provocare, reactie, gaming romania, farse]
+  discovery:
+    tiktok_results_per_seed: 30
+    youtube_results_per_query: 25
+    youtube_max_searches: 5
+    youtube_published_days: 30
+    trending_results: 50

@@ -43,10 +43,7 @@
           "ro": 0.93,
           "en": 0.07
         },
-        "gender_shares": null,
-        "sentiment": 0.64,
-        "confidence": 0.7,
-        "verified_via": null
+        "gender_shares": null
       },
       "concepts": [
         {
@@ -57,11 +54,10 @@
             "Blind taste test with friends",
             "Reveal Pepsi Max",
             "Call to action"
-          ],
-          "quoted_snippet_id": "snippet-2-1"
+          ]
         }
       ],
-      "price_eur": 8200.0
+      "price_eur": 8200
     },
     {
       "name": "Mara Stan (mock)",
@@ -86,10 +82,7 @@
           "ro": 0.93,
           "en": 0.07
         },
-        "gender_shares": null,
-        "sentiment": 0.64,
-        "confidence": 0.7,
-        "verified_via": null
+        "gender_shares": null
       },
       "concepts": [
         {
@@ -100,11 +93,10 @@
             "Blind taste test with friends",
             "Reveal Pepsi Max",
             "Call to action"
-          ],
-          "quoted_snippet_id": "snippet-3-1"
+          ]
         }
       ],
-      "price_eur": 4500.0
+      "price_eur": 4500
     },
     {
       "name": "Vlad Dobre (mock)",
@@ -132,10 +124,7 @@
         "gender_shares": {
           "female": 0.44,
           "male": 0.56
-        },
-        "sentiment": null,
-        "confidence": null,
-        "verified_via": null
+        }
       },
       "concepts": [
         {
@@ -146,14 +135,13 @@
             "Blind taste test with friends",
             "Reveal Pepsi Max",
             "Call to action"
-          ],
-          "quoted_snippet_id": "snippet-4-1"
+          ]
         }
       ],
-      "price_eur": 16800.0
+      "price_eur": 16800
     }
   ],
-  "tier1_total_eur": 29500.0,
+  "tier1_total_eur": 29500,
   "slots": [
     {
       "production_title": "Weekend la mare",
@@ -161,7 +149,7 @@
       "scene_number": 6,
       "scene_heading": "EXT. PLAJĂ — NOAPTE",
       "integration_level": "prop",
-      "value_eur": 15000.0,
+      "value_eur": 15000,
       "preview_url": "https://placehold.co/1024x576?text=Pepsi+hero+preview"
     }
   ],
@@ -171,8 +159,8 @@
       "kind": "owned_event",
       "name": "Beach festival stage branding (mock)",
       "description": "Stage branding and sampling at the group's own summer festival",
-      "price_eur": 20000.0
+      "price_eur": 20000
     }
   ],
-  "tier2_total_eur": 64500.0
+  "tier2_total_eur": 64500
 }

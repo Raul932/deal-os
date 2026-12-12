@@ -25,7 +25,7 @@ const DEALS = offersFixture as OfferSummary[];
 const ok = <T,>(data: T) => ({ data, response: new Response(null, { status: 200 }) });
 
 afterEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
 });
 
 const rowOf = (brand: string) => {
@@ -97,6 +97,7 @@ describe("DealHistoryList", () => {
     expect(patch).toHaveBeenCalledWith("/api/offers/{offer_id}", {
       params: { path: { offer_id: 7 } },
       body: { archived: true },
+      signal: expect.any(AbortSignal),
     });
     expect(screen.getByRole("button", { name: "All 2" })).toBeInTheDocument();
   });
@@ -112,20 +113,68 @@ describe("DealHistoryList", () => {
 
   it("loads archived deals on the Archived chip, with Restore", async () => {
     const archived = [{ ...DEALS[1], brand: "Kaufland", id: 3, archived_at: "2026-12-12T11:00:00Z" }];
-    get.mockResolvedValue(ok(archived));
+    get.mockResolvedValueOnce(ok(archived)).mockResolvedValueOnce(ok([]));
     patch.mockResolvedValue(ok(offerFixture));
     const user = userEvent.setup();
     render(<DealHistoryList deals={DEALS} />);
     await user.click(screen.getByRole("button", { name: "Archived" }));
     expect(await screen.findByRole("link", { name: "Kaufland" })).toBeInTheDocument();
-    expect(get).toHaveBeenCalledWith("/api/offers", { params: { query: { archived: true } } });
+    expect(get).toHaveBeenCalledWith("/api/offers", {
+      params: { query: { archived: true } },
+      signal: expect.any(AbortSignal),
+    });
     expect(screen.queryByRole("link", { name: "Pepsi" })).not.toBeInTheDocument();
     await chooseAction(user, "Kaufland", 3, "Restore");
     await waitFor(() => expect(screen.queryByRole("link", { name: "Kaufland" })).not.toBeInTheDocument());
     expect(patch).toHaveBeenCalledWith("/api/offers/{offer_id}", {
       params: { path: { offer_id: 3 } },
       body: { archived: false },
+      signal: expect.any(AbortSignal),
     });
     expect(refresh).toHaveBeenCalled();
+  });
+
+  it("brings a restored deal back into the live list in the same visit", async () => {
+    const pepsi = { ...DEALS[0], archived_at: "2026-12-12T11:00:00Z" };
+    get.mockResolvedValueOnce(ok([pepsi])).mockResolvedValueOnce(ok([]));
+    patch.mockResolvedValue(ok(offerFixture));
+    const user = userEvent.setup();
+    render(<DealHistoryList deals={DEALS} />);
+    await chooseAction(user, "Pepsi", 7, "Archive");
+    await waitFor(() => expect(screen.queryByRole("link", { name: "Pepsi" })).not.toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "Archived" }));
+    await chooseAction(user, "Pepsi", 7, "Restore");
+    await waitFor(() => expect(screen.getByText("No archived deals.")).toBeInTheDocument());
+    // Both lists were reloaded: the archived one a second time, the live one by a refresh.
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(refresh).toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "All 3" }));
+    expect(screen.getByRole("link", { name: "Pepsi" })).toBeInTheDocument();
+  });
+
+  it("\"Edit brief and run again\" opens the Deal Room filled from that deal", async () => {
+    const user = userEvent.setup();
+    render(<DealHistoryList deals={DEALS} />);
+    await user.click(screen.getByRole("button", { name: "Actions for Pepsi #7" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Edit brief and run again" }));
+    expect(push).toHaveBeenCalledWith("/deal-room?from=7");
+  });
+
+  it("keeps the Archived chip when there are no live deals", async () => {
+    get.mockResolvedValue(ok([{ ...DEALS[1], brand: "Kaufland", id: 3, archived_at: "2026-12-12T11:00:00Z" }]));
+    const user = userEvent.setup();
+    render(<DealHistoryList deals={[]} />);
+    expect(screen.getByText("No deals yet. Paste a brief above to build the first offer.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Archived" }));
+    expect(await screen.findByRole("link", { name: "Kaufland" })).toBeInTheDocument();
+  });
+
+  it("shows only the error when the archived list fails to load", async () => {
+    get.mockResolvedValue({ error: { detail: "boom" }, response: new Response(null, { status: 500 }) });
+    const user = userEvent.setup();
+    render(<DealHistoryList deals={DEALS} />);
+    await user.click(screen.getByRole("button", { name: "Archived" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByText("No archived deals.")).not.toBeInTheDocument();
   });
 });

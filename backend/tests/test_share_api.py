@@ -108,3 +108,22 @@ def test_tier2_shows_the_brand_preview_and_adds_up() -> None:
     assert [s.preview_url for s in shared.slots] == ["https://example.com/p"]
     assert shared.internal_assets == [event]
     assert shared.tier2_total_eur == 22500.0  # €2,500 + €15,000 + €5,000
+
+
+def test_the_client_view_carries_no_internal_signals(
+    client: TestClient, conn: sqlite3.Connection, org: Organization
+) -> None:
+    saved = save_offer(conn, org.id, sample_offer())
+    r = client.get(f"/api/share/{saved.share_token}")
+    assert r.status_code == 200, r.text
+    for internal in ('"sentiment"', '"confidence"', '"verified_via"', '"quoted_snippet_id"'):
+        assert internal not in r.text, internal
+
+
+def test_the_internal_signals_are_dropped_from_an_offer_that_has_them() -> None:
+    offer = mock("offer", Offer)  # its creators carry sentiment, confidence and concepts
+    internal = offer.model_dump_json()
+    assert '"sentiment":0.64' in internal and '"quoted_snippet_id"' in internal
+    text = shared_offer(offer, "Org").model_dump_json()
+    for key in ("sentiment", "confidence", "verified_via", "quoted_snippet_id"):
+        assert f'"{key}"' not in text, key

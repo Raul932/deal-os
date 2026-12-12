@@ -16,6 +16,7 @@ from datetime import datetime
 from pydantic import TypeAdapter
 
 from app.models.schemas import (
+    Audience,
     CreatorEdit,
     Offer,
     OfferCreator,
@@ -26,12 +27,14 @@ from app.models.schemas import (
     OfferSummary,
     OfferTier,
     ParsedBrief,
+    SharedAudience,
+    SharedConcept,
     SharedCreator,
     SharedOffer,
     SharedSlot,
     Slot,
 )
-from app.services import pricing
+from app.services import holds, pricing
 from app.services.orgs import brand_key, fold
 
 _CREATORS = TypeAdapter(list[OfferCreator])
@@ -102,7 +105,9 @@ def save_offer(conn: sqlite3.Connection, org_id: int, offer: Offer) -> Offer:
             "archived_at": None,
         }
     )
-    return saved.model_copy(update={"events": [built_event(saved)]})
+    return saved.model_copy(
+        update={"events": [built_event(saved)], "current_total": current_total(saved)}
+    )
 
 
 def find_radar_offer(
@@ -111,7 +116,7 @@ def find_radar_offer(
     """The id of the newest radar offer built for this rival campaign and counter brand."""
     row = conn.execute(
         "SELECT id FROM offers WHERE org_id = ? AND source = 'radar' AND source_campaign_id = ?"
-        " AND brand = ? ORDER BY id DESC LIMIT 1",
+        " AND brand = ? AND archived_at IS NULL ORDER BY id DESC LIMIT 1",
         (org_id, campaign_id, brand),
     ).fetchone()
     return row["id"] if row else None
@@ -156,7 +161,9 @@ def get_offer(conn: sqlite3.Connection, org_id: int, offer_id: int) -> Offer | N
             (offer_id,),
         )
     ]
-    return offer.model_copy(update={"events": [built_event(offer), *stored]})
+    return offer.model_copy(
+        update={"events": [built_event(offer), *stored], "current_total": current_total(offer)}
+    )
 
 
 # --- Saved edits ----------------------------------------------------------------------------
@@ -288,7 +295,8 @@ def describe_edits(
 
 def brief_key(offer: Offer) -> str:
     """The same brief gives the same key: source, rival campaign, brand, category, budget,
-    ages, countries, exclusions and competitors, order and case ignored."""
+    ages, countries, the under-18 limit, exclusions, competitors and cooldown days, order and
+    case ignored."""
     brief = offer.parsed_brief
     parts = [
         offer.source,
@@ -298,8 +306,10 @@ def brief_key(offer: Offer) -> str:
         brief.budget_eur,
         sorted(brief.target_age_bands),
         sorted(c.upper() for c in brief.target_countries),
+        brief.max_under18_share,
         sorted(fold(e) for e in brief.exclusions),
         sorted(fold(c) for c in offer.competitors),
+        offer.cooldown_days,
     ]
     return hashlib.sha256(json.dumps(parts, ensure_ascii=False).encode()).hexdigest()
 
@@ -330,7 +340,8 @@ def _summary(offer: Offer, earlier: list[Offer]) -> OfferSummary:
         included_count=sum(1 for c in current_creators(offer) if c.included),
         blocked_count=blocked_count(offer),
         earlier_runs=[
-            OfferRun(id=o.id, created_at=o.created_at, total_eur=current_total(o)) for o in earlier
+            OfferRun(id=o.id, created_at=o.created_at, total_eur=current_total(o), status=o.status)
+            for o in earlier
         ],
     )
 
@@ -372,6 +383,18 @@ def _shared_slot(slot: Slot, brand: str) -> SharedSlot:
     )
 
 
+def _shared_audience(audience: Audience | None) -> SharedAudience | None:
+    if audience is None:
+        return None
+    return SharedAudience(
+        source=audience.source,
+        age_band_shares=audience.age_band_shares,
+        country_shares=audience.country_shares,
+        language_mix=audience.language_mix,
+        gender_shares=audience.gender_shares,
+    )
+
+
 def shared_offer(offer: Offer, organization: str) -> SharedOffer:
     """The client view: the creators included after the saved edits, at their saved prices;
     Tier 2 adds the run's slots and owned events to that Tier 1 total."""
@@ -395,8 +418,11 @@ def shared_offer(offer: Offer, organization: str) -> SharedOffer:
                 entity_name=c.entity_name,
                 avatar_url=c.avatar_url,
                 median_views_10=c.median_views_10,
-                audience=c.audience,
-                concepts=c.concepts,
+                audience=_shared_audience(c.audience),
+                concepts=[
+                    SharedConcept(title=k.title, hook=k.hook, format=k.format, beats=k.beats)
+                    for k in c.concepts
+                ],
                 price_eur=c.price_eur,
             )
             for c in creators
@@ -485,7 +511,11 @@ def update_offer(
                 conn, offer_id, now, "status", f"Status set to {_STATUS_NAMES[patch.status]}"
             )
             changed = True
-        if patch.archived is not None and _set_archived(conn, org_id, offer, patch.archived, now):
+        if (
+            patch.archived is not None
+            and (offer.archived_at is not None) != patch.archived
+            and _set_archived(conn, org_id, offer, patch.archived, now)
+        ):
             kind: OfferEventKind = "archived" if patch.archived else "restored"
             _add_event(conn, offer_id, now, kind, "Archived" if patch.archived else "Restored")
             changed = True
@@ -493,6 +523,8 @@ def update_offer(
             conn.execute(
                 "UPDATE offers SET updated_at = ? WHERE id = ?", (now.isoformat(), offer_id)
             )
+            # A status or archive change moves the Vault slots this deal lists (#136).
+            holds.sync_slot_statuses(conn, org_id)
         conn.commit()
     except BaseException:
         conn.rollback()

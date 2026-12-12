@@ -2,8 +2,23 @@ import sqlite3
 from datetime import timedelta
 
 from app.graphs.production import CastConflicts, cast_conflict_check
-from app.models.schemas import Organization, SponsorCreate
-from app.services.orgs import add_sponsor, create_org
+from app.models.schemas import (
+    CastMemberInput,
+    CastSuggestion,
+    CharacterSlots,
+    CreatorCreate,
+    Organization,
+    ProductionUpdate,
+    SponsorCreate,
+)
+from app.services.orgs import add_creator, add_sponsor, create_org
+from app.services.productions import (
+    cast_suggestions,
+    create_production,
+    production_row,
+    update_production,
+)
+from app.services.slots import get_analysis, slot_characters
 from tests.production_fixtures import (
     MEDIA_BASE,
     TODAY,
@@ -201,3 +216,114 @@ def test_block_lasts_for_the_stricter_cooldown(conn: sqlite3.Connection, org: Or
     [glovo] = result.blocked["food_delivery"]
     assert "90-day cooldown" in glovo.reason
     assert result.incumbents == {"food_delivery": ["Wolt"]}
+
+
+# --- Cast suggestions and characters (#116) ----------------------------------------------
+
+
+def script(conn: sqlite3.Connection, org_id: int, text: str) -> int:
+    return create_production(
+        conn,
+        org_id,
+        title="Script",
+        type="film",
+        budget_eur=None,
+        entity_id=None,
+        cast=[],
+        raw_text=text,
+    )
+
+
+def suggestions(
+    conn: sqlite3.Connection, org_id: int, production_id: int, characters: list[str] | None = None
+) -> list[CastSuggestion]:
+    row = production_row(conn, org_id, production_id)
+    assert row is not None
+    return cast_suggestions(conn, org_id, row, characters or [])
+
+
+def character_slot(
+    conn: sqlite3.Connection, production_id: int, character: str | None, *, internal: bool = False
+) -> None:
+    conn.execute(
+        "INSERT INTO placement_slots (production_id, scene_number, scene_heading, category,"
+        " character, value_eur, status, is_internal)"
+        " VALUES (?, 1, 'INT. ROOM - DAY', 'food_delivery', ?, 1000, 'draft', ?)",
+        (production_id, character, int(internal)),
+    )
+    conn.commit()
+
+
+def test_a_roster_creator_named_in_the_script_is_suggested_not_cast(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    selly = make_creator(conn, org.id, "Selly")
+    make_creator(conn, org.id, "Theo Zeciu")
+    pid = script(conn, org.id, "INT. CAMERA - ZI\nSelly intră în cameră și râde.")
+    analysis = get_analysis(conn, org.id, pid, MEDIA_BASE)
+    assert analysis is not None
+    assert analysis.cast_suggestions == [CastSuggestion(creator_id=selly, name="Selly")]
+    assert analysis.production.cast == []
+
+
+def test_a_name_inside_another_word_is_not_a_match(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    make_creator(conn, org.id, "Ana")
+    pid = script(conn, org.id, "TUDOR\nAm mâncat o banana la micul dejun.")
+    assert suggestions(conn, org.id, pid) == []
+
+
+def test_a_name_that_is_a_character_carries_the_character(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    antonia = make_creator(conn, org.id, "Antónia")
+    pid = script(conn, org.id, "ANTONIA\nBună dimineața!")
+    assert suggestions(conn, org.id, pid, ["ANTONIA", "TUDOR"]) == [
+        CastSuggestion(creator_id=antonia, name="Antónia", character="ANTONIA")
+    ]
+
+
+def test_cast_members_and_dismissed_creators_are_not_suggested(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    selly = make_creator(conn, org.id, "Selly")
+    theo = make_creator(conn, org.id, "Theo Zeciu")
+    andrei = make_creator(conn, org.id, "Andrei")
+    pid = script(conn, org.id, "Selly, Theo Zeciu și Andrei pleacă la mare.")
+    update_production(
+        conn,
+        org.id,
+        pid,
+        ProductionUpdate(cast=[CastMemberInput(creator_id=selly)], dismissed_cast=[theo]),
+    )
+    assert [s.creator_id for s in suggestions(conn, org.id, pid)] == [andrei]
+
+
+def test_a_non_roster_creator_is_never_suggested(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    add_creator(conn, org.id, CreatorCreate(name="Selly", is_roster=False))
+    other = create_org(conn, "Other Org")
+    make_creator(conn, other.id, "Theo Zeciu")
+    pid = script(conn, org.id, "Selly și Theo Zeciu pleacă la mare.")
+    assert suggestions(conn, org.id, pid) == []
+
+
+def test_characters_are_counted_from_sponsor_slots(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    pid = script(conn, org.id, "INT. ROOM - DAY\nHello.")
+    for _ in range(4):
+        character_slot(conn, pid, "ANDA")
+    character_slot(conn, pid, "TUDOR")
+    character_slot(conn, pid, None)
+    character_slot(conn, pid, "TUDOR", internal=True)
+    character_slot(conn, pid, "TUDOR", internal=True)
+    analysis = get_analysis(conn, org.id, pid, MEDIA_BASE)
+    assert analysis is not None
+    assert analysis.characters == [
+        CharacterSlots(name="ANDA", slots=4),
+        CharacterSlots(name="TUDOR", slots=1),
+    ]
+    assert slot_characters([]) == []

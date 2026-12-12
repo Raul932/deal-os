@@ -167,6 +167,7 @@ def test_offer_price_hand_calculations() -> None:
         (4000, 1.0, 1.0, 4000.00),
         (1250, 1.8, 0.9, 2025.00),
         (33.35, 1.5, 1.0, 50.03),  # 50.025 exactly: half-up once
+        (5000, 1.8, 0.9, 8100.00),  # a fee edit: fee x the run's multipliers
     ],
 )
 def test_offer_price_matches_the_frontend(

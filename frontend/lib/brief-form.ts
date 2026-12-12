@@ -31,6 +31,8 @@ export interface BriefForm {
   catalogBrand: string | null;
   /** The user added or removed a competitor chip. */
   competitorsEdited: boolean;
+  /** Set by a rerun: the brand and competitors the offer was built with, kept while the brand stays. */
+  saved?: { brand: string; competitors: string[] };
 }
 
 /** Case- and diacritic-insensitive form of a name, as `fold` in `services/orgs.py`. */
@@ -101,6 +103,11 @@ export function formFromParse(parsed: ParsedBrief, catalog: readonly Sponsor[] |
 export function withBrand(form: BriefForm, brand: string, catalog: readonly Sponsor[] | null): BriefForm {
   const brief = withCatalogCategory({ ...form.brief, brand }, catalog);
   if (form.competitorsEdited) return { ...form, brief };
+  // A rerun keeps the offer's competitors while the brand is the offer's; a new brand brings its own.
+  const { saved } = form;
+  if (saved && foldName(brand) === foldName(saved.brand)) {
+    return { ...form, brief, competitors: [...saved.competitors], competitorSource: "catalog", catalogBrand: saved.brand };
+  }
   return { ...form, brief, ...competitorsFor(brand, catalog) };
 }
 
@@ -110,7 +117,8 @@ export function withCategory(form: BriefForm, category: string | null): BriefFor
 
 /**
  * An offer's brief back in the form, for "Edit brief and run again": the brand and category
- * the offer was built with, and its competitors as they were sent (no catalog lookup, no parse).
+ * the offer was built with, and its competitors as they were sent (no catalog lookup, no parse). The competitors count as
+ * untouched: a changed brand brings its own from the catalog.
  */
 export function formFromOffer(offer: Offer): BriefForm {
   return {
@@ -118,7 +126,8 @@ export function formFromOffer(offer: Offer): BriefForm {
     competitors: [...offer.competitors],
     competitorSource: "catalog",
     catalogBrand: offer.brand,
-    competitorsEdited: true,
+    competitorsEdited: false,
+    saved: { brand: offer.brand, competitors: [...offer.competitors] },
   };
 }
 
