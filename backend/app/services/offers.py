@@ -1,20 +1,54 @@
 """Offers saved by a run, always read inside one organization. The tiers, `excluded` and the
-parsed brief are stored as JSON; the row keeps `total_eur` (Tier 1's total) for listings."""
+parsed brief are stored as JSON; the row keeps `total_eur` (Tier 1's total with the saved
+edits) for listings.
 
+A deal is an offer. The run's tiers are never rewritten: saved edits are overrides on the
+editable Tier 1 creators, repriced here through `pricing`. The "built" event is computed from
+the offer; the other events are rows of `offer_events`."""
+
+import hashlib
 import json
 import secrets
 import sqlite3
+from collections.abc import Mapping
+from datetime import datetime
 
 from pydantic import TypeAdapter
 
-from app.models.schemas import Offer, OfferCreator, OfferTier, ParsedBrief
+from app.models.schemas import (
+    CreatorEdit,
+    Offer,
+    OfferCreator,
+    OfferEvent,
+    OfferEventKind,
+    OfferPatch,
+    OfferRun,
+    OfferSummary,
+    OfferTier,
+    ParsedBrief,
+)
+from app.services import pricing
+from app.services.orgs import brand_key, fold
 
 _CREATORS = TypeAdapter(list[OfferCreator])
+_EDITS = TypeAdapter(dict[int, CreatorEdit])
+
+_STATUS_NAMES = {"draft": "Draft", "sent": "Sent", "won": "Won", "lost": "Lost"}
+_SOURCE_NAMES = {"brief": "a brief", "radar": "the Radar", "production": "a production"}
+
+
+class EditError(ValueError):
+    """Saved edits the offer cannot take: a creator that is not editable, or a price of the
+    wrong kind. Nothing is saved."""
+
+
+def _eur(x: float) -> str:
+    return f"€{x:,.2f}"
 
 
 def save_offer(conn: sqlite3.Connection, org_id: int, offer: Offer) -> Offer:
     """Inserts the offer and commits. `offer.id` and `offer.share_token` are ignored: the
-    returned offer carries the new id and a fresh token."""
+    returned offer carries the new id and a fresh token, as `get_offer` reads it back."""
     token = secrets.token_urlsafe(16)
     if offer.source == "radar" and offer.source_campaign_id is not None:
         if not conn.in_transaction:
@@ -54,7 +88,17 @@ def save_offer(conn: sqlite3.Connection, org_id: int, offer: Offer) -> Offer:
     )
     conn.commit()
     assert cur.lastrowid is not None
-    return offer.model_copy(update={"id": cur.lastrowid, "share_token": token})
+    saved = offer.model_copy(
+        update={
+            "id": cur.lastrowid,
+            "share_token": token,
+            "status": "draft",
+            "edits": {},
+            "updated_at": None,
+            "archived_at": None,
+        }
+    )
+    return saved.model_copy(update={"events": [built_event(saved)]})
 
 
 def find_radar_offer(
@@ -69,13 +113,8 @@ def find_radar_offer(
     return row["id"] if row else None
 
 
-def get_offer(conn: sqlite3.Connection, org_id: int, offer_id: int) -> Offer | None:
-    """The offer if it belongs to the organization, else None."""
-    row = conn.execute(
-        "SELECT * FROM offers WHERE id = ? AND org_id = ?", (offer_id, org_id)
-    ).fetchone()
-    if row is None:
-        return None
+def _offer(row: sqlite3.Row) -> Offer:
+    """The offer of a row, without its events."""
     return Offer(
         id=row["id"],
         source=row["source"],
@@ -90,4 +129,294 @@ def get_offer(conn: sqlite3.Connection, org_id: int, offer_id: int) -> Offer | N
         excluded=_CREATORS.validate_json(row["excluded_json"]),
         share_token=row["share_token"],
         source_campaign_id=row["source_campaign_id"],
+        status=row["status"],
+        edits=_EDITS.validate_json(row["edits_json"]),
+        updated_at=row["updated_at"],
+        archived_at=row["archived_at"],
     )
+
+
+def get_offer(conn: sqlite3.Connection, org_id: int, offer_id: int) -> Offer | None:
+    """The offer if it belongs to the organization, else None. Its events are the computed
+    "built" event, then the stored ones in order."""
+    row = conn.execute(
+        "SELECT * FROM offers WHERE id = ? AND org_id = ?", (offer_id, org_id)
+    ).fetchone()
+    if row is None:
+        return None
+    offer = _offer(row)
+    stored = [
+        OfferEvent(at=r["at"], kind=r["kind"], detail=r["detail"])
+        for r in conn.execute(
+            "SELECT at, kind, detail FROM offer_events WHERE offer_id = ? ORDER BY id",
+            (offer_id,),
+        )
+    ]
+    return offer.model_copy(update={"events": [built_event(offer), *stored]})
+
+
+# --- Saved edits ----------------------------------------------------------------------------
+
+
+def _is_premium(creator: OfferCreator) -> bool:
+    """A base-fee creator: only one whose price build says so (an offer saved before #117 has
+    no build, and its creators take CPM edits)."""
+    return creator.price_build is not None and creator.price_build.mode == "premium"
+
+
+def editable_creators(offer: Offer) -> list[OfferCreator]:
+    """Tier 1 creators that are not hard-blocked and not excluded, in offer order."""
+    excluded = {c.creator_id for c in offer.excluded}
+    return [
+        c
+        for c in offer.tier1.creators
+        if c.severity != "hard_block" and c.creator_id not in excluded
+    ]
+
+
+def blocked_count(offer: Offer) -> int:
+    """Hard-blocked Tier 1 creators and excluded ones, each creator counted once."""
+    ids = {c.creator_id for c in offer.tier1.creators if c.severity == "hard_block"}
+    ids.update(c.creator_id for c in offer.excluded)
+    return len(ids)
+
+
+def current_price(creator: OfferCreator, edit: CreatorEdit | None) -> float:
+    """The creator's price with the edit: a new fee through `offer_price` with the run's
+    multipliers, a new CPM through `creator_price`, otherwise the run's price."""
+    if edit is None:
+        return creator.price_eur
+    build = creator.price_build
+    if edit.fee_eur is not None and build is not None and edit.fee_eur != build.base_eur:
+        return pricing.offer_price(edit.fee_eur, build.category_factor, build.partner_factor)
+    if edit.cpm_eur is not None and edit.cpm_eur != creator.cpm_eur:
+        return pricing.creator_price(creator.median_views_10, edit.cpm_eur)
+    return creator.price_eur
+
+
+def current_creators(offer: Offer) -> list[OfferCreator]:
+    """The editable creators with the saved edits applied (included, CPM and price)."""
+    result: list[OfferCreator] = []
+    for creator in editable_creators(offer):
+        edit = offer.edits.get(creator.creator_id)
+        if edit is None:
+            result.append(creator)
+            continue
+        price = current_price(creator, edit)
+        if edit.fee_eur is not None:
+            cpm = pricing.effective_cpm(price, creator.median_views_10)
+        elif edit.cpm_eur is not None:
+            cpm = edit.cpm_eur
+        else:
+            cpm = creator.cpm_eur
+        result.append(
+            creator.model_copy(
+                update={"included": edit.included, "cpm_eur": cpm, "price_eur": price}
+            )
+        )
+    return result
+
+
+def current_total(offer: Offer) -> float:
+    """Tier 1's total with the saved edits: the included creators' prices."""
+    return pricing.offer_total(c.price_eur for c in current_creators(offer) if c.included)
+
+
+def normalize_edits(offer: Offer, edits: Mapping[int, CreatorEdit]) -> dict[int, CreatorEdit]:
+    """The edits to save: a price equal to the run's is dropped, and an entry left with the
+    run's `included` and no price is dropped, so `{}` means untouched. Raises `EditError` for
+    a creator that is not editable, a fee on a CPM creator, a CPM on a base-fee creator, or
+    both set."""
+    by_id = {c.creator_id: c for c in editable_creators(offer)}
+    result: dict[int, CreatorEdit] = {}
+    for creator_id, edit in edits.items():
+        creator = by_id.get(creator_id)
+        if creator is None:
+            raise EditError(f"{creator_id} cannot be edited in this offer")
+        if edit.fee_eur is not None and edit.cpm_eur is not None:
+            raise EditError(f"{creator.name}: send a fee or a CPM, not both")
+        premium = _is_premium(creator)
+        if edit.fee_eur is not None and not premium:
+            raise EditError(f"{creator.name} is priced by CPM: send cpm_eur, not fee_eur")
+        if edit.cpm_eur is not None and premium:
+            raise EditError(f"{creator.name} has a base fee: send fee_eur, not cpm_eur")
+        cpm = edit.cpm_eur if edit.cpm_eur != creator.cpm_eur else None
+        base = creator.price_build.base_eur if creator.price_build is not None else None
+        fee = edit.fee_eur if edit.fee_eur != base else None
+        if edit.included == creator.included and cpm is None and fee is None:
+            continue
+        result[creator_id] = CreatorEdit(included=edit.included, cpm_eur=cpm, fee_eur=fee)
+    return result
+
+
+def describe_edits(
+    offer: Offer, before: Mapping[int, CreatorEdit], after: Mapping[int, CreatorEdit]
+) -> str:
+    """The "edited" event's detail: what changed from `before` to `after`, in offer order,
+    and the new total."""
+    total = _eur(current_total(offer.model_copy(update={"edits": dict(after)})))
+    if not after and before:
+        return f"Saved: back to the run's offer · total {total}"
+    parts: list[str] = []
+    for creator in editable_creators(offer):
+        old, new = before.get(creator.creator_id), after.get(creator.creator_id)
+        old_in = old.included if old else creator.included
+        new_in = new.included if new else creator.included
+        if old_in != new_in:
+            parts.append(f"{creator.name} {'added' if new_in else 'removed'}")
+        old_cpm = old.cpm_eur if old and old.cpm_eur is not None else creator.cpm_eur
+        new_cpm = new.cpm_eur if new and new.cpm_eur is not None else creator.cpm_eur
+        if old_cpm != new_cpm:
+            parts.append(f"{creator.name} CPM {_eur(old_cpm)} → {_eur(new_cpm)}")
+        if creator.price_build is not None and _is_premium(creator):
+            base = creator.price_build.base_eur
+            old_fee = old.fee_eur if old and old.fee_eur is not None else base
+            new_fee = new.fee_eur if new and new.fee_eur is not None else base
+            if old_fee != new_fee:
+                parts.append(f"{creator.name} fee {_eur(old_fee)} → {_eur(new_fee)}")
+    if not parts:
+        return f"Saved · total {total}"
+    return f"Saved: {' · '.join(parts)} · total {total}"
+
+
+# --- History --------------------------------------------------------------------------------
+
+
+def brief_key(offer: Offer) -> str:
+    """The same brief gives the same key: source, rival campaign, brand, category, budget,
+    ages, countries, exclusions and competitors, order and case ignored."""
+    brief = offer.parsed_brief
+    parts = [
+        offer.source,
+        offer.source_campaign_id,
+        brand_key(offer.brand),
+        offer.category,
+        brief.budget_eur,
+        sorted(brief.target_age_bands),
+        sorted(c.upper() for c in brief.target_countries),
+        sorted(fold(e) for e in brief.exclusions),
+        sorted(fold(c) for c in offer.competitors),
+    ]
+    return hashlib.sha256(json.dumps(parts, ensure_ascii=False).encode()).hexdigest()
+
+
+def built_event(offer: Offer) -> OfferEvent:
+    fit = len(editable_creators(offer))
+    creators = "1 creator fits" if fit == 1 else f"{fit} creators fit"
+    source = _SOURCE_NAMES.get(offer.source, "a brief")
+    return OfferEvent(
+        at=offer.created_at,
+        kind="built",
+        detail=f"Offer built from {source}: {creators}, {blocked_count(offer)} blocked",
+    )
+
+
+def _summary(offer: Offer, earlier: list[Offer]) -> OfferSummary:
+    return OfferSummary(
+        id=offer.id,
+        source=offer.source,
+        brand=offer.brand,
+        category=offer.category,
+        status=offer.status,
+        created_at=offer.created_at,
+        updated_at=offer.updated_at,
+        archived_at=offer.archived_at,
+        total_eur=current_total(offer),
+        budget_eur=offer.parsed_brief.budget_eur,
+        included_count=sum(1 for c in current_creators(offer) if c.included),
+        blocked_count=blocked_count(offer),
+        earlier_runs=[
+            OfferRun(id=o.id, created_at=o.created_at, total_eur=current_total(o)) for o in earlier
+        ],
+    )
+
+
+def list_offers(
+    conn: sqlite3.Connection, org_id: int, *, archived: bool = False
+) -> list[OfferSummary]:
+    """The organization's offers, newest first. Live ones are folded by `brief_key`: the
+    newest run is the row and the others are its `earlier_runs`. Archived ones are not
+    folded."""
+    archived_sql = "IS NOT NULL" if archived else "IS NULL"
+    rows = conn.execute(
+        f"SELECT * FROM offers WHERE org_id = ? AND archived_at {archived_sql} ORDER BY id DESC",
+        (org_id,),
+    ).fetchall()
+    offers = [_offer(r) for r in rows]
+    if archived:
+        return [_summary(o, []) for o in offers]
+    groups: dict[str, list[Offer]] = {}
+    for offer in offers:
+        groups.setdefault(brief_key(offer), []).append(offer)
+    return [_summary(runs[0], runs[1:]) for runs in groups.values()]
+
+
+def _add_event(
+    conn: sqlite3.Connection, offer_id: int, now: datetime, kind: OfferEventKind, detail: str
+) -> None:
+    conn.execute(
+        "INSERT INTO offer_events (offer_id, at, kind, detail) VALUES (?, ?, ?, ?)",
+        (offer_id, now.isoformat(), kind, detail),
+    )
+
+
+def _set_archived(
+    conn: sqlite3.Connection, org_id: int, offer: Offer, archived: bool, now: datetime
+) -> bool:
+    """Archives or restores every offer of the organization with the offer's brief. True when
+    a row changed."""
+    key = brief_key(offer)
+    state = "IS NULL" if archived else "IS NOT NULL"
+    rows = conn.execute(
+        f"SELECT * FROM offers WHERE org_id = ? AND archived_at {state}", (org_id,)
+    ).fetchall()
+    ids = [r["id"] for r in rows if brief_key(_offer(r)) == key]
+    value = now.isoformat() if archived else None
+    conn.executemany(
+        "UPDATE offers SET archived_at = ? WHERE id = ?", [(value, offer_id) for offer_id in ids]
+    )
+    return bool(ids)
+
+
+def update_offer(
+    conn: sqlite3.Connection, org_id: int, offer_id: int, patch: OfferPatch, now: datetime
+) -> Offer | None:
+    """Applies the patch in one transaction and returns the offer, or None outside the
+    organization. Raises `EditError` (nothing saved) for edits the offer cannot take."""
+    offer = get_offer(conn, org_id, offer_id)
+    if offer is None:
+        return None
+    edits = normalize_edits(offer, patch.edits) if patch.edits is not None else None
+    changed = False
+    try:
+        if edits is not None and edits != offer.edits:
+            edited = offer.model_copy(update={"edits": edits})
+            conn.execute(
+                "UPDATE offers SET edits_json = ?, total_eur = ? WHERE id = ?",
+                (
+                    _EDITS.dump_json(edits, exclude_none=True).decode(),
+                    current_total(edited),
+                    offer_id,
+                ),
+            )
+            _add_event(conn, offer_id, now, "edited", describe_edits(offer, offer.edits, edits))
+            changed = True
+        if patch.status is not None and patch.status != offer.status:
+            conn.execute("UPDATE offers SET status = ? WHERE id = ?", (patch.status, offer_id))
+            _add_event(
+                conn, offer_id, now, "status", f"Status set to {_STATUS_NAMES[patch.status]}"
+            )
+            changed = True
+        if patch.archived is not None and _set_archived(conn, org_id, offer, patch.archived, now):
+            kind: OfferEventKind = "archived" if patch.archived else "restored"
+            _add_event(conn, offer_id, now, kind, "Archived" if patch.archived else "Restored")
+            changed = True
+        if changed:
+            conn.execute(
+                "UPDATE offers SET updated_at = ? WHERE id = ?", (now.isoformat(), offer_id)
+            )
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+    return get_offer(conn, org_id, offer_id)
