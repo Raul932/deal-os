@@ -8,10 +8,9 @@ from dataclasses import dataclass
 
 import httpx2
 
-from app.services.cache import CacheMissError
 from app.services.content import IngestedPost, refresh_creator_metrics, upsert_content_items
-from app.services.tiktok_apify import ApifyError, latest_posts
-from app.services.youtube import YouTubeClient, YouTubeError
+from app.services.tiktok_apify import latest_posts
+from app.services.youtube import YouTubeClient
 
 
 class IngestError(RuntimeError):
@@ -105,17 +104,26 @@ def ingest_creator(
     creator_id: int = creator["id"]
     report = IngestReport(creator["name"], 0, 0, None, None, None)
     _set_status(conn, creator_id, "indexing")
+    errors: list[str] = []
     try:
         videos = _youtube_posts(conn, creator, youtube)
         report.youtube = upsert_content_items(conn, creator_id, videos)
+    except Exception as error:  # noqa: BLE001 - one creator's failure never stops the others
+        errors.append(str(error) or type(error).__name__)
+    try:
         handle: str | None = creator["tiktok_handle"]
         if handle:
             posts = latest_posts(handle, tiktok_token, http, refresh=refresh)
             report.tiktok = upsert_content_items(conn, creator_id, posts)
-    except (IngestError, YouTubeError, ApifyError, CacheMissError, httpx2.HTTPError) as error:
-        report.error = str(error) or type(error).__name__
+    except Exception as error:  # noqa: BLE001
+        errors.append(str(error) or type(error).__name__)
+    try:
+        report.median_views_10, report.comments_to_views = refresh_creator_metrics(conn, creator_id)
+    except Exception as error:  # noqa: BLE001
+        errors.append(str(error) or type(error).__name__)
+    if errors:
+        report.error = errors[0]
         _set_status(conn, creator_id, "failed", report.error)
         return report
-    report.median_views_10, report.comments_to_views = refresh_creator_metrics(conn, creator_id)
     _set_status(conn, creator_id, "ready")
     return report

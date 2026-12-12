@@ -86,13 +86,21 @@ def fetch_profile(
         client = http or httpx2.Client(timeout=TIMEOUT_S)
         try:
             response = client.post(
-                APIFY_URL.format(actor=ACTOR), params={"token": token}, json=run_input
+                APIFY_URL.format(actor=ACTOR),
+                headers={"Authorization": f"Bearer {token}"},
+                json=run_input,
             )
         except httpx2.HTTPError as error:
             raise ApifyError(f"actor request failed: {type(error).__name__}") from None
         if response.status_code >= 300:
             raise ApifyError(f"actor returned {response.status_code}")
-        body: JsonValue = response.json()
+        try:
+            body: JsonValue = response.json()
+        except ValueError:
+            raise ApifyError("actor returned a body that is not JSON") from None
+        items = as_list(body)
+        if not any(isinstance(i, dict) and i.get("id") for i in items):
+            raise ApifyError("actor returned no posts")
         return body
 
     request: dict[str, JsonValue] = {"actor": ACTOR, "input": run_input}

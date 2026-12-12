@@ -122,3 +122,33 @@ def test_actor_error_hides_token() -> None:
         latest_posts("selly", token="TOKEN", http=http)
     assert "TOKEN" not in str(info.value)
     assert "402" in str(info.value)
+
+
+@pytest.mark.parametrize("body", [[], {"error": "private"}, [{"error": "x"}]])
+def test_empty_or_error_response_not_cached(tmp_path: Path, body: JsonValue) -> None:
+    http = httpx2.Client(transport=httpx2.MockTransport(lambda _: httpx2.Response(201, json=body)))
+    with pytest.raises(ApifyError, match="no posts"):
+        latest_posts("selly", token="TOKEN", http=http)
+    assert not list((tmp_path / "cache").rglob("*.json"))
+
+
+def test_non_json_body_raises_apify_error() -> None:
+    http = httpx2.Client(
+        transport=httpx2.MockTransport(lambda _: httpx2.Response(200, text="<html>"))
+    )
+    with pytest.raises(ApifyError, match="not JSON"):
+        latest_posts("selly", token="TOKEN", http=http)
+
+
+def test_token_is_sent_in_header_not_url() -> None:
+    requests: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        return httpx2.Response(201, json=_items())
+
+    latest_posts(
+        "selly", token="TOKEN", http=httpx2.Client(transport=httpx2.MockTransport(handler))
+    )
+    assert "TOKEN" not in str(requests[0].url)
+    assert requests[0].headers["Authorization"] == "Bearer TOKEN"

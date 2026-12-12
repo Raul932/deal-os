@@ -123,3 +123,16 @@ def test_no_uploads_returns_empty() -> None:
         return httpx2.Response(200, json={"items": []})
 
     assert YouTubeClient("KEY", Recorder(handler).client()).latest_videos(CHANNEL) == []
+
+
+def test_key_is_sent_in_header_not_url() -> None:
+    rec = Recorder()
+    YouTubeClient("SECRET", rec.client()).latest_videos(CHANNEL)
+    assert all("SECRET" not in str(r.url) for r in rec.requests)
+    assert all(r.headers["X-Goog-Api-Key"] == "SECRET" for r in rec.requests)
+
+
+def test_non_json_body_raises_youtube_error() -> None:
+    rec = Recorder(lambda _: httpx2.Response(200, text="<html>"))
+    with pytest.raises(YouTubeError, match="not JSON"):
+        YouTubeClient("KEY", rec.client()).latest_videos(CHANNEL)

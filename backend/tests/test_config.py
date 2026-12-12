@@ -39,3 +39,22 @@ def test_data_dir_follows_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     assert data_dir() == tmp_path / "d"
     assert data_dir().is_dir()
     assert db_path() == tmp_path / "d" / "deal_os.db"
+
+
+def test_shared_root_ignores_git_dir_without_checkout(monkeypatch: pytest.MonkeyPatch) -> None:
+    import subprocess
+
+    from app import config
+
+    class Done:
+        stdout = "/nowhere/bare.git\n"
+
+    def fake_run(*_args: object, **_kwargs: object) -> Done:
+        return Done()
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    config.shared_root.cache_clear()
+    try:
+        assert config.shared_root() == config.REPO_ROOT
+    finally:
+        config.shared_root.cache_clear()

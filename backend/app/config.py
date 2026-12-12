@@ -31,7 +31,9 @@ def shared_root() -> Path:
         ).stdout.strip()
     except (OSError, subprocess.CalledProcessError):
         return REPO_ROOT
-    return Path(out).parent if out else REPO_ROOT
+    root = Path(out).parent if out else REPO_ROOT
+    # Only a real checkout counts: a bare clone or a separate git dir has no `backend/`.
+    return root if (root / "backend").is_dir() else REPO_ROOT
 
 
 def load_env() -> None:

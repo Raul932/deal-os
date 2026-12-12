@@ -177,3 +177,26 @@ def test_cli_takes_names(
     out = capsys.readouterr().out
     assert "Selly" in out and "external calls: 0" in out
     assert ingest_cli.main(["Nobody"]) == 1
+
+
+def test_unexpected_exception_fails_only_that_creator(
+    conn: sqlite3.Connection, org: Organization, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def boom(handle: str, token: str | None, http: object = None, *, refresh: bool = False):
+        raise json.JSONDecodeError("bad", "", 0)
+
+    monkeypatch.setattr(ingest, "latest_posts", boom)
+    row = _row(conn, org, tiktok_handle="selly")
+    report = ingest_creator(conn, row, None, "TOKEN")
+    assert report.error is not None
+    assert _status(conn, row["id"])["index_status"] == "failed"
+
+
+@pytest.mark.usefixtures("fake_tiktok")
+def test_youtube_failure_still_tries_tiktok(conn: sqlite3.Connection, org: Organization) -> None:
+    row = _row(conn, org, youtube_handle="@selly", tiktok_handle="selly")
+    report = ingest_creator(conn, row, None, "TOKEN")
+    assert report.error == "YOUTUBE_API_KEY is not set"
+    assert report.tiktok == 10
+    assert _status(conn, row["id"])["index_status"] == "failed"
+    assert _status(conn, row["id"])["median_views_10"] is not None

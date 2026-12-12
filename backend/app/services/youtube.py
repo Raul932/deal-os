@@ -29,13 +29,18 @@ class YouTubeClient:
         def fetch() -> JsonValue:
             try:
                 response = self._http.get(
-                    f"{BASE_URL}/{endpoint}", params={**params, "key": self._key}
+                    f"{BASE_URL}/{endpoint}",
+                    params=params,
+                    headers={"X-Goog-Api-Key": self._key},
                 )
             except httpx2.HTTPError as error:
                 raise YouTubeError(f"{endpoint} request failed: {type(error).__name__}") from None
             if response.status_code >= 300:
                 raise YouTubeError(f"{endpoint} returned {response.status_code}")
-            body: JsonValue = response.json()
+            try:
+                body: JsonValue = response.json()
+            except ValueError:
+                raise YouTubeError(f"{endpoint} returned a body that is not JSON") from None
             return body
 
         request: dict[str, JsonValue] = {"endpoint": endpoint, "params": dict(params)}
