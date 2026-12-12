@@ -337,7 +337,7 @@ export interface paths {
         get: operations["get_pricing_rules"];
         /**
          * Save Pricing Rules
-         * @description Saves the rules. 422 for an unknown category or a multiplier outside (0, 10].
+         * @description Saves the rules. 422 for an unknown category or a multiplier outside 0.01 to 10.
          */
         put: operations["save_pricing_rules"];
         post?: never;

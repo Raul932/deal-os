@@ -16,7 +16,7 @@ def get_pricing_rules(org: CurrentOrg, conn: Db) -> PricingRulesView:
 
 @router.put("/pricing-rules", response_model=PricingRulesView)
 def save_pricing_rules(body: PricingRules, org: CurrentOrg, conn: Db) -> PricingRulesView:
-    """Saves the rules. 422 for an unknown category or a multiplier outside (0, 10]."""
+    """Saves the rules. 422 for an unknown category or a multiplier outside 0.01 to 10."""
     try:
         set_pricing_rules(conn, org.id, body)
     except ValueError as error:
