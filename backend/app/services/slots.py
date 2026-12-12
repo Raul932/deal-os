@@ -5,7 +5,7 @@ publishing the approved ones to the Vault. Slots have no `org_id`: every org che
 import json
 import math
 import sqlite3
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from typing import TYPE_CHECKING
 
 from pydantic import TypeAdapter
@@ -19,6 +19,7 @@ from app.models.schemas import (
     SlotUpdate,
     SuggestedBrand,
 )
+from app.services.internal_assets import InternalSlotDraft
 from app.services.pricing import budget_recovery_totals
 from app.services.productions import get_production
 from app.services.vault import SLOT_SELECT, slot_from_row, slots_from_rows
@@ -44,6 +45,7 @@ def save_analysis(
     scenes: list[SceneAnalysis],
     priced: "list[PricedOpportunity]",
     failed_scenes: Collection[int] = (),
+    internal: Sequence[InternalSlotDraft] | None = None,
 ) -> None:
     """Saves the scenes and the priced spots as slots, with their blocked and suggested
     brands and their rewrite (#26), in one transaction.
@@ -54,7 +56,11 @@ def save_analysis(
     the same scene and category is skipped; if its scene is now unsafe, the slot is flagged
     and an approved one goes back to draft, so it can't be published. The scenes in
     `failed_scenes` (their batch failed) keep their earlier verdict and slots. New slots get
-    IDs above every ID handed out before."""
+    IDs above every ID handed out before.
+
+    `internal` are the org's own assets placed in scenes (#27), saved as internal slots by
+    the same rules, keyed by scene and kind (their category is the kind). With `None` (the
+    placement did not run) the production's internal slots are left as they are."""
     failed = set(failed_scenes)
     headings = {s.scene_number: s.heading for s in scenes}
     with conn:
@@ -76,8 +82,8 @@ def save_analysis(
         open_rows: dict[tuple[int, str], sqlite3.Row] = {}
         candidates: set[int] = set()  # draft and rejected slots outside the failed scenes
         for row in conn.execute(
-            "SELECT id, scene_number, category, status, price_edited FROM placement_slots"
-            " WHERE production_id = ? ORDER BY id",
+            "SELECT id, scene_number, category, status, price_edited, is_internal"
+            " FROM placement_slots WHERE production_id = ? ORDER BY id",
             (production_id,),
         ):
             key = (row["scene_number"], row["category"])
@@ -91,7 +97,9 @@ def save_analysis(
                         " WHERE id = ?",
                         (scene.safety_reason, row["id"]),
                     )
-            elif row["scene_number"] not in failed:
+            elif row["scene_number"] not in failed and not (
+                internal is None and row["is_internal"]
+            ):
                 open_rows.setdefault(key, row)
                 candidates.add(row["id"])
         used: set[int] = set()
@@ -134,6 +142,43 @@ def save_analysis(
                 " rewrites_json, category, value_eur, status)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft')",
                 (top, production_id, spot.scene_number, *fields, spot.category, item.value_eur),
+            )
+        for draft in internal or ():
+            key = (draft.scene_number, draft.asset.kind)
+            if key in reviewed or draft.scene_number in failed:
+                continue
+            row = open_rows.pop(key, None)
+            if row is not None:
+                used.add(row["id"])
+                conn.execute(
+                    "UPDATE placement_slots SET scene_heading = ?, fit_reason = ?,"
+                    " is_internal = 1, internal_kind = ?,"
+                    " value_eur = CASE WHEN price_edited = 1 THEN value_eur ELSE ? END"
+                    " WHERE id = ?",
+                    (
+                        draft.scene_heading,
+                        draft.reason,
+                        draft.asset.kind,
+                        draft.value_eur,
+                        row["id"],
+                    ),
+                )
+                continue
+            top += 1
+            conn.execute(
+                "INSERT INTO placement_slots (id, production_id, scene_number, scene_heading,"
+                " category, fit_reason, value_eur, is_internal, internal_kind, status)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, 'draft')",
+                (
+                    top,
+                    production_id,
+                    draft.scene_number,
+                    draft.scene_heading,
+                    draft.asset.kind,
+                    draft.reason,
+                    draft.value_eur,
+                    draft.asset.kind,
+                ),
             )
         conn.executemany(
             "DELETE FROM placement_slots WHERE id = ?",
@@ -178,16 +223,18 @@ def get_analysis(
     conn: sqlite3.Connection, org_id: int, production_id: int, media_base: str
 ) -> ProductionAnalysis | None:
     """The production with its saved scenes, slots and budget recovery; None when it is
-    unknown or belongs to another organization. Internal slots come with #27."""
+    unknown or belongs to another organization. The org's own assets placed in scenes are in
+    `internal_slots`, never in `slots`."""
     production = get_production(conn, org_id, production_id)
     if production is None:
         return None
-    slots = production_slots(conn, production_id, media_base)
+    every = production_slots(conn, production_id, media_base)
+    slots = [s for s in every if not s.is_internal]
     return ProductionAnalysis(
         production=production,
         scenes=load_scenes(conn, production_id),
         slots=slots,
-        internal_slots=[],
+        internal_slots=[s for s in every if s.is_internal],
         budget_recovery=budget_recovery(production.budget_eur, slots),
     )
 
@@ -252,7 +299,8 @@ def publish_production(
     conn: sqlite3.Connection, org_id: int, production_id: int
 ) -> list[int] | None:
     """Publishes the production's approved, safe slots to the Vault and returns their IDs,
-    sorted; a second call returns `[]`. None when the production is not the organization's."""
+    sorted; a second call returns `[]`. Internal slots are never published. None when the
+    production is not the organization's."""
     if not conn.execute(
         "SELECT 1 FROM productions WHERE id = ? AND org_id = ?", (production_id, org_id)
     ).fetchone():
@@ -266,7 +314,7 @@ def publish_production(
             row["id"]
             for row in conn.execute(
                 "SELECT id FROM placement_slots WHERE production_id = ?"
-                " AND status = 'approved' AND safety_flag = 0 ORDER BY id",
+                " AND status = 'approved' AND safety_flag = 0 AND is_internal = 0 ORDER BY id",
                 (production_id,),
             )
         ]

@@ -106,8 +106,8 @@ async def analyze_production(
     request: Request,
 ) -> AsyncIterator[ProductionAnalyzeEvent]:
     """SSE: one event per step (split_scenes, detect_opportunities, price_slots,
-    cast_conflict_check, sponsor_match, generate_rewrites, save_slots); an `error` event ends
-    the stream. The last `done` event carries the production ID in
+    cast_conflict_check, sponsor_match, generate_rewrites, place_internal, save_slots); an
+    `error` event ends the stream. The last `done` event carries the production ID in
     `result_id` and the full analysis in `result`. 404 before the stream for an unknown or
     another organization's production."""
     async for event in production_graph.run_analyze(
