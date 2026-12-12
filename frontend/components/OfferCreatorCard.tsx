@@ -3,6 +3,7 @@ import { cn } from "cn";
 import { formatViews } from "@/lib/creators";
 import { FORMAT_LABEL, type DeliverableFormat } from "@/lib/deliverables";
 import type { TermLine } from "@/lib/deal-terms";
+import type { FunnelStage } from "@/lib/funnel";
 import { buildLines, termBuildLines, type BuildLine, type PackageOnScreen } from "@/lib/offer-build";
 import { benchReasonLabel, type CreatorEdit, type OfferCreator } from "@/lib/offer-state";
 import { formatEur } from "@/lib/pricing";
@@ -12,11 +13,18 @@ import { FeeEditor } from "./FeeEditor";
 import { ConceptList } from "./offer/ConceptList";
 import { DeliverablesEditor } from "./offer/DeliverablesEditor";
 import { MatchParts } from "./offer/MatchParts";
+import { RoleChip } from "./offer/RoleChip";
 import { PriceSlider } from "./PriceSlider";
 import { SeverityBadge, SeverityPill } from "./SeverityBadge";
 
+/** The creator's funnel role (#131) and whether it is the brief's stage; shown only. */
+interface RoleProps {
+  role?: FunnelStage | null;
+  serves?: boolean;
+}
+
 export type OfferCreatorCardProps =
-  | {
+  | (RoleProps & {
       variant: "editable";
       creator: OfferCreator;
       priceCents: number;
@@ -41,8 +49,8 @@ export type OfferCreatorCardProps =
       onFeeChange(feeEur: number): void;
       onFeeReset(): void;
       onQuantity(format: DeliverableFormat, quantity: number): void;
-    }
-  | { variant: "blocked"; creator: OfferCreator; priceCents: number };
+    })
+  | (RoleProps & { variant: "blocked"; creator: OfferCreator; priceCents: number });
 
 /**
  * One creator in an offer: the model's brand fit and its reason, badges with their evidence, the
@@ -84,6 +92,8 @@ export function OfferCreatorCard(props: OfferCreatorCardProps) {
           </p>
         )}
       </header>
+
+      <RoleChip role={props.role} serves={props.serves} />
 
       <BrandFit creator={creator} />
 

@@ -40,6 +40,8 @@ function editable(
     cpmEur?: number;
     cpmCents?: number | null;
     highCpm?: boolean;
+    role?: "awareness" | "consideration" | "conversion" | null;
+    serves?: boolean;
   } = {},
 ) {
   const onToggle = vi.fn();
@@ -55,6 +57,8 @@ function editable(
       terms={over.terms}
       cpmCents={over.cpmCents}
       highCpm={over.highCpm}
+      role={over.role}
+      serves={over.serves}
       edit={{
         included: over.included ?? true,
         cpmEur: over.cpmEur ?? creator.cpm_eur,
@@ -72,6 +76,24 @@ function editable(
   );
   return { onToggle, onQuantity };
 }
+
+describe("OfferCreatorCard funnel role (#131)", () => {
+  it("shows the role chip, marked when it serves the brief", () => {
+    editable(MARA, { role: "awareness", serves: true });
+    const card = screen.getByRole("article", { name: MARA.name });
+    expect(within(card).getByText("Awareness · serves the brief")).toHaveAttribute("data-serves", "true");
+  });
+
+  it("shows the plain role when it is not the brief's stage", () => {
+    editable(TUDOR, { role: "consideration" });
+    expect(screen.getByText("Consideration")).toHaveAttribute("data-serves", "false");
+  });
+
+  it("shows no chip without a role", () => {
+    editable(TUDOR);
+    expect(document.querySelector("[data-role]")).toBeNull();
+  });
+});
 
 describe("OfferCreatorCard", () => {
   it("shows a clickable badge per finding with evidence", async () => {

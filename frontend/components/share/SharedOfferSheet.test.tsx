@@ -161,6 +161,24 @@ describe("SharedOfferSheet", () => {
     expect(screen.getByRole("group", { name: "Reach" })).toHaveTextContent("Offer CPMno CPM");
   });
 
+  it("shows each line's funnel role against the brief's stage (#131)", () => {
+    render(<SharedOfferSheet offer={offer} />);
+    expect(screen.getByText("Funnel stage:").parentElement).toHaveTextContent("Funnel stage: Awareness");
+    const rows = bodyRows(screen.getAllByRole("table")[0] as HTMLElement);
+    expect(within(rows[0] as HTMLElement).getByText("Consideration")).toHaveAttribute("data-serves", "false");
+    expect(within(rows[1] as HTMLElement).getByText("Awareness · serves the brief")).toBeInTheDocument();
+    const tier2 = screen.getByRole("region", { name: "Tier 2 extras" });
+    expect(within(tier2).getByText("Consideration")).toBeInTheDocument(); // the prop slot
+    expect(within(tier2).getByText("Awareness · serves the brief")).toBeInTheDocument(); // the event
+  });
+
+  it("shows plain chips and no stage line when the brief has no stage (#131)", () => {
+    render(<SharedOfferSheet offer={{ ...offer, objective_stage: null }} />);
+    expect(screen.queryByText(/Funnel stage/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/serves the brief/)).not.toBeInTheDocument();
+    expect(document.querySelectorAll("[data-role]").length).toBe(5);
+  });
+
   it("never shows scores, findings or prices of creators left out", () => {
     render(<SharedOfferSheet offer={offer} />);
     expect(screen.queryByText(/match/i)).not.toBeInTheDocument();

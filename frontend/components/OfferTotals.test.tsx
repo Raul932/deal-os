@@ -138,4 +138,14 @@ describe("OfferTotals", () => {
     expect(screen.queryByRole("meter")).toBeNull();
     expect(screen.queryByText(/over budget|left$/)).toBeNull();
   });
+
+  it("says how many lines serve the brief's stage (#131)", () => {
+    renderTotals({ funnel: { serving: 1, lines: 3, stage: "awareness" } });
+    expect(screen.getByText("1 of 3 lines serve awareness")).toBeInTheDocument();
+  });
+
+  it("has no count line when the brief has no stage (#131)", () => {
+    renderTotals({ funnel: null });
+    expect(screen.queryByText(/lines? serves?/)).toBeNull();
+  });
 });

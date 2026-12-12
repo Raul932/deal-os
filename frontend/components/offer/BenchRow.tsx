@@ -2,9 +2,11 @@ import { Plus } from "lucide-react";
 
 import { CreatorAvatar } from "@/components/CreatorAvatar";
 import { formatViews } from "@/lib/creators";
+import type { FunnelStage } from "@/lib/funnel";
 import { benchReasonLabel, type OfferCreator } from "@/lib/offer-state";
 import { formatEur } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
+import { RoleChip } from "./RoleChip";
 
 export interface BenchRowProps {
   creator: OfferCreator;
@@ -18,6 +20,11 @@ export interface BenchRowProps {
   onAdd(): void;
   /** A Won deal (#131): Add is disabled. */
   disabled?: boolean;
+  /**
+   * The creator's funnel role (#131), shown as a plain chip: a Bench creator is not in the offer,
+   * so it is not counted as a line that serves the brief.
+   */
+  role?: FunnelStage | null;
 }
 
 /** A creator who fits the brief but is not in the offer: one line, why the run left them out, and Add. */
@@ -29,6 +36,7 @@ export function BenchRow({
   highCpm = false,
   onAdd,
   disabled = false,
+  role = null,
 }: BenchRowProps) {
   const over = effectCents !== null && effectCents < 0;
   return (
@@ -45,6 +53,7 @@ export function BenchRow({
         )}
         {/* Why the run left them out; a creator the rep took out of the offer has no such reason. */}
         {!creator.included && <p className="truncate text-xs text-muted-foreground">{benchReasonLabel(creator)}</p>}
+        <RoleChip role={role} className="mt-1" />
       </div>
       <div className="flex flex-col items-end text-right">
         <span className="font-medium tabular-nums">{formatEur(priceCents)}</span>

@@ -35,6 +35,24 @@ describe("BenchRow reach (#131)", () => {
   });
 });
 
+describe("BenchRow funnel role (#131)", () => {
+  it("shows the role as a plain chip, never as serving the brief", () => {
+    render(
+      <ul>
+        <BenchRow creator={SORINA} priceCents={1_500_000} effectCents={null} onAdd={vi.fn()} role="consideration" />
+      </ul>,
+    );
+    const chip = screen.getByText("Consideration");
+    expect(chip).toHaveAttribute("data-serves", "false");
+    expect(screen.queryByText(/serves the brief/)).toBeNull();
+  });
+
+  it("shows no chip without a role", () => {
+    renderRow();
+    expect(document.querySelector("[data-role]")).toBeNull();
+  });
+});
+
 describe("BenchRow on a Won deal (#131)", () => {
   it("disables Add", () => {
     const onAdd = vi.fn();

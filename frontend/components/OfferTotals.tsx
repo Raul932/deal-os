@@ -1,6 +1,7 @@
-import { CircleCheck, Loader2, RotateCcw, Save, TriangleAlert, Undo2 } from "lucide-react";
+import { CircleCheck, Loader2, RotateCcw, Save, Target, TriangleAlert, Undo2 } from "lucide-react";
 import { cn } from "cn";
 import { budgetShare } from "@/lib/deals";
+import { servingLine, type FunnelStage } from "@/lib/funnel";
 import type { Totals } from "@/lib/offer-state";
 import { formatEur } from "@/lib/pricing";
 import { ReachFigures } from "./offer/ReachFigures";
@@ -20,6 +21,11 @@ export interface OfferTotalsProps {
   onClearEdits(): void;
   /** A Won deal (#131): no Save and no "Back to the run's offer"; unsaved edits can only be discarded. */
   locked?: boolean;
+  /**
+   * How many included lines serve the brief's stage (#131, `servingCount`): "1 of 3 lines serve
+   * awareness". Null or left out when the brief has no stage: no line.
+   */
+  funnel?: { serving: number; lines: number; stage: FunnelStage } | null;
   /** Positioning (sticky) belongs to the page layout. */
   className?: string;
 }
@@ -39,6 +45,7 @@ export function OfferTotals({
   onDiscard,
   onClearEdits,
   locked = false,
+  funnel = null,
   className,
 }: OfferTotalsProps) {
   const { tier, totalCents, includedCount, editableCount, budgetCents } = totals;
@@ -105,6 +112,13 @@ export function OfferTotals({
       </p>
 
       <ReachFigures projectedViews={totals.projectedViews} cpmCents={totals.cpmCents} />
+
+      {funnel && (
+        <p className="flex items-center gap-1.5 text-sm text-muted-foreground tabular-nums">
+          <Target aria-hidden className="size-4" />
+          {servingLine(funnel, funnel.stage)}
+        </p>
+      )}
 
       <div className="flex flex-col gap-3 border-t border-border pt-3">
         {unsaved === 0 ? (

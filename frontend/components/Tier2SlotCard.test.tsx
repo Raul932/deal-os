@@ -30,3 +30,18 @@ describe("Tier2SlotCard slot state (#142)", () => {
     }
   });
 });
+
+describe("Tier2SlotCard funnel role (#131)", () => {
+  it("shows the slot's role, marked when it serves the brief", () => {
+    const { unmount } = render(<Tier2SlotCard slot={slot} brand={offer.brand} role="consideration" />);
+    expect(screen.getByText("Consideration")).toHaveAttribute("data-serves", "false");
+    unmount();
+    render(<Tier2SlotCard slot={slot} brand={offer.brand} role="consideration" serves />);
+    expect(screen.getByText("Consideration · serves the brief")).toHaveAttribute("data-serves", "true");
+  });
+
+  it("shows no chip without a role", () => {
+    render(<Tier2SlotCard slot={slot} brand={offer.brand} />);
+    expect(document.querySelector("[data-role]")).toBeNull();
+  });
+});
