@@ -4254,6 +4254,134 @@
         "title": "ProductionUpdate",
         "type": "object"
       },
+      "ProfileCheck": {
+        "description": "What a Chrome profile check saw and the verdict code gave it (#168). Every number and\nthe verdict come from code: the session only reads the page. None is unknown, never 0.",
+        "properties": {
+          "account_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "person",
+                  "brand",
+                  "fan_page",
+                  "repost_page",
+                  "unclear"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Kind"
+          },
+          "account_kind_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Kind Reason"
+          },
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "followers_seen": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Followers Seen"
+          },
+          "median_views": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Views"
+          },
+          "posts_30d": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posts 30D"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "romanian_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Romanian Reason"
+          },
+          "screenshot_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Screenshot Url"
+          },
+          "verdict": {
+            "enum": [
+              "confirmed",
+              "doubtful",
+              "rejected"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          },
+          "views_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Views Ratio"
+          }
+        },
+        "required": [
+          "verdict",
+          "checked_at",
+          "reasons"
+        ],
+        "title": "ProfileCheck",
+        "type": "object"
+      },
       "ProofReport": {
         "properties": {
           "creator_id": {
@@ -4350,6 +4478,16 @@
             ],
             "title": "Avatar Url"
           },
+          "check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProfileCheck"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "country": {
             "anyOf": [
               {
@@ -4376,6 +4514,28 @@
               }
             ],
             "title": "Followers"
+          },
+          "growth_months": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Growth Months"
+          },
+          "growth_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Growth Pct"
           },
           "handles": {
             "$ref": "#/components/schemas/Handles"
@@ -4508,7 +4668,8 @@
               "tiktok_hashtag",
               "tiktok_search",
               "youtube_search",
-              "youtube_trending"
+              "youtube_trending",
+              "influencers_club"
             ],
             "title": "Source",
             "type": "string"
@@ -9265,7 +9426,7 @@
     },
     "/api/radar/future-stars/discover": {
       "post": {
-        "description": "Searches TikTok and YouTube for new Romanian creators and records them as prospects.\n`notes` says which source or seed was skipped and why.",
+        "description": "Searches TikTok, YouTube and Influencers.club (fastest-growing Romanian creators) for new\ncreators and records them as prospects. `notes` says which source or seed was skipped and\nwhy, and how many Influencers.club credits are left.",
         "operationId": "discover_prospects",
         "parameters": [
           {

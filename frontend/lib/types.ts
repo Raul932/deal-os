@@ -745,8 +745,9 @@ export interface paths {
         put?: never;
         /**
          * Discover Prospects
-         * @description Searches TikTok and YouTube for new Romanian creators and records them as prospects.
-         *     `notes` says which source or seed was skipped and why.
+         * @description Searches TikTok, YouTube and Influencers.club (fastest-growing Romanian creators) for new
+         *     creators and records them as prospects. `notes` says which source or seed was skipped and
+         *     why, and how many Influencers.club credits are left.
          */
         post: operations["discover_prospects"];
         delete?: never;
@@ -2725,6 +2726,41 @@ export interface components {
             /** Type */
             type?: ("film" | "youtube_show" | "music_video") | null;
         };
+        /**
+         * ProfileCheck
+         * @description What a Chrome profile check saw and the verdict code gave it (#168). Every number and
+         *     the verdict come from code: the session only reads the page. None is unknown, never 0.
+         */
+        ProfileCheck: {
+            /** Account Kind */
+            account_kind?: ("person" | "brand" | "fan_page" | "repost_page" | "unclear") | null;
+            /** Account Kind Reason */
+            account_kind_reason?: string | null;
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /** Followers Seen */
+            followers_seen?: number | null;
+            /** Median Views */
+            median_views?: number | null;
+            /** Posts 30D */
+            posts_30d?: number | null;
+            /** Reasons */
+            reasons: string[];
+            /** Romanian Reason */
+            romanian_reason?: string | null;
+            /** Screenshot Url */
+            screenshot_url?: string | null;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "confirmed" | "doubtful" | "rejected";
+            /** Views Ratio */
+            views_ratio?: number | null;
+        };
         /** ProofReport */
         ProofReport: {
             /** Creator Id */
@@ -2759,6 +2795,7 @@ export interface components {
         Prospect: {
             /** Avatar Url */
             avatar_url?: string | null;
+            check?: components["schemas"]["ProfileCheck"] | null;
             /** Country */
             country?: string | null;
             /**
@@ -2768,6 +2805,10 @@ export interface components {
             first_seen: string;
             /** Followers */
             followers?: number | null;
+            /** Growth Months */
+            growth_months?: number | null;
+            /** Growth Pct */
+            growth_pct?: number | null;
             handles: components["schemas"]["Handles"];
             /** Id */
             id: number;
@@ -2827,7 +2868,7 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "tiktok_hashtag" | "tiktok_search" | "youtube_search" | "youtube_trending";
+            source: "tiktok_hashtag" | "tiktok_search" | "youtube_search" | "youtube_trending" | "influencers_club";
             /** Subject */
             subject: string;
         };

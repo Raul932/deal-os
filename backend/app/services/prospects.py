@@ -1,6 +1,7 @@
-"""Future Stars prospects: new Romanian creators that discovery found on TikTok and YouTube,
-not on the roster or the watchlist. A prospect is one person (`star_prospects`); each source,
-seed and post that found them is one reason (`star_prospect_reasons`)."""
+"""Future Stars prospects: new Romanian creators that discovery found on TikTok, YouTube and
+Influencers.club, not on the roster or the watchlist. A prospect is one person
+(`star_prospects`); each source, seed and post that found them is one reason
+(`star_prospect_reasons`)."""
 
 import re
 import sqlite3
@@ -14,7 +15,7 @@ from typing import Literal
 
 import httpx2
 
-from app.config import FutureStarsConfig, load_pricing
+from app.config import FutureStarsConfig, FutureStarsInfluencersClub, load_pricing
 from app.models.schemas import (
     Handles,
     Platform,
@@ -26,6 +27,12 @@ from app.models.schemas import (
 )
 from app.services.cache import CacheMissError
 from app.services.detection import fold
+from app.services.influencers_club import (
+    IcCreator,
+    InfluencersClubError,
+    fetch_page,
+    is_cached,
+)
 from app.services.tiktok_apify import ApifyError, TikTokSeedPost, search_posts
 from app.services.watchlist import (
     ID_FIELDS,
@@ -77,6 +84,9 @@ class ProspectFound:
     youtube_handle: str | None = None  # '@x'
     tiktok_handle: str | None = None  # '@x'
     avatar_url: str | None = None
+    instagram_handle: str | None = None  # 'x', without the '@'
+    growth_pct: float | None = None  # follower growth in percent over `growth_months`
+    growth_months: int | None = None
 
 
 def looks_romanian(text: str) -> bool:
@@ -156,12 +166,93 @@ def youtube_found(
     return result
 
 
+def _bare(handle: str | None) -> str | None:
+    text = (handle or "").strip().lstrip("@").strip()
+    return text or None
+
+
+def profile_url(platform: Platform, handles: Mapping[str, str | None]) -> str | None:
+    """The profile on `platform`, else on another platform the handles name; None without a
+    handle or id. The backend twin of the frontend `profileUrl`."""
+    tiktok = _bare(handles.get("tiktok_handle"))
+    youtube = _bare(handles.get("youtube_handle"))
+    channel = _bare(handles.get("youtube_channel_id"))
+    instagram = _bare(handles.get("instagram_handle"))
+    urls = {
+        "tiktok": f"https://www.tiktok.com/@{tiktok}" if tiktok else None,
+        "youtube": (
+            f"https://www.youtube.com/@{youtube}"
+            if youtube
+            else f"https://www.youtube.com/channel/{channel}"
+            if channel
+            else None
+        ),
+        "instagram": f"https://www.instagram.com/{instagram}/" if instagram else None,
+    }
+    if urls.get(platform):
+        return urls[platform]
+    return next((url for url in urls.values() if url), None)
+
+
+def _short_count(n: int) -> str:
+    for size, suffix in ((1_000_000, "M"), (1_000, "k")):
+        if n >= size:
+            return f"{n / size:g}{suffix}"
+    return str(n)
+
+
+def ic_subject(cfg: FutureStarsInfluencersClub) -> str:
+    """The reason subject of every Influencers.club hit, stable across runs:
+    "Romania, 1k-100k, fastest growing"."""
+    low, high = _short_count(cfg.followers_min), _short_count(cfg.followers_max)
+    return f"{cfg.location}, {low}-{high}, fastest growing"
+
+
+def ic_found(
+    creators: Sequence[IcCreator], cfg: FutureStarsInfluencersClub, day: date
+) -> list[ProspectFound]:
+    """Every hit is Romanian (the search filters on the location). TikTok and YouTube handles
+    get an '@'; the Instagram handle is stored without one, as the watchlist stores it."""
+    subject = ic_subject(cfg)
+    result: list[ProspectFound] = []
+    for creator in creators:
+        handles: dict[str, str | None] = {
+            "tiktok_handle": f"@{creator.username}" if creator.platform == "tiktok" else None,
+            "youtube_handle": f"@{creator.username}" if creator.platform == "youtube" else None,
+            "youtube_channel_id": creator.channel_id if creator.platform == "youtube" else None,
+            "instagram_handle": creator.username if creator.platform == "instagram" else None,
+        }
+        url = profile_url(creator.platform, handles)
+        if url is None:
+            continue
+        result.append(
+            ProspectFound(
+                name=(creator.full_name or "").strip() or creator.username,
+                platform=creator.platform,
+                source="influencers_club",
+                subject=subject,
+                evidence_url=url,
+                seen_on=day,
+                followers=creator.followers,
+                country="RO",
+                youtube_channel_id=handles["youtube_channel_id"],
+                youtube_handle=handles["youtube_handle"],
+                tiktok_handle=handles["tiktok_handle"],
+                avatar_url=creator.picture,
+                instagram_handle=handles["instagram_handle"],
+                growth_pct=creator.growth_pct,
+                growth_months=cfg.growth_months,
+            )
+        )
+    return result
+
+
 def _found_values(found: ProspectFound) -> dict[str, str | None]:
     return {
         "youtube_channel_id": found.youtube_channel_id,
         "youtube_handle": found.youtube_handle,
         "tiktok_handle": found.tiktok_handle,
-        "instagram_handle": None,
+        "instagram_handle": found.instagram_handle,
     }
 
 
@@ -240,9 +331,13 @@ def _record_locked(
         if match["status"] == "dismissed":
             return "dismissed", int(match["id"])
         values = _found_values(found)
-        # followers are those of the prospect's own platform: a count from another platform
-        # never replaces it, so the number does not flip between runs.
-        followers = found.followers if found.platform == match["platform"] else None
+        # followers and growth are those of the prospect's own platform: a figure from another
+        # platform never replaces them, so the numbers do not flip between runs and growth
+        # never sits next to another platform's follower count.
+        own = found.platform == match["platform"]
+        followers = found.followers if own else None
+        growth = found.growth_pct if own else None
+        months = found.growth_months if growth is not None else None
         conn.execute(
             "UPDATE star_prospects SET"
             " followers = COALESCE(?, followers), country = COALESCE(country, ?),"
@@ -250,6 +345,8 @@ def _record_locked(
             " youtube_channel_id = COALESCE(youtube_channel_id, ?),"
             " youtube_handle = COALESCE(youtube_handle, ?),"
             " tiktok_handle = COALESCE(tiktok_handle, ?),"
+            " instagram_handle = COALESCE(instagram_handle, ?),"
+            " growth_pct = COALESCE(?, growth_pct), growth_months = COALESCE(?, growth_months),"
             " last_seen = MAX(last_seen, ?) WHERE id = ?",
             (
                 followers,
@@ -258,6 +355,9 @@ def _record_locked(
                 values["youtube_channel_id"],
                 values["youtube_handle"],
                 values["tiktok_handle"],
+                values["instagram_handle"],
+                growth,
+                months,
                 found.seen_on.isoformat(),
                 match["id"],
             ),
@@ -266,8 +366,9 @@ def _record_locked(
         return "seen_again", int(match["id"])
     cur = conn.execute(
         "INSERT INTO star_prospects (org_id, name, platform, youtube_channel_id, youtube_handle,"
-        " tiktok_handle, avatar_url, followers, country, first_seen, last_seen)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " tiktok_handle, instagram_handle, avatar_url, followers, country, first_seen,"
+        " last_seen, growth_pct, growth_months)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             org_id,
             found.name,
@@ -275,11 +376,14 @@ def _record_locked(
             found.youtube_channel_id,
             found.youtube_handle,
             found.tiktok_handle,
+            found.instagram_handle,
             found.avatar_url,
             found.followers,
             found.country,
             found.seen_on.isoformat(),
             found.seen_on.isoformat(),
+            found.growth_pct,
+            found.growth_months if found.growth_pct is not None else None,
         ),
     )
     assert cur.lastrowid is not None
@@ -306,6 +410,8 @@ def _prospect(conn: sqlite3.Connection, row: sqlite3.Row) -> Prospect:
         note=row["note"],
         first_seen=date.fromisoformat(row["first_seen"]),
         last_seen=date.fromisoformat(row["last_seen"]),
+        growth_pct=row["growth_pct"],
+        growth_months=row["growth_months"],
         reasons=[
             ProspectReason(
                 source=r["source"],
@@ -390,7 +496,11 @@ class _Tally:
             outcome, prospect_id = _record(conn, org_id, item)
             if prospect_id is None:
                 self.known_keys.add(
-                    item.youtube_channel_id or (item.tiktok_handle or "").lower() or item.name
+                    item.youtube_channel_id
+                    or (item.tiktok_handle or "").lower()
+                    or (item.youtube_handle or "").lower()
+                    or (item.instagram_handle or "").lower()
+                    or item.name
                 )
             elif outcome == "new":
                 self.new_ids.add(prospect_id)
@@ -500,6 +610,71 @@ def _youtube(
     tally.record(conn, org_id, youtube_found(videos, stats, "youtube_trending", "trending", today))
 
 
+def _credits(value: float) -> str:
+    return f"{round(value, 2):g}"
+
+
+def _influencers_club(
+    conn: sqlite3.Connection,
+    org_id: int,
+    key: str | None,
+    http: httpx2.Client | None,
+    today: date,
+    cfg: FutureStarsConfig,
+    tally: _Tally,
+    notes: list[str],
+) -> None:
+    """Pages round-robin: page 0 of each platform, then page 1 of each, and so on. A platform
+    stops at `max_creators_per_platform`, on a short page, at `total`, or on an error (noted).
+    An uncached page is not fetched when it would take the credits below `credit_floor`; a
+    cached page costs nothing and is always read. Not bound by the run deadline: each call has
+    its own timeout."""
+    if not key:
+        notes.append("INFLUENCERS_CLUB_API_KEY is not set: Influencers.club skipped")
+        return
+    ic = cfg.influencers_club
+    page_cost = ic.page_size * ic.credit_per_creator
+    # The lowest figure seen is the newest: credits only go down.
+    credits: float | None = None
+    floor_hit = False
+    active: list[Platform] = list(dict.fromkeys(ic.platforms))
+    page = 0
+    while active:
+        for platform in list(active):
+            if (
+                credits is not None
+                and credits - page_cost < ic.credit_floor
+                and not is_cached(platform, ic, page)
+            ):
+                floor_hit = True
+                active.remove(platform)
+                continue
+            try:
+                result = fetch_page(platform, ic, page, key, http)
+            except (InfluencersClubError, CacheMissError) as error:
+                notes.append(f"influencers_club '{platform}' skipped: {error}")
+                active.remove(platform)
+                continue
+            if result.credits_left is not None:
+                left = result.credits_left
+                credits = left if credits is None else min(credits, left)
+            tally.record(conn, org_id, ic_found(result.creators, ic, today))
+            read = (page + 1) * ic.page_size
+            if (
+                len(result.creators) < ic.page_size
+                or read >= ic.max_creators_per_platform
+                or (result.total is not None and read >= result.total)
+            ):
+                active.remove(platform)
+        page += 1
+    if floor_hit and credits is not None:
+        notes.append(
+            f"Influencers.club: stopped at the credit floor ({_credits(credits)} credits left)"
+        )
+    if credits is not None:
+        notes.append(f"Influencers.club: {_credits(credits)} credits left")
+
+
 def discover_prospects(
     conn: sqlite3.Connection,
     org_id: int,
@@ -509,17 +684,20 @@ def discover_prospects(
     today: date,
     cfg: FutureStarsConfig | None = None,
     deadline_s: float = RUN_DEADLINE_S,
+    ic_key: str | None = None,
 ) -> ProspectDiscovery:
     """TikTok hashtags, TikTok queries (concurrently), YouTube searches (at most
-    `youtube_max_searches`), then YouTube trending. A seed that fails is skipped with a note;
-    the run goes on. After `deadline_s` seconds the run returns what it has, with a note for
-    each search not done."""
+    `youtube_max_searches`), YouTube trending, then Influencers.club. A seed that fails is
+    skipped with a note; the run goes on. After `deadline_s` seconds TikTok and YouTube stop,
+    with a note for each search not done; Influencers.club still runs (its calls have their own
+    timeout, and a cached page costs nothing)."""
     cfg = cfg or load_pricing().future_stars
     deadline = time.monotonic() + deadline_s
     tally = _Tally()
     notes: list[str] = []
     _tiktok(conn, org_id, tiktok_token, http, today, cfg, tally, notes, deadline)
     _youtube(conn, org_id, youtube, today, cfg, tally, notes, deadline)
+    _influencers_club(conn, org_id, ic_key, http, today, cfg, tally, notes)
     return ProspectDiscovery(
         new_prospects=tally.new,
         seen_again=tally.seen_again,

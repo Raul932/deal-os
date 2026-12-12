@@ -103,6 +103,12 @@ def parse_page(platform: Platform, answer: JsonValue) -> IcPage:
     )
 
 
+def is_cached(platform: Platform, cfg: FutureStarsInfluencersClub, page: int) -> bool:
+    """True when this page is in the disk cache: reading it makes no call and costs no credit."""
+    body = request_body(platform, cfg, page)
+    return cache._path(NAMESPACE, body).is_file()  # pyright: ignore[reportPrivateUsage]
+
+
 def fetch_page(
     platform: Platform,
     cfg: FutureStarsInfluencersClub,
@@ -114,7 +120,7 @@ def fetch_page(
     `InfluencersClubError` on an HTTP error, a failed call or a body that is not JSON; an
     error is never cached."""
     body = request_body(platform, cfg, page)
-    was_cached = cache._path(NAMESPACE, body).is_file()  # pyright: ignore[reportPrivateUsage]
+    was_cached = is_cached(platform, cfg, page)
 
     def fetch() -> JsonValue:
         client = http or httpx2.Client(timeout=IC_TIMEOUT_S)

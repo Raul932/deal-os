@@ -1162,7 +1162,9 @@ class FutureStars(BaseModel):
     not_enough_data: list[NotEnoughData] = []
 
 
-ProspectSource = Literal["tiktok_hashtag", "tiktok_search", "youtube_search", "youtube_trending"]
+ProspectSource = Literal[
+    "tiktok_hashtag", "tiktok_search", "youtube_search", "youtube_trending", "influencers_club"
+]
 ProspectStatus = Literal["new", "shortlisted", "dismissed"]
 
 
@@ -1214,6 +1216,10 @@ class Prospect(BaseModel):
     first_seen: date
     last_seen: date
     reasons: list[ProspectReason]  # newest first
+    # Follower growth in percent over `growth_months`, on `platform` (Influencers.club).
+    # None is unknown, never 0.
+    growth_pct: float | None = None
+    growth_months: int | None = None
     check: ProfileCheck | None = None  # None: not checked yet
 
 

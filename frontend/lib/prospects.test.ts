@@ -53,6 +53,9 @@ describe("reasonLabel", () => {
     expect(reasonLabel(reason("tiktok_search", "vlog romania"))).toBe("“vlog romania” on TikTok");
     expect(reasonLabel(reason("youtube_search", "provocare"))).toBe("“provocare” on YouTube");
     expect(reasonLabel(reason("youtube_trending", "trending"))).toBe("YouTube trending");
+    expect(reasonLabel(reason("influencers_club", "Romania, 1k-100k, fastest growing"))).toBe(
+      "Influencers.club: fastest growing",
+    );
   });
 });
 

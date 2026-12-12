@@ -88,12 +88,14 @@ DEMO_MISS = "This request is not cached in demo mode: re-warm the cache or turn 
 
 
 def index_deps() -> IndexDeps:
-    """The YouTube client (None without `YOUTUBE_API_KEY`) and the Apify token, from `.env`."""
+    """The YouTube client (None without `YOUTUBE_API_KEY`), the Apify token and the
+    Influencers.club key, from `.env`."""
     load_env()
     key = os.environ.get("YOUTUBE_API_KEY") or None
     return IndexDeps(
         youtube=YouTubeClient(key) if key else None,
         tiktok_token=os.environ.get("APIFY_TOKEN") or None,
+        influencers_club_key=os.environ.get("INFLUENCERS_CLUB_API_KEY") or None,
     )
 
 

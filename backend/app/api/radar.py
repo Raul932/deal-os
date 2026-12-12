@@ -124,10 +124,17 @@ PROSPECT_NOT_FOUND = "Prospect not found"
 def discover_prospects(
     org: CurrentOrg, conn: Db, deps: Annotated[IndexDeps, Depends(index_deps)]
 ) -> ProspectDiscovery:
-    """Searches TikTok and YouTube for new Romanian creators and records them as prospects.
-    `notes` says which source or seed was skipped and why."""
+    """Searches TikTok, YouTube and Influencers.club (fastest-growing Romanian creators) for new
+    creators and records them as prospects. `notes` says which source or seed was skipped and
+    why, and how many Influencers.club credits are left."""
     return prospects.discover_prospects(
-        conn, org.id, deps.youtube, deps.tiktok_token, deps.http, creators_api.today()
+        conn,
+        org.id,
+        deps.youtube,
+        deps.tiktok_token,
+        deps.http,
+        creators_api.today(),
+        ic_key=deps.influencers_club_key,
     )
 
 

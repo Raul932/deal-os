@@ -116,7 +116,9 @@ CREATE TABLE IF NOT EXISTS star_prospects (
     status TEXT NOT NULL DEFAULT 'new',
     note TEXT,
     first_seen TEXT NOT NULL,
-    last_seen TEXT NOT NULL
+    last_seen TEXT NOT NULL,
+    growth_pct REAL,
+    growth_months INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS star_prospect_reasons (
@@ -453,6 +455,8 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("offers", "archived_at", "TEXT"),
     ("placement_slots", "asset_key", "TEXT"),
     ("own_assets", "category_reasons_json", "TEXT NOT NULL DEFAULT '{}'"),
+    ("star_prospects", "growth_pct", "REAL"),
+    ("star_prospects", "growth_months", "INTEGER"),
 )
 
 # Created after `_ensure_columns`, because they may index an added column.

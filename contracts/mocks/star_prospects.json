@@ -29,8 +29,17 @@
         "subject": "romania",
         "evidence_url": "https://example.com/tiktok/@ana.popescu.mock/video/7447000000000000001",
         "seen_on": "2026-12-10"
+      },
+      {
+        "source": "influencers_club",
+        "subject": "Romania, 1k-100k, fastest growing",
+        "evidence_url": "https://example.com/tiktok/@ana.popescu.mock",
+        "seen_on": "2026-12-10"
       }
-    ]
+    ],
+    "growth_pct": 38.0,
+    "growth_months": 3,
+    "check": null
   },
   {
     "id": 2,
@@ -57,7 +66,10 @@
         "evidence_url": "https://example.com/youtube/mockMihai01",
         "seen_on": "2026-12-11"
       }
-    ]
+    ],
+    "growth_pct": null,
+    "growth_months": null,
+    "check": null
   },
   {
     "id": 3,
@@ -84,6 +96,9 @@
         "evidence_url": "https://example.com/youtube/mockCristi01",
         "seen_on": "2026-12-12"
       }
-    ]
+    ],
+    "growth_pct": null,
+    "growth_months": null,
+    "check": null
   }
 ]

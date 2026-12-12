@@ -36,6 +36,8 @@ export function reasonLabel(r: ProspectReason): string {
       return `“${r.subject}” on YouTube`;
     case "youtube_trending":
       return "YouTube trending";
+    case "influencers_club":
+      return "Influencers.club: fastest growing";
   }
 }
 

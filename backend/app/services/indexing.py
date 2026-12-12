@@ -38,11 +38,13 @@ NO_HANDLE = "No YouTube, TikTok or Instagram handle"
 @dataclass(frozen=True)
 class IndexDeps:
     """What a background run needs from outside: the YouTube client (None without a key), the
-    Apify token and an HTTP client for TikTok and cover downloads (None = a default one)."""
+    Apify token and an HTTP client for TikTok and cover downloads (None = a default one). The
+    Influencers.club key is used by Future Stars discovery only."""
 
     youtube: YouTubeClient | None
     tiktok_token: str | None
     http: httpx2.Client | None = None
+    influencers_club_key: str | None = None
 
 
 _running: set[int] = set()
