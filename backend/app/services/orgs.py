@@ -8,7 +8,7 @@ import re
 import sqlite3
 import unicodedata
 from datetime import UTC, date, datetime
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import ValidationError, field_validator, model_validator
 
@@ -28,6 +28,7 @@ from app.models.schemas import (
 )
 from app.services.creators import creator_summary
 from app.services.llm import ModelClient, call_llm
+from app.services.youtube import YouTubeClient
 
 TRUE_WORDS = {"true", "yes", "1"}
 FALSE_WORDS = {"false", "no", "0"}
@@ -86,6 +87,22 @@ class SponsorExistsError(ValueError):
 
 class UnknownCategoryError(ValueError):
     """A category that is not on the shared list. `args[0]` is the category."""
+
+
+class CreatorExistsError(ValueError):
+    """A creator with the same name, ignoring case and diacritics. `args[0]` is its name."""
+
+
+class NoHandleError(ValueError):
+    """The creator has neither a YouTube nor a TikTok handle."""
+
+
+class HandleNotFoundError(ValueError):
+    """No YouTube channel has the handle. `args[0]` is the handle, as `@handle`."""
+
+
+class YouTubeKeyMissingError(RuntimeError):
+    """A handle needs resolving but `YOUTUBE_API_KEY` is not set."""
 
 
 def _now() -> str:
@@ -550,6 +567,66 @@ def add_creator(
     return _creator_summary(conn, creator_id), existing is None
 
 
+_HANDLE_URL = {
+    "youtube": re.compile(r"^(?:https?://)?(?:www\.|m\.)?youtube\.com/@([^/?#\s]+)", re.I),
+    "tiktok": re.compile(r"^(?:https?://)?(?:www\.|m\.)?tiktok\.com/@([^/?#\s]+)", re.I),
+}
+
+
+def normalize_handle(value: str | None, site: Literal["youtube", "tiktok"]) -> str | None:
+    """`x`, `@x` and a profile URL (`https://www.youtube.com/@x`, `tiktok.com/@x`) all give
+    `@x`. Blank gives None."""
+    text = (value or "").strip()
+    if match := _HANDLE_URL[site].match(text):
+        text = match.group(1)
+    text = text.lstrip("@").strip()
+    return f"@{text}" if text else None
+
+
+def create_creator(
+    conn: sqlite3.Connection, org_id: int, data: CreatorCreate, youtube: YouTubeClient | None
+) -> CreatorSummary:
+    """A new creator, saved `pending`, with its handles normalized and its YouTube channel
+    resolved (1 unit) unless a channel ID is given. Nothing is saved when a check fails:
+    `ValueError("Type a name")`, `CreatorExistsError`, `EntityNotFoundError`, `NoHandleError`,
+    `HandleNotFoundError`, `YouTubeKeyMissingError`, and the client's `YouTubeError` and
+    `CacheMissError`."""
+    name = data.name.strip()
+    if not name:
+        raise ValueError("Type a name")
+    for row in conn.execute("SELECT name FROM creators WHERE org_id = ?", (org_id,)):
+        if fold(row["name"]) == fold(name):
+            raise CreatorExistsError(row["name"])
+    if (
+        data.entity_id is not None
+        and not conn.execute(
+            "SELECT 1 FROM entities WHERE id = ? AND org_id = ?", (data.entity_id, org_id)
+        ).fetchone()
+    ):
+        raise EntityNotFoundError(data.entity_id)
+    youtube_handle = normalize_handle(data.youtube_handle, "youtube")
+    tiktok_handle = normalize_handle(data.tiktok_handle, "tiktok")
+    channel_id = (data.youtube_channel_id or "").strip() or None
+    if not (youtube_handle or channel_id or tiktok_handle):
+        raise NoHandleError()
+    if youtube_handle and not channel_id:
+        if youtube is None:
+            raise YouTubeKeyMissingError("YOUTUBE_API_KEY is not set")
+        channel_id = youtube.resolve_channel_id(youtube_handle)
+        if channel_id is None:
+            raise HandleNotFoundError(youtube_handle)
+    clean = data.model_copy(
+        update={
+            "name": name,
+            "youtube_handle": youtube_handle,
+            "youtube_channel_id": channel_id,
+            "tiktok_handle": tiktok_handle,
+        }
+    )
+    creator, _ = add_creator(conn, org_id, clean)
+    return creator
+
+
 # --- CSV imports -------------------------------------------------------------------------
 
 
@@ -572,13 +649,16 @@ def _split(value: str) -> list[str]:
     return [part.strip() for part in value.split(";") if part.strip()]
 
 
-def import_creators_csv(
+def import_creator_rows(
     conn: sqlite3.Connection, org_id: int, text: str, *, force_watchlist: bool = False
-) -> ImportCounts:
+) -> tuple[ImportCounts, list[int]]:
     """Columns: name, agency, is_roster, the four handles, notes. `agency` is matched to an
-    entity by name (created with kind `agency` if absent). `force_watchlist` makes every row
-    a watchlist creator."""
+    entity by name (created with kind `agency` if absent). YouTube and TikTok handles are
+    normalized to `@x`. `force_watchlist` makes every row a watchlist creator. Returns the
+    counts and the ids of the creators it created or updated, in file order. Raises
+    `ValueError` for a missing `name` column."""
     counts = ImportCounts(created=0, updated=0, skipped=0, errors=[])
+    touched: list[int] = []
     for number, row in enumerate(_rows(text, ("name",)), start=1):
         if not row.get("name"):
             counts.skipped += 1
@@ -602,17 +682,25 @@ def import_creators_csv(
             is_roster=is_roster,
             entity_id=entity_id,
             youtube_channel_id=_blank_to_none(row.get("youtube_channel_id")),
-            youtube_handle=_blank_to_none(row.get("youtube_handle")),
-            tiktok_handle=_blank_to_none(row.get("tiktok_handle")),
+            youtube_handle=normalize_handle(row.get("youtube_handle"), "youtube"),
+            tiktok_handle=normalize_handle(row.get("tiktok_handle"), "tiktok"),
             instagram_handle=_blank_to_none(row.get("instagram_handle")),
             notes=_blank_to_none(row.get("notes")),
         )
-        _, created = add_creator(conn, org_id, data)
+        creator, created = add_creator(conn, org_id, data)
+        touched.append(creator.id)
         if created:
             counts.created += 1
         else:
             counts.updated += 1
-    return counts
+    return counts, touched
+
+
+def import_creators_csv(
+    conn: sqlite3.Connection, org_id: int, text: str, *, force_watchlist: bool = False
+) -> ImportCounts:
+    """`import_creator_rows` without the ids."""
+    return import_creator_rows(conn, org_id, text, force_watchlist=force_watchlist)[0]
 
 
 def import_sponsors_csv(conn: sqlite3.Connection, org_id: int, text: str) -> ImportCounts:

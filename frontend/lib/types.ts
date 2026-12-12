@@ -108,7 +108,11 @@ export interface paths {
         /** List Creators */
         get: operations["list_creators"];
         put?: never;
-        /** Create Creator */
+        /**
+         * Create Creator
+         * @description Resolves the YouTube handle, saves the creator `pending` and indexes it after the
+         *     response is sent.
+         */
         post: operations["create_creator"];
         delete?: never;
         options?: never;
@@ -125,7 +129,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Import Creators */
+        /**
+         * Import Creators
+         * @description Seed columns (`backend/seed/creators.csv`). Handles are not resolved here: the rows it
+         *     created or updated that are not ready and have a handle are indexed in the background,
+         *     one at a time, and an unknown handle shows as `failed` on its creator.
+         */
         post: operations["import_creators"];
         delete?: never;
         options?: never;
@@ -159,7 +168,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Reindex Creator */
+        /**
+         * Reindex Creator
+         * @description Sets the creator `pending` and indexes it again in the background, from any status.
+         *     409 while a run for it is going.
+         */
         post: operations["reindex_creator"];
         delete?: never;
         options?: never;
@@ -508,7 +521,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Import Sponsors */
+        /**
+         * Import Sponsors
+         * @description Seed columns (`backend/seed/brands.csv`). A row with an unknown category is skipped and
+         *     reported. Layer 1 reruns once if anything was saved.
+         */
         post: operations["import_sponsors"];
         delete?: never;
         options?: never;

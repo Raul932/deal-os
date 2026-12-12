@@ -21,7 +21,7 @@ def fixed_today(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(creators_api, "today", lambda: TODAY)
 
 
-def _run(
+def run_brief(
     client: TestClient, org_id: int, competitors: list[str] | None = None, **brief: object
 ) -> list[dict[str, Any]]:
     body: dict[str, Any] = {"brief": parsed(**brief).model_dump(mode="json")}
@@ -48,7 +48,7 @@ def test_run_endpoint_streams_and_saves(
     other = create_org(conn, "Other Org")
     priced_creator(conn, other.id, "Elsewhere", 100_000, 1.0)
 
-    events = _run(client, org.id, budget_eur=40000)
+    events = run_brief(client, org.id, budget_eur=40000)
 
     assert len(events) == 2 * len(STEPS)
     assert all({"step", "status", "detail"} <= set(e) for e in events)
@@ -69,7 +69,7 @@ def test_run_with_chips_overrides_competitors(
     client: TestClient, conn: sqlite3.Connection, org: Organization
 ) -> None:
     seed_run(conn, org)
-    events = _run(client, org.id, competitors=["Wolt"])
+    events = run_brief(client, org.id, competitors=["Wolt"])
     offer = _offer(client, org.id, events[-1]["result_id"])
     assert offer.competitors == ["Wolt"]
     assert offer.excluded == []
@@ -81,7 +81,7 @@ def test_offer_from_other_org_is_404(
 ) -> None:
     seed_run(conn, org)
     other = create_org(conn, "Other Org")
-    offer_id = _run(client, org.id)[-1]["result_id"]
+    offer_id = run_brief(client, org.id)[-1]["result_id"]
     r = client.get(f"/api/offers/{offer_id}", headers={"X-Org-Id": str(other.id)})
     assert r.status_code == 404
 
@@ -90,14 +90,14 @@ def test_run_with_no_indexed_creators(
     client: TestClient, conn: sqlite3.Connection, org: Organization, use_llm: list[ModelClient]
 ) -> None:
     use_llm.append(ScriptedClient(BRAUN | {"category": "soft_drinks"}))  # Pepsi is not saved
-    events = _run(client, org.id)
+    events = run_brief(client, org.id)
     assert events[-1]["status"] == "done"
     offer = _offer(client, org.id, events[-1]["result_id"])
     assert offer.tier1.creators == [] and offer.tier1.total_eur == 0
 
 
 def test_run_reports_a_bad_brief_as_an_error_event(client: TestClient, org: Organization) -> None:
-    events = _run(client, org.id, budget_eur=None)
+    events = run_brief(client, org.id, budget_eur=None)
     assert events[-1] == {
         "step": "parse_brief",
         "status": "error",
@@ -110,7 +110,7 @@ def test_run_endpoint_suggests_for_an_unknown_brand(
     client: TestClient, conn: sqlite3.Connection, org: Organization, use_llm: list[ModelClient]
 ) -> None:  # #51 AC 4
     use_llm.append(ScriptedClient(BRAUN))
-    events = _run(client, org.id, brand="Braun", category="beauty")
+    events = run_brief(client, org.id, brand="Braun", category="beauty")
     [expand] = [e for e in events if e["step"] == "expand_competitors" and e["status"] == "done"]
     assert expand["detail"].endswith(" · suggested by the model: not in the catalog")
     offer = _offer(client, org.id, events[-1]["result_id"])

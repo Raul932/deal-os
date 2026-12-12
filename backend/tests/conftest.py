@@ -6,12 +6,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api import deps, mocks
-from app.api.deps import fast_llm
+from app.api.deps import fast_llm, index_deps
 from app.main import app
 from app.models.db import connect, create_tables
 from app.models.schemas import Organization
 from app.services import llm
 from app.services.cache import JsonValue
+from app.services.indexing import IndexDeps
 from app.services.llm import ModelClient
 from app.services.orgs import create_org
 
@@ -40,6 +41,15 @@ def no_real_llm(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(llm, "client_for", client_for)
     monkeypatch.setattr(deps, "client_for", client_for)
+
+
+@pytest.fixture(autouse=True)
+def no_real_index_clients() -> Iterator[None]:
+    """Routes that index creators get no YouTube client and no Apify token unless a test
+    overrides `index_deps` with fakes: no test reaches the real services."""
+    app.dependency_overrides[index_deps] = lambda: IndexDeps(None, None)
+    yield
+    app.dependency_overrides.pop(index_deps, None)
 
 
 @pytest.fixture

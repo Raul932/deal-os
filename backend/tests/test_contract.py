@@ -40,10 +40,6 @@ PRODUCTION_FORM = {
     "cast": '[{"creator_id": 1, "character": "ANDA"}]',
 }
 JSON_CASES: list[Case] = [
-    Case("POST", "/api/sponsors/import", "/api/sponsors/import", 200, "import_counts", files=CSV),
-    Case("POST", "/api/creators", "/api/creators", 201, "creator", json={"name": "New One"}),
-    Case("POST", "/api/creators/import", "/api/creators/import", 200, "import_counts", files=CSV),
-    Case("POST", "/api/creators/1/reindex", "/api/creators/{creator_id}/reindex", 200, "creator"),
     Case(
         "POST",
         "/api/productions",
@@ -98,6 +94,11 @@ JSON_CASES: list[Case] = [
 REAL_CASES: list[Case] = [
     Case("GET", "/api/creators", "/api/creators", 200, None),
     Case("GET", "/api/creators/1", "/api/creators/{creator_id}", 200, None),
+    # Adding a creator: tested in test_creators_api.py. A name alone has no handle → 422.
+    Case("POST", "/api/creators", "/api/creators", 422, None, json={"name": "New One"}),
+    Case("POST", "/api/creators/import", "/api/creators/import", 200, None, files=CSV),
+    # 404 on the empty test database.
+    Case("POST", "/api/creators/1/reindex", "/api/creators/{creator_id}/reindex", 404, None),
     Case(
         "POST",
         "/api/briefs/parse",
@@ -123,6 +124,8 @@ REAL_CASES: list[Case] = [
     ),
     Case("DELETE", "/api/entities/1", "/api/entities/{entity_id}", 404, None),
     Case("GET", "/api/sponsors", "/api/sponsors", 200, None),
+    # The import needs `brand` and `category`: the shared CSV has only `name` → 422.
+    Case("POST", "/api/sponsors/import", "/api/sponsors/import", 422, None, files=CSV),
     Case(
         "POST",
         "/api/sponsors",
