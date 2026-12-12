@@ -1,5 +1,6 @@
 import json
 import sqlite3
+from typing import Literal
 
 import pytest
 
@@ -23,6 +24,7 @@ from app.services.orgs import (
     import_creators_csv,
     import_sponsors_csv,
     list_orgs,
+    normalize_handle,
     slugify,
 )
 
@@ -232,3 +234,25 @@ def test_insert_race_is_org_exists(
     monkeypatch.setattr("app.services.orgs.get_org_by_slug", lambda *_args: None)  # pyright: ignore
     with pytest.raises(OrgExistsError):
         create_org(conn, "Race")
+
+
+@pytest.mark.parametrize(
+    ("value", "site", "expected"),
+    [
+        ("ana", "youtube", "@ana"),
+        ("@ana", "youtube", "@ana"),
+        ("  @ana  ", "tiktok", "@ana"),
+        ("https://www.youtube.com/@ana", "youtube", "@ana"),
+        ("youtube.com/@ana/videos", "youtube", "@ana"),
+        ("https://www.tiktok.com/@ana?lang=ro", "tiktok", "@ana"),
+        ("https://m.tiktok.com/@ana/video/1", "tiktok", "@ana"),
+        ("", "youtube", None),
+        ("  ", "tiktok", None),
+        ("@", "tiktok", None),
+        (None, "youtube", None),
+    ],
+)
+def test_normalize_handle(
+    value: str | None, site: Literal["youtube", "tiktok"], expected: str | None
+) -> None:
+    assert normalize_handle(value, site) == expected

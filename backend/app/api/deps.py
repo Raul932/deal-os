@@ -1,6 +1,7 @@
-"""Request dependencies: the database connection, the organization in `X-Org-Id` and the
-LLM client."""
+"""Request dependencies: the database connection, the organization in `X-Org-Id`, the LLM
+client and the clients a creator's indexing needs."""
 
+import os
 import sqlite3
 from collections.abc import Generator, Iterator
 from contextlib import contextmanager
@@ -8,11 +9,14 @@ from typing import Annotated
 
 from fastapi import Depends, Header, HTTPException
 
+from app.config import load_env
 from app.models.db import connect
 from app.models.schemas import Organization
 from app.services.cache import CacheMissError
+from app.services.indexing import IndexDeps
 from app.services.llm import LlmConfigError, LlmError, ModelClient, client_for
-from app.services.orgs import get_org
+from app.services.orgs import YouTubeKeyMissingError, get_org
+from app.services.youtube import YouTubeClient, YouTubeError
 
 
 def get_db() -> Iterator[sqlite3.Connection]:
@@ -46,6 +50,33 @@ def fast_llm() -> ModelClient:
     return client_for("fast")
 
 
+DEMO_MISS = "This request is not cached in demo mode: re-warm the cache or turn DEMO_MODE off"
+
+
+def index_deps() -> IndexDeps:
+    """The YouTube client (None without `YOUTUBE_API_KEY`) and the Apify token, from `.env`."""
+    load_env()
+    key = os.environ.get("YOUTUBE_API_KEY") or None
+    return IndexDeps(
+        youtube=YouTubeClient(key) if key else None,
+        tiktok_token=os.environ.get("APIFY_TOKEN") or None,
+    )
+
+
+@contextmanager
+def youtube_http_errors() -> Generator[None]:
+    """Turns YouTube failures into HTTP errors: a missing key or a demo-mode cache miss → 503,
+    a failed Data API request → 502."""
+    try:
+        yield
+    except CacheMissError:
+        raise HTTPException(503, DEMO_MISS) from None
+    except YouTubeKeyMissingError as error:
+        raise HTTPException(503, str(error)) from None
+    except YouTubeError as error:
+        raise HTTPException(502, str(error)) from None
+
+
 @contextmanager
 def llm_http_errors() -> Generator[None]:
     """Turns LLM failures into HTTP errors: a demo-mode cache miss or a missing key → 503,
@@ -53,9 +84,7 @@ def llm_http_errors() -> Generator[None]:
     try:
         yield
     except CacheMissError:
-        raise HTTPException(
-            503, "This request is not cached in demo mode: re-warm the cache or turn DEMO_MODE off"
-        ) from None
+        raise HTTPException(503, DEMO_MISS) from None
     except LlmConfigError as error:
         raise HTTPException(503, str(error)) from None
     except LlmError as error:

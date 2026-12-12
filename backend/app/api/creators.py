@@ -1,17 +1,26 @@
-"""Creators: roster and watchlist. Listing and profiles are real; create, import and reindex
-are stubs until #52."""
+"""Creators: roster and watchlist. A creator added here is saved `pending` and indexed in the
+background (posts, metrics, Layer 1); `GET /creators` shows its status."""
 
 from datetime import date
 from typing import Annotated
 
-from fastapi import APIRouter, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Request, UploadFile
 
-from app.api.deps import CurrentOrg, Db
+from app.api.deps import CurrentOrg, Db, index_deps, youtube_http_errors
 from app.api.mocks import mock
 from app.models.schemas import CreatorCreate, CreatorProfile, CreatorSummary, ImportCounts
 from app.services.creators import get_creator_profile, list_creator_summaries
+from app.services.indexing import IndexDeps, index_creators
+from app.services.orgs import (
+    CreatorExistsError,
+    EntityNotFoundError,
+    HandleNotFoundError,
+    NoHandleError,
+)
+from app.services.orgs import create_creator as save_creator
 
 router = APIRouter(tags=["creators"])
+Deps = Annotated[IndexDeps, Depends(index_deps)]
 
 
 def today() -> date:
@@ -25,8 +34,26 @@ def list_creators(conn: Db, org: CurrentOrg, is_roster: bool | None = None) -> l
 
 
 @router.post("/creators", status_code=201, response_model=CreatorSummary)
-def create_creator(body: CreatorCreate) -> CreatorSummary:
-    return mock("creator", CreatorSummary)
+def create_creator(
+    body: CreatorCreate, conn: Db, org: CurrentOrg, background: BackgroundTasks, deps: Deps
+) -> CreatorSummary:
+    """Resolves the YouTube handle, saves the creator `pending` and indexes it after the
+    response is sent."""
+    try:
+        with youtube_http_errors():
+            creator = save_creator(conn, org.id, body, deps.youtube)
+    except CreatorExistsError as error:
+        raise HTTPException(409, f"{error.args[0]} already exists") from None
+    except EntityNotFoundError as error:
+        raise HTTPException(422, f"Unknown own brand: {error.args[0]}") from None
+    except NoHandleError:
+        raise HTTPException(422, "Give a YouTube or TikTok handle") from None
+    except HandleNotFoundError as error:
+        raise HTTPException(422, f"No YouTube channel has the handle {error.args[0]}") from None
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+    background.add_task(index_creators, org.id, [creator.id], deps)
+    return creator
 
 
 # Declared before /creators/{creator_id} so "import" is never read as an ID.

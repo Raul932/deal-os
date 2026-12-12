@@ -1,18 +1,25 @@
 import sqlite3
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, timedelta, timezone
 
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
 from app.api import creators as creators_api
-from app.models.schemas import CreatorCreate, Organization
+from app.api.deps import index_deps
+from app.main import app
+from app.models.schemas import CreatorCreate, EntityCreate, Organization
 from app.services.content import IngestedPost, upsert_content_items
 from app.services.creators import local_day
+from app.services.indexing import IndexDeps
 from app.services.ledger import detect_creator
-from app.services.orgs import add_creator, create_org
+from app.services.orgs import add_creator, add_entity, create_org
+from app.services.youtube import YouTubeClient
 from tests.test_contract import fixture_as_json
 from tests.test_ledger import seed_sponsors, tiktok_post, transport
+from tests.test_youtube import CHANNEL, Recorder
 
 PAID_DAY = date(2026, 12, 1)
 
@@ -130,3 +137,172 @@ def test_cooldown_day_is_the_local_day() -> None:  # S4
     assert local_day("2026-12-01T22:30:00Z", bucharest) == date(2026, 12, 2)
     assert local_day("2026-12-01T22:30:00+00:00", UTC) == date(2026, 12, 1)
     assert local_day("2026-12-01T10:00:00") == date(2026, 12, 1)
+
+
+# --- Adding a creator (#52) --------------------------------------------------------------
+
+
+class YouTubeFake:
+    """Serves the YouTube fixtures and records each request. Handles in `unknown` resolve to
+    no channel; with `fail` set every request answers 500."""
+
+    def __init__(self, unknown: tuple[str, ...] = ()) -> None:
+        self.unknown = unknown
+        self.fail = False
+        self.requests: list[httpx2.Request] = []
+        self._fixtures = Recorder()
+
+    def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        self.requests.append(request)
+        if self.fail:
+            return httpx2.Response(500)
+        if request.url.params.get("forHandle") in self.unknown:
+            return httpx2.Response(200, json={"items": []})
+        return self._fixtures(request)
+
+    def deps(self, tiktok_token: str | None = "TOKEN") -> IndexDeps:
+        http = httpx2.Client(transport=httpx2.MockTransport(self))
+        return IndexDeps(YouTubeClient("KEY", http), tiktok_token)
+
+
+@pytest.fixture
+def yt(monkeypatch: pytest.MonkeyPatch) -> Iterator[YouTubeFake]:
+    monkeypatch.delenv("DEMO_MODE", raising=False)
+    fake = YouTubeFake(unknown=("nobody",))
+    app.dependency_overrides[index_deps] = fake.deps
+    yield fake
+    app.dependency_overrides.pop(index_deps, None)
+
+
+@pytest.fixture
+def queued(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, list[int]]]:
+    """Records the background indexing runs instead of running them."""
+    calls: list[tuple[int, list[int]]] = []
+
+    def record(org_id: int, ids: Sequence[int], deps: IndexDeps) -> None:
+        calls.append((org_id, list(ids)))
+
+    monkeypatch.setattr(creators_api, "index_creators", record)
+    return calls
+
+
+def test_create_resolves_handle_and_returns_pending(  # AC 1
+    client: TestClient,
+    org: Organization,
+    yt: YouTubeFake,
+    queued: list[tuple[int, list[int]]],
+) -> None:
+    body = {
+        "name": " Ana ",
+        "youtube_handle": "https://www.youtube.com/@ana",
+        "tiktok_handle": "ana",
+    }
+    r = client.post("/api/creators", json=body, headers=_h(org))
+    assert r.status_code == 201, r.text
+    created = r.json()
+    assert created["name"] == "Ana"
+    assert created["index_status"] == "pending"
+    assert created["handles"]["youtube_channel_id"] == CHANNEL
+    assert created["handles"]["youtube_handle"] == "@ana"
+    assert created["handles"]["tiktok_handle"] == "@ana"
+    [request] = yt.requests
+    assert request.url.path.endswith("/channels")
+    assert request.url.params["forHandle"] == "ana"
+    assert queued == [(org.id, [created["id"]])]
+
+
+def test_unknown_handle_is_422_and_saves_nothing(  # AC 4
+    client: TestClient, org: Organization, yt: YouTubeFake, queued: list[tuple[int, list[int]]]
+) -> None:
+    r = client.post(
+        "/api/creators", json={"name": "Ghost", "youtube_handle": "@nobody"}, headers=_h(org)
+    )
+    assert r.status_code == 422
+    assert r.json()["detail"] == "No YouTube channel has the handle @nobody"
+    assert client.get("/api/creators", headers=_h(org)).json() == []
+    assert queued == []
+
+
+@pytest.mark.usefixtures("yt", "queued")
+def test_no_handle_is_422(client: TestClient, org: Organization) -> None:
+    r = client.post("/api/creators", json={"name": "Ana", "youtube_handle": " "}, headers=_h(org))
+    assert r.status_code == 422
+    assert r.json()["detail"] == "Give a YouTube or TikTok handle"
+
+
+@pytest.mark.usefixtures("yt", "queued")
+def test_blank_name_is_422(client: TestClient, org: Organization) -> None:
+    r = client.post("/api/creators", json={"name": "  ", "tiktok_handle": "a"}, headers=_h(org))
+    assert r.status_code == 422
+    assert r.json()["detail"] == "Type a name"
+
+
+@pytest.mark.usefixtures("yt", "queued")
+def test_duplicate_name_is_409(
+    client: TestClient, conn: sqlite3.Connection, org: Organization
+) -> None:
+    add_creator(conn, org.id, CreatorCreate(name="Ana"))
+    r = client.post("/api/creators", json={"name": "ana", "tiktok_handle": "a"}, headers=_h(org))
+    assert r.status_code == 409
+    assert r.json()["detail"] == "Ana already exists"
+
+
+@pytest.mark.usefixtures("yt", "queued")
+def test_entity_from_other_org_is_422(
+    client: TestClient, conn: sqlite3.Connection, org: Organization
+) -> None:
+    other = create_org(conn, "Other")
+    entity, _ = add_entity(conn, other.id, EntityCreate(name="Theirs", kind="agency"))
+    body = {"name": "Ana", "tiktok_handle": "a", "entity_id": entity.id}
+    r = client.post("/api/creators", json=body, headers=_h(org))
+    assert r.status_code == 422
+    assert r.json()["detail"] == f"Unknown own brand: {entity.id}"
+
+
+@pytest.mark.usefixtures("queued")
+def test_missing_youtube_key_is_503(client: TestClient, org: Organization) -> None:
+    app.dependency_overrides[index_deps] = lambda: IndexDeps(None, None)
+    try:
+        r = client.post(
+            "/api/creators", json={"name": "Ana", "youtube_handle": "@ana"}, headers=_h(org)
+        )
+    finally:
+        app.dependency_overrides.pop(index_deps, None)
+    assert r.status_code == 503
+    assert r.json()["detail"] == "YOUTUBE_API_KEY is not set"
+
+
+@pytest.mark.usefixtures("queued")
+def test_youtube_error_is_502(client: TestClient, org: Organization, yt: YouTubeFake) -> None:
+    yt.fail = True
+    r = client.post(
+        "/api/creators", json={"name": "Ana", "youtube_handle": "@ana"}, headers=_h(org)
+    )
+    assert r.status_code == 502
+    assert r.json()["detail"] == "channels returned 500"
+
+
+@pytest.mark.usefixtures("queued")
+def test_tiktok_only_makes_no_youtube_call(
+    client: TestClient, org: Organization, yt: YouTubeFake
+) -> None:
+    r = client.post(
+        "/api/creators",
+        json={"name": "Tik", "tiktok_handle": "https://www.tiktok.com/@tik", "is_roster": False},
+        headers=_h(org),
+    )
+    assert r.status_code == 201
+    assert r.json()["handles"]["tiktok_handle"] == "@tik"
+    assert r.json()["is_roster"] is False
+    assert yt.requests == []
+
+
+@pytest.mark.usefixtures("queued")
+def test_given_channel_id_skips_resolving(
+    client: TestClient, org: Organization, yt: YouTubeFake
+) -> None:
+    body = {"name": "Ana", "youtube_handle": "@ana", "youtube_channel_id": "UCgiven"}
+    r = client.post("/api/creators", json=body, headers=_h(org))
+    assert r.status_code == 201
+    assert r.json()["handles"]["youtube_channel_id"] == "UCgiven"
+    assert yt.requests == []

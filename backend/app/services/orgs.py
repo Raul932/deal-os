@@ -8,7 +8,7 @@ import re
 import sqlite3
 import unicodedata
 from datetime import UTC, date, datetime
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import ValidationError, field_validator, model_validator
 
@@ -28,6 +28,7 @@ from app.models.schemas import (
 )
 from app.services.creators import creator_summary
 from app.services.llm import ModelClient, call_llm
+from app.services.youtube import YouTubeClient
 
 TRUE_WORDS = {"true", "yes", "1"}
 FALSE_WORDS = {"false", "no", "0"}
@@ -86,6 +87,22 @@ class SponsorExistsError(ValueError):
 
 class UnknownCategoryError(ValueError):
     """A category that is not on the shared list. `args[0]` is the category."""
+
+
+class CreatorExistsError(ValueError):
+    """A creator with the same name, ignoring case and diacritics. `args[0]` is its name."""
+
+
+class NoHandleError(ValueError):
+    """The creator has neither a YouTube nor a TikTok handle."""
+
+
+class HandleNotFoundError(ValueError):
+    """No YouTube channel has the handle. `args[0]` is the handle, as `@handle`."""
+
+
+class YouTubeKeyMissingError(RuntimeError):
+    """A handle needs resolving but `YOUTUBE_API_KEY` is not set."""
 
 
 def _now() -> str:
@@ -548,6 +565,66 @@ def add_creator(
         )
     conn.commit()
     return _creator_summary(conn, creator_id), existing is None
+
+
+_HANDLE_URL = {
+    "youtube": re.compile(r"^(?:https?://)?(?:www\.|m\.)?youtube\.com/@([^/?#\s]+)", re.I),
+    "tiktok": re.compile(r"^(?:https?://)?(?:www\.|m\.)?tiktok\.com/@([^/?#\s]+)", re.I),
+}
+
+
+def normalize_handle(value: str | None, site: Literal["youtube", "tiktok"]) -> str | None:
+    """`x`, `@x` and a profile URL (`https://www.youtube.com/@x`, `tiktok.com/@x`) all give
+    `@x`. Blank gives None."""
+    text = (value or "").strip()
+    if match := _HANDLE_URL[site].match(text):
+        text = match.group(1)
+    text = text.lstrip("@").strip()
+    return f"@{text}" if text else None
+
+
+def create_creator(
+    conn: sqlite3.Connection, org_id: int, data: CreatorCreate, youtube: YouTubeClient | None
+) -> CreatorSummary:
+    """A new creator, saved `pending`, with its handles normalized and its YouTube channel
+    resolved (1 unit) unless a channel ID is given. Nothing is saved when a check fails:
+    `ValueError("Type a name")`, `CreatorExistsError`, `EntityNotFoundError`, `NoHandleError`,
+    `HandleNotFoundError`, `YouTubeKeyMissingError`, and the client's `YouTubeError` and
+    `CacheMissError`."""
+    name = data.name.strip()
+    if not name:
+        raise ValueError("Type a name")
+    for row in conn.execute("SELECT name FROM creators WHERE org_id = ?", (org_id,)):
+        if fold(row["name"]) == fold(name):
+            raise CreatorExistsError(row["name"])
+    if (
+        data.entity_id is not None
+        and not conn.execute(
+            "SELECT 1 FROM entities WHERE id = ? AND org_id = ?", (data.entity_id, org_id)
+        ).fetchone()
+    ):
+        raise EntityNotFoundError(data.entity_id)
+    youtube_handle = normalize_handle(data.youtube_handle, "youtube")
+    tiktok_handle = normalize_handle(data.tiktok_handle, "tiktok")
+    channel_id = (data.youtube_channel_id or "").strip() or None
+    if not (youtube_handle or channel_id or tiktok_handle):
+        raise NoHandleError()
+    if youtube_handle and not channel_id:
+        if youtube is None:
+            raise YouTubeKeyMissingError("YOUTUBE_API_KEY is not set")
+        channel_id = youtube.resolve_channel_id(youtube_handle)
+        if channel_id is None:
+            raise HandleNotFoundError(youtube_handle)
+    clean = data.model_copy(
+        update={
+            "name": name,
+            "youtube_handle": youtube_handle,
+            "youtube_channel_id": channel_id,
+            "tiktok_handle": tiktok_handle,
+        }
+    )
+    creator, _ = add_creator(conn, org_id, clean)
+    return creator
 
 
 # --- CSV imports -------------------------------------------------------------------------
