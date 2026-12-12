@@ -6,6 +6,7 @@ import { ApiError, unwrap } from "@/lib/api";
 import { serverApi } from "@/lib/api.server";
 import {
   exposureBadge,
+  isUnknownOrgError,
   formatEngagement,
   formatViews,
   loadErrorMessage,
@@ -42,7 +43,7 @@ export async function CreatorProfileView({ params }: { params: Promise<{ id: str
     failure = error;
   }
   // notFound() throws, so it is called outside the catch.
-  if (failure instanceof ApiError && failure.status === 404) notFound();
+  if (failure instanceof ApiError && failure.status === 404 && !isUnknownOrgError(failure)) notFound();
   if (!profile) return <LoadError message={loadErrorMessage(failure)} />;
 
   const { creator, metrics, cooldowns, exposures } = profile;

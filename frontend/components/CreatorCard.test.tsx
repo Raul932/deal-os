@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { CreatorSummary } from "@/lib/creators";
 import { CreatorCard } from "./CreatorCard";
 
@@ -19,6 +19,19 @@ const anda: CreatorSummary = {
 };
 
 describe("CreatorCard", () => {
+  it("falls back to initials when the avatar already failed before hydration", () => {
+    const spy = vi.spyOn(HTMLImageElement.prototype, "complete", "get").mockReturnValue(true);
+    try {
+      const { container } = render(
+        <CreatorCard creator={{ ...anda, avatar_url: "https://example.test/dead.jpg" }} />,
+      );
+      expect(container.querySelector("img")).toBeNull();
+      expect(screen.getByText("AI")).toBeInTheDocument();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("links to the creator's profile", () => {
     render(<CreatorCard creator={anda} />);
     const link = screen.getByRole("link", { name: /Anda Ionescu/ });

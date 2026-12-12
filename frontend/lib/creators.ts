@@ -82,11 +82,23 @@ export function parseCreatorId(raw: string): number | null {
   return /^[1-9]\d*$/.test(raw) ? Number(raw) : null;
 }
 
+/** The backend's 404 for an organization id it does not know (a stale `deal_os_org` cookie). */
+export function isUnknownOrgError(error: unknown): boolean {
+  if (!(error instanceof ApiError) || error.status !== 404) return false;
+  const { body } = error;
+  const detail =
+    body && typeof body === "object" && "detail" in body ? (body as { detail: unknown }).detail : body;
+  return typeof detail === "string" && detail.startsWith("Unknown organization");
+}
+
 export function loadErrorMessage(error: unknown): string {
   if (error instanceof BackendUnreachableError) {
     return "Can't reach the backend. Start it with pnpm dev, then retry.";
   }
   if (error instanceof ApiError) {
+    if (isUnknownOrgError(error)) {
+      return "This organization no longer exists. Pick one in the top bar.";
+    }
     if (error.status === 400) return "No organization selected.";
     return `The backend answered with an error (${error.status}).`;
   }

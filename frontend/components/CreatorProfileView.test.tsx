@@ -154,6 +154,15 @@ describe("CreatorProfileView", () => {
     await expect(view("99")).rejects.toThrow("NEXT_NOT_FOUND");
   });
 
+  it("shows org copy, not not-found, when the org cookie is stale", async () => {
+    get.mockResolvedValueOnce({
+      error: { detail: "Unknown organization: 24" },
+      response: { ok: false, status: 404 },
+    });
+    render(await view("12"));
+    expect(screen.getByRole("alert")).toHaveTextContent("This organization no longer exists");
+  });
+
   it("shows an error, and no metrics, when the backend is unreachable", async () => {
     get.mockRejectedValueOnce(new TypeError("fetch failed"));
     render(await view("12"));

@@ -164,6 +164,9 @@ describe("loadErrorMessage", () => {
     expect(loadErrorMessage(new ApiError(400, { detail: "X-Org-Id header is required" }))).toBe(
       "No organization selected.",
     );
+    expect(loadErrorMessage(new ApiError(404, { detail: "Unknown organization: 24" }))).toBe(
+      "This organization no longer exists. Pick one in the top bar.",
+    );
     expect(loadErrorMessage(new ApiError(500, {}))).toBe(
       "The backend answered with an error (500).",
     );
