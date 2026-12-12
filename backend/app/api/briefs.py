@@ -10,6 +10,7 @@ from app.api import creators as creators_api
 from app.api.deps import CurrentOrg, Db, fast_llm, llm_http_errors
 from app.graphs import inbound
 from app.models.schemas import BriefRunRequest, ParsedBrief, RunEvent
+from app.services import pdf
 from app.services.llm import ModelClient
 
 router = APIRouter(tags=["briefs"])
@@ -23,13 +24,30 @@ def parse_brief(
     text: Annotated[str | None, Form()] = None,
     file: Annotated[UploadFile | None, File()] = None,
 ) -> ParsedBrief:
-    """Multipart: brief text, a file (PDF from #18), or both. Text is required for now."""
+    """Multipart: brief text, a PDF file, or both (then the text comes first). Errors: 400 with
+    neither, 415 for a file that is not a PDF, 413 over 10 MB, 422 for a PDF without text."""
     if not text and file is None:
         raise HTTPException(400, "Send text or a file")
-    if not text:
-        raise HTTPException(400, "Paste the brief text: PDF upload comes in #18")
+    parts = [text] if text else []
+    if file is not None:
+        parts.append(_upload_text(file))
     with llm_http_errors():
-        return inbound.parse_brief(conn, org.id, text, client=llm)
+        return inbound.parse_brief(conn, org.id, " ".join(parts), client=llm)
+
+
+def _upload_text(file: UploadFile) -> str:
+    data = file.file.read(pdf.MAX_PDF_BYTES + 1)
+    if not pdf.is_pdf(data):
+        raise HTTPException(415, "Upload a PDF")
+    if len(data) > pdf.MAX_PDF_BYTES:
+        raise HTTPException(413, "The PDF is over 10 MB")
+    try:
+        text = pdf.pdf_text(data)
+    except pdf.PdfError:
+        raise HTTPException(415, "Upload a PDF") from None
+    if not text.strip():
+        raise HTTPException(422, "The PDF has no text layer (is it scanned?)")
+    return text
 
 
 @router.post("/briefs/run", response_class=EventSourceResponse)

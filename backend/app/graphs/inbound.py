@@ -41,6 +41,7 @@ from app.services.creators import (
 )
 from app.services.llm import ModelClient, call_llm
 from app.services.orgs import catalog_categories, find_sponsor, fold, suggest_sponsor
+from app.services.pdf import normalize_text
 from app.services.pricing import creator_cpm, creator_price, offer_total
 from app.services.severity import (
     SAFETY_HARD_CONFIDENCE,
@@ -95,7 +96,8 @@ def parse_brief(
 ) -> ParsedBrief:
     """Parses brief text with the fast tier. A brand found in the catalog takes the catalog's
     spelling and category; otherwise a category outside the catalog becomes null. A budget the
-    text does not state in euros becomes null."""
+    text does not state in euros becomes null. Whitespace is collapsed first."""
+    text = normalize_text(text)
     categories = catalog_categories(conn, org_id)
     brief = call_llm(
         "parse_brief",

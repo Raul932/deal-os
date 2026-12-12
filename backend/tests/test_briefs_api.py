@@ -1,5 +1,8 @@
+import html
 import sqlite3
+from pathlib import Path
 
+import pymupdf
 from fastapi.testclient import TestClient
 
 from app.config import MOCKS_DIR
@@ -7,6 +10,7 @@ from app.models.schemas import Organization, SponsorCreate
 from app.services.cache import CacheMissError, JsonValue
 from app.services.llm import LlmConfigError, LlmError, ModelClient
 from app.services.orgs import add_sponsor
+from app.services.pdf import MAX_PDF_BYTES, normalize_text
 
 FIXTURE = (MOCKS_DIR / "parsed_brief.json").read_text(encoding="utf-8")
 TEXT = {"text": "Buget: 40.000 EUR. Public: 16–24, România."}
@@ -43,16 +47,6 @@ def test_parse_returns_the_parsed_brief(
     assert body["category"] == "soft_drinks"
     assert body["budget_eur"] == 40000
     assert body["target_countries"] == ["RO"]
-
-
-def test_parse_file_without_text_is_400(
-    client: TestClient, org_headers: dict[str, str], use_llm: list[ModelClient]
-) -> None:
-    use_llm.append(FakeClient())
-    files = {"file": ("brief.pdf", b"%PDF-1.4", "application/pdf")}
-    r = client.post("/api/briefs/parse", headers=org_headers, files=files)
-    assert r.status_code == 400
-    assert r.json()["detail"] == "Paste the brief text: PDF upload comes in #18"
 
 
 def test_parse_llm_error_is_502(
@@ -93,3 +87,96 @@ def test_parse_demo_mode_cache_miss_is_503(
     r = client.post("/api/briefs/parse", headers=org_headers, data=TEXT)
     assert r.status_code == 503
     assert "demo mode" in r.json()["detail"]
+
+
+BRIEF5 = (Path(__file__).parents[1] / "scripts" / "briefs" / "brief5_revolut.txt").read_text(
+    encoding="utf-8"
+)
+
+
+class RecordingClient(FakeClient):
+    def __init__(self) -> None:
+        super().__init__()
+        self.users: list[str] = []
+
+    def generate(self, system: str, user: str, schema: dict[str, JsonValue]) -> str:
+        self.users.append(user)
+        return super().generate(system, user, schema)
+
+
+def make_pdf(text: str) -> bytes:
+    """A one-page PDF with `text` in a Unicode font (the base-14 fonts drop the brief's dashes)."""
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_htmlbox(pymupdf.Rect(40, 40, 570, 800), f"<pre>{html.escape(text)}</pre>")  # pyright: ignore[reportUnknownMemberType]
+    return doc.tobytes()  # pyright: ignore[reportUnknownMemberType]
+
+
+def blank_pdf() -> bytes:
+    doc = pymupdf.open()
+    doc.new_page()
+    return doc.tobytes()  # pyright: ignore[reportUnknownMemberType]
+
+
+def pdf_file(data: bytes, name: str = "brief.pdf") -> dict[str, tuple[str, bytes, str]]:
+    return {"file": (name, data, "application/pdf")}
+
+
+def test_parse_pdf_equals_pasted_text(
+    client: TestClient, org_headers: dict[str, str], use_llm: list[ModelClient]
+) -> None:
+    fake = RecordingClient()
+    use_llm.append(fake)
+    from_pdf = client.post(
+        "/api/briefs/parse", headers=org_headers, files=pdf_file(make_pdf(BRIEF5))
+    )
+    from_text = client.post("/api/briefs/parse", headers=org_headers, data={"text": BRIEF5})
+    assert from_pdf.status_code == 200, from_pdf.text
+    assert from_text.status_code == 200, from_text.text
+    assert from_pdf.json() == from_text.json()
+    # The second request hit the LLM cache: both sent the same normalised text.
+    assert fake.users == [normalize_text(BRIEF5)]
+
+
+def test_parse_text_and_pdf_concatenates(
+    client: TestClient, org_headers: dict[str, str], use_llm: list[ModelClient]
+) -> None:
+    fake = RecordingClient()
+    use_llm.append(fake)
+    r = client.post(
+        "/api/briefs/parse",
+        headers=org_headers,
+        data={"text": "Note:\n  urgent"},
+        files=pdf_file(make_pdf(BRIEF5)),
+    )
+    assert r.status_code == 200, r.text
+    assert fake.users == [normalize_text("Note:\n  urgent" + " " + BRIEF5)]
+
+
+def test_parse_non_pdf_is_415(
+    client: TestClient, org_headers: dict[str, str], use_llm: list[ModelClient]
+) -> None:
+    use_llm.append(FakeClient())
+    files = {"file": ("brief.txt", BRIEF5.encode(), "text/plain")}
+    r = client.post("/api/briefs/parse", headers=org_headers, files=files)
+    assert r.status_code == 415
+    assert r.json()["detail"] == "Upload a PDF"
+
+
+def test_parse_pdf_too_large_is_413(
+    client: TestClient, org_headers: dict[str, str], use_llm: list[ModelClient]
+) -> None:
+    use_llm.append(FakeClient())
+    data = make_pdf(BRIEF5) + b" " * MAX_PDF_BYTES
+    r = client.post("/api/briefs/parse", headers=org_headers, files=pdf_file(data))
+    assert r.status_code == 413
+    assert r.json()["detail"] == "The PDF is over 10 MB"
+
+
+def test_parse_pdf_without_text_is_422(
+    client: TestClient, org_headers: dict[str, str], use_llm: list[ModelClient]
+) -> None:
+    use_llm.append(FakeClient())
+    r = client.post("/api/briefs/parse", headers=org_headers, files=pdf_file(blank_pdf()))
+    assert r.status_code == 422
+    assert r.json()["detail"] == "The PDF has no text layer (is it scanned?)"
