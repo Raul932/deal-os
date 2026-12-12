@@ -16,6 +16,9 @@ from app.services.content import POSTS_KEPT, IngestedPost
 BASE_URL = "https://www.googleapis.com/youtube/v3"
 # The most IDs one `videos.list` call takes, and the most items one playlist page returns.
 PAGE_MAX = 50
+# `videos.list` parts for one post. `paidProductPlacementDetails` carries the creator's
+# paid-promotion declaration.
+VIDEO_PARTS = "snippet,statistics,paidProductPlacementDetails"
 Endpoint = Literal["channels", "playlistItems", "videos", "commentThreads"]
 EMPTY: dict[str, JsonValue] = {"items": []}
 
@@ -140,7 +143,7 @@ class YouTubeClient:
         by_id: dict[str, dict[str, JsonValue]] = {}
         for start in range(0, len(ids), PAGE_MAX):
             chunk = ids[start : start + PAGE_MAX]
-            body = self._get("videos", {"part": "snippet,statistics", "id": ",".join(chunk)})
+            body = self._get("videos", {"part": VIDEO_PARTS, "id": ",".join(chunk)})
             for item in as_list(body.get("items")):
                 if vid := as_str(as_dict(item).get("id")):
                     by_id[vid] = as_dict(item)
@@ -199,7 +202,7 @@ class YouTubeClient:
     def video(self, video_id: str) -> VideoMeta | None:
         """One video's title, description, stats and channel (1 unit); None when it is missing
         or private."""
-        body = self._get("videos", {"part": "snippet,statistics", "id": video_id})
+        body = self._get("videos", {"part": VIDEO_PARTS, "id": video_id})
         items = as_list(body.get("items"))
         if not items:
             return None
@@ -257,6 +260,9 @@ def _is_missing(response: httpx2.Response) -> bool:
 def _post(video_id: str, item: dict[str, JsonValue]) -> IngestedPost:
     snippet = as_dict(item.get("snippet"))
     stats = as_dict(item.get("statistics"))
+    # The creator's paid-promotion declaration. Since 2026-11-16 a missing value means "not
+    # declared", so only `true` counts. `youtube_paid` adds the Chrome export as a fallback.
+    paid = as_dict(item.get("paidProductPlacementDetails")).get("hasPaidProductPlacement")
     thumbs = as_dict(snippet.get("thumbnails"))
     cover = next(
         (
@@ -276,6 +282,5 @@ def _post(video_id: str, item: dict[str, JsonValue]) -> IngestedPost:
         views=as_int(stats.get("viewCount")),
         comments_count=as_int(stats.get("commentCount")),
         cover_image_url=cover,
-        # The Data API exposes no paid-promotion flag: `youtube_paid` sets it from the export.
-        is_sponsored=False,
+        is_sponsored=paid is True,
     )

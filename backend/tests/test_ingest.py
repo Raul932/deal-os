@@ -205,7 +205,7 @@ def test_youtube_failure_still_tries_tiktok(conn: sqlite3.Connection, org: Organ
     assert _status(conn, row["id"])["median_views_10"] is not None
 
 
-def _video(vid: str) -> IngestedPost:
+def _video(vid: str, paid: bool = False) -> IngestedPost:
     return IngestedPost(
         platform="youtube",
         external_id=vid,
@@ -213,23 +213,26 @@ def _video(vid: str) -> IngestedPost:
         posted_at="2026-12-01T00:00:00Z",
         views=100,
         comments_count=1,
+        is_sponsored=paid,
     )
 
 
 class FlagYouTube(FakeYouTube):
-    """Latest uploads are a, b, c; `videos()` knows a few more IDs and records each call."""
+    """Latest uploads are a, b, c; `videos()` knows a few more IDs and records each call. The
+    API declares paid placement for the IDs in `api_paid`."""
 
-    def __init__(self, known: tuple[str, ...] = ()) -> None:
+    def __init__(self, known: tuple[str, ...] = (), api_paid: tuple[str, ...] = ()) -> None:
         super().__init__()
         self.known = known
+        self.api_paid = api_paid
         self.asked: list[list[str]] = []
 
     def latest_videos(self, channel_id: str, limit: int = 50) -> list[IngestedPost]:
-        return [_video(v) for v in ("a", "b", "c")]
+        return [_video(v, v in self.api_paid) for v in ("a", "b", "c")]
 
     def videos(self, ids: Sequence[str]) -> list[IngestedPost]:
         self.asked.append(list(ids))
-        return [_video(v) for v in ids if v in self.known]
+        return [_video(v, v in self.api_paid) for v in ids if v in self.known]
 
 
 def _flags(handle: str, rows: list[dict[str, object]]) -> None:
@@ -282,6 +285,27 @@ def test_flagged_video_missing_from_api_is_skipped(
     report = ingest_creator(conn, row, yt, None)
     assert (report.error, report.youtube) == (None, 3)
     assert _sponsored(conn, row["id"]) == {"a": 0, "b": 0, "c": 0}
+
+
+def test_api_paid_flag_marks_sponsored_without_a_chrome_file(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    row = _row(conn, org, youtube_channel_id="UCx", youtube_handle="@theo")
+    report = ingest_creator(conn, row, FlagYouTube(api_paid=("b",)), None)
+    assert report.error is None
+    assert _sponsored(conn, row["id"]) == {"a": 0, "b": 1, "c": 0}
+
+
+def test_chrome_flag_is_a_fallback_for_the_api_flag(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    """Paid = API true OR Chrome true: a Chrome `false` never clears an API `true`."""
+    row = _row(conn, org, youtube_channel_id="UCx", youtube_handle="@theo")
+    _flags(
+        "theo", [{"videoId": "a", "paidPromotion": True}, {"videoId": "b", "paidPromotion": False}]
+    )
+    ingest_creator(conn, row, FlagYouTube(api_paid=("b",)), None)
+    assert _sponsored(conn, row["id"]) == {"a": 1, "b": 1, "c": 0}
 
 
 INSTAGRAM_FIXTURE = Path(__file__).parent / "fixtures" / "instagram" / "profile.json"
