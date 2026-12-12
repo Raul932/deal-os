@@ -4,6 +4,7 @@ ranked and Tier 1 is picked within budget, Tier 2 adds published Vault slots and
 org's owned events within the Tier 2 cap, then the offer is assembled and saved. The
 functions stay plain; `build_inbound_graph` wires them into LangGraph as streamed steps."""
 
+import logging
 import re
 import sqlite3
 import threading
@@ -13,6 +14,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, TypedDict
 
+import yaml
 from langgraph.graph import END, START, StateGraph  # pyright: ignore[reportMissingTypeStubs]
 from langgraph.graph.state import (  # pyright: ignore[reportMissingTypeStubs]
     CompiledStateGraph,
@@ -71,6 +73,8 @@ from app.services.severity import (
     severity,
 )
 from app.services.vault import query_vault
+
+logger = logging.getLogger(__name__)
 
 _NUMBER = re.compile(r"\d[\d.,]*\d|\d")
 _GROUPED = re.compile(r"\d{1,3}(?:[.,]\d{3})+")
@@ -969,20 +973,31 @@ def _audit_detail(state: InboundState, update: Update) -> str:
 
 
 def _vault_node(state: InboundState) -> Update:
-    """Published Vault slots in the brief's category or an adjacent one, and the org's owned
-    events from config. Runs beside match and audit."""
+    """Published Vault slots in the offer's category or an adjacent one, and the org's owned
+    events from config. Runs beside match and audit. A broken events file offers no events
+    and says so in the step detail: it never fails the run."""
     expansion = state["expansion"]
     asking = state["asking"]
+    category = state["brief"].category or (expansion.category if expansion else None)
     with closing(connect()) as conn:
         slots = query_vault(
             conn,
             state["org_id"],
-            state["brief"].category,
+            category,
             expansion.adjacent_categories if expansion else [],
-            asking.brand,
+            asking,
+            state["today"],
         )
         org = get_org(conn, state["org_id"])
-    events = owned_events(org.slug, asking) if org else OwnedEvents([], [])
+    events = OwnedEvents([], [])
+    if org:
+        try:
+            events = owned_events(org.slug, asking)
+        except (ValueError, OSError, yaml.YAMLError) as error:
+            logger.warning("internal_assets.yaml unreadable, no owned events: %s", error)
+            events = OwnedEvents([], [], [f"internal_assets.yaml unreadable: {error}"])
+    for reason in events.skipped:
+        logger.warning("internal_assets.yaml: skipped %s", reason)
     return {"vault_slots": slots, "events": events}
 
 
@@ -992,6 +1007,8 @@ def _vault_detail(state: InboundState, update: Update) -> str:
     detail = f"{len(slots)} Vault slots · {len(events.offered)} owned events"
     if events.left_out:
         detail += f" · {len(events.left_out)} left out: a competitor is a partner"
+    if events.skipped:
+        detail += f" · {len(events.skipped)} skipped: {'; '.join(events.skipped)}"
     return detail
 
 

@@ -1,10 +1,24 @@
 import json
 import sqlite3
 from collections.abc import Sequence
+from datetime import date
 
 from app.models.schemas import Organization
 from app.services.orgs import create_org
+from app.services.severity import AskingBrand
 from app.services.vault import query_vault, slot_from_row
+
+TODAY = date(2026, 12, 12)
+
+
+def asking(brand: str, *variants: str) -> AskingBrand:
+    return AskingBrand(
+        brand=brand,
+        name_variants=(brand, *variants),
+        competitors=(),
+        cooldown_days=60,
+        exclusions=(),
+    )
 
 
 def add_production(conn: sqlite3.Connection, org_id: int, title: str, type: str = "film") -> int:
@@ -51,7 +65,7 @@ def test_query_vault_returns_only_published_org_slots_in_categories(
     add_slot(conn, film, "banking")
     add_slot(conn, add_production(conn, other.id, "Film B"), "soft_drinks")
 
-    slots = query_vault(conn, org.id, "soft_drinks", ["energy_drinks"], "Pepsi")
+    slots = query_vault(conn, org.id, "soft_drinks", ["energy_drinks"], asking("Pepsi"), TODAY)
 
     assert [s.id for s in slots] == [own, adjacent]
 
@@ -63,7 +77,7 @@ def test_query_vault_orders_by_fit_then_value(conn: sqlite3.Connection, org: Org
     dear = add_slot(conn, film, "soft_drinks", fit=3, value=4000)
     no_fit = add_slot(conn, film, "soft_drinks", fit=None, value=99000)
 
-    slots = query_vault(conn, org.id, "soft_drinks", [], "Pepsi")
+    slots = query_vault(conn, org.id, "soft_drinks", [], asking("Pepsi"), TODAY)
 
     assert [s.id for s in slots] == [dear, cheap, low_fit, no_fit]
 
@@ -75,18 +89,22 @@ def test_query_vault_leaves_out_unsafe_and_blocked(
     add_slot(conn, film, "soft_drinks", safety=True)
     blocked = add_slot(conn, film, "soft_drinks", blocked=["pepsi"])
 
-    assert query_vault(conn, org.id, "soft_drinks", [], "Pepsi") == []
-    assert [s.id for s in query_vault(conn, org.id, "soft_drinks", [], "Fanta")] == [blocked]
+    assert query_vault(conn, org.id, "soft_drinks", [], asking("Pepsi"), TODAY) == []
+    assert [s.id for s in query_vault(conn, org.id, "soft_drinks", [], asking("Fanta"), TODAY)] == [
+        blocked
+    ]
 
 
 def test_query_vault_category_case_insensitive(conn: sqlite3.Connection, org: Organization) -> None:
     slot = add_slot(conn, add_production(conn, org.id, "Film A"), "Soft_Drinks")
-    assert [s.id for s in query_vault(conn, org.id, "soft_drinks", [], "Pepsi")] == [slot]
+    assert [s.id for s in query_vault(conn, org.id, "soft_drinks", [], asking("Pepsi"), TODAY)] == [
+        slot
+    ]
 
 
 def test_query_vault_no_categories_is_empty(conn: sqlite3.Connection, org: Organization) -> None:
     add_slot(conn, add_production(conn, org.id, "Film A"), "soft_drinks")
-    assert query_vault(conn, org.id, None, [], "Pepsi") == []
+    assert query_vault(conn, org.id, None, [], asking("Pepsi"), TODAY) == []
 
 
 def test_slot_from_row_maps_production_fields(conn: sqlite3.Connection, org: Organization) -> None:
@@ -119,3 +137,71 @@ def test_slot_from_row_maps_production_fields(conn: sqlite3.Connection, org: Org
     assert slot.rewrite is not None and slot.rewrite.hero_lines == ["c"]
     assert slot.previews == []
     assert slot.blocked_brands == []
+
+
+def test_query_vault_blocked_brand_ignores_spaces_and_punctuation(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    film = add_production(conn, org.id, "Film A")
+    add_slot(conn, film, "soft_drinks", blocked=["Coca Cola"])
+    assert query_vault(conn, org.id, "soft_drinks", [], asking("Coca-Cola"), TODAY) == []
+
+
+def test_query_vault_blocked_brand_matches_name_variant(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    film = add_production(conn, org.id, "Film A")
+    add_slot(conn, film, "soft_drinks", blocked=["Coke"])
+    assert query_vault(conn, org.id, "soft_drinks", [], asking("Coca-Cola", "Coke"), TODAY) == []
+
+
+def test_query_vault_blocked_brand_resolves_catalog_alias(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    """The slot blocks "Coke"; the brief says "Coca Cola"; only the catalog knows they match."""
+    conn.execute(
+        "INSERT INTO sponsor_catalog (org_id, brand, category, name_variants_json)"
+        " VALUES (?, 'Coca-Cola', 'soft_drinks', '[\"Coke\"]')",
+        (org.id,),
+    )
+    film = add_production(conn, org.id, "Film A")
+    add_slot(conn, film, "soft_drinks", blocked=["Coke"])
+    assert query_vault(conn, org.id, "soft_drinks", [], asking("Coca Cola"), TODAY) == []
+    assert len(query_vault(conn, org.id, "soft_drinks", [], asking("Fanta"), TODAY)) == 1
+
+
+def test_query_vault_respects_availability_dates(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    film = add_production(conn, org.id, "Film A")
+    open_slot = add_slot(conn, film, "soft_drinks")
+    ends_today = add_slot(conn, film, "soft_drinks")
+    expired = add_slot(conn, film, "soft_drinks")
+    future = add_slot(conn, film, "soft_drinks")
+    for slot_id, start, end in [
+        (ends_today, None, "2026-12-12"),
+        (expired, None, "2026-11-30"),
+        (future, "2026-12-13", None),
+    ]:
+        conn.execute(
+            "UPDATE placement_slots SET available_from = ?, available_to = ? WHERE id = ?",
+            (start, end, slot_id),
+        )
+    slots = query_vault(conn, org.id, "soft_drinks", [], asking("Pepsi"), TODAY)
+    assert sorted(s.id for s in slots) == sorted([open_slot, ends_today])
+
+
+def test_query_vault_skips_a_malformed_slot(conn: sqlite3.Connection, org: Organization) -> None:
+    film = add_production(conn, org.id, "Film A")
+    good = add_slot(conn, film, "soft_drinks")
+    bad_level = add_slot(conn, film, "soft_drinks")
+    bad_date = add_slot(conn, film, "soft_drinks")
+    bad_fit = add_slot(conn, film, "soft_drinks", fit=0)
+    conn.execute("UPDATE placement_slots SET integration_level = 'huge' WHERE id = ?", (bad_level,))
+    conn.execute(
+        "UPDATE placement_slots SET available_from = '2026-12-12T10:00:00' WHERE id = ?",
+        (bad_date,),
+    )
+    assert bad_fit != good
+    slots = query_vault(conn, org.id, "soft_drinks", [], asking("Pepsi"), TODAY)
+    assert [s.id for s in slots] == [good]

@@ -685,3 +685,73 @@ def test_run_pepsi_gets_no_coke_festival(
     assert vault.detail == (
         "0 Vault slots · 0 owned events · 1 left out: a competitor is a partner"
     )
+
+
+# --- Review fixes for #83 ----------------------------------------------------------------
+
+
+def write_assets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str) -> None:
+    path = tmp_path / "internal_assets.yaml"
+    path.write_text(text, encoding="utf-8")
+    monkeypatch.setattr(internal_assets, "INTERNAL_ASSETS_PATH", path)
+
+
+def test_run_skips_a_bad_event_entry_and_offers_the_rest(
+    conn: sqlite3.Connection, org: Organization, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seed_run(conn, org)
+    write_assets(
+        tmp_path,
+        monkeypatch,
+        f"""
+{org.slug}:
+  - id: owned-event-good
+    kind: owned_event
+    name: "Good"
+    description: "Stage branding"
+    base_price_eur: 25000
+  - id: owned-event-bad
+    kind: concert
+    name: "Bad"
+    description: "Unknown kind"
+    base_price_eur: 1000
+""",
+    )
+    events = collect(org.id, run_request())
+    offer = saved_offer(conn, org, events)
+    assert [a.name for a in offer.tier2.internal_assets] == ["Good"]
+    vault = next(e for e in events if e.step == "query_vault" and e.status == "done")
+    assert vault.detail is not None and "1 skipped" in vault.detail
+
+
+def test_run_survives_an_unreadable_events_file(
+    conn: sqlite3.Connection, org: Organization, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seed_run(conn, org)
+    write_assets(tmp_path, monkeypatch, "key: [unclosed")
+    events = collect(org.id, run_request())
+    offer = saved_offer(conn, org, events)
+    assert offer.tier2.internal_assets == []
+    vault = next(e for e in events if e.step == "query_vault" and e.status == "done")
+    assert vault.detail is not None and "unreadable" in vault.detail
+    monkeypatch.setattr(internal_assets, "INTERNAL_ASSETS_PATH", tmp_path / "missing.yaml")
+    assert saved_offer(conn, org, collect(org.id, run_request())).tier2.internal_assets == []
+
+
+def test_run_tier2_searches_the_category_the_offer_shows(
+    conn: sqlite3.Connection, org: Organization, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A brand outside the catalog has no brief category: the expansion's category is the
+    one the offer is labelled with, and the one Tier 2 must search."""
+    write_assets(tmp_path, monkeypatch, "{}")
+    slot = add_slot(conn, add_production(conn, org.id, "Film A"), "soft_drinks", value=7000)
+    conn.commit()
+    answer = {**BRAUN, "category": "soft_drinks", "adjacent_categories": []}
+    events = collect(
+        org.id,
+        run_request(brand="Fanta", category=None, exclusions=[]),
+        ScriptedClient(answer),
+    )
+    offer = saved_offer(conn, org, events)
+    assert offer.category == "soft_drinks"
+    assert [s.id for s in offer.tier2.slots] == [slot]

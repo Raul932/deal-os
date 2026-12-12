@@ -1,4 +1,5 @@
 import json
+import sqlite3
 
 from app.config import MOCKS_DIR
 from app.models.schemas import Offer
@@ -24,9 +25,10 @@ def test_recompute_flags_tier2_over_cap() -> None:
     assert recompute(offer).startswith("OVER CAP tier2")
 
 
-def test_offers_link_media_on_the_dev_server() -> None:
+def test_offers_link_media_on_the_dev_server(conn: sqlite3.Connection) -> None:
     """Offers store media URLs under the request's base URL: TestClient's default
-    `http://testserver` would leave evidence frames that no browser can load."""
+    `http://testserver` would leave evidence frames that no browser can load. The `conn`
+    fixture points the app's lifespan at a temporary database, never the real `data/`."""
     from scripts.run_brief import app_client
 
     with app_client() as client:

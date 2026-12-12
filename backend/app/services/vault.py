@@ -2,6 +2,7 @@
 fills it and reuses `slot_from_row`."""
 
 import json
+import logging
 import sqlite3
 from collections.abc import Sequence
 from datetime import date
@@ -15,7 +16,10 @@ from app.models.schemas import (
     SlotPreview,
     SuggestedBrand,
 )
-from app.services.orgs import fold
+from app.services.orgs import brand_key, find_sponsor, fold
+from app.services.severity import AskingBrand
+
+logger = logging.getLogger(__name__)
 
 _SUGGESTED = TypeAdapter(list[SuggestedBrand])
 _BLOCKED = TypeAdapter(list[BlockedBrand])
@@ -73,16 +77,29 @@ def slot_from_row(row: sqlite3.Row) -> Slot:
     )
 
 
+def _blocks(conn: sqlite3.Connection, org_id: int, blocked: str, names: set[str]) -> bool:
+    """Whether the blocked brand is the asking brand: by name, or through the catalog entry
+    that its name or an alias resolves to."""
+    if brand_key(blocked) in names:
+        return True
+    sponsor = find_sponsor(conn, org_id, blocked)
+    if sponsor is None:
+        return False
+    return any(brand_key(n) in names for n in (sponsor.brand, *sponsor.name_variants))
+
+
 def query_vault(
     conn: sqlite3.Connection,
     org_id: int,
     category: str | None,
     adjacent: Sequence[str],
-    brand: str,
+    asking: AskingBrand,
+    today: date,
 ) -> list[Slot]:
-    """The org's published, safe slots in the brief's category or an adjacent one, never one
-    that blocks `brand`. Own category first, then adjacent; within each, fit high to low (none
-    last), then value high to low, then id."""
+    """The org's published, safe slots in the brief's category or an adjacent one that are
+    available on `today`, never one that blocks the asking brand (by name, name variant or
+    catalog alias). A row that cannot be read is skipped and logged. Own category first, then
+    adjacent; within each, fit high to low (none last), then value high to low, then id."""
     own = fold(category) if category else None
     wanted: set[str] = {fold(c) for c in adjacent}
     if own:
@@ -96,11 +113,20 @@ def query_vault(
         " ORDER BY s.fit_score IS NULL, s.fit_score DESC, s.value_eur DESC, s.id",
         (org_id, *sorted(wanted)),
     ).fetchall()
-    asking = fold(brand)
-    slots = [
-        slot
-        for slot in map(slot_from_row, rows)
-        if all(fold(b.brand) != asking for b in slot.blocked_brands)
-    ]
+    names = {brand_key(n) for n in (asking.brand, *asking.name_variants)}
+    slots: list[Slot] = []
+    for row in rows:
+        try:
+            slot = slot_from_row(row)
+        except ValueError as error:  # includes pydantic's ValidationError and bad JSON
+            logger.warning("query_vault: skipped slot %s: %s", row["id"], error)
+            continue
+        if slot.available_from and slot.available_from > today:
+            continue
+        if slot.available_to and slot.available_to < today:
+            continue
+        if any(_blocks(conn, org_id, b.brand, names) for b in slot.blocked_brands):
+            continue
+        slots.append(slot)
     # Stable sort: own category first, keeping the SQL order inside each group.
     return sorted(slots, key=lambda s: fold(s.category) != own)
