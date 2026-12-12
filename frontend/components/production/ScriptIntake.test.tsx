@@ -68,7 +68,7 @@ describe("ScriptIntake: the form", () => {
   it("keeps Analyze disabled until the form is complete", async () => {
     render(<ScriptIntake entities={ENTITIES} roster={ROSTER} />);
     expect(analyze()).toBeDisabled();
-    expect(screen.getByText("Add a script, a title, the type and the budget to analyze.")).toBeInTheDocument();
+    expect(analyze()).toHaveAccessibleDescription("Add a script, a title, the type and the budget to analyze.");
     await fill();
     expect(analyze()).toBeEnabled();
     expect(screen.queryByText(/to analyze\.$/)).toBeNull();

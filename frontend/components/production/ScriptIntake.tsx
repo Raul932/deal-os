@@ -47,6 +47,7 @@ export function ScriptIntake({ entities, roster }: { entities: Entity[]; roster:
   const titleId = useId();
   const madeById = useId();
   const budgetId = useId();
+  const hintId = useId();
 
   // Leaving the page cancels the analysis and releases the lock (see BriefIntake).
   useEffect(
@@ -240,7 +241,12 @@ export function ScriptIntake({ entities, roster }: { entities: Entity[]; roster:
 
       <section aria-label="Analyze" className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center gap-3">
-          <Button className="min-h-11 gap-2 px-6" disabled={busy || !canAnalyze(form)} onClick={analyze}>
+          <Button
+            className="min-h-11 gap-2 px-6"
+            disabled={busy || !canAnalyze(form)}
+            aria-describedby={!busy && missing.length > 0 ? hintId : undefined}
+            onClick={analyze}
+          >
             {busy ? (
               <Loader2 aria-hidden className="animate-spin motion-reduce:animate-none" />
             ) : (
@@ -249,7 +255,9 @@ export function ScriptIntake({ entities, roster }: { entities: Entity[]; roster:
             {phase === "uploading" ? "Uploading…" : phase === "analyzing" ? "Analyzing" : "Analyze"}
           </Button>
           {!busy && missing.length > 0 ? (
-            <span className="text-sm text-muted-foreground">{missingHint(missing)}</span>
+            <span id={hintId} className="text-sm text-muted-foreground">
+              {missingHint(missing)}
+            </span>
           ) : null}
         </div>
         {error ? <ErrorNote message={error} /> : null}
