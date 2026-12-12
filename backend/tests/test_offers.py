@@ -559,3 +559,16 @@ def test_earlier_runs_keep_their_own_status(conn: sqlite3.Connection, org: Organ
     [row] = list_offers(conn, org.id)
     assert row.id == newer.id and row.status == "draft"
     assert [(run.id, run.status) for run in row.earlier_runs] == [(older.id, "won")]
+
+
+def test_restoring_a_brief_gives_every_restored_run_its_event(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    older = save_offer(conn, org.id, sample_offer())
+    newer = save_offer(conn, org.id, sample_offer())
+    update_offer(conn, org.id, newer.id, OfferPatch(archived=True), NOW)
+    update_offer(conn, org.id, newer.id, OfferPatch(archived=False), NOW)
+    for saved in (older, newer):
+        offer = get_offer(conn, org.id, saved.id)
+        assert offer is not None and offer.archived_at is None
+        assert [e.kind for e in offer.events].count("restored") == 1

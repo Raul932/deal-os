@@ -3,21 +3,20 @@ saved with `is_internal`, and kept out of publishing and the budget recovery (#2
 
 import json
 import sqlite3
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.models.schemas import Organization, ProductionAnalysis, RunEvent
-from app.services import internal_assets
 from app.services.cache import JsonValue
 from app.services.llm import LlmError, ModelClient
 from app.services.orgs import create_org
+from tests.test_own_assets import add_asset
 from tests.test_production_analyze import UNSAFE, analyze, events_of, script_a
 from tests.test_production_graph import FOOD, BatchFake
 
 FESTIVAL = "owned-event-beach-please"
-TRACK = "music-sync-placeholder-track"
+TRACK = "music-sync-dance-track"
 
 
 @pytest.fixture(autouse=True)
@@ -61,9 +60,10 @@ def placing() -> ScriptAFake:
 
 @pytest.fixture
 def grg(conn: sqlite3.Connection) -> Organization:
-    """The org whose slug has entries in the shipped internal_assets.yaml."""
+    """An org with an owned event and a catalog track in `own_assets` (#138)."""
     org = create_org(conn, "Global Records Group")
-    assert org.slug == "global-records-group"
+    add_asset(conn, org.id, "Beach, Please!", 25000, ["Coca-Cola"], key=FESTIVAL)
+    add_asset(conn, org.id, "Dance track", 8000, kind="music_sync", key=TRACK)
     return org
 
 
@@ -102,6 +102,12 @@ def test_analysis_includes_internal_slots(
     assert internal[(3, "owned_event")].value_eur == 25000
     assert all(not s.is_internal for s in analysis.slots)
     assert [s.category for s in analysis.slots] == ["food_delivery"]
+    keys = conn.execute(
+        "SELECT scene_number, asset_key FROM placement_slots WHERE production_id = ?"
+        " AND is_internal = 1 ORDER BY scene_number",
+        (pid,),
+    ).fetchall()
+    assert [tuple(r) for r in keys] == [(3, FESTIVAL), (6, TRACK)]
 
 
 def test_internal_slots_not_in_budget_recovery_or_publish(
@@ -167,30 +173,3 @@ def test_org_without_assets_gets_no_internal_slots(
     assert events[-1].status == "done"
     analysis = client.get(f"/api/productions/{pid}", headers=headers(org)).json()
     assert analysis["internal_slots"] == []
-
-
-@pytest.mark.parametrize("broken", ["missing", "malformed", "not_a_map"])
-def test_bad_internal_assets_file_still_saves_sponsor_slots(
-    broken: str,
-    client: TestClient,
-    conn: sqlite3.Connection,
-    grg: Organization,
-    use_llm: list[ModelClient],
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    path = tmp_path / "internal_assets.yaml"
-    if broken == "malformed":
-        path.write_text("global-records-group: [unclosed", encoding="utf-8")
-    elif broken == "not_a_map":
-        path.write_text("- just\n- a list\n", encoding="utf-8")
-    monkeypatch.setattr(internal_assets, "INTERNAL_ASSETS_PATH", path)
-    fake = placing()
-    pid, events = run(client, conn, grg, use_llm, fake)
-    place = [e for e in events if e.step == "place_internal" and e.status == "done"]
-    assert place[0].detail.startswith("internal slots skipped:")
-    assert events[-1].status == "done"
-    assert fake.placement_users == []
-    analysis = client.get(f"/api/productions/{pid}", headers=headers(grg)).json()
-    assert analysis["internal_slots"] == []
-    assert [s["category"] for s in analysis["slots"]] == ["food_delivery"]

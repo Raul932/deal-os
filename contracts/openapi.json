@@ -2894,6 +2894,290 @@
         "title": "OrganizationCreate",
         "type": "object"
       },
+      "OwnAsset": {
+        "description": "One of the organization's own assets in the Vault (#138): an event it runs or a\ncatalog track. `artist`, `views` and `url` come from the linked video, when there is one.\n`deals` are the live deals that list it in Tier 2 (never a hold: an asset is not\nexclusive); `fits` the scenes it was placed in.",
+        "properties": {
+          "artist": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artist"
+          },
+          "categories": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "categories_source": {
+            "enum": [
+              "none",
+              "lyrics",
+              "title",
+              "user"
+            ],
+            "title": "Categories Source",
+            "type": "string"
+          },
+          "content_item_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Item Id"
+          },
+          "creator_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Creator Id"
+          },
+          "deals": {
+            "items": {
+              "$ref": "#/components/schemas/DealRef"
+            },
+            "title": "Deals",
+            "type": "array"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "fits": {
+            "items": {
+              "$ref": "#/components/schemas/SceneFit"
+            },
+            "title": "Fits",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "owned_event",
+              "music_sync"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "partners": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Partners",
+            "type": "array"
+          },
+          "price_eur": {
+            "title": "Price Eur",
+            "type": "number"
+          },
+          "theme": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Theme"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "views": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Views"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "kind",
+          "name",
+          "description",
+          "price_eur",
+          "partners",
+          "content_item_id",
+          "creator_id",
+          "artist",
+          "views",
+          "url",
+          "theme",
+          "categories",
+          "categories_source",
+          "deals",
+          "fits"
+        ],
+        "title": "OwnAsset",
+        "type": "object"
+      },
+      "OwnAssetCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "content_item_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Item Id"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "owned_event",
+              "music_sync"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "partners": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Partners",
+            "type": "array"
+          },
+          "price_eur": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1000000.0,
+            "title": "Price Eur",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "price_eur"
+        ],
+        "title": "OwnAssetCreate",
+        "type": "object"
+      },
+      "OwnAssetUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "categories": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Categories"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "partners": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Partners"
+          },
+          "price_eur": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1000000.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Eur"
+          }
+        },
+        "title": "OwnAssetUpdate",
+        "type": "object"
+      },
       "ParsedBrief": {
         "description": "LLM schema: a brand brief parsed from text or a PDF.",
         "properties": {
@@ -4067,6 +4351,47 @@
           "safety_flag"
         ],
         "title": "SceneAnalysis",
+        "type": "object"
+      },
+      "SceneFit": {
+        "description": "A script scene the production analysis placed an own asset in (an internal slot).",
+        "properties": {
+          "production_id": {
+            "title": "Production Id",
+            "type": "integer"
+          },
+          "production_title": {
+            "title": "Production Title",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "scene_heading": {
+            "title": "Scene Heading",
+            "type": "string"
+          },
+          "scene_number": {
+            "title": "Scene Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "production_id",
+          "production_title",
+          "scene_number",
+          "scene_heading",
+          "reason"
+        ],
+        "title": "SceneFit",
         "type": "object"
       },
       "SceneRewrite": {
@@ -5264,6 +5589,47 @@
         "title": "TextDetection",
         "type": "object"
       },
+      "TrackCandidate": {
+        "description": "A YouTube video of one of the organization's label artists that is not a track yet.",
+        "properties": {
+          "artist": {
+            "title": "Artist",
+            "type": "string"
+          },
+          "content_item_id": {
+            "title": "Content Item Id",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "views": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Views"
+          }
+        },
+        "required": [
+          "content_item_id",
+          "title",
+          "artist",
+          "views",
+          "url"
+        ],
+        "title": "TrackCandidate",
+        "type": "object"
+      },
       "TranscriptChunk": {
         "properties": {
           "start_sec": {
@@ -5414,6 +5780,14 @@
       },
       "VaultOverview": {
         "properties": {
+          "assets": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/OwnAsset"
+            },
+            "title": "Assets",
+            "type": "array"
+          },
           "slots": {
             "items": {
               "$ref": "#/components/schemas/VaultSlot"
@@ -7246,6 +7620,249 @@
         "summary": "Get Setup Status",
         "tags": [
           "orgs"
+        ]
+      }
+    },
+    "/api/own-assets": {
+      "post": {
+        "description": "Adds an event or a catalog track. Errors: 422 for a blank name, a price that is not\nabove 0 or a video that is not a YouTube video of the organization's creators; 409 for a\nvideo that is already a track.",
+        "operationId": "create_asset",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnAssetCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnAsset"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Asset",
+        "tags": [
+          "vault"
+        ]
+      }
+    },
+    "/api/own-assets/track-candidates": {
+      "get": {
+        "description": "YouTube videos of the organization's label artists, most viewed first, whose title\nholds `q` (case and diacritics ignored). Videos that are already tracks are left out.",
+        "operationId": "track_candidates",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TrackCandidate"
+                  },
+                  "title": "Response Track Candidates",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Track Candidates",
+        "tags": [
+          "vault"
+        ]
+      }
+    },
+    "/api/own-assets/{asset_id}": {
+      "delete": {
+        "description": "Deletes the asset. Saved deals that include it keep it. 404 for another organization's\nasset.",
+        "operationId": "delete_asset",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "title": "Asset Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Asset",
+        "tags": [
+          "vault"
+        ]
+      },
+      "patch": {
+        "description": "Changes the fields sent. Errors: 422 for a blank name, a price that is not above 0,\npartners on a track, categories on an event or an unknown category; 404 for another\norganization's asset.",
+        "operationId": "update_asset",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "title": "Asset Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnAssetUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnAsset"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Asset",
+        "tags": [
+          "vault"
         ]
       }
     },

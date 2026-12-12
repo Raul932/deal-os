@@ -9,7 +9,7 @@ import pytest
 from app.graphs.production import PricedOpportunity
 from app.models.db import connect
 from app.models.schemas import Organization, SceneAnalysis, SceneOpportunity, Slot, SlotUpdate
-from app.services.internal_assets import AssetEntry, InternalSlotDraft
+from app.services.internal_assets import InternalSlotDraft
 from app.services.productions import create_production
 from app.services.scenes import split_by_headings
 from app.services.slots import (
@@ -25,6 +25,7 @@ from app.services.slots import (
     update_slot,
 )
 from app.services.vault import list_vault
+from tests.test_internal_assets import asset_row
 from tests.test_vault import add_production, add_slot
 
 SCRIPT_A = (Path(__file__).parent / "fixtures" / "scripts" / "script_a.txt").read_text(
@@ -347,9 +348,7 @@ def test_failed_placement_deletes_internal_draft_in_unsafe_scene(
 ) -> None:
     pid = production(conn, org)
     safe = [s.model_copy(update={"safety_flag": False, "safety_reason": None}) for s in SCENES_A]
-    asset = AssetEntry(
-        id="a", kind="owned_event", name="Fest", description="d", base_price_eur=1000
-    )
+    asset = asset_row("a", "Fest", 1000)
     drafts = [
         InternalSlotDraft(3, safe[2].heading, asset, "Fits.", 500.0),
         InternalSlotDraft(

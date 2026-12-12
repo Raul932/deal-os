@@ -324,3 +324,14 @@ def test_restored_won_deal_regains_a_slot_nobody_else_holds(
     assert update_offer(conn, org.id, offer, OfferPatch(archived=True), at(10))
     assert update_offer(conn, org.id, offer, OfferPatch(archived=False), at(11))
     assert status_of(conn, slot) == "sold"
+
+
+def test_a_guarded_restored_won_deal_is_not_shown_as_reserved(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    slot = one_slot(conn, org.id)
+    first = deal(conn, org.id, [slot], "won", brand="Pepsi", now=at(9))
+    assert update_offer(conn, org.id, first, OfferPatch(archived=True), at(10))
+    sent = deal(conn, org.id, [slot], "sent", brand="Fanta", now=at(11))
+    assert update_offer(conn, org.id, first, OfferPatch(archived=False), at(12))
+    assert refs(conn, org.id, slot) == {sent: ("reserved", False), first: ("none", False)}

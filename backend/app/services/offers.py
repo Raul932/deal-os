@@ -466,9 +466,9 @@ def _add_event(
 
 def _set_archived(
     conn: sqlite3.Connection, org_id: int, offer: Offer, archived: bool, now: datetime
-) -> bool:
-    """Archives or restores every offer of the organization with the offer's brief. True when
-    a row changed."""
+) -> list[int]:
+    """Archives or restores every offer of the organization with the offer's brief. Returns
+    the ids that changed."""
     key = brief_key(offer)
     state = "IS NULL" if archived else "IS NOT NULL"
     rows = conn.execute(
@@ -479,7 +479,7 @@ def _set_archived(
     conn.executemany(
         "UPDATE offers SET archived_at = ? WHERE id = ?", [(value, offer_id) for offer_id in ids]
     )
-    return bool(ids)
+    return ids
 
 
 def update_offer(
@@ -511,14 +511,16 @@ def update_offer(
                 conn, offer_id, now, "status", f"Status set to {_STATUS_NAMES[patch.status]}"
             )
             changed = True
-        if (
-            patch.archived is not None
-            and (offer.archived_at is not None) != patch.archived
-            and _set_archived(conn, org_id, offer, patch.archived, now)
-        ):
+        if patch.archived is not None and (offer.archived_at is not None) != patch.archived:
+            moved = _set_archived(conn, org_id, offer, patch.archived, now)
             kind: OfferEventKind = "archived" if patch.archived else "restored"
-            _add_event(conn, offer_id, now, kind, "Archived" if patch.archived else "Restored")
-            changed = True
+            if patch.archived:
+                moved = [offer_id] if moved else []
+            # Every restored sibling gets the event too: the Vault's guard for a restored Won
+            # deal reads it from the deal's own timeline.
+            for moved_id in moved:
+                _add_event(conn, moved_id, now, kind, "Archived" if patch.archived else "Restored")
+            changed = changed or bool(moved)
         if changed:
             conn.execute(
                 "UPDATE offers SET updated_at = ? WHERE id = ?", (now.isoformat(), offer_id)

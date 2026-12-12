@@ -15,7 +15,6 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, TypedDict
 
-import yaml
 from chromadb import Collection as ChromaCollection
 from langgraph.graph import END, START, StateGraph  # pyright: ignore[reportMissingTypeStubs]
 from langgraph.graph.state import (  # pyright: ignore[reportMissingTypeStubs]
@@ -74,7 +73,8 @@ from app.services.creators import (
 from app.services.internal_assets import OwnedEvents, owned_events
 from app.services.llm import ModelClient, call_llm
 from app.services.match_score import match_score
-from app.services.orgs import catalog_categories, find_sponsor, fold, get_org, suggest_sponsor
+from app.services.orgs import catalog_categories, find_sponsor, fold, suggest_sponsor
+from app.services.own_assets import list_assets
 from app.services.pricing import (
     offer_total,
     tier2_cap,
@@ -1179,8 +1179,7 @@ def _audit_detail(state: InboundState, update: Update) -> str:
 
 def _vault_node(state: InboundState) -> Update:
     """Published Vault slots in the offer's category or an adjacent one, and the org's owned
-    events from config. Runs beside match and audit. A broken events file offers no events
-    and says so in the step detail: it never fails the run."""
+    events from the database (#138). Runs beside match and audit."""
     expansion = state["expansion"]
     asking = state["asking"]
     category = state["brief"].category or (expansion.category if expansion else None)
@@ -1194,17 +1193,8 @@ def _vault_node(state: InboundState) -> Update:
             state["today"],
             state["media_base"],
         )
-        org = get_org(conn, state["org_id"])
-    events = OwnedEvents([], [])
-    if org:
-        try:
-            events = owned_events(org.slug, asking)
-        except (ValueError, OSError, yaml.YAMLError) as error:
-            logger.warning("internal_assets.yaml unreadable, no owned events: %s", error)
-            events = OwnedEvents([], [], [f"internal_assets.yaml unreadable: {error}"])
-    for reason in events.skipped:
-        logger.warning("internal_assets.yaml: skipped %s", reason)
-    return {"vault_slots": slots, "events": events}
+        assets = list_assets(conn, state["org_id"])
+    return {"vault_slots": slots, "events": owned_events(assets, asking)}
 
 
 def _vault_detail(state: InboundState, update: Update) -> str:
@@ -1213,8 +1203,6 @@ def _vault_detail(state: InboundState, update: Update) -> str:
     detail = f"{len(slots)} Vault slots · {len(events.offered)} owned events"
     if events.left_out:
         detail += f" · {len(events.left_out)} left out: a competitor is a partner"
-    if events.skipped:
-        detail += f" · {len(events.skipped)} skipped: {'; '.join(events.skipped)}"
     return detail
 
 
