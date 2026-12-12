@@ -1,7 +1,7 @@
 import { io } from "next/cache";
-import { ApiError, BackendUnreachableError, unwrap } from "@/lib/api";
-import { serverApi } from "@/lib/api.server";
+import { ApiError, BackendUnreachableError } from "@/lib/api";
 import { getServerOrgId } from "@/lib/org.server";
+import { getServerOrgs } from "@/lib/orgs.server";
 import { orgNameFor } from "@/lib/org-name";
 import { TopBar } from "./TopBar";
 
@@ -13,7 +13,7 @@ export async function ConsoleTopBar() {
   await io();
   // Backend down or answering 5xx: the console still renders; the bar just has no org name.
   // Anything else (4xx, bugs in the client middleware) is a real fault: let it surface.
-  const orgs = await unwrap(serverApi.GET("/api/orgs")).catch((error: unknown) => {
+  const orgs = await getServerOrgs().catch((error: unknown) => {
     if (
       error instanceof BackendUnreachableError ||
       (error instanceof ApiError && error.status >= 500)

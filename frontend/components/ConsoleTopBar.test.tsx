@@ -2,7 +2,11 @@ import { render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const get = vi.fn();
-vi.mock("@/lib/api.server", () => ({ serverApi: { GET: (...args: unknown[]) => get(...args) } }));
+// The shared orgs call, through the real unwrap: same seam as before (GET /api/orgs).
+vi.mock("@/lib/orgs.server", async () => {
+  const { unwrap } = await import("@/lib/api");
+  return { getServerOrgs: () => unwrap(get("/api/orgs")) };
+});
 const orgId = vi.fn();
 vi.mock("@/lib/org.server", () => ({ getServerOrgId: () => orgId() }));
 const io = vi.fn(async () => {});
