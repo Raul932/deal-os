@@ -32,10 +32,16 @@ def local_day(value: str, tz: tzinfo | None = None) -> date:
 
 
 def active_cooldowns(
-    conn: sqlite3.Connection, org_id: int, creator_id: int | None, today: date
+    conn: sqlite3.Connection,
+    org_id: int,
+    creator_id: int | None,
+    today: date,
+    *,
+    roster_only: bool = False,
 ) -> list[Cooldown]:
     """Per creator and brand, from its latest `paid_ad`: the brand's catalog cooldown (60 days
-    if the brand is not in the catalog) from the post date. Active while `days_left >= 0`."""
+    if the brand is not in the catalog) from the post date. Active while `days_left >= 0`.
+    `roster_only` leaves out creators who are not on the roster."""
     sql = (
         "SELECT b.id, b.creator_id, c.name AS creator_name, b.brand, b.category, b.posted_at,"
         " s.cooldown_days"
@@ -47,6 +53,8 @@ def active_cooldowns(
     if creator_id is not None:
         sql += " AND b.creator_id = ?"
         params.append(creator_id)
+    if roster_only:
+        sql += " AND c.is_roster = 1"
     rows = conn.execute(sql + " ORDER BY b.posted_at DESC, b.id DESC", params).fetchall()
     seen: set[tuple[int, str]] = set()
     cooldowns: list[Cooldown] = []
@@ -73,6 +81,18 @@ def active_cooldowns(
                 )
             )
     return sorted(cooldowns, key=lambda c: (c.ends_at, c.creator_id, c.brand))
+
+
+def expiring_cooldowns(
+    conn: sqlite3.Connection, org_id: int, today: date, within_days: int = 30
+) -> list[Cooldown]:
+    """Roster cooldowns that end today or within `within_days` days, soonest first: the
+    creators who can be pitched to a competitor of that brand soon."""
+    return [
+        c
+        for c in active_cooldowns(conn, org_id, None, today, roster_only=True)
+        if c.days_left <= within_days
+    ]
 
 
 def creator_summary(conn: sqlite3.Connection, creator_id: int, today: date) -> CreatorSummary:
