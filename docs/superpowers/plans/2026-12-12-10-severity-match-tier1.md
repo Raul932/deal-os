@@ -271,3 +271,12 @@ Follow `scripts/detect.py` (argparse, the stdout utf-8 reconfigure, `load_env`, 
 2. `uv run python -m scripts.audit Pepsi --budget 40000 --exclude alcohol` shows Selly as `hard_block` with the real TikTok URL. Selly is not in Tier 1, and the total is ≤ €40,000.
 3. The same command for Coca-Cola shows Selly as `prior_partner`. For Glovo, it shows Theo Zeciu as `hard_block`.
 4. Running the Pepsi command twice prints an identical ranking.
+
+## Changes made while building
+
+- `orgs.fold` was already public, so there was no rename.
+- A post's age counts from its local calendar day (as in `active_cooldowns`), not `posted_at.date()`. `severity.age_days` is public: the exclusion filter uses it too.
+- `excluded_categories`: a group tag (`alcohol`) maps to its categories only, and any other tag maps to itself.
+- `match_creators` takes the momentum maxima over the pool after exclusion. Only indexed creators are reported as `excluded`.
+- `audit_exposures` orders its rows, so findings come out in the same order on every run. Extra tests: finding order, missing metrics count as 0, an old exclusion hit, org-scoped exclusions, an aware timestamp's local day.
+- #9 merged before the first push: the branch was rebased onto `main`.
