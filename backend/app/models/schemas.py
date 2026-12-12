@@ -8,7 +8,7 @@ default to empty.
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from app.config import (
     MAX_BRAND_FACTOR,
@@ -530,7 +530,49 @@ OfferSlotState = Literal[
     "not_held",
     "gone",
 ]
-OfferEventKind = Literal["built", "edited", "status", "archived", "restored", "terms"]
+OfferEventKind = Literal["built", "edited", "status", "archived", "restored", "terms", "client"]
+
+# The client's answer on the link (#131): accept the offer, or ask for changes. An accept takes
+# the creators only (Tier 1) or the creators and the Tier 2 extras.
+AnswerKind = Literal["accepted", "changes"]
+AcceptTier = Literal["tier1", "tier2"]
+
+
+class ClientAnswerRequest(BaseModel):
+    """`POST /api/share/{token}/answer`: the client's name, an optional note and, for an accept,
+    what is accepted (`tier1` when not sent)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: AnswerKind
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] | None = None
+    tier: AcceptTier | None = None
+    # The total the client saw when it accepted, in cents: an accept is priced at that figure or
+    # refused (409) when the offer changed since (#131). Required for an accept.
+    shown_total_cents: Annotated[int, Field(ge=0)] | None = None
+
+    @model_validator(mode="after")
+    def _accept_needs_the_shown_total(self) -> "ClientAnswerRequest":
+        if self.kind == "accepted" and self.shown_total_cents is None:
+            raise ValueError("an accept needs shown_total_cents")
+        return self
+
+
+class ClientAnswer(BaseModel):
+    """The answer stored on the deal. `tier` and `total_eur` (the Tier 1 or Tier 2 total when it
+    was accepted) are None for "changes"."""
+
+    kind: AnswerKind
+    name: str
+    note: str | None
+    tier: AcceptTier | None
+    total_eur: float | None
+    at: datetime
+    # The Vault slots a "Creators only" accept left out: they stay off the deal after an archive
+    # and a restore.
+    declined_slot_ids: list[int] = []
+
 
 # Deal terms (#131): each one set multiplies every creator's price by its factor in
 # `deal_terms` of `config/pricing.yaml`. Slots, owned events and tracks are not surcharged.
@@ -669,6 +711,9 @@ class Offer(BaseModel):
     term_options: TermOptions | None = None
     # Projected views and the offer CPM (#131), from `offers.reach_of`; set when the offer is read.
     reach: OfferReach | None = None
+    # The client's answer on the link (#131); None until it answers. An accept is cleared when
+    # the status leaves Won, a "changes" answer when the rep saves new edits or terms.
+    answer: ClientAnswer | None = None
 
 
 class SharedAudience(BaseModel):
@@ -748,6 +793,50 @@ class SharedOffer(BaseModel):
     # those views. A projection from each creator's median views; creators only.
     projected_views: int = 0
     cpm_eur: float | None = None
+    # The client's answer (#131). `can_answer`: the deal is Draft or Sent, not archived, not
+    # answered and has an included creator. `has_tier2`: the offer has Tier 2 extras, so an
+    # accept chooses "Creators only" or "Creators and Tier 2 extras".
+    answer: ClientAnswer | None = None
+    can_answer: bool = False
+    has_tier2: bool = False
+
+
+# --- Contract draft (#131) ------------------------------------------------------------------
+
+
+class ContractCreator(BaseModel):
+    """One included creator in the contract draft: what they deliver and one price (terms in)."""
+
+    name: str
+    deliverables: list[SharedDeliverable]
+    price_eur: float
+
+
+class ContractExtra(BaseModel):
+    """A Tier 2 slot or owned event, listed only when the client accepted the Tier 2 extras."""
+
+    label: str
+    detail: str | None
+    price_eur: float
+
+
+class ContractDraft(BaseModel):
+    """`GET /api/offers/{id}/contract`: a printable draft built from the saved offer. `total_eur`
+    is the deal page's total (the Tier 2 total when the client accepted the extras).
+    `exclusivity_line` is the exclusivity set on the deal, else the brief's cooldown, else None."""
+
+    offer_id: int
+    organization: str
+    brand: str
+    saved_at: datetime
+    creators: list[ContractCreator]
+    extras: list[ContractExtra]
+    total_eur: float
+    timeline: str | None
+    mandatory_messages: list[str]
+    term_lines: list[TermLine]
+    exclusivity_line: str | None
+    answer: ClientAnswer | None
 
 
 # --- Production and the Vault ------------------------------------------------------------
