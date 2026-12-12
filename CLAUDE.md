@@ -32,8 +32,8 @@ Read the section for your task, not the whole file.
 | Command | Does |
 |---|---|
 | `pnpm dev` | Backend on http://localhost:8000 and frontend on http://localhost:3000 |
-| `pnpm check` | Everything CI runs. Run it before opening a PR |
-| `pnpm check:be` / `pnpm check:fe` | One side only |
+| `pnpm check` | Everything CI runs. CI runs it on every PR: do not run it locally |
+| `pnpm check:be` / `pnpm check:fe` | One side only, full test suite included: not locally either |
 | `pnpm types` | Regenerates `contracts/openapi.json` and `frontend/lib/types.ts` |
 | `pnpm data:push` / `pnpm data:pull` | Shares `data/` between laptops through a GitHub Release |
 
@@ -76,8 +76,8 @@ Read the section for your task, not the whole file.
 2. Start from fresh `main`: `git switch main && git pull`, then
    `git switch -c be/<issue#>-slug` (backend) or `fe/<issue#>-slug` (frontend).
 3. Check the acceptance criteria and plan the issue (see Issues and planning).
-4. Build it. Tick the issue's checklist and acceptance criteria as they pass. Run
-   `pnpm check`.
+4. Build it. Tick the issue's checklist and acceptance criteria as they pass. Run only
+   the checks the change needs (Rules, "No full test runs").
 5. `gh pr create` with "Closes #N" in the body and the acceptance criteria ticked in the
    PR template.
 6. `gh pr checks --watch`. If a check is red, fix it on the branch and push. If it says no
@@ -96,7 +96,20 @@ stand in for them (`docs/regenerate-scaffold.md`, section 4).
 
 - No code reviews by agents: no reviewer subagents, no `/code-review`, no final
   whole-branch review from a skill (superpowers included). The repository's automatic
-  review pipeline reviews every PR. Verify with tests and `pnpm check`, then open the PR.
+  review pipeline reviews every PR. Verify with the tests the change needs, then open the
+  PR.
+- No full test runs locally: they take too long. Never run `pnpm check`, `pnpm check:be`,
+  `pnpm check:fe`, a bare `uv run pytest`, a bare `pnpm --dir frontend test` or
+  `next build`. Run only what covers the change:
+  - Backend, from `backend/`: `uv run pytest tests/<file>.py -q` (add `-k <name>` for one
+    test), and `uv run ruff check`, `uv run ruff format --check` and `uv run pyright` on
+    the files you touched.
+  - Frontend: `pnpm --dir frontend test <path>` and `pnpm --dir frontend exec eslint` on
+    the files you touched.
+  - `pnpm types` still runs when a Pydantic response model changes (see Lanes).
+
+  CI runs the full suite on every PR. If CI is red, fix it and rerun only the failing
+  test. This holds for subagents too, and it overrides any skill that asks for a full run.
 - Agents never merge a PR: no `gh pr merge`, not even with every check green. Every PR is
   reviewed by the review pipeline, and the pipeline merges it. Never push to `main`
   directly. Never force-push. Never bypass the hook with `--no-verify`.
