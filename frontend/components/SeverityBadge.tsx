@@ -59,3 +59,20 @@ export function SeverityBadge({ exposure, severity }: { exposure: Exposure; seve
     </>
   );
 }
+
+/** The same badge without evidence to open: for a finding with no exposure, or "Clean". */
+export function SeverityPill({ severity }: { severity: Severity }) {
+  const { label, tone, icon: Icon } = SEVERITY_META[severity];
+  return (
+    <span
+      data-tone={tone}
+      className={cn(
+        "inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 text-sm font-medium",
+        TONE_CLASSES[tone],
+      )}
+    >
+      <Icon aria-hidden className="size-4" />
+      {label}
+    </span>
+  );
+}
