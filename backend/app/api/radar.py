@@ -1,19 +1,19 @@
 """Market Radar: the scan re-clusters the org's evidence ledger into campaigns and
-opportunities, and the feed reads them. Cooldowns (#35) and the counter-campaign build (#34)
-are still stubs."""
+opportunities, and the feed reads them. An opportunity builds a counter-campaign offer (#34).
+Cooldowns list roster creators who are free to pitch again soon (#35)."""
 
 from collections.abc import AsyncIterator
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.sse import EventSourceResponse
 
 from app.api import creators as creators_api
 from app.api.deps import CurrentOrg, Db, fast_llm, llm_http_errors
-from app.api.mocks import mock_events, mock_list
 from app.graphs import radar
 from app.models.schemas import Campaign, Cooldown, Opportunity, RunEvent, ScanCounts
 from app.services import radar as radar_store
+from app.services.creators import expiring_cooldowns
 from app.services.llm import ModelClient
 
 router = APIRouter(tags=["radar"])
@@ -38,12 +38,32 @@ def list_opportunities(org: CurrentOrg, conn: Db) -> list[Opportunity]:
 
 
 @router.get("/radar/cooldowns", response_model=list[Cooldown])
-def list_cooldowns() -> list[Cooldown]:
-    return mock_list("cooldowns", Cooldown)
+def list_cooldowns(org: CurrentOrg, conn: Db) -> list[Cooldown]:
+    """Roster creators whose last paid exposure plus the brand's cooldown ends in the next
+    30 days (today included), soonest first."""
+    return expiring_cooldowns(conn, org.id, creators_api.today())
+
+
+def current_opportunity(opportunity_id: int, org: CurrentOrg, conn: Db) -> Opportunity:
+    """The org's opportunity on a current campaign; 404 otherwise, before any event is sent."""
+    opportunity = radar_store.get_opportunity(conn, org.id, opportunity_id)
+    if opportunity is None:
+        raise HTTPException(404, "Opportunity not found")
+    return opportunity
 
 
 @router.post("/radar/opportunities/{opportunity_id}/build", response_class=EventSourceResponse)
-async def build_counter_campaign(opportunity_id: int) -> AsyncIterator[RunEvent]:
+async def build_counter_campaign(
+    opportunity: Annotated[Opportunity, Depends(current_opportunity)],
+    org: CurrentOrg,
+    request: Request,
+    llm: Annotated[ModelClient, Depends(fast_llm)],
+) -> AsyncIterator[RunEvent]:
     """SSE: builds the counter-campaign offer; the last event carries its ID in `result_id`."""
-    async for event in mock_events("events_radar_build", RunEvent):
+    # The inbound run on a synthetic brief for the opportunity's brand, with every creator of
+    # the rival campaign hard-blocked. The docstring above is the contract's description.
+    events = radar.run_counter_campaign(
+        org.id, opportunity.id, creators_api.today(), str(request.base_url), llm
+    )
+    async for event in events:
         yield event

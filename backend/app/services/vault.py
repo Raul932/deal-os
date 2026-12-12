@@ -14,10 +14,12 @@ from app.models.schemas import (
     SceneRewrite,
     Slot,
     SlotPreview,
+    SlotStatus,
     SuggestedBrand,
 )
+from app.services.creators import DEFAULT_COOLDOWN_DAYS
 from app.services.orgs import brand_key, find_sponsor, fold
-from app.services.severity import AskingBrand
+from app.services.severity import AskingBrand, age_days
 
 logger = logging.getLogger(__name__)
 
@@ -88,6 +90,20 @@ def _blocks(conn: sqlite3.Connection, org_id: int, blocked: str, names: set[str]
     return any(brand_key(n) in names for n in (sponsor.brand, *sponsor.name_variants))
 
 
+def _expired(
+    conn: sqlite3.Connection, org_id: int, blocked: BlockedBrand, asking: AskingBrand, today: date
+) -> bool:
+    """Whether the post behind a saved block is past its cooldown today: the stricter of the
+    asking brand's and the posted brand's cooldown, as `severity` counts it. A block with no
+    post as evidence never expires."""
+    exposure = blocked.exposure
+    if exposure is None:
+        return False
+    posted = find_sponsor(conn, org_id, exposure.brand)
+    cooldown = max(asking.cooldown_days, posted.cooldown_days if posted else DEFAULT_COOLDOWN_DAYS)
+    return age_days(exposure.posted_at, today) > cooldown
+
+
 def query_vault(
     conn: sqlite3.Connection,
     org_id: int,
@@ -125,8 +141,59 @@ def query_vault(
             continue
         if slot.available_to and slot.available_to < today:
             continue
-        if any(_blocks(conn, org_id, b.brand, names) for b in slot.blocked_brands):
+        if any(
+            _blocks(conn, org_id, b.brand, names) and not _expired(conn, org_id, b, asking, today)
+            for b in slot.blocked_brands
+        ):
             continue
         slots.append(slot)
     # Stable sort: own category first, keeping the SQL order inside each group.
     return sorted(slots, key=lambda s: fold(s.category) != own)
+
+
+def slots_from_rows(rows: Sequence[sqlite3.Row], where: str) -> list[Slot]:
+    """The slots of `rows`; a row that cannot be read is skipped and logged."""
+    slots: list[Slot] = []
+    for row in rows:
+        try:
+            slots.append(slot_from_row(row))
+        except ValueError as error:  # includes pydantic's ValidationError and bad JSON
+            logger.warning("%s: skipped slot %s: %s", where, row["id"], error)
+    return slots
+
+
+# The Vault is inventory: with no status filter it lists what sales can sell or has sold.
+INVENTORY = ("published", "reserved", "sold")
+
+
+def list_vault(
+    conn: sqlite3.Connection,
+    org_id: int,
+    *,
+    category: str | None = None,
+    status: SlotStatus | None = None,
+    production_id: int | None = None,
+) -> list[Slot]:
+    """The organization's slots: published, reserved and sold ones, or only those in `status`
+    when given. `category` matches case- and accent-insensitively. Flagged slots are listed
+    (Tier 2 leaves them out). By production, then scene, then ID."""
+    where = ["p.org_id = ?"]
+    params: list[object] = [org_id]
+    if status is None:
+        where.append(f"s.status IN ({', '.join('?' for _ in INVENTORY)})")
+        params.extend(INVENTORY)
+    else:
+        where.append("s.status = ?")
+        params.append(status)
+    if production_id is not None:
+        where.append("s.production_id = ?")
+        params.append(production_id)
+    rows = conn.execute(
+        f"{SLOT_SELECT} WHERE {' AND '.join(where)} ORDER BY s.production_id, s.scene_number, s.id",
+        params,
+    ).fetchall()
+    slots = slots_from_rows(rows, "list_vault")
+    if category:
+        wanted = fold(category)
+        slots = [s for s in slots if fold(s.category) == wanted]
+    return slots

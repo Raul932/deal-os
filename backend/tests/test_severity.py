@@ -140,6 +140,7 @@ def test_excluded_categories() -> None:
         "gambling",
         "betting",
         "explicit_language",
+        "explicit",
     }
 
 
@@ -150,3 +151,40 @@ def test_exclusion_tag_matches_its_own_category() -> None:
     finding = sev(exp("safety_risk", "Alcohol", "alcohol", 10, 0.9))
     assert finding is not None
     assert finding.severity == "hard_block"
+
+
+# --- Layer 3 risks against the brief's exclusion tags (I2) --------------------------------
+
+# The tags `parse_brief.md` can emit for each Layer 3 risk category (`RiskCategory`).
+BRIEF_TAGS: dict[str, tuple[str, ...]] = {
+    "alcohol": ("alcohol",),
+    "gambling": ("gambling",),
+    "crypto": ("crypto",),
+    "tobacco": ("tobacco", "smoking", "vaping"),
+    "explicit": ("explicit_language", "explicit"),
+    "dangerous_driving": ("driving", "dangerous_driving"),
+}
+
+
+def test_every_layer3_risk_has_a_brief_tag() -> None:
+    from typing import get_args
+
+    from app.services.detection import RiskCategory
+
+    assert set(BRIEF_TAGS) == set(get_args(RiskCategory)) - {"other"}
+
+
+def test_every_layer3_risk_can_trigger_a_block_or_warning() -> None:
+    for risk, tags in BRIEF_TAGS.items():
+        for tag in tags:
+            asking = AskingBrand("Pepsi", (), (), 60, (tag,))
+            hard = sev(exp("safety_risk", "Risk", risk, 10, 0.9), asking)
+            soft = sev(exp("safety_risk", "Risk", risk, 10, 0.6), asking)
+            assert hard is not None and hard.severity == "hard_block", (risk, tag)
+            assert soft is not None and soft.severity == "soft_warning", (risk, tag)
+            assert matching_exclusion(risk, [tag]) == tag
+
+
+def test_unrelated_exclusion_does_not_match_a_layer3_risk() -> None:
+    assert matching_exclusion("dangerous_driving", ["alcohol", "tobacco"]) is None
+    assert matching_exclusion("other", ["driving", "explicit_language"]) is None

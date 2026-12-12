@@ -35,7 +35,7 @@ def test_cli_prints_sections(
         )
 
     monkeypatch.setattr(contact_sheets, "detect_visual_creator", fake)
-    assert contact_sheets.main(["Selly", "--refresh"]) == 0
+    assert contact_sheets.main(["Selly", "--refresh"]) == 1  # a post failed
     out = capsys.readouterr().out
     assert "Selly: scanned 2, sheets 1, written 1, removed 0" in out
     assert out.index("VISUAL") < out.index(FRAME)
@@ -50,3 +50,32 @@ def test_cli_unknown_org_returns_2(conn: sqlite3.Connection) -> None:
     assert contact_sheets.main(["--org", "no-such-org"]) == 2
     seed_demo_org(conn)
     assert contact_sheets.main(["Nobody"]) == 2
+
+
+def test_cli_one_creator_raising_does_not_stop_the_others(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:  # I4
+    seed_demo_org(conn)
+    seen: list[int] = []
+
+    def fake(conn: sqlite3.Connection, org_id: int, creator_id: int, **kw: object) -> VisualReport:
+        seen.append(creator_id)
+        if len(seen) == 1:
+            raise RuntimeError("boom")
+        return VisualReport(f"creator {creator_id}", 1, 1, 0, 0)
+
+    monkeypatch.setattr(contact_sheets, "detect_visual_creator", fake)
+    assert contact_sheets.main([]) == 1
+    out = capsys.readouterr().out
+    assert len(seen) > 1
+    assert "RuntimeError: boom" in out and "creator" in out
+
+
+def test_cli_clean_run_exits_0(conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch) -> None:
+    seed_demo_org(conn)
+
+    def fake(conn: sqlite3.Connection, org_id: int, creator_id: int, **kw: object) -> VisualReport:
+        return VisualReport("Selly", 1, 1, 0, 0)
+
+    monkeypatch.setattr(contact_sheets, "detect_visual_creator", fake)
+    assert contact_sheets.main(["Selly"]) == 0

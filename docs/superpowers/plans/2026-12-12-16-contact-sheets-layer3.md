@@ -396,3 +396,10 @@ kept. Commit per post. A creator outside the org raises `ValueError`.
   covers the demo org's 6 creators (60 posts).
 - The Gemini key is on the free tier (20 requests per day for `gemini-3.6-flash`), so the full
   vision run needs a paid key or several days.
+- Real run (demo org): 60 MP4s, 54 sheets with 9 frames each, 6 photo slideshows. 54 vision
+  answers, 5 Layer 3 rows (2 alcohol and 1 dangerous-driving `safety_risk`, BMW and Kaufland
+  `organic_visual`). Hand check: 5 rows checked against their frames, 0 fixed.
+- No sighting fit the four test briefs, so `scripts/briefs/brief6_lidl.txt` was added (Raul's
+  call): Kaufland, seen on Theo Zeciu's post 10 days ago, is a Lidl competitor. Offer 35 keeps
+  Theo in Tier 1 with a `soft_warning` whose `evidence_frame_url` serves
+  `media/sheets/tiktok-7714783613799124246/frame_8.jpg`.

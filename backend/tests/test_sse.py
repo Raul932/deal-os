@@ -4,30 +4,16 @@ import time
 from typing import Any, TypedDict
 
 import httpx2
-import pytest
-from fastapi.testclient import TestClient
 from langgraph.graph import END, START, StateGraph  # pyright: ignore[reportMissingTypeStubs]
 
 from app.config import MOCKS_DIR
 from app.graphs.events import Update, step, stream_events
-from app.models.schemas import Organization, RunEvent
+from app.models.schemas import RunEvent
 
 PARSED_BRIEF = json.loads((MOCKS_DIR / "parsed_brief.json").read_text(encoding="utf-8"))
 
-SSE_CASES: list[tuple[str, str, str, dict[str, Any]]] = [
-    (
-        "/api/productions/1/analyze",
-        "/api/productions/{production_id}/analyze",
-        "events_production_analyze",
-        {},
-    ),
-    (
-        "/api/radar/opportunities/1/build",
-        "/api/radar/opportunities/{opportunity_id}/build",
-        "events_radar_build",
-        {},
-    ),
-]
+# Every SSE endpoint is real now; each has its own test file. Kept for test_contract.
+SSE_CASES: list[tuple[str, str, str, dict[str, Any]]] = []
 
 
 def read_events(response: httpx2.Response) -> list[dict[str, Any]]:
@@ -41,39 +27,6 @@ def read_events(response: httpx2.Response) -> list[dict[str, Any]]:
         assert len(data) == 1, block
         events.append(json.loads(data[0].removeprefix("data:").strip()))
     return events
-
-
-@pytest.mark.parametrize(("path", "template", "fixture", "kwargs"), SSE_CASES)
-def test_stream_has_step_status_detail_and_ends_with_the_id(
-    client: TestClient,
-    org_headers: dict[str, str],
-    path: str,
-    template: str,
-    fixture: str,
-    kwargs: dict[str, Any],
-) -> None:  # AC 2
-    with client.stream("POST", path, headers=org_headers, **kwargs) as r:
-        assert r.status_code == 200
-        assert r.headers["content-type"].startswith("text/event-stream")
-        events = read_events(r)
-    expected = json.loads((MOCKS_DIR / f"{fixture}.json").read_text(encoding="utf-8"))
-    assert len(events) == len(expected)
-    assert all({"step", "status", "detail"} <= set(e) for e in events)
-    assert events[-1]["result_id"] == 1 and events[-1]["status"] == "done"
-    assert all(e["result_id"] is None for e in events[:-1])
-
-
-@pytest.mark.parametrize(("path", "template", "fixture", "kwargs"), SSE_CASES)
-def test_stream_needs_the_org_header(
-    client: TestClient,
-    org: Organization,
-    path: str,
-    template: str,
-    fixture: str,
-    kwargs: dict[str, Any],
-) -> None:  # AC 9
-    assert client.post(path, **kwargs).status_code == 400
-    assert client.post(path, headers={"X-Org-Id": "9999"}, **kwargs).status_code == 404
 
 
 class SlowState(TypedDict, total=False):

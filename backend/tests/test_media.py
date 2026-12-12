@@ -8,7 +8,13 @@ from fastapi.testclient import TestClient
 
 from app.config import data_dir
 from app.main import app
-from app.services.media import download_video, video_rel_path
+from app.services.media import (
+    MAX_VIDEO_BYTES,
+    MAX_VIDEO_SECONDS,
+    download_video,
+    video_rejection,
+    video_rel_path,
+)
 
 
 def test_serves_cover(client: TestClient) -> None:
@@ -46,13 +52,16 @@ Done = subprocess.CompletedProcess[bytes]
 
 
 class FakeYtDlp:
-    def __init__(self, code: int = 0, write: bool = True) -> None:
+    def __init__(self, code: int = 0, write: bool = True, info: str = "") -> None:
         self.code = code
         self.write = write
+        self.info = info
         self.calls: list[list[str]] = []
 
     def __call__(self, args: Sequence[str]) -> Done:
         self.calls.append(list(args))
+        if "--dump-single-json" in args:  # the metadata call: no download
+            return subprocess.CompletedProcess(list(args), 0, self.info.encode(), b"")
         if self.write:
             Path(args[args.index("-o") + 1]).write_bytes(b"mp4")
         return subprocess.CompletedProcess(list(args), self.code, b"", b"ERROR: gone")
@@ -65,7 +74,7 @@ def test_download_video_runs_yt_dlp(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     assert path is not None and path.is_file()
     assert path == data_dir() / video_rel_path("123")
     assert video_rel_path("123") == "media/tiktok/tiktok-123.mp4"
-    args = fake.calls[0]
+    args = fake.calls[-1]
     assert args[:3] == [sys.executable, "-m", "yt_dlp"]
     assert "--no-playlist" in args
     assert args[args.index("-f") + 1] == "b[ext=mp4]/b"
@@ -114,3 +123,35 @@ def test_download_video_demo_mode_returns_none(
     fake = FakeYtDlp()
     assert download_video("123", "https://x", run=fake) is None
     assert fake.calls == []
+
+
+def test_download_video_checks_metadata_first_and_limits_the_download(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:  # S3
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    fake = FakeYtDlp(info='{"duration": 30, "filesize_approx": 5000000}')
+    assert download_video("123", "https://x", run=fake) is not None
+    meta, download = fake.calls
+    assert "--skip-download" in meta and "--dump-single-json" in meta
+    assert download[download.index("--max-filesize") + 1] == str(MAX_VIDEO_BYTES)
+    assert download[download.index("--match-filter") + 1] == f"duration <= {MAX_VIDEO_SECONDS}"
+
+
+@pytest.mark.parametrize(
+    ("info", "reason"),
+    [
+        ('{"duration": 4000, "filesize": 1000}', "too long"),
+        ('{"duration": 30, "filesize_approx": 900000000}', "too large"),
+    ],
+)
+def test_download_video_over_limit_is_not_downloaded_and_is_cached(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, info: str, reason: str
+) -> None:  # S3
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    fake = FakeYtDlp(info=info)
+    assert download_video("123", "https://x", run=fake) is None
+    assert len(fake.calls) == 1 and "--dump-single-json" in fake.calls[0]
+    assert reason in (video_rejection("123") or "")
+    again = FakeYtDlp(info=info)
+    assert download_video("123", "https://x", run=again) is None
+    assert again.calls == []

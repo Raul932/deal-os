@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api import deps, mocks
-from app.api.deps import GoogleDeps, analyze_deps, fast_llm, google_deps, index_deps
+from app.api.deps import GoogleDeps, analyze_deps, fast_llm, google_deps, index_deps, strong_llm
 from app.graphs.url_analysis import AnalyzeDeps
 from app.main import app
 from app.models.db import connect, create_tables
@@ -169,5 +169,16 @@ def use_llm() -> Iterator[list[ModelClient]]:
     """Set `use_llm.append(fake)`; the route gets the last one."""
     clients: list[ModelClient] = []
     app.dependency_overrides[fast_llm] = lambda: clients[-1]
+    app.dependency_overrides[strong_llm] = lambda: clients[-1]
     yield clients
     app.dependency_overrides.pop(fast_llm, None)
+    app.dependency_overrides.pop(strong_llm, None)
+
+
+@pytest.fixture
+def use_strong_llm() -> Iterator[list[ModelClient]]:
+    """Like `use_llm`, for the strong tier."""
+    clients: list[ModelClient] = []
+    app.dependency_overrides[strong_llm] = lambda: clients[-1]
+    yield clients
+    app.dependency_overrides.pop(strong_llm, None)
