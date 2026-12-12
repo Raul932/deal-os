@@ -1,6 +1,8 @@
 """Production graph steps: a script becomes scenes, each scene gets a safety verdict, and the
 safe scenes give validated placement opportunities, priced by integration level and the cast's
-reach. The analyze graph (#25) runs them as LangGraph steps and saves the slots for review."""
+reach. The cast's paid deals then block rival sponsors, the catalog gives each slot its
+sponsors, and Claude writes a Before / After rewrite. The analyze graph (#25) runs them as
+LangGraph steps and saves the slots for review."""
 
 import itertools
 import re
@@ -10,7 +12,8 @@ import time
 from collections.abc import AsyncIterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import date
 from typing import Any, Self, TypedDict
 
 from langgraph.graph import END, START, StateGraph  # pyright: ignore[reportMissingTypeStubs]
@@ -23,18 +26,23 @@ from app.config import load_categories
 from app.graphs.events import Update, step, stream_events
 from app.models.db import connect
 from app.models.schemas import (
+    BlockedBrand,
     CastMemberInput,
+    Exposure,
     ProductionAnalyzeEvent,
     ProductionType,
     Scene,
     SceneAnalysis,
     SceneOpportunity,
+    Sponsor,
 )
+from app.services.creators import DEFAULT_COOLDOWN_DAYS, EXPOSURE_SELECT, exposure_from_row
 from app.services.llm import LlmError, LlmValidationError, ModelClient, call_llm
-from app.services.orgs import fold
+from app.services.orgs import fold, list_sponsors
 from app.services.pricing import slot_price
 from app.services.productions import production_raw
 from app.services.scenes import normalize_match, split_by_headings
+from app.services.severity import age_days
 from app.services.slots import get_analysis, save_analysis
 
 BATCH_SIZE = 4
@@ -469,3 +477,126 @@ async def run_analyze(
                 return
             out.result_id = production_id
         yield out
+
+
+# --- Cast conflicts ----------------------------------------------------------------------
+
+AFFINITY_WINDOW_DAYS = 180
+
+
+@dataclass(frozen=True)
+class AffinityBrand:
+    """A brand the cast was paid by recently: its catalog name (else the ledger spelling),
+    why, and the newest such post."""
+
+    brand: str
+    reason: str
+    exposure: Exposure
+
+
+@dataclass(frozen=True)
+class CastConflicts:
+    """`blocked`: category → the rival brands the cast blocks there, one entry per brand with
+    the newest post as evidence. `affinity`: folded brand → the cast's newest paid post for
+    it. `incumbents`: category → the brands whose deals cause the blocks."""
+
+    blocked: dict[str, list[BlockedBrand]] = field(default_factory=dict[str, list[BlockedBrand]])
+    affinity: dict[str, AffinityBrand] = field(default_factory=dict[str, AffinityBrand])
+    incumbents: dict[str, list[str]] = field(default_factory=dict[str, list[str]])
+
+
+def _ago(days: int) -> str:
+    return "today" if days == 0 else "1 day ago" if days == 1 else f"{days} days ago"
+
+
+def _catalog_index(sponsors: Sequence[Sponsor]) -> dict[str, Sponsor]:
+    """Folded brand and name variants → the sponsor. The first entry wins a clash."""
+    index: dict[str, Sponsor] = {}
+    for sponsor in sponsors:
+        for name in (sponsor.brand, *sponsor.name_variants):
+            if key := fold(name):
+                index.setdefault(key, sponsor)
+    return index
+
+
+def _rivals(
+    incumbent: Sponsor, sponsors: Sequence[Sponsor], index: dict[str, Sponsor]
+) -> list[str]:
+    """The incumbent's competitors (catalog names where known) and every catalog brand that
+    lists the incumbent as a competitor; never the incumbent itself."""
+    own = {fold(n) for n in (incumbent.brand, *incumbent.name_variants)}
+    names: list[str] = []
+    for competitor in incumbent.competitors:
+        known = index.get(fold(competitor))
+        names.append(known.brand if known else competitor.strip())
+    for sponsor in sponsors:
+        if any(fold(c) in own for c in sponsor.competitors):
+            names.append(sponsor.brand)
+    seen: set[str] = set()
+    rivals: list[str] = []
+    for name in names:
+        key = fold(name)
+        if key and key not in own and key not in seen:
+            seen.add(key)
+            rivals.append(name)
+    return rivals
+
+
+def cast_conflict_check(
+    conn: sqlite3.Connection,
+    org_id: int,
+    creator_ids: Sequence[int],
+    today: date,
+    media_base: str,
+    sponsors: Sequence[Sponsor] | None = None,
+) -> CastConflicts:
+    """The cast's paid posts, read in one query (newest first): a post inside its brand's
+    cooldown blocks the brand's rivals in the brand's catalog category, with the post as
+    evidence; a post in the last `AFFINITY_WINDOW_DAYS` makes the brand an affinity brand. A
+    brand outside the catalog blocks nothing (its rivals are unknown)."""
+    result = CastConflicts()
+    ids = sorted(set(creator_ids))
+    if not ids:
+        return result
+    catalog = list(sponsors) if sponsors is not None else list_sponsors(conn, org_id)
+    index = _catalog_index(catalog)
+    marks = ", ".join("?" * len(ids))
+    rows = conn.execute(
+        EXPOSURE_SELECT + f" WHERE c.org_id = ? AND b.creator_id IN ({marks})"
+        " AND b.exposure_type = 'paid_ad' ORDER BY b.posted_at DESC, b.id DESC",
+        (org_id, *ids),
+    ).fetchall()
+    for row in rows:
+        exposure = exposure_from_row(row, media_base)
+        age = age_days(exposure.posted_at, today)
+        incumbent = index.get(fold(exposure.brand))
+        name = incumbent.brand if incumbent else exposure.brand.strip()
+        if age <= AFFINITY_WINDOW_DAYS and fold(name) not in result.affinity:
+            result.affinity[fold(name)] = AffinityBrand(
+                brand=name,
+                reason=f"Paid {name} post by {exposure.creator_name} {_ago(age)}",
+                exposure=exposure,
+            )
+        cooldown = incumbent.cooldown_days if incumbent else DEFAULT_COOLDOWN_DAYS
+        if incumbent is None or age > cooldown:
+            continue
+        category = incumbent.category
+        incumbents = result.incumbents.setdefault(category, [])
+        if incumbent.brand not in incumbents:
+            incumbents.append(incumbent.brand)
+        blocked = result.blocked.setdefault(category, [])
+        taken = {fold(b.brand) for b in blocked}
+        for rival in _rivals(incumbent, catalog, index):
+            if fold(rival) in taken:
+                continue
+            blocked.append(
+                BlockedBrand(
+                    brand=rival,
+                    reason=(
+                        f"{exposure.creator_name} posted a paid {incumbent.brand} ad {_ago(age)},"
+                        f" inside the {cooldown}-day cooldown"
+                    ),
+                    exposure=exposure,
+                )
+            )
+    return result
