@@ -80,6 +80,10 @@ class PricingConfig(BaseModel):
     campaign_gap_days: int
     campaign_min_creators: int
     creator_tier_min_views: dict[str, int]
+    campaign_window_days: int
+    opportunity_active_days: int
+    opportunity_decay_days: int
+    budget_tier_weight: dict[str, float]
 
 
 def load_pricing(path: Path | None = None) -> PricingConfig:
