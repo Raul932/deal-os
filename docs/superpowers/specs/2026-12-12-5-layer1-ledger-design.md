@@ -97,16 +97,22 @@ two creators routes, rows deleted by hand, evidence images that 403 on demo day.
    with whitespace collapsed, plus the signal in brackets: `…folosiți codul EMAG10… [#ad]` or
    `[TikTok paid partnership]`.
 9. **Cover image (Raul: download locally).** For a TikTok exposure, `detect` downloads
-   `content_items.cover_image_url` once to `data/media/frames/cover-<content_item_id>.jpg`.
+   `content_items.cover_image_url` once to `data/media/frames/<platform>-<external_id>.jpg` (the post's stable key; row IDs change
+   when the DB is rebuilt).
    It keeps the file if it already exists, checks the content type is `image/*`, and times
-   out after 30 s. It stores the relative path `media/frames/cover-<id>.jpg`. The
+   out after 30 s. It stores the relative path `media/frames/<platform>-<external_id>.jpg`. The
    file is its own cache, keyed by the post: the signed URL changes on every scrape, so
-   hashing it would cache nothing. With `DEMO_MODE=1` it never downloads. If the download
+   hashing it would cache nothing. This is a deliberate exception to the "external calls are
+   cached under `data/cache/`" rule in CLAUDE.md: covers are binary evidence files that
+   `data:push` ships, so they live under `data/media/`. With `DEMO_MODE=1` it never downloads. If the download
    fails (for example an expired URL), the path stays NULL and `detect.py` prints "cover
    missing: rerun ingest --refresh for <creator>". `data:push` already ships `media/frames`.
 10. **Serving media**: `GET /media/{path}` on the app, with `include_in_schema=False`, so the
     contract and `pnpm types` do not change. It serves only files that resolve inside
-    `data_dir()/media`, and returns 404 otherwise. The API builds
+    `data_dir()/media`, and returns 404 otherwise. Covers are public: the route has no org
+    check, because evidence images are loaded by `<img>` tags that cannot send `X-Org-Id`.
+    File names are guessable, so this is acceptable for the hackathon demo only; real
+    multi-tenant use needs signed or org-scoped URLs. The API builds
     `evidence_frame_url = str(request.base_url) + evidence_frame_path`.
 11. **Creators API** (`services/creators.py`, called from `api/creators.py`), always filtered by
     the `X-Org-Id` org:

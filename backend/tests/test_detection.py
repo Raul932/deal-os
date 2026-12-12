@@ -143,3 +143,11 @@ def test_real_dictionary_smoke(conn: sqlite3.Connection, org: Organization) -> N
     brands = org_brands(conn, org.id, load_brand_terms())
     found = detect_post("Mulțumim eMAG! #publicitate", False, brands, load_disclosure_terms())
     assert [(d.brand, d.category) for d in found] == [("eMAG", "ecommerce")]
+
+
+def test_decomposed_diacritics_still_match() -> None:  # S3
+    import unicodedata
+
+    text = unicodedata.normalize("NFD", "colaborare plătită cu Orange")
+    assert text != unicodedata.normalize("NFC", text)
+    assert _names(text) == ["Orange"]

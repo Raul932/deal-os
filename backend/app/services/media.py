@@ -2,6 +2,7 @@
 so the cover is downloaded once, while the URL is fresh, and served from disk after that."""
 
 import os
+import re
 import tempfile
 from pathlib import Path
 
@@ -14,9 +15,11 @@ COVER_TIMEOUT_S = 30.0
 USER_AGENT = "Mozilla/5.0 (compatible; deal-os/0.1)"
 
 
-def frame_rel_path(content_item_id: int) -> str:
-    """The path under `data/`, as stored in `brand_exposures.evidence_frame_path`."""
-    return f"media/frames/cover-{content_item_id}.jpg"
+def frame_rel_path(platform: str, external_id: str) -> str:
+    """The path under `data/`, as stored in `brand_exposures.evidence_frame_path`. It is named
+    after the post's stable key, not its row ID, which changes when the DB is rebuilt."""
+    key = re.sub(r"[^A-Za-z0-9_-]", "_", f"{platform}-{external_id}")
+    return f"media/frames/{key}.jpg"
 
 
 def _write_atomic(path: Path, data: bytes) -> None:
@@ -40,11 +43,11 @@ def _fetch(url: str, http: httpx2.Client) -> bytes | None:
 
 
 def download_cover(
-    content_item_id: int, url: str | None, http: httpx2.Client | None = None
+    platform: str, external_id: str, url: str | None, http: httpx2.Client | None = None
 ) -> str | None:
     """The cover's relative path once the file is on disk, or `None`. The file is its own
     cache, keyed by the post: it is never fetched twice. Never raises."""
-    rel = frame_rel_path(content_item_id)
+    rel = frame_rel_path(platform, external_id)
     path = data_dir() / rel
     if path.is_file():
         return rel
@@ -59,6 +62,6 @@ def download_cover(
         if not data:
             return None
         _write_atomic(path, data)
-    except (httpx2.HTTPError, OSError):
+    except (httpx2.HTTPError, httpx2.InvalidURL, OSError):
         return None
     return rel

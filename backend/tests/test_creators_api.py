@@ -1,6 +1,6 @@
 import sqlite3
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import UTC, date, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from app.api import creators as creators_api
 from app.models.schemas import CreatorCreate, Organization
 from app.services.content import IngestedPost, upsert_content_items
+from app.services.creators import local_day
 from app.services.ledger import detect_creator
 from app.services.orgs import add_creator, create_org
 from tests.test_contract import fixture_as_json
@@ -96,9 +97,7 @@ def test_profile_returns_exposure_with_evidence(
     assert exposure["evidence_url"] == exposure["post_url"]
     assert exposure["external_id"] == "paid"
     assert "Glovo" in exposure["matched_text"]
-    assert exposure["evidence_frame_url"] == (
-        f"http://testserver/media/frames/cover-{world.paid_item}.jpg"
-    )
+    assert exposure["evidence_frame_url"] == ("http://testserver/media/frames/tiktok-paid.jpg")
     [cooldown] = profile["cooldowns"]
     assert (cooldown["brand"], cooldown["days_left"]) == ("Glovo", 50)
     assert cooldown["exposure_id"] == exposure["id"]
@@ -124,3 +123,10 @@ def test_other_org_creator_is_404(client: TestClient, world: World) -> None:
     r = client.get(f"/api/creators/{world.selly}", headers=_h(world.org_b))
     assert r.status_code == 404
     assert r.json()["detail"] == "Creator not found"
+
+
+def test_cooldown_day_is_the_local_day() -> None:  # S4
+    bucharest = timezone(timedelta(hours=2))
+    assert local_day("2026-12-01T22:30:00Z", bucharest) == date(2026, 12, 2)
+    assert local_day("2026-12-01T22:30:00+00:00", UTC) == date(2026, 12, 1)
+    assert local_day("2026-12-01T10:00:00") == date(2026, 12, 1)

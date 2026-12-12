@@ -142,8 +142,13 @@ def post_text(title: str | None, caption: str | None, hashtags: Sequence[str]) -
     return "\n".join(part for part in (title, caption, tags) if part and part.strip())
 
 
+# A decomposed diacritic (`a` + U+0306) leaves its combining mark in the folded text.
+_MARKS = "[\u0300-\u036f]*"
+
+
 def _pattern(term: str, keep_case: bool) -> str:
-    return r"\s+".join(re.escape(part) for part in fold(term, keep_case=keep_case).split())
+    parts = fold(term, keep_case=keep_case).split()
+    return r"\s+".join(_MARKS.join(re.escape(c) for c in part) for part in parts)
 
 
 def _spans(term: str, match: str, folded: str, folded_case: str) -> Iterator[tuple[int, int]]:

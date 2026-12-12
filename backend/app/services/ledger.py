@@ -108,7 +108,9 @@ def detect_creator(
             found = []
         cover = None
         if found and post["platform"] == "tiktok":
-            cover = download_cover(post["id"], post["cover_image_url"], http)
+            cover = download_cover(
+                post["platform"], post["external_id"], post["cover_image_url"], http
+            )
         stored_cover: str | None = None
         for d in found:
             row = conn.execute(
