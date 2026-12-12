@@ -1,7 +1,10 @@
-"""The organization's own inventory for Tier 2, from `config/internal_assets.yaml`, keyed by
-org slug. Only owned events are offered today. An event is left out when one of its partners
-is a competitor of the asking brand: sales never pitches a partner's competitor there."""
+"""The organization's own inventory, from `config/internal_assets.yaml`, keyed by org slug.
+Tier 2 offers its owned events: an event is left out when one of its partners is a competitor
+of the asking brand, since sales never pitches a partner's competitor there. A production's
+analysis places every kind of asset (catalog tracks, owned events, cameos) in fitting scenes
+with one Flash call."""
 
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -9,7 +12,8 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.config import INTERNAL_ASSETS_PATH
-from app.models.schemas import InternalAsset, InternalKind
+from app.models.schemas import InternalAsset, InternalKind, Scene, SceneAnalysis
+from app.services.llm import ModelClient, call_llm
 from app.services.orgs import brand_key
 from app.services.pricing import internal_asset_price
 from app.services.severity import AskingBrand
@@ -98,3 +102,80 @@ def owned_events(org_slug: str, asking: AskingBrand, path: Path | None = None) -
             )
         )
     return OwnedEvents(offered=offered, left_out=left_out, skipped=skipped)
+
+
+class InternalPlacement(BaseModel):
+    """LLM schema: one asset placed in one scene."""
+
+    asset_id: str
+    scene_number: int
+    reason: str = Field(min_length=1)
+
+
+class InternalPlacementList(BaseModel):
+    """LLM schema: the placements for a script."""
+
+    placements: list[InternalPlacement]
+
+
+@dataclass(frozen=True)
+class InternalSlotDraft:
+    scene_number: int
+    scene_heading: str
+    asset: AssetEntry
+    reason: str
+    value_eur: float
+
+
+def place_internal_assets(
+    org_slug: str,
+    scenes: list[Scene] | list[SceneAnalysis],
+    *,
+    client: ModelClient | None = None,
+    path: Path | None = None,
+) -> list[InternalSlotDraft]:
+    """The org's own assets placed in `scenes` (safe scenes only: the caller filters), by
+    scene, then file order. One Flash call; none when the org has no assets or there are no
+    scenes. A placement is dropped when its asset is unknown, its scene is not in `scenes` or
+    its asset was already placed; a second asset of the same kind in a scene is dropped too,
+    the first in file order kept."""
+    assets = load_internal_assets(path, []).get(org_slug, [])
+    if not assets or not scenes:
+        return []
+    user = json.dumps(
+        {
+            "assets": [
+                {"id": a.id, "kind": a.kind, "name": a.name, "description": a.description}
+                for a in assets
+            ],
+            "scenes": [
+                {"scene_number": s.scene_number, "heading": s.heading, "text": s.text}
+                for s in scenes
+            ],
+        },
+        ensure_ascii=False,
+    )
+    answer = call_llm("internal_placements", user, InternalPlacementList, client=client)
+    by_scene = {s.scene_number: s for s in scenes}
+    chosen: dict[str, InternalPlacement] = {}
+    known = {a.id for a in assets}
+    for placement in answer.placements:
+        if placement.asset_id in known and placement.scene_number in by_scene:
+            chosen.setdefault(placement.asset_id, placement)
+    taken: set[tuple[int, str]] = set()
+    drafts: list[InternalSlotDraft] = []
+    for asset in assets:
+        placement = chosen.get(asset.id)
+        if placement is None or (placement.scene_number, asset.kind) in taken:
+            continue
+        taken.add((placement.scene_number, asset.kind))
+        drafts.append(
+            InternalSlotDraft(
+                scene_number=placement.scene_number,
+                scene_heading=by_scene[placement.scene_number].heading,
+                asset=asset,
+                reason=placement.reason.strip(),
+                value_eur=internal_asset_price(asset.base_price_eur),
+            )
+        )
+    return sorted(drafts, key=lambda d: d.scene_number)
