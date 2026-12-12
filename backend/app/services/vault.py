@@ -17,8 +17,9 @@ from app.models.schemas import (
     SlotStatus,
     SuggestedBrand,
 )
+from app.services.creators import DEFAULT_COOLDOWN_DAYS
 from app.services.orgs import brand_key, find_sponsor, fold
-from app.services.severity import AskingBrand
+from app.services.severity import AskingBrand, age_days
 
 logger = logging.getLogger(__name__)
 
@@ -89,6 +90,20 @@ def _blocks(conn: sqlite3.Connection, org_id: int, blocked: str, names: set[str]
     return any(brand_key(n) in names for n in (sponsor.brand, *sponsor.name_variants))
 
 
+def _expired(
+    conn: sqlite3.Connection, org_id: int, blocked: BlockedBrand, asking: AskingBrand, today: date
+) -> bool:
+    """Whether the post behind a saved block is past its cooldown today: the stricter of the
+    asking brand's and the posted brand's cooldown, as `severity` counts it. A block with no
+    post as evidence never expires."""
+    exposure = blocked.exposure
+    if exposure is None:
+        return False
+    posted = find_sponsor(conn, org_id, exposure.brand)
+    cooldown = max(asking.cooldown_days, posted.cooldown_days if posted else DEFAULT_COOLDOWN_DAYS)
+    return age_days(exposure.posted_at, today) > cooldown
+
+
 def query_vault(
     conn: sqlite3.Connection,
     org_id: int,
@@ -126,7 +141,10 @@ def query_vault(
             continue
         if slot.available_to and slot.available_to < today:
             continue
-        if any(_blocks(conn, org_id, b.brand, names) for b in slot.blocked_brands):
+        if any(
+            _blocks(conn, org_id, b.brand, names) and not _expired(conn, org_id, b, asking, today)
+            for b in slot.blocked_brands
+        ):
             continue
         slots.append(slot)
     # Stable sort: own category first, keeping the SQL order inside each group.

@@ -17,6 +17,7 @@ from tests.test_inbound import Unreachable, add_post
 from tests.test_inbound_graph import TODAY, _days_ago, priced_creator  # pyright: ignore[reportPrivateUsage]
 from tests.test_production_analyze import UNSAFE
 from tests.test_production_graph import FOOD, SCRIPT_A, BatchFake
+from tests.test_rewrites import FakeClaude
 from tests.test_sse import read_events
 
 # Brief 1 (scripts/briefs/brief1_bolt_food.txt) as the brief intake parses it; the run takes
@@ -70,8 +71,10 @@ def test_published_slot_appears_in_tier2(
     org: Organization,
     org_headers: dict[str, str],
     use_llm: list[ModelClient],
+    use_strong_llm: list[ModelClient],
 ) -> None:
     seed_bolt_food(conn, org)
+    use_strong_llm.append(FakeClaude({}, failing={"Bolt Food"}))  # no rewrite: like no key
 
     # 1. Upload Script A.
     r = client.post(

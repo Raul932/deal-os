@@ -11,11 +11,13 @@ from typing import TYPE_CHECKING
 from pydantic import TypeAdapter
 
 from app.models.schemas import (
+    BlockedBrand,
     BudgetRecovery,
     ProductionAnalysis,
     SceneAnalysis,
     Slot,
     SlotUpdate,
+    SuggestedBrand,
 )
 from app.services.pricing import budget_recovery_totals
 from app.services.productions import get_production
@@ -25,6 +27,8 @@ if TYPE_CHECKING:
     from app.graphs.production import PricedOpportunity
 
 _SCENES = TypeAdapter(list[SceneAnalysis])
+_SUGGESTED = TypeAdapter(list[SuggestedBrand])
+_BLOCKED = TypeAdapter(list[BlockedBrand])
 
 # Statuses a human set or that sales holds: a new analysis never replaces them.
 REVIEWED = ("approved", "published", "reserved", "sold")
@@ -41,7 +45,8 @@ def save_analysis(
     priced: "list[PricedOpportunity]",
     failed_scenes: Collection[int] = (),
 ) -> None:
-    """Saves the scenes and the priced spots as slots, in one transaction.
+    """Saves the scenes and the priced spots as slots, with their blocked and suggested
+    brands and their rewrite (#26), in one transaction.
 
     A draft or rejected slot whose spot (scene and category) comes back is updated in place:
     it keeps its ID and status, and a rejection and a price set by hand survive. A draft or
@@ -104,6 +109,9 @@ def save_analysis(
                 int(spot.safety_flag),
                 spot.safety_reason,
                 json.dumps(spot.source_lines, ensure_ascii=False),
+                _SUGGESTED.dump_json(item.suggested_brands).decode("utf-8"),
+                _BLOCKED.dump_json(item.blocked_brands).decode("utf-8"),
+                item.rewrite.model_dump_json() if item.rewrite else None,
             )
             row = open_rows.pop(key, None)
             if row is not None:
@@ -111,7 +119,8 @@ def save_analysis(
                 conn.execute(
                     "UPDATE placement_slots SET scene_heading = ?, integration_level = ?,"
                     " character = ?, fit_score = ?, fit_reason = ?, safety_flag = ?,"
-                    " safety_reason = ?, source_lines_json = ?,"
+                    " safety_reason = ?, source_lines_json = ?, suggested_brands_json = ?,"
+                    " blocked_brands_json = ?, rewrites_json = ?,"
                     " value_eur = CASE WHEN price_edited = 1 THEN value_eur ELSE ? END"
                     " WHERE id = ?",
                     (*fields, item.value_eur, row["id"]),
@@ -121,8 +130,9 @@ def save_analysis(
             conn.execute(
                 "INSERT INTO placement_slots (id, production_id, scene_number, scene_heading,"
                 " integration_level, character, fit_score, fit_reason, safety_flag,"
-                " safety_reason, source_lines_json, category, value_eur, status)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft')",
+                " safety_reason, source_lines_json, suggested_brands_json, blocked_brands_json,"
+                " rewrites_json, category, value_eur, status)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft')",
                 (top, production_id, spot.scene_number, *fields, spot.category, item.value_eur),
             )
         conn.executemany(
