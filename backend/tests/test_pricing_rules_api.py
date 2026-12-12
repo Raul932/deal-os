@@ -169,3 +169,25 @@ def test_no_saved_rules_is_the_yaml(conn: sqlite3.Connection, org: Organization)
     cfg = org_pricing(conn, org.id)
     assert cfg.brand_factor.by_category == YAML_FACTORS
     assert (cfg.brand_factor.default, cfg.brand_factor.ecosystem_partner) == (1.0, 0.9)
+
+
+def test_a_stale_saved_category_does_not_block_the_next_save(
+    client: TestClient, conn: sqlite3.Connection, world: World
+) -> None:  # review S1
+    conn.execute(
+        "UPDATE organizations SET pricing_rules_json = ? WHERE id = ?",
+        (_json(_rules(casino=2.0, beer=1.5)), world.org_a.id),
+    )
+    conn.commit()
+    got = client.get("/api/pricing-rules", headers=_h(world.org_a)).json()
+    assert "casino" in got["category_factors"]
+    r = _put(client, world.org_a, _rules(1.1, 0.9, casino=2.0, beer=1.6))
+    assert r.status_code == 200
+    assert r.json()["category_factors"] == {"beer": 1.6}  # the stale one is dropped
+    assert _put(client, world.org_a, _rules(casino=2.0)).status_code == 422  # not saved now
+
+
+def _json(body: dict[str, object]) -> str:
+    import json
+
+    return json.dumps(body)

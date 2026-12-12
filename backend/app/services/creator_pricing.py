@@ -15,11 +15,12 @@ from app.models.schemas import (
     PricingRules,
     PricingRulesView,
 )
-from app.services.creators import CreatorTerms, check_rules
+from app.services.creators import CreatorTerms, check_rules, creator_terms
 from app.services.orgs import find_sponsor
 from app.services.pricing import (
     category_part,
     cents,
+    cpm_base,
     creator_cpm,
     effective_cpm,
     offer_price,
@@ -76,10 +77,12 @@ def pricing_rules_view(conn: sqlite3.Connection, org_id: int) -> PricingRulesVie
 def set_pricing_rules(conn: sqlite3.Connection, org_id: int, rules: PricingRules) -> PricingRules:
     """Saves the organization's default multipliers; the next offer run and the Radar use
     them, saved offers keep their prices. Categories are stored in categories.yaml order.
-    Raises ValueError for a category that is not in categories.yaml."""
+    Raises ValueError for a new category that is not in categories.yaml; a saved one that has
+    since left it is dropped."""
     known = load_categories()
+    saved = get_pricing_rules(conn, org_id).category_factors
     for name in rules.category_factors:
-        if name not in known:
+        if name not in known and name not in saved:  # a stale saved one is dropped, not rejected
             raise ValueError(f"Unknown category: {name}")
     stored = PricingRules(
         other_factor=rules.other_factor,
@@ -133,7 +136,7 @@ def price_creator(
         base_cpm = None
     else:
         base_cpm = creator_cpm(median_views_10, default_cpm_eur, cfg)
-        base = median_views_10 / 1000 * base_cpm
+        base = cpm_base(median_views_10, base_cpm)
     price = offer_price(base, factor, partner)
     build = PriceBuild(
         mode="premium" if base_cpm is None else "cpm",
@@ -168,7 +171,7 @@ def pricing_view(
         base_eur = base
     else:
         cpm = default_cpm_eur if default_cpm_eur is not None else tier_cpm
-        base = views / 1000 * cpm if views is not None and cpm is not None else None
+        base = cpm_base(views, cpm) if views is not None and cpm is not None else None
         base_eur = cents(base) if base is not None else None
 
     factors = cfg.brand_factor
@@ -213,15 +216,17 @@ def preview_pricing(
     nothing. None for a creator outside the organization. Raises ValueError for an unknown
     category, a category both refused and multiplied, or a base fee on without a fee."""
     row = conn.execute(
-        "SELECT median_views_10 FROM creators WHERE id = ? AND org_id = ?", (creator_id, org_id)
+        "SELECT * FROM creators WHERE id = ? AND org_id = ?", (creator_id, org_id)
     ).fetchone()
     if row is None:
         return None
     if draft.is_premium and draft.base_fee_eur is None:
         raise ValueError("A premium creator needs a base fee above 0")
     refused = list(dict.fromkeys(draft.refused_categories))
-    check_rules(refused, draft.category_factors)
-    known = load_categories()
+    saved = creator_terms(row)
+    stored = [*saved.refused_categories, *saved.category_factors]
+    check_rules(refused, draft.category_factors, stored)
+    known = {*load_categories(), *stored}
     for name in draft.extra_categories:
         if name not in known:
             raise ValueError(f"Unknown category: {name}")

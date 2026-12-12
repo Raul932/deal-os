@@ -51,6 +51,12 @@ def creator_price(median_views_10: int, cpm_eur: float) -> float:
     return cents(median_views_10 / 1000 * cpm_eur)
 
 
+def cpm_base(views: int, cpm_eur: float) -> float:
+    """views / 1000 × CPM in exact decimals, not rounded to cents: the base the category and
+    partner multipliers apply to (`offer_price` rounds once, half-up)."""
+    return float(Decimal(views) / 1000 * Decimal(repr(cpm_eur)))
+
+
 def category_factor(category: str | None, cfg: PricingConfig | None = None) -> float:
     """The brand category's factor, else `brand_factor.default` (also for no category)."""
     factors = (cfg or load_pricing()).brand_factor

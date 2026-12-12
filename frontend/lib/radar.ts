@@ -65,7 +65,7 @@ export type ScanCounts = components["schemas"]["ScanCounts"];
  * (`pricing.creator_price`): the response carries no per-creator basis, so no one formula is claimed.
  */
 export const SPEND_FORMULA =
-  "Estimated by Deal OS from each creator's pricing (CPM × expected views, or a premium creator's base fee × brand factor), counted once per creator, summed.";
+  "Estimated by Deal OS from each creator's pricing (CPM × expected views, or a premium creator's base fee, × the brand factor), counted once per creator, summed.";
 
 /** The warning for pitching a competitor of an ecosystem partner, or null. */
 export function partnerWarning(o: Opportunity): string | null {

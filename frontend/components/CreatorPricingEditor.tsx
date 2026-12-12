@@ -64,6 +64,8 @@ export function CreatorPricingEditor({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const propsKey = JSON.stringify([draftFromCreator(creator), initial]);
+  const [syncedKey, setSyncedKey] = useState(propsKey);
   const ids = { fee: useId(), cpm: useId(), add: useId(), error: useId() };
 
   const categories = initial.categories;
@@ -72,27 +74,89 @@ export function CreatorPricingEditor({
     return categories.filter((c) => shown.has(c));
   }, [categories, baseRows, draft.rules, draft.extra]);
 
+  // A stored rule for a category that is no longer listed: shown so it can be removed.
+  const unknownRows = useMemo(
+    () => Object.keys(draft.rules).filter((c) => !categories.includes(c)),
+    [categories, draft.rules],
+  );
+
   const error = draftError(draft);
   const changes = changeCount(saved, draft);
 
+  // New props after router.refresh() (an edit made elsewhere): rebuild from them, unless
+  // there are unsaved changes or a save in flight, which must not be overwritten.
+  if (propsKey !== syncedKey) {
+    setSyncedKey(propsKey);
+    if (changes === 0 && !pending) {
+      const fresh = draftFromCreator(creator);
+      setSaved(fresh);
+      setDraft({ ...fresh, extra: draft.extra });
+      setView(initial);
+    }
+  }
+
   // The preview: the latest draft only, 200 ms after it stops changing.
   const seq = useRef(0);
-  const lastAsked = useRef(JSON.stringify(toPreviewBody({ ...draftFromCreator(creator), extra: rows })));
+  const previewAbort = useRef<AbortController | null>(null);
+  const saveAbort = useRef<AbortController | null>(null);
+  const draftRef = useRef(draft);
+  useEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
+  const previewRules = useMemo(
+    () => Object.fromEntries(Object.entries(draft.rules).filter(([c]) => categories.includes(c))),
+    [draft.rules, categories],
+  );
+  const lastAsked = useRef(
+    JSON.stringify(
+      toPreviewBody({
+        ...draft,
+        rules: Object.fromEntries(Object.entries(draft.rules).filter(([c]) => categories.includes(c))),
+        extra: rows,
+      }),
+    ),
+  );
+
+  // Leaving the page (or hiding it in Activity) stops both requests and drops transient state.
+  useEffect(
+    () => () => {
+      seq.current += 1;
+      previewAbort.current?.abort();
+      previewAbort.current = null;
+      saveAbort.current?.abort();
+      saveAbort.current = null;
+      lastAsked.current = "";
+      setPending(false);
+      setNotice(null);
+      setSaveError(null);
+      setPreviewError(null);
+    },
+    [],
+  );
+
   useEffect(() => {
     if (error) {
-      seq.current += 1; // an answer still on its way is for an older draft
+      // An answer still on its way is for an older draft: drop it, and ask again once valid.
+      seq.current += 1;
+      previewAbort.current?.abort();
+      previewAbort.current = null;
+      lastAsked.current = "";
       return;
     }
-    const body = toPreviewBody({ ...draft, extra: rows });
+    const body = toPreviewBody({ ...draft, rules: previewRules, extra: rows });
     const key = JSON.stringify(body);
     if (key === lastAsked.current) return;
     const timer = setTimeout(() => {
       lastAsked.current = key;
+      previewAbort.current?.abort();
+      const controller = new AbortController();
+      previewAbort.current = controller;
       const mine = ++seq.current;
       unwrap(
         api.POST("/api/creators/{creator_id}/pricing/preview", {
           params: { path: { creator_id: creator.id } },
           body,
+          signal: controller.signal,
         }),
       ).then(
         (answer) => {
@@ -107,7 +171,7 @@ export function CreatorPricingEditor({
       );
     }, PREVIEW_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [draft, rows, error, creator.id]);
+  }, [draft, previewRules, rows, error, creator.id]);
 
   function edit(change: (d: PricingDraft) => PricingDraft) {
     setDraft((d) => change(d));
@@ -140,24 +204,32 @@ export function CreatorPricingEditor({
     if (error || pending) return;
     setPending(true);
     setSaveError(null);
+    const sent = draft;
+    const controller = new AbortController();
+    saveAbort.current = controller;
     try {
       const updated = await unwrap(
         api.PATCH("/api/creators/{creator_id}", {
           params: { path: { creator_id: creator.id } },
-          body: toUpdateBody(draft),
+          body: toUpdateBody(sent),
+          signal: controller.signal,
         }),
       );
+      if (controller.signal.aborted) return;
       const next = draftFromCreator(updated);
       setBaseRows(rows);
       setSaved(next);
-      setDraft({ ...next, extra: draft.extra });
-      setNotice(SAVED);
+      // Edits made while the save was in flight stay: they now count against the saved rules.
+      const untouched = changeCount(sent, draftRef.current) === 0;
+      if (untouched) setDraft({ ...next, extra: draftRef.current.extra });
+      setNotice(untouched ? SAVED : null);
       onSaved?.(updated);
       router.refresh();
     } catch (err) {
+      if (controller.signal.aborted) return;
       setSaveError(actionErrorMessage(err));
     } finally {
-      setPending(false);
+      if (!controller.signal.aborted) setPending(false);
     }
   }
 
@@ -232,7 +304,7 @@ export function CreatorPricingEditor({
         <p className="ml-auto flex min-h-11 flex-col items-end justify-center">
           <span className="text-sm text-muted-foreground">{premium ? "Base fee" : "Base price"}</span>
           <span className="text-xl font-semibold tabular-nums">
-            {view.base_eur == null ? "No views yet" : money(view.base_eur)}
+            {error ? "—" : view.base_eur == null ? "No views yet" : money(view.base_eur)}
           </span>
         </p>
       </div>
@@ -316,9 +388,35 @@ export function CreatorPricingEditor({
                   {kind === "never" ? (
                     <span className="text-severity-hard">Left out of offers</span>
                   ) : (
-                    money(row?.price_eur)
+                    money(error ? null : row?.price_eur)
                   )}
                 </td>
+              </tr>
+            );
+          })}
+          {unknownRows.map((category) => {
+            const label = categoryLabel(category);
+            const rule = draft.rules[category];
+            return (
+              <tr key={category}>
+                <th scope="row" className="py-2 pr-4 text-left font-medium">
+                  {label}
+                  <span className="block text-xs font-normal text-muted-foreground">Unknown category</span>
+                </th>
+                <td className="py-2 pr-4">
+                  <button
+                    type="button"
+                    aria-label={`Remove rule for ${label}`}
+                    onClick={() => setRule(category, "default", 1)}
+                    className="min-h-11 rounded-md border border-border bg-card px-3 text-sm text-muted-foreground"
+                  >
+                    Remove
+                  </button>
+                </td>
+                <td className="py-2 pr-4 tabular-nums">
+                  {rule?.kind === "own" ? `× ${rule.own}` : "No ads"}
+                </td>
+                <td className="py-2 text-right tabular-nums">—</td>
               </tr>
             );
           })}

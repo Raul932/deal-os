@@ -178,10 +178,15 @@ def creator_summary(conn: sqlite3.Connection, creator_id: int, today: date) -> C
     )
 
 
-def check_rules(refused: Iterable[str], factors: Mapping[str, float]) -> None:
+def check_rules(
+    refused: Iterable[str],
+    factors: Mapping[str, float],
+    stored: Iterable[str] = (),
+) -> None:
     """Raises ValueError for a category that is not a shared category, or one that is both
-    refused and has its own multiplier."""
-    known = load_categories()
+    refused and has its own multiplier. A category in `stored` was saved earlier and may
+    since have left categories.yaml: it is not rejected again (it is ignored in pricing)."""
+    known = {*load_categories(), *stored}
     refused = list(refused)
     for name in [*refused, *factors]:
         if name not in known:
@@ -209,7 +214,7 @@ def update_creator(
     name = row["name"] if body.name is None else body.name.strip()
     if not name:
         raise ValueError("A creator needs a name")
-    if body.name is not None:
+    if name != row["name"]:
         taken = conn.execute(
             "SELECT 1 FROM creators WHERE org_id = ? AND id != ? AND lower(name) = lower(?)",
             (org_id, creator_id, name),
@@ -235,7 +240,10 @@ def update_creator(
     refused = _refused(row) if body.refused_categories is None else body.refused_categories
     refused = list(dict.fromkeys(refused))
     factors = _factors(row) if body.category_factors is None else dict(body.category_factors)
-    check_rules(refused, factors)
+    if body.refused_categories is not None or body.category_factors is not None:
+        # Rules the request does not send are not validated: a stored category that has left
+        # categories.yaml must not block a rename.
+        check_rules(refused, factors, [*_refused(row), *_factors(row)])
 
     conn.execute(
         "UPDATE creators SET name = ?, entity_id = ?, is_roster = ?, is_premium = ?,"
