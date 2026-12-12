@@ -1,4 +1,6 @@
-"""The sponsor catalog of the organization in `X-Org-Id`, and the sponsor suggestion."""
+"""The sponsor catalog of the organization in `X-Org-Id`, and the sponsor suggestion. Every
+catalog write reruns Layer 1 over the org's stored posts before it returns, so the evidence
+ledger matches the catalog."""
 
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -17,6 +19,7 @@ from app.models.schemas import (
     SponsorUpdate,
 )
 from app.services import orgs
+from app.services.ledger import redetect_org
 from app.services.llm import ModelClient
 from app.services.orgs import add_sponsor
 
@@ -49,6 +52,7 @@ def create_sponsor(body: SponsorCreate, org: CurrentOrg, conn: Db) -> Sponsor:
         raise HTTPException(409, f"{body.brand} is already in the catalog")
     with _category_errors():
         sponsor, _ = add_sponsor(conn, org.id, body)
+    redetect_org(conn, org.id)
     return sponsor
 
 
@@ -68,6 +72,7 @@ def update_sponsor(sponsor_id: int, body: SponsorUpdate, org: CurrentOrg, conn: 
         raise HTTPException(409, f"{body.brand} is already in the catalog") from None
     if sponsor is None:
         raise HTTPException(404, "Sponsor not found")
+    redetect_org(conn, org.id)
     return sponsor
 
 
@@ -75,6 +80,7 @@ def update_sponsor(sponsor_id: int, body: SponsorUpdate, org: CurrentOrg, conn: 
 def delete_sponsor(sponsor_id: int, org: CurrentOrg, conn: Db) -> Response:
     if not orgs.delete_sponsor(conn, org.id, sponsor_id):
         raise HTTPException(404, "Sponsor not found")
+    redetect_org(conn, org.id)
     return Response(status_code=204)
 
 

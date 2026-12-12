@@ -146,3 +146,18 @@ def detect_creator(
         report.removed += _prune(conn, post["id"], [d.brand for d in found])
     conn.commit()
     return report
+
+
+def redetect_org(
+    conn: sqlite3.Connection, org_id: int, *, http: httpx2.Client | None = None
+) -> list[DetectReport]:
+    """Reruns Layer 1 for every creator of the org, after its catalog changed: a new sponsor's
+    old posts enter the ledger, a renamed or deleted one's leave it. Rows written by other
+    detectors are never touched."""
+    brands = org_brands(conn, org_id, load_brand_terms())
+    disclosures = load_disclosure_terms()
+    creators = conn.execute("SELECT id FROM creators WHERE org_id = ? ORDER BY id", (org_id,))
+    return [
+        detect_creator(conn, org_id, c["id"], brands=brands, disclosures=disclosures, http=http)
+        for c in creators.fetchall()
+    ]

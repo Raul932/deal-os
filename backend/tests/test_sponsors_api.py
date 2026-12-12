@@ -4,11 +4,13 @@ from collections.abc import Mapping
 
 from fastapi.testclient import TestClient
 
-from app.models.schemas import SponsorCreate
+from app.models.schemas import Organization, SponsorCreate
 from app.services.cache import JsonValue
+from app.services.ledger import detect_creator
 from app.services.llm import LlmConfigError, LlmError, ModelClient
 from app.services.orgs import add_sponsor, create_org, list_sponsors
 from tests.test_briefs_api import FakeClient
+from tests.test_ledger import make_creator_with_posts, youtube_post
 
 BRAUN: dict[str, JsonValue] = {
     "category": "beauty",
@@ -183,3 +185,81 @@ def test_sponsors_are_org_scoped(
     assert client.patch(path, headers=org_headers, json={"cooldown_days": 5}).status_code == 404
     assert client.delete(path, headers=org_headers).status_code == 404
     assert list_sponsors(conn, other.id) == [theirs]
+
+
+# --- Saving reruns Layer 1 ---------------------------------------------------------------
+
+
+def _ledger(conn: sqlite3.Connection, org_id: int) -> list[tuple[str, str, str, str]]:
+    rows = conn.execute(
+        "SELECT e.brand, e.exposure_type, e.evidence_url, e.detector FROM brand_exposures e"
+        " JOIN creators c ON c.id = e.creator_id WHERE c.org_id = ? ORDER BY e.id",
+        (org_id,),
+    )
+    return [tuple(r) for r in rows]
+
+
+def _two_orgs_with_a_post(
+    conn: sqlite3.Connection, org: Organization, title: str
+) -> tuple[Organization, int]:
+    """Org A (`org`) and org B each have a creator with the same post, already run once."""
+    other = create_org(conn, "Other Org")
+    mine = make_creator_with_posts(conn, org.id, [youtube_post("y1", title)])
+    theirs = make_creator_with_posts(conn, other.id, [youtube_post("y1", title)], name="B")
+    detect_creator(conn, org.id, mine)
+    detect_creator(conn, other.id, theirs)
+    assert _ledger(conn, org.id) == []
+    return other, mine
+
+
+URL = "https://www.youtube.com/watch?v=y1"
+
+
+def test_saving_a_sponsor_puts_old_posts_in_the_ledger(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    other, _ = _two_orgs_with_a_post(conn, org, "Vlog cu Braun #ad")
+    body = {"brand": "Braun", "category": "beauty", "name_variants": ["Braun Romania"]}
+    assert client.post("/api/sponsors", headers=org_headers, json=body).status_code == 201
+    assert _ledger(conn, org.id) == [("Braun", "paid_ad", URL, "layer1_text")]
+    assert _ledger(conn, other.id) == []
+
+
+def test_a_variant_alone_is_matched(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    _two_orgs_with_a_post(conn, org, "Vlog cu Braun Romania #ad")
+    body = {"brand": "Braun Ro", "category": "beauty", "name_variants": ["Braun Romania"]}
+    assert client.post("/api/sponsors", headers=org_headers, json=body).status_code == 201
+    assert [r[0] for r in _ledger(conn, org.id)] == ["Braun Ro"]
+
+
+def test_rename_moves_the_rows(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    _two_orgs_with_a_post(conn, org, "Vlog cu Braun #ad")
+    body = {"brand": "Braun", "category": "beauty"}
+    sponsor = client.post("/api/sponsors", headers=org_headers, json=body).json()
+    assert [r[0] for r in _ledger(conn, org.id)] == ["Braun"]
+    rename = {"brand": "Braun Romania"}
+    r = client.patch(f"/api/sponsors/{sponsor['id']}", headers=org_headers, json=rename)
+    assert r.status_code == 200, r.text
+    assert _ledger(conn, org.id) == []
+
+
+def test_delete_prunes_only_layer1(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    _, mine = _two_orgs_with_a_post(conn, org, "Vlog cu Braun #ad")
+    body = {"brand": "Braun", "category": "beauty"}
+    sponsor = client.post("/api/sponsors", headers=org_headers, json=body).json()
+    conn.execute(
+        "INSERT INTO brand_exposures (creator_id, content_item_id, brand, category,"
+        " exposure_type, evidence_url, posted_at, detector)"
+        " SELECT creator_id, content_item_id, brand, category, 'audio_mention', evidence_url,"
+        " posted_at, 'layer2_audio' FROM brand_exposures WHERE creator_id = ?",
+        (mine,),
+    )
+    conn.commit()
+    assert client.delete(f"/api/sponsors/{sponsor['id']}", headers=org_headers).status_code == 204
+    assert _ledger(conn, org.id) == [("Braun", "audio_mention", URL, "layer2_audio")]
