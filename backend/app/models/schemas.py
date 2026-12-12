@@ -803,7 +803,7 @@ class VaultSlotUpdate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    value_eur: float | None = None
+    value_eur: Annotated[float, Field(gt=0, le=1_000_000, allow_inf_nan=False)] | None = None
     published: Literal[False] | None = None
 
 
