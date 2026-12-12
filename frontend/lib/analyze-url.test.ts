@@ -163,7 +163,7 @@ describe("analyzeUrl", () => {
       onEvent: (e) => seen.push(e),
     });
     expect(result).toEqual(ANALYSIS);
-    expect(seen).toHaveLength(12);
+    expect(seen).toHaveLength(EVENTS.length);
   });
 
   it("fails when the final event carries no result", async () => {
