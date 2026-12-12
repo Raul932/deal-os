@@ -12,9 +12,6 @@ from app.models.schemas import RunEvent
 
 PARSED_BRIEF = json.loads((MOCKS_DIR / "parsed_brief.json").read_text(encoding="utf-8"))
 
-# Every SSE endpoint is real now; each has its own test file. Kept for test_contract.
-SSE_CASES: list[tuple[str, str, str, dict[str, Any]]] = []
-
 
 def read_events(response: httpx2.Response) -> list[dict[str, Any]]:
     """Each event is a block of lines separated by a blank line, with one `data:` line."""

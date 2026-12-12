@@ -8,7 +8,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api import deps, mocks
-from app.api.deps import GoogleDeps, analyze_deps, fast_llm, google_deps, index_deps, strong_llm
+from app.api.deps import (
+    GoogleDeps,
+    analyze_deps,
+    fast_llm,
+    google_deps,
+    index_deps,
+    strong_llm,
+)
 from app.graphs.url_analysis import AnalyzeDeps
 from app.main import app
 from app.models.db import connect, create_tables

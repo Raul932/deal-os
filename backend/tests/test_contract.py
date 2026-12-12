@@ -11,7 +11,7 @@ from app.config import MOCKS_DIR
 from app.main import app
 from app.models.schemas import Organization
 from tests.registry import FIXTURES
-from tests.test_sse import PARSED_BRIEF, SSE_CASES
+from tests.test_sse import PARSED_BRIEF
 
 
 @dataclass(frozen=True)
@@ -237,11 +237,7 @@ def declared_operations() -> set[tuple[str, str]]:
 
 
 def test_the_contract_has_37_operations_and_each_one_has_a_test() -> None:  # AC 1
-    covered = (
-        {(c.method, c.template) for c in JSON_CASES + REAL_CASES}
-        | {("POST", template) for _, template, _, _ in SSE_CASES}
-        | UNSCOPED
-    )
+    covered = {(c.method, c.template) for c in JSON_CASES + REAL_CASES} | UNSCOPED
     assert declared_operations() == covered and len(covered) == 37
 
 

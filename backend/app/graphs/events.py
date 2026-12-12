@@ -70,11 +70,10 @@ async def stream_events(
     timeout_s: float | None = None,
 ) -> AsyncIterator[RunEvent]:
     """The run's events, ending at the first `error`. The graph runs in its own task under
-    `timeout_s` (default `RUN_TIMEOUT_S`), so a stuck step ends the stream with an error instead
-    of hanging it. An exception outside a step becomes an error event on step `run`. When the
-    producer ends (error, timeout or cancel) it sets `cancelled`, which a node still running in
-    a thread
-    checks before it writes anything."""
+    `timeout_s` (`RUN_TIMEOUT_S` when None), so a stuck step ends the stream with an error
+    instead of hanging it. An exception outside a step becomes an error event on step `run`.
+    When the producer ends (error, timeout or cancel) it sets `cancelled`, which a node still
+    running in a thread checks before it writes anything."""
     queue: asyncio.Queue[RunEvent | None] = asyncio.Queue()
 
     limit = RUN_TIMEOUT_S if timeout_s is None else timeout_s
