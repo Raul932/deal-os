@@ -1,9 +1,12 @@
-# Claude-in-Chrome prompts for the Market Radar (#114)
+# Claude-in-Chrome prompts for the Market Radar (#114), v2: ads only
 
 One prompt per session. Each session uses its own Chrome profile. Targets and order:
-`docs/plan/radar-targets.md`. File formats: `docs/superpowers/specs/2026-12-12-114-radar-brand-outreach-design.md`.
+`C:\Users\Emanuel Marcu\Documents\Github\deal-os\docs\plan\radar-targets.md`.
 
-## Shared rules (pasted at the top of every prompt)
+Change from v1: the session decides if a story or post is an ad BEFORE it saves anything.
+Stories that are not ads are not saved. Screenshots are made only for ads.
+
+## Shared rules (every session follows them)
 
 ```
 You collect public data with Claude in Chrome for the Deal OS Market Radar.
@@ -15,106 +18,132 @@ RULES
 - Do not like, follow, comment, DM or react. Only read and take screenshots.
 - Do not edit code and do not run git. Write only the files named below, under
   ROOT = C:\Users\Emanuel Marcu\Documents\Github\deal-os\data\imports
-- JSON files are lists. When a file exists, read it and merge by the id named below; never
-  delete existing items.
+- JSON files are lists. When a file exists, read it and merge by the id named below. Never
+  delete existing items or files.
 - Never invent a value. If you cannot see it, use null.
 - Before collecting from a creator in the targets file, confirm the handle (name, blue tick,
-  Romanian content). If it is wrong, find the right account; if you cannot, skip the creator
+  Romanian content). If it is wrong, find the right account. If you cannot, skip the creator
   and list it in your report.
-- Skip any creator who is on our roster: backend\seed\creators.csv in
-  C:\Users\Emanuel Marcu\Documents\Github\deal-os
-- Targets and order: C:\Users\Emanuel Marcu\Documents\Github\deal-os\docs\plan\radar-targets.md
+- Skip any creator who is on our roster:
+  C:\Users\Emanuel Marcu\Documents\Github\deal-os\backend\seed\creators.csv
+
+AD DECISION (make it for every story and every post BEFORE you save anything)
+- "paid": a platform label is visible:
+    Instagram "Paid partnership" / "Parteneriat plătit";
+    TikTok "Paid partnership" / "Ad" / "Sponsored" / "Conținut promoțional";
+    YouTube "Includes paid promotion";
+  or a disclosure term is visible in the text, caption or stickers:
+    #ad, #reclama, #reclamă, #publicitate, #sponsorizat, #paidpartnership,
+    "colaborare plătită", "parteneriat plătit", "colaborare comercială".
+- "suspected": no label and no term, BUT a brand account is tagged or linked AND there is a
+  promo signal: a discount code ("cod", "codul meu", "reducere"), a link sticker to a shop or
+  brand page, a giveaway/concurs, or "link în bio" for a product.
+- "none": everything else (a brand only visible in the background is "none").
+Write the reason in "adReason": the label, term or signals you saw, short.
+
+WHAT TO SAVE
+                     | story                          | post / video
+  "paid"             | item + screenshot              | item + screenshot + discovery row
+  "suspected"        | item + screenshot              | item only
+  "none"             | NOTHING (only count it)        | item only
+Post items are saved for every post because the backend needs their views to price the
+creator. They are small. Screenshots are what take space: ads only.
 
 FORMATS
-Story item (stories\<platform>\<handle>.json under ROOT\chrome, merge by storyId):
+Story item (ROOT\chrome\stories\<platform>\<handle>.json, merge by storyId):
 {"storyId": "...", "url": "...", "takenAt": "ISO 8601 with offset", "capturedAt": "ISO 8601",
- "paidPartnershipLabel": true|false, "partnerBrand": "account in 'Paid partnership with X', no @, or null",
- "visibleText": "text on the story", "mentions": ["tagged accounts, no @"], "isVideo": true|false}
-Story screenshot: ROOT\chrome\<platform>\screens\story-<storyId>.png (show the paid label if
-there is one). No screenshot = do not write the item.
+ "paidPartnershipLabel": true|false,
+ "partnerBrand": "account in 'Paid partnership with X', no @, or null",
+ "visibleText": "text on the story", "mentions": ["tagged accounts, no @"],
+ "isVideo": true|false, "adDecision": "paid|suspected", "adReason": "..."}
+Story screenshot: ROOT\chrome\<platform>\screens\story-<storyId>.png. It must show the label,
+the term or the promo signal. No screenshot = do not write the item.
 
 Discovery row (ROOT\chrome\discovery\<session>-<YYYY-MM-DD>.json, merge by post_url),
-one per paid post by a creator NOT on our roster:
+only for "paid" posts and stories by a creator NOT on our roster:
 {"platform": "instagram|tiktok|youtube", "handle": "creator, no @", "display_name": "...",
  "brand": "brand as tagged or named", "brand_handle": "brand account, no @, or null",
  "brand_in_catalog": true|false|null, "post_url": "...", "posted_at": "YYYY-MM-DD",
  "disclosure": "the exact label or term you saw", "found_via": "brand|hashtag|artist"}
+(For a story, post_url = the story url.)
 
-Paid = a platform paid label ("Paid partnership", "Parteneriat plătit", TikTok "Ad"/"Sponsored",
-YouTube "Includes paid promotion") or a disclosure term from
-backend\seed\disclosure_terms.csv. A brand only shown, with no label or term, is not paid:
-do not write a discovery row for it.
+ORDER PER CREATOR: stories first (only if the profile shows a story ring; no ring = skip
+stories), then posts of the last 7 days.
 ```
 
 ## Session A: Instagram
 
 ```
-<SHARED RULES>
+Follow the shared rules above.
 
-YOUR JOB: Instagram, section 4 step 1 of the targets file.
+YOUR JOB: Instagram. Session name for the discovery file: ig.
 
-1) STORIES, every Priority A creator, then B. Open the profile. If there is no story ring,
-   skip to the next creator. Otherwise watch each story (pause it to read it) and write a
-   story item + screenshot for EVERY story (paid or not; the backend decides).
-   platform = instagram.
-2) POSTS from the last 7 days of the same creators. For each post write an item to
-   ROOT\apify\instagram\<handle>.json (merge by shortCode):
-   {"shortCode", "url", "caption", "ownerUsername", "coauthors": [accounts], "hashtags": [no #],
-    "timestamp": ISO, "videoViewCount": number|null, "commentsCount": number|null,
-    "paidPartnershipLabel": true|false, "isSponsored": false}
-   For a paid post also save ROOT\chrome\instagram\screens\<shortCode>.png showing the label,
-   and write a discovery row (found_via "artist").
-3) BRAND PAGES (once per day is enough): for the Priority A brands in section 2, open the
-   brand's Tagged tab and its collab posts from the last 14 days. For every paid post by a
-   creator not on our roster, write a discovery row (found_via "brand") and the screenshot
-   ROOT\chrome\instagram\screens\<shortCode>.png.
+1) CREATORS: every Priority A creator of the targets file, then B.
+   a) STORIES: open the profile. No story ring = skip to the posts. Otherwise pause each
+      story, read it, make the ad decision, and save it only if "paid" or "suspected"
+      (platform = instagram).
+   b) POSTS (reels, carousels, photos) of the last 7 days. Make the ad decision for each
+      and write an item to ROOT\apify\instagram\<handle>.json (merge by shortCode):
+      {"shortCode", "url", "caption", "ownerUsername", "coauthors": [accounts],
+       "hashtags": [no #], "timestamp": ISO, "videoViewCount": number|null,
+       "commentsCount": number|null, "paidPartnershipLabel": true|false,
+       "isSponsored": false, "adDecision": "paid|suspected|none", "adReason": "..."}
+      For "paid": also ROOT\chrome\instagram\screens\<shortCode>.png showing the label, and
+      a discovery row (found_via "artist").
+2) BRAND PAGES (once per day): for the Priority A brands in section 2 of the targets file,
+   open the brand's Tagged tab and its collab posts of the last 14 days. For every "paid"
+   post by a creator not on our roster: discovery row (found_via "brand") and the screenshot.
 
-Session name for the discovery file: ig.
-REPORT at the end: per creator, stories seen / paid stories / paid posts; new creators found
-on brand pages (handle, brand, count); handles you fixed or skipped.
+REPORT at the end, per creator: stories seen / saved paid / saved suspected / skipped;
+posts seen / paid / suspected. Then new creators found on brand pages (handle, brand,
+count), and handles you fixed or skipped.
 ```
 
 ## Session B: TikTok and YouTube
 
 ```
-<SHARED RULES>
+Follow the shared rules above.
 
-YOUR JOB: TikTok, then YouTube, section 4 step 2 of the targets file.
+YOUR JOB: TikTok, then YouTube. Session name for the discovery file: tt.
 
-1) TIKTOK SEARCH: for each term in section 3 (disclosure terms, then brand + keyword
-   terms, then seasonal), search TikTok, sort or filter by newest, and open the videos of the
-   last 14 days. For each paid video by a creator not on our roster write a discovery row
-   (found_via "hashtag") and a screenshot ROOT\chrome\tiktok\screens\<videoId>.png showing the
-   label or the term.
-2) TIKTOK CREATORS (Priority A/B with a TikTok handle): stories first if the profile shows
-   a story ring (story item + screenshot, platform = tiktok), then videos of the last 7 days to
-   ROOT\apify\tiktok\<handle>.json (merge by id):
-   {"id", "webVideoUrl", "text", "hashtags": [{"name": "..."}], "createTimeISO",
-    "playCount", "commentCount", "isSponsored": true|false, "authorMeta": {"name": "handle"},
-    "videoMeta": {"coverUrl": null}}
-   For a paid video also write a discovery row (found_via "artist") and the screenshot.
-3) YOUTUBE: for the creators with a YouTube channel in section 1, open the 10 newest
-   videos. Write ROOT\chrome\youtube\<handle without @, lower case>.json (merge by videoId):
+1) TIKTOK SEARCH: for each term in section 3 of the targets file (disclosure terms, then
+   brand + keyword terms, then seasonal), search TikTok, newest first, and open the videos
+   of the last 14 days. For each "paid" video by a creator not on our roster: discovery row
+   (found_via "hashtag") and ROOT\chrome\tiktok\screens\<videoId>.png showing the label or
+   the term.
+2) TIKTOK CREATORS (Priority A/B with a TikTok handle):
+   a) STORIES: only if the profile shows a story ring. Same ad decision; save only
+      "paid" or "suspected" (platform = tiktok).
+   b) VIDEOS of the last 7 days. Ad decision for each, item to
+      ROOT\apify\tiktok\<handle>.json (merge by id):
+      {"id", "webVideoUrl", "text", "hashtags": [{"name": "..."}], "createTimeISO",
+       "playCount", "commentCount", "isSponsored": true|false,
+       "authorMeta": {"name": "handle"}, "videoMeta": {"coverUrl": null},
+       "adDecision": "paid|suspected|none", "adReason": "..."}
+      For "paid": also the screenshot and a discovery row (found_via "artist").
+3) YOUTUBE: for the creators with a YouTube channel, open the 10 newest videos. Write
+   ROOT\chrome\youtube\<handle without @, lower case>.json (merge by videoId):
    {"videoId", "url", "paidPromotion": true|false, "evidence": "what you saw",
     "collectedAt": ISO}
-   For paidPromotion true, save ROOT\chrome\youtube\screens\<videoId>.png showing the label and
-   write a discovery row (found_via "artist").
+   For paidPromotion true: ROOT\chrome\youtube\screens\<videoId>.png showing the label and
+   a discovery row (found_via "artist").
 
-Session name for the discovery file: tt.
-REPORT at the end: per search term, paid videos found; per creator, paid videos/stories;
-new creators found (handle, brand, count); handles you fixed or skipped.
+REPORT at the end: per search term, paid videos found; per creator, stories seen / saved
+paid / saved suspected / skipped and videos seen / paid / suspected; new creators found
+(handle, brand, count); handles you fixed or skipped.
 ```
 
 ## Session C: brand contacts
 
 ```
-<SHARED RULES>
+Follow the shared rules above (the ad decision does not apply to you).
 
 YOUR JOB: one or more public business contacts for brands.
 
-BRANDS: every brand in the discovery files ROOT\chrome\discovery\*.json (read them again
-when you finish, new rows may have arrived), plus each of their competitors from
-backend\seed\brands.csv. Start with the Priority A categories of the targets file.
+BRANDS: every brand in ROOT\chrome\discovery\*.json (read them again when you finish, new
+rows may have arrived), plus each of their competitors from
+C:\Users\Emanuel Marcu\Documents\Github\deal-os\backend\seed\brands.csv.
+Start with the Priority A categories of the targets file.
 
 For each brand, look in this order and stop when you have a good one:
 1) the brand's own Romanian website: contact, press ("presă"), marketing, partnerships,
@@ -126,8 +155,9 @@ LinkedIn. Never guess an address from a pattern. Never fill a form or send anyth
 
 Write ROOT\chrome\contacts\brands.json (merge by brand + value):
 {"brand": "name as in brands.csv, or as tagged", "handles": ["brand's Instagram/TikTok
- accounts, no @"], "value": "email, phone or contact-form URL", "kind": "generic|person|agency",
- "sourceUrl": "the page where you saw it", "foundAt": "YYYY-MM-DD"}
+ accounts, no @"], "value": "email, phone or contact-form URL",
+ "kind": "generic|person|agency", "sourceUrl": "the page where you saw it",
+ "foundAt": "YYYY-MM-DD"}
 
 REPORT at the end: brands with a contact (and kind), brands with no public contact.
 ```
