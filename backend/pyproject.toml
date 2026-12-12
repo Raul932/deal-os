@@ -12,6 +12,8 @@ dependencies = [
     "python-multipart>=0.0.34",
     "pyyaml>=6.0.4",
     "uvicorn[standard]>=0.56.0",
+    "youtube-transcript-api>=1.2.6",
+    "yt-dlp>=2026.12.6",
 ]
 
 [dependency-groups]

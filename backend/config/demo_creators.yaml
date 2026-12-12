@@ -1,0 +1,11 @@
+# Demo creators: the only creators whose YouTube videos without captions are sent to Groq
+# Whisper (issue #15). Names match the creators table case-insensitively within the org.
+# Any other creator with no captions is skipped by scripts.transcripts.
+whisper_creators:
+  - INNA
+  - "Carla's Dreams"
+  - Selly
+  - Erika Isac
+  - Costi Max
+  - Theo Zeciu
+  - Albert NBN

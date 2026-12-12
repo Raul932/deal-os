@@ -1,5 +1,10 @@
-"""Layer 1: rule-based detection of paid brand collaborations in a post's text. Pure: no
-database writes and no network. `ledger.py` stores what this finds."""
+"""Brand detection. No database writes: `ledger.py` stores what this finds.
+
+- Layer 1: rule-based detection of paid brand collaborations in a post's text. Pure: no
+  network.
+- Layer 2 (audio): a dictionary match on each transcript chunk, then one model call per video
+  through `call_llm`, with only the matching chunks; every answer is checked against the
+  transcript and timed to the caption line where the quote begins."""
 
 import csv
 import json
@@ -11,7 +16,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
 
+from pydantic import BaseModel
+
 from app.config import SEED_DIR
+from app.models.schemas import AudioMention
+from app.services.llm import ModelClient, call_llm
+from app.services.transcripts import Chunk
 
 MatchMode = Literal["word", "case", "tag", "exclude"]
 Strength = Literal["strong", "weak"]
@@ -282,3 +292,144 @@ def detect_post(
         Detection(brand, categories[brand], conf, snippet(text, hit.start, hit.end, signal))
         for brand, (conf, hit, signal) in ordered
     ]
+
+
+# --- Layer 2: audio ----------------------------------------------------------------------
+
+
+def speech_brands(brands: Sequence[Brand]) -> list[Brand]:
+    """Auto captions are lower case with no `#` or `@`: `case` and `tag` terms become `word`
+    terms (a tag without its sign). `exclude` phrases still apply."""
+    out: list[Brand] = []
+    for brand in brands:
+        terms: list[BrandTerm] = []
+        for t in brand.terms:
+            if t.match == "case":
+                t = BrandTerm(t.brand, t.term, "word")
+            elif t.match == "tag":
+                t = BrandTerm(t.brand, t.term.lstrip("#@"), "word")
+            if t.term.strip() and t not in terms:
+                terms.append(t)
+        out.append(Brand(brand.name, brand.category, tuple(terms)))
+    return out
+
+
+@dataclass(frozen=True)
+class AudioCandidate:
+    chunk: Chunk
+    brands: tuple[str, ...]
+
+
+def match_chunks(chunks: Sequence[Chunk], brands: Sequence[Brand]) -> list[AudioCandidate]:
+    """The chunks that name at least one brand, with the names they matched."""
+    found: list[AudioCandidate] = []
+    for chunk in chunks:
+        names = sorted({hit.brand for hit in find_brand_hits(chunk.text, brands)})
+        if names:
+            found.append(AudioCandidate(chunk, tuple(names)))
+    return found
+
+
+class AudioMentionList(BaseModel):
+    """LLM schema (backend only): every brand mention the model confirms in one video."""
+
+    mentions: list[AudioMention]
+
+
+@dataclass(frozen=True)
+class AudioHit:
+    brand: str
+    category: str
+    is_sponsored: bool
+    quote: str
+    timestamp_sec: int
+    confidence: float
+
+
+def _normalize(text: str) -> str:
+    """Folded, only letters, digits and spaces, whitespace collapsed."""
+    kept = "".join(c if c.isalnum() or c.isspace() else " " for c in fold(text))
+    return " ".join(kept.split())
+
+
+def locate_quote(chunk: Chunk, quote: str) -> int | None:
+    """The second (floor) of the line where `quote` begins in the chunk, compared folded with
+    punctuation dropped and on word boundaries; `None` when it is not there."""
+    needle = _normalize(quote)
+    if not needle:
+        return None
+    joined = ""
+    starts: list[tuple[int, float]] = []
+    for line in chunk.lines:
+        text = _normalize(line.text)
+        if not text:
+            continue
+        starts.append((len(joined) + 1, line.start_sec))
+        joined += " " + text
+    at = (joined + " ").find(" " + needle + " ")
+    if at < 0:
+        return None
+    second = max((sec for offset, sec in starts if offset <= at + 1), default=starts[0][1])
+    return int(second)
+
+
+def _audio_user_text(title: str | None, candidates: Sequence[AudioCandidate]) -> str:
+    parts = [f"VIDEO: {title or '(no title)'}"]
+    for c in candidates:
+        parts.append(
+            f"\nPIECE {c.chunk.start_sec}s-{c.chunk.end_sec}s (matched: {', '.join(c.brands)})"
+        )
+        parts.extend(f"[{int(line.start_sec)}] {line.text}" for line in c.chunk.lines)
+    return "\n".join(parts)
+
+
+def verify_audio(
+    title: str | None,
+    candidates: Sequence[AudioCandidate],
+    brands: Sequence[Brand],
+    *,
+    client: ModelClient | None = None,
+) -> tuple[list[AudioHit], int]:
+    """One model call for the video's matching chunks; none when there are no candidates.
+    A mention is kept when its quote names its brand and is found in a piece that matched that
+    brand; its second is the caption line's in that piece (the one holding the model's
+    timestamp when the quote repeats), not the model's. Returns the kept hits
+    and the number dropped."""
+    if not candidates:
+        return [], 0
+    answer = call_llm(
+        "verify_audio_mention",
+        _audio_user_text(title, candidates),
+        AudioMentionList,
+        client=client,
+    )
+    by_name = {b.name.casefold(): b for b in brands}
+    spoken = {b.name.casefold(): b for b in speech_brands(brands)}
+    kept: list[AudioHit] = []
+    dropped = 0
+    for m in answer.mentions:
+        brand = by_name.get(m.brand.strip().casefold())
+        second = None
+        if brand is not None and find_brand_hits(m.quote, [spoken[brand.name.casefold()]]):
+            # Only the pieces that matched this brand, and only a quote that names it.
+            own = [c for c in candidates if brand.name in c.brands]
+            found = [(c.chunk, s) for c in own if (s := locate_quote(c.chunk, m.quote)) is not None]
+            if found:
+                in_range = [s for ch, s in found if ch.start_sec <= m.timestamp_sec < ch.end_sec]
+                second = in_range[0] if in_range else found[0][1]
+        if brand is None or second is None:
+            dropped += 1
+            continue
+        confidence = min(1.0, max(0.0, m.confidence))
+        kept.append(
+            AudioHit(brand.name, brand.category, m.is_sponsored, m.quote, second, confidence)
+        )
+    return kept, dropped
+
+
+def best_per_brand(hits: Sequence[AudioHit]) -> list[AudioHit]:
+    """One hit per brand: sponsored first, then the most confident, then the earliest."""
+    best: dict[str, AudioHit] = {}
+    for hit in sorted(hits, key=lambda h: (not h.is_sponsored, -h.confidence, h.timestamp_sec)):
+        best.setdefault(hit.brand, hit)
+    return sorted(best.values(), key=lambda h: (h.timestamp_sec, h.brand))
