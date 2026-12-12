@@ -263,3 +263,45 @@ def test_delete_prunes_only_layer1(
     conn.commit()
     assert client.delete(f"/api/sponsors/{sponsor['id']}", headers=org_headers).status_code == 204
     assert _ledger(conn, org.id) == [("Braun", "audio_mention", URL, "layer2_audio")]
+
+
+def test_brand_is_stripped_and_a_variant_clash_is_409(
+    client: TestClient, org_headers: dict[str, str]
+) -> None:
+    pepsi = {"category": "soft_drinks", "name_variants": ["Pepsi Max"]}
+    r = client.post("/api/sponsors", headers=org_headers, json={"brand": " Pepsi ", **pepsi})
+    assert r.status_code == 201 and r.json()["brand"] == "Pepsi"
+    for brand in ("pepsi max", "PEPSI"):
+        r = client.post(
+            "/api/sponsors", headers=org_headers, json={"brand": brand, "category": "soft_drinks"}
+        )
+        assert r.status_code == 409, brand
+    r = client.post(
+        "/api/sponsors",
+        headers=org_headers,
+        json={"brand": "Fanta", "category": "soft_drinks", "name_variants": [" pepsi max "]},
+    )
+    assert r.status_code == 409
+    fanta = client.post(
+        "/api/sponsors", headers=org_headers, json={"brand": "Fanta", "category": "soft_drinks"}
+    ).json()
+    path = f"/api/sponsors/{fanta['id']}"
+    assert client.patch(path, headers=org_headers, json={"brand": "Pepsi Max"}).status_code == 409
+    ok = client.patch(path, headers=org_headers, json={"brand": " Fanta Zero "})
+    assert ok.status_code == 200 and ok.json()["brand"] == "Fanta Zero"
+
+
+def test_suggest_retries_when_only_the_brand_is_a_competitor(
+    client: TestClient,
+    org_headers: dict[str, str],
+    use_llm: list[ModelClient],
+) -> None:
+    only_itself: dict[str, JsonValue] = {**BRAUN, "competitors": ["Braun"]}
+    fake = ScriptedClient(only_itself, BRAUN)
+    use_llm.append(fake)
+    r = suggest(client, org_headers, "Braun")
+    assert r.status_code == 200 and r.json()["competitors"] == ["Philips", "Remington"]
+    assert len(fake.users) == 2
+    empty: dict[str, JsonValue] = {**BRAUN, "competitors": []}
+    use_llm.append(ScriptedClient(empty))
+    assert suggest(client, org_headers, "Gillette").status_code == 502

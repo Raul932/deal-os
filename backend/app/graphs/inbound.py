@@ -129,16 +129,18 @@ def expand_competitors(
     brand: str | None,
     *,
     client: ModelClient | None = None,
+    suggest: bool = True,
 ) -> CompetitorExpansion | None:
     """The brand's competitor set from the org's catalog. A brand outside the catalog gets the
     model's suggestion (`suggest_sponsor`, the same call as the Setup screen's), which is not
-    saved. None only without a brand. LLM errors propagate: a run must not go on with no
-    competitors, which would hide a Hard Block."""
+    saved, unless `suggest` is False (the user's chips are the list): then None. None also
+    without a brand. LLM errors propagate: a run must not go on with no competitors, which
+    would hide a Hard Block."""
     if not brand:
         return None
     sponsor = find_sponsor(conn, org_id, brand)
     if sponsor is None:
-        return suggest_sponsor(brand, client=client)
+        return suggest_sponsor(brand, client=client) if suggest else None
     return CompetitorExpansion(
         category=sponsor.category,
         competitors=sponsor.competitors,
@@ -644,10 +646,15 @@ def _expand_node(state: InboundState) -> Update:
                 (state["org_id"],),
             ).fetchall()
         ]
+        chips = state["request"].competitors
         suggested = (
-            brief.brand is not None and find_sponsor(conn, state["org_id"], brief.brand) is None
+            chips is None
+            and brief.brand is not None
+            and find_sponsor(conn, state["org_id"], brief.brand) is None
         )
-        expansion = expand_competitors(conn, state["org_id"], brief.brand, client=state["llm"])
+        expansion = expand_competitors(
+            conn, state["org_id"], brief.brand, client=state["llm"], suggest=chips is None
+        )
         asking = asking_brand(conn, state["org_id"], brief, expansion, state["request"].competitors)
     return {
         "expansion": expansion,

@@ -8,8 +8,9 @@ import re
 import sqlite3
 import unicodedata
 from datetime import UTC, date, datetime
+from typing import Self
 
-from pydantic import ValidationError, field_validator
+from pydantic import ValidationError, field_validator, model_validator
 
 from app.config import load_categories
 from app.models.schemas import (
@@ -59,6 +60,10 @@ class OrgExistsError(ValueError):
 
 class InvalidOrgNameError(ValueError):
     """The name has no ASCII letters or digits, so it makes an empty slug."""
+
+
+class InvalidEntityNameError(ValueError):
+    pass
 
 
 class EntityNotFoundError(ValueError):
@@ -169,18 +174,21 @@ def _lastrowid(cur: sqlite3.Cursor) -> int:
 
 
 def add_entity(conn: sqlite3.Connection, org_id: int, data: EntityCreate) -> tuple[Entity, bool]:
-    """Returns the entity and whether it was created. An existing name is left unchanged."""
-    row = conn.execute(
-        "SELECT id, name, kind FROM entities WHERE org_id = ? AND name = ?", (org_id, data.name)
-    ).fetchone()
-    if row:
-        return Entity(id=row["id"], name=row["name"], kind=row["kind"]), False
+    """Returns the entity and whether it was created. An existing name, matched under `fold`,
+    is left unchanged. The name is stripped; a blank one raises `InvalidEntityNameError`."""
+    name = data.name.strip()
+    if not name:
+        raise InvalidEntityNameError("Type a name")
+    wanted = fold(name)
+    for row in conn.execute("SELECT id, name, kind FROM entities WHERE org_id = ?", (org_id,)):
+        if fold(row["name"]) == wanted:
+            return Entity(id=row["id"], name=row["name"], kind=row["kind"]), False
     cur = conn.execute(
         "INSERT INTO entities (org_id, name, kind) VALUES (?, ?, ?)",
-        (org_id, data.name, data.kind),
+        (org_id, name, data.kind),
     )
     conn.commit()
-    return Entity(id=_lastrowid(cur), name=data.name, kind=data.kind), True
+    return Entity(id=_lastrowid(cur), name=name, kind=data.kind), True
 
 
 def list_entities(conn: sqlite3.Connection, org_id: int) -> list[Entity]:
@@ -302,10 +310,26 @@ def _dedupe(names: list[str], *, drop: str | None = None) -> list[str]:
     return kept
 
 
+def _suggestion_schema(brand: str) -> type[SponsorSuggestion]:
+    """`SponsorSuggestion` that also needs a competitor other than `brand` itself, so an
+    answer that is empty after the cleanup goes through `call_llm`'s retry."""
+
+    class BrandSuggestion(SponsorSuggestion):
+        @model_validator(mode="after")
+        def _has_competitors(self) -> Self:
+            if not _dedupe(self.competitors, drop=brand):
+                raise ValueError(f"competitors must name at least one brand other than {brand}")
+            return self
+
+    return BrandSuggestion
+
+
 def suggest_sponsor(brand: str, *, client: ModelClient | None = None) -> CompetitorExpansion:
     """The model's catalog entry for a brand: a category from the shared list, competitors,
     adjacent categories, a cooldown and name variants. Takes no organization, so the cached
-    answer is shared. Raises `ValueError` for a blank brand, and the `LlmError`s."""
+    answer is shared. Raises `ValueError` for a blank brand, and the `LlmError`s (an answer
+    with no competitor
+    besides the brand fails validation twice)."""
     name = brand.strip()
     if not name:
         raise ValueError("Type a brand name")
@@ -313,7 +337,7 @@ def suggest_sponsor(brand: str, *, client: ModelClient | None = None) -> Competi
     answer = call_llm(
         "expand_competitors",
         name,
-        SponsorSuggestion,
+        _suggestion_schema(name),
         client=client,
         variables={"categories": ", ".join(known)},
     )
@@ -334,6 +358,10 @@ def add_sponsor(conn: sqlite3.Connection, org_id: int, data: SponsorCreate) -> t
     """Returns the sponsor and whether it was created. An existing brand is updated.
     Raises `UnknownCategoryError` for a category outside the shared list."""
     check_categories(data.category, data.adjacent_categories)
+    changes: dict[str, object] = {"brand": data.brand.strip()}
+    if "name_variants" in data.model_fields_set:
+        changes["name_variants"] = _clean_names(data.name_variants)
+    data = data.model_copy(update=changes)
     values = (
         data.category,
         json.dumps(data.competitors, ensure_ascii=False),
@@ -388,10 +416,22 @@ def list_sponsors(conn: sqlite3.Connection, org_id: int) -> list[Sponsor]:
     return [_sponsor(r) for r in rows]
 
 
-def sponsor_by_brand(conn: sqlite3.Connection, org_id: int, brand: str) -> Sponsor | None:
-    """The catalog entry whose brand (not a variant) equals `brand` under `fold`."""
-    wanted = fold(brand)
-    return next((s for s in list_sponsors(conn, org_id) if fold(s.brand) == wanted), None)
+def _clean_names(names: list[str]) -> list[str]:
+    return [n.strip() for n in names if n.strip()]
+
+
+def sponsor_clash(
+    conn: sqlite3.Connection, org_id: int, names: list[str], *, exclude_id: int | None = None
+) -> str | None:
+    """The first of `names` that equals the brand or a name variant of a catalog entry other
+    than `exclude_id`, under `fold`: the same match `find_sponsor` resolves a brand by."""
+    for name in names:
+        found = find_sponsor(conn, org_id, name)
+        if found is None or found.id == exclude_id:
+            continue
+        if fold(name) in {fold(n) for n in (found.brand, *found.name_variants)}:
+            return name
+    return None
 
 
 def _get_sponsor(conn: sqlite3.Connection, org_id: int, sponsor_id: int) -> Sponsor | None:
@@ -413,9 +453,16 @@ def update_sponsor(
     changes = data.model_dump(exclude_none=True)
     check_categories(data.category, data.adjacent_categories)
     if data.brand is not None:
-        clash = sponsor_by_brand(conn, org_id, data.brand)
-        if clash is not None and clash.id != sponsor_id:
-            raise SponsorExistsError(data.brand)
+        changes["brand"] = data.brand.strip()
+    if data.name_variants is not None:
+        changes["name_variants"] = _clean_names(data.name_variants)
+    claimed = [
+        *([changes["brand"]] if "brand" in changes else []),
+        *changes.get("name_variants", []),
+    ]
+    clash = sponsor_clash(conn, org_id, claimed, exclude_id=sponsor_id)
+    if clash is not None:
+        raise SponsorExistsError(clash)
     merged = current.model_copy(update=changes)
     conn.execute(
         "UPDATE sponsor_catalog SET brand = ?, category = ?, competitors_json = ?,"

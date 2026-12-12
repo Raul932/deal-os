@@ -95,3 +95,18 @@ def test_endpoints_use_the_seed_functions() -> None:  # AC 7
     assert app.api.entities.add_entity is scripts.seed_org.add_entity
     # `seed_org.import_sponsors_csv` saves every row through `orgs.add_sponsor`.
     assert app.api.sponsors.add_sponsor is app.services.orgs.add_sponsor
+
+
+def test_entity_names_are_stripped_and_case_duplicates_are_409(
+    client: TestClient, org_headers: dict[str, str]
+) -> None:
+    blank = client.post("/api/entities", headers=org_headers, json={"name": "  ", "kind": "label"})
+    assert (blank.status_code, blank.json()["detail"]) == (422, "Type a name")
+    first = client.post(
+        "/api/entities", headers=org_headers, json={"name": " NIBIRU ", "kind": "label"}
+    )
+    assert first.status_code == 201 and first.json()["name"] == "NIBIRU"
+    again = client.post(
+        "/api/entities", headers=org_headers, json={"name": "nibiru", "kind": "label"}
+    )
+    assert again.status_code == 409

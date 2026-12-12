@@ -486,3 +486,15 @@ def test_run_llm_failure_at_expand_ends_the_stream(
         detail="Gemini rate limit: try again in a minute",
     )
     assert conn.execute("SELECT COUNT(*) FROM offers").fetchone()[0] == 0
+
+
+def test_run_with_chips_skips_the_suggestion(conn: sqlite3.Connection, org: Organization) -> None:
+    request = run_request(brand="Braun", category="beauty", exclusions=[]).model_copy(
+        update={"competitors": ["Philips"]}
+    )
+    failing = ScriptedClient(LlmError("Gemini rate limit: try again in a minute"))
+    events = collect(org.id, request, failing)
+    [expand] = [e for e in events if e.step == "expand_competitors" and e.status == "done"]
+    assert expand.detail.startswith("1 competitors from your chips: Philips")
+    assert not expand.detail.endswith(SUGGESTED)
+    assert events[-1].step == "save_offer" and events[-1].status == "done"

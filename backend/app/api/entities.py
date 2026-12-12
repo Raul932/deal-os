@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, Response
 from app.api.deps import CurrentOrg, Db
 from app.models.schemas import Entity, EntityCreate
 from app.services import orgs
-from app.services.orgs import EntityInUseError, add_entity
+from app.services.orgs import EntityInUseError, InvalidEntityNameError, add_entity
 
 router = APIRouter(tags=["entities"])
 
@@ -18,7 +18,10 @@ def list_entities(org: CurrentOrg, conn: Db) -> list[Entity]:
 
 @router.post("/entities", status_code=201, response_model=Entity)
 def create_entity(body: EntityCreate, org: CurrentOrg, conn: Db) -> Entity:
-    entity, created = add_entity(conn, org.id, body)
+    try:
+        entity, created = add_entity(conn, org.id, body)
+    except InvalidEntityNameError as error:
+        raise HTTPException(422, str(error)) from None
     if not created:
         raise HTTPException(409, f"{entity.name} already exists")
     return entity

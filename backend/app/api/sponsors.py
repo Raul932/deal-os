@@ -48,8 +48,10 @@ def list_sponsors(org: CurrentOrg, conn: Db) -> list[Sponsor]:
 def create_sponsor(body: SponsorCreate, org: CurrentOrg, conn: Db) -> Sponsor:
     if not body.brand.strip():
         raise HTTPException(422, "Type a brand name")
-    if orgs.sponsor_by_brand(conn, org.id, body.brand) is not None:
-        raise HTTPException(409, f"{body.brand} is already in the catalog")
+    claimed = [body.brand.strip(), *(n for n in body.name_variants if n.strip())]
+    clash = orgs.sponsor_clash(conn, org.id, claimed)
+    if clash is not None:
+        raise HTTPException(409, f"{clash} is already in the catalog")
     with _category_errors():
         sponsor, _ = add_sponsor(conn, org.id, body)
     redetect_org(conn, org.id)
@@ -68,8 +70,8 @@ def update_sponsor(sponsor_id: int, body: SponsorUpdate, org: CurrentOrg, conn: 
     try:
         with _category_errors():
             sponsor = orgs.update_sponsor(conn, org.id, sponsor_id, body)
-    except orgs.SponsorExistsError:
-        raise HTTPException(409, f"{body.brand} is already in the catalog") from None
+    except orgs.SponsorExistsError as error:
+        raise HTTPException(409, f"{error.args[0]} is already in the catalog") from None
     if sponsor is None:
         raise HTTPException(404, "Sponsor not found")
     redetect_org(conn, org.id)
