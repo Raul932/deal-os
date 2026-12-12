@@ -157,7 +157,13 @@ CREATE TABLE IF NOT EXISTS productions (
     budget_eur REAL NOT NULL,
     cast_json TEXT NOT NULL DEFAULT '[]',
     raw_text TEXT,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    analysis_status TEXT NOT NULL DEFAULT 'ready',
+    analysis_events_json TEXT NOT NULL DEFAULT '[]',
+    analysis_error TEXT,
+    analysis_started_at TEXT,
+    type_source TEXT NOT NULL DEFAULT 'user',
+    cast_dismissed_json TEXT NOT NULL DEFAULT '[]'
 );
 
 CREATE TABLE IF NOT EXISTS placement_slots (
@@ -325,6 +331,12 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("creators", "is_premium", "INTEGER NOT NULL DEFAULT 0"),
     ("creators", "base_fee_eur", "REAL"),
     ("creators", "refused_categories_json", "TEXT NOT NULL DEFAULT '[]'"),
+    ("productions", "analysis_status", "TEXT NOT NULL DEFAULT 'ready'"),
+    ("productions", "analysis_events_json", "TEXT NOT NULL DEFAULT '[]'"),
+    ("productions", "analysis_error", "TEXT"),
+    ("productions", "analysis_started_at", "TEXT"),
+    ("productions", "type_source", "TEXT NOT NULL DEFAULT 'user'"),
+    ("productions", "cast_dismissed_json", "TEXT NOT NULL DEFAULT '[]'"),
 )
 
 # Created after `_ensure_columns`, because they may index an added column.
