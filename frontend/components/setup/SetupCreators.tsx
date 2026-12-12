@@ -78,15 +78,19 @@ export function SetupCreators({ initial, entities }: { initial: CreatorSummary[]
       }
     >
       {rows.map((c) => {
-        const handles = [c.handles.youtube_handle, c.handles.tiktok_handle].filter(Boolean);
+        // Keyed by platform: a creator often uses the same handle on both.
+        const handles = [
+          ["youtube", c.handles.youtube_handle],
+          ["tiktok", c.handles.tiktok_handle],
+        ].filter(([, h]) => Boolean(h));
         return (
           <li key={c.id} className={`${ROW} flex-wrap`}>
             <div className="min-w-0 flex-1">
               <p className="truncate font-medium">{c.name}</p>
               <p className="text-sm text-muted-foreground">
                 <span>{owner(c)}</span>
-                {handles.map((h) => (
-                  <span key={h}>
+                {handles.map(([platform, h]) => (
+                  <span key={platform}>
                     <span aria-hidden> · </span>
                     {h}
                   </span>

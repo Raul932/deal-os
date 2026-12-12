@@ -167,3 +167,18 @@ describe("SetupCreators import", () => {
     expect(screen.getByRole("button", { name: "Import creators from CSV" })).toBeInTheDocument();
   });
 });
+
+describe("SetupCreators handles", () => {
+  it("shows the same handle on YouTube and TikTok twice without a key clash", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    render(
+      <SetupCreators
+        initial={[row(1, "ready", { name: "INNA", handles: { youtube_handle: "@inna", tiktok_handle: "@inna" } })]}
+        entities={[]}
+      />,
+    );
+    expect(item("INNA").textContent?.match(/@inna/g)).toHaveLength(2);
+    expect(error).not.toHaveBeenCalled();
+    error.mockRestore();
+  });
+});
