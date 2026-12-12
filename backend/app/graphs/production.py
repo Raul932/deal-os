@@ -126,7 +126,9 @@ def detect_opportunities(scenes: list[Scene], *, client: ModelClient | None = No
     categories = load_categories()
     groups = batches(scenes)
     with ThreadPoolExecutor(max_workers=BATCH_SIZE) as pool:
-        results = list(pool.map(lambda b: _detect_batch(b, categories, client), groups))
+        results = list(
+            pool.map(_detect_batch, groups, [categories] * len(groups), [client] * len(groups))
+        )
     analyses = [a for scene_list, _, _ in results for a in scene_list]
     spots = [o for _, kept, _ in results for o in kept]
     return Detection(
