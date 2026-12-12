@@ -2,11 +2,11 @@
 
 Converted from "Two-Sided Deal OS — Implementation plan.pdf" (Dec 12, 2026, Raul). The PDF is the original.
 
-Changed on Dec 12 before the 10:00 start: Phases 1 and 2 are re-cut into vertical slices (gates S1 and S2 replace G1), and Phase 3 is reordered so the Vault loop closes at H12. The scope and Phases 4–6 are unchanged; the PDF still shows the first version.
+Changed on Dec 12 at the start of the event: Phases 1 and 2 are re-cut into vertical slices (gates S1, S2 and S3 replace G1); organization setup is added, so the product works for any organization (Phase 2b); Phase 3 is reordered so the Vault loop closes at H12; transcripts, Layers 2 and 3 and concepts move to Phase 5. The PDF still shows the first version.
 
 ## Overview
 
-Two developers build the must-have demo path in 20 hours and spend the last 4 hardening it. Every phase ends in a gate that must pass before the next phase starts. The work is cut into vertical slices: the thinnest path that runs end to end on real data comes first, and everything else is added behind it. Feature scope comes from the companion doc, Two-Sided Deal OS — Final feature structure.
+Two developers build the must-have demo path in 20 hours and spend the last 4 hardening it. Every phase ends in a gate that must pass before the next phase starts. The work is cut into vertical slices: the thinnest path that runs end to end on real data comes first, and everything else is added behind it. The product is multi-organization: the demo organization is set up through the same path any other organization uses (see Organizations and setup). Feature scope comes from the companion doc, Two-Sided Deal OS — Final feature structure.
 
 Event schedule: coding starts at 10:00 (H0). The first draft must be ready between 20:00 and 22:00 (H10–H12), when the organisers invite teams to present it. The plan assumes the final build closes 24 hours after the start, at 10:00 the next day (H24).
 
@@ -99,19 +99,20 @@ In the first hour both developers fix the contract between frontend and backend,
 
 - Write all Pydantic response models in `models/schemas.py`.
 - Stub every endpoint to return a fixture from `contracts/mocks/` (offer, production analysis, radar feed, creator profile, vault).
-- `create_db.py`: create all 9 SQLite tables; load `creators.csv`, `watchlist.csv` and `brands.csv`.
+- `create_db.py`: create all 11 SQLite tables, scoped by organization (see Organizations and setup).
+- `services/orgs.py` and `scripts/seed_org.py`: create the demo organization with its own brands, and load `creators.csv`, `watchlist.csv` and `brands.csv` into it through the same functions the setup UI calls in Phase 2b.
 - `config/pricing.yaml` with the agreed CPMs, base slot prices and multipliers.
 
 **Dev 2**
 
 - Generate TypeScript types from the backend's `/openapi.json` (openapi-typescript) into `lib/types.ts`.
-- `lib/api.ts`: typed fetch helpers plus an SSE helper for run progress.
+- `lib/api.ts`: typed fetch helpers plus an SSE helper for run progress. Every request carries the selected organization in the `X-Org-Id` header.
 
 **Gate G0: `make dev` starts both apps, and the frontend renders a mock offer fetched from a stub endpoint.**
 
 ## Phase 1 — Slice 1: one real paid exposure on screen (H1–H3 · 11:00–13:00)
 
-By H3 the demo story's real paid post is in the ledger and visible in the console with its evidence. Only the 5–6 demo creators are ingested and only detection Layer 1 runs; the rest of the data core is added in Phase 2b, behind a path that already works.
+By H3 the demo story's real paid post is in the ledger and visible in the console with its evidence. Only the 5–6 demo creators are ingested and only detection Layer 1 runs; the rest of the data core is added later, behind a path that already works. All data belongs to the demo organization created by `seed_org.py`, and every query is scoped by organization from the first endpoint.
 
 Demo creators: the roster creator with the real paid collaboration, the two creators cast in Script A, and enough others to fill a Tier 1 offer (5–6 in total). Their handles and channel IDs go into `creators.csv` first; the rest of the roster and the watchlist are filled in while Slice 1 is built.
 
@@ -120,8 +121,8 @@ Demo creators: the roster creator with the real paid collaboration, the two crea
 **H1–H2 · Ingest the demo creators**
 
 - `services/cache.py`: disk cache keyed by a hash of the request (every later service uses it).
-- `services/youtube.py`: per channel, `channels.list` → uploads playlist → last 10 videos via `playlistItems.list` → title, description and stats via `videos.list`. Never `search.list`. Comments and transcripts come in Phase 2b.
-- `services/tiktok_apify.py`: profile actor for the last 10 videos (URL, caption, hashtags, views, comment count, video URL, cover image, `isSponsored`). Contact sheets come in Phase 2b.
+- `services/youtube.py`: per channel, `channels.list` → uploads playlist → last 10 videos via `playlistItems.list` → title, description and stats via `videos.list`. Never `search.list`. Comments come in Phase 2c and transcripts in Phase 5.
+- `services/tiktok_apify.py`: profile actor for the last 10 videos (URL, caption, hashtags, views, comment count, video URL, cover image, `isSponsored`). Contact sheets come in Phase 5.
 - Write `content_items`; compute `median_views_10` and the comments-to-views ratio in SQL.
 - `scripts/ingest.py` takes a list of creators, so the same script later runs the full roster and the watchlist.
 
@@ -136,10 +137,10 @@ Demo creators: the roster creator with the real paid collaboration, the two crea
 
 ### Dev 2 — Console shell and the Creators workspace
 
-- Layout: sidebar with the 5 workspaces (Deal Room, Market Radar, Script-to-Sponsors, Inventory Vault, Creators), top bar with the Live URL Analyzer button, dark agency theme.
+- Layout: sidebar with the 5 workspaces (Deal Room, Market Radar, Script-to-Sponsors, Inventory Vault, Creators), top bar with the organization name and the Live URL Analyzer button, dark agency theme.
 - EvidenceViewer: modal showing a YouTube embed starting at t seconds, or the frame or cover image with zoom; caption with brand, exposure type, post date, matched text and link to the original.
 - SeverityBadge: red, yellow, green with a tooltip; click opens EvidenceViewer.
-- CreatorCard: avatar, median views, engagement, severity badges. Audience chips and the Verified audience badge are added in Phase 2b, when the data exists.
+- CreatorCard: avatar, median views, engagement, severity badges. Audience chips and the Verified audience badge are added in Phase 2c, when the data exists.
 - Creators workspace: list plus profile page (metrics, exposure timeline) on mocks, switched to real data as soon as `/api/creators` returns it.
 
 **Gate S1 (H3): the demo creators are in SQLite with YouTube and TikTok content items; the ledger holds the demo story's real paid collaboration; on both laptops the Creators workspace shows it on real data and EvidenceViewer opens the real post.**
@@ -153,7 +154,7 @@ By H6 a pasted brief produces a priced Tier 1 offer with a real Hard Block, end 
 **H3–H4 · Parse, expand, price**
 
 - `services/llm.py`: one wrapper (prompt file, Pydantic schema, tier `fast` or `strong`; disk cache; one retry with the validation error appended).
-- `parse_brief`: pasted text → Gemini Flash with the `ParsedBrief` schema. PDF input comes in Phase 2b.
+- `parse_brief`: pasted text → Gemini Flash with the `ParsedBrief` schema. PDF input comes in Phase 2c.
 - `expand_competitors`: catalog lookup only. The LLM fallback for unknown brands comes in Phase 2b.
 - `POST /api/briefs/parse` returns the parsed brief for the editable form.
 - `services/pricing.py`: creator and slot formulas from `pricing.yaml`; unit tests on 3 hand-calculated cases.
@@ -162,7 +163,7 @@ By H6 a pasted brief produces a priced Tier 1 offer with a real Hard Block, end 
 
 - `services/severity.py`: `severity()` turns each exposure into Hard Block, Soft Warning, Clean or Prior partner for the asking brand (see Pipeline specs); unit tests.
 - `audit_exposures`: one SQL query for all candidates' exposures.
-- `match_creators`, first version: engagement momentum only. Audience fit, category affinity and tone fit join the score in Phase 2b, as their data lands. Hard filter: the brief's exclusions.
+- `match_creators`, first version: engagement momentum only. Audience fit joins the score in Phase 2c; category affinity and tone fit in Phase 5. Hard filter: the brief's exclusions.
 - Tier 1: highest-scoring non-blocked creators, added greedily until the budget is used.
 
 **H5–H6 · Run endpoint and offer**
@@ -180,49 +181,60 @@ By H6 a pasted brief produces a priced Tier 1 offer with a real Hard Block, end 
 
 **Gate S2 (H6): a pasted brief runs end to end on real data on both laptops; one demo creator is hard-blocked with real, clickable evidence; client totals equal backend totals to the cent. Check the background ingestion: if it is behind, decide the cuts now (see Risks and fallbacks).**
 
-## Phase 2b — Widen behind the working path (H6–H10 · 16:00–20:00)
+## Phase 2b — Slice 3: set up any organization in the UI (H6–H8 · 16:00–18:00)
 
-By H10 the Deal Room that already runs has the full roster, all three detection layers, real audience data, Tier 2 and concepts. Tasks are in order of demo impact. After each one, rerun the Gate S2 brief to check that nothing broke. Whatever is not merged by 19:30 stays out of the draft.
+By H8 a brand-new organization can be created in the console, given its own brands, creators and sponsors by hand, and run a brief to a priced offer. Until now the demo organization came from `seed_org.py`; this slice puts the same service functions behind a UI, so nothing in the product depends on the hackathon's data. The model is in Organizations and setup.
 
-### Dev 1 — The rest of the data core, then the rest of the offer
+### Dev 1 — Setup endpoints
 
-**H6–H7 · Comments, transcripts and Layer 2**
+**H6–H7 · Organizations, own brands and sponsors**
+
+- `POST /api/orgs` and `GET /api/orgs`: create and list organizations. `GET /api/orgs/{id}` returns the setup status: counts of own brands, creators and sponsors, and how many creators are still indexing.
+- `GET`, `POST`, `DELETE /api/entities`: the organization's own brands (label, agency, production company, event), each with a name and a kind.
+- `POST /api/sponsors/suggest`: brand name → Gemini Flash with the `CompetitorExpansion` schema, extended with `category` and `name_variants`, → a suggested category, competitors, adjacent categories, cooldown and name variants for the user to confirm. An unknown brand in a brief goes through the same call, which makes this the LLM fallback of `expand_competitors`.
+- `GET`, `POST`, `PATCH`, `DELETE /api/sponsors`: the organization's sponsor catalog, with the partner flag. Saving a sponsor writes its name variants to the brand dictionary and reruns Layer 1 over the organization's stored posts.
+
+**H7–H8 · Add a creator, index on demand**
+
+- `POST /api/creators` (name, own brand or watchlist, YouTube handle, TikTok handle): resolves the channel ID with `channels.list?forHandle=` (1 quota unit, never `search.list`), saves the creator with `index_status = pending` and starts ingestion and Layer 1 in a background task.
+- `GET /api/creators` returns `index_status` (pending, indexing, ready, or failed with the reason); `POST /api/creators/{id}/reindex` retries a failed creator.
+- `POST /api/creators/import` and `POST /api/sponsors/import`: the same CSV columns as the seed files, for organizations that arrive with a list.
+- Isolation test: create a second organization through the API, add one own brand, two creators and two sponsors, run a brief; no row of the demo organization appears in any response.
+
+### Dev 2 — Setup workspace (`app/setup/`)
+
+- **H6–H7 · Organization, own brands and sponsors:** first-run screen "Create your organization" → Setup workspace with three lists: Your brands, Sponsors, Creators. Organization switcher in the top bar. Add own brand (name, kind). Add sponsor: type a name → the suggestion arrives → edit category, competitors and cooldown as chips → save.
+- **H7–H8 · Creators and first run:** Add creator form (name, own brand or watchlist, handles) with a live index status on its row (pending, indexing, ready, failed with retry). CSV upload for creators and sponsors. A setup checklist that ends with "Run your first brief" and opens the Deal Room. Empty states in the Deal Room and Creators workspaces point to Setup.
+
+**Gate S3 (H8): on both laptops, an organization created in the UI, with one own brand, two creators and two sponsors added by hand, runs a brief to a priced offer; switching back to the demo organization shows only its own data.**
+
+## Phase 2c — Widen for the draft (H8–H10 · 18:00–20:00)
+
+By H10 the Deal Room matches on real audience data, reads PDF briefs and has Tier 2, for the full roster. The two hours that organization setup takes come out of this phase: transcripts, Layers 2 and 3, voice profiles and concepts move to Phase 5. After each task, rerun the Gate S2 brief to check that nothing broke. Whatever is not merged by 19:30 stays out of the draft.
+
+### Dev 1 — Audience, Tier 2 and the cached run
+
+**H8–H9 · Audience and the match score**
 
 - `services/youtube.py`: top 100 comments per video via `commentThreads.list` (order = relevance); store them in the ChromaDB `comments` collection with `creator_id` metadata. Run creators in parallel with a `ThreadPoolExecutor` (8 workers); cache every raw response under `data/cache/youtube/`.
-- `services/transcripts.py`: youtube-transcript-api, languages `ro` then `en`. Store 30-second chunks with start time in the ChromaDB `transcripts` collection. Groq Whisper fallback only for demo creators with no captions.
-- Layer 2, audio: dictionary match on transcript chunks; only matching chunks go to Gemini Flash with the `AudioMention` schema (brand, is_sponsored, quote, timestamp_sec, confidence). Evidence is the YouTube link at the exact second.
-- Run on whatever the background ingestion has finished; rerun as more lands.
-
-**H7–H8 · Contact sheets and Layer 3**
-
-- `services/tiktok_apify.py`: comment actor for the top 50–100 comments per video. Download MP4s to `data/media/tiktok/`.
-- `services/contact_sheet.py`: `ffprobe` gives duration; take 9 frames at (i + 0.5) / 9 × duration with `ffmpeg -ss <t> -frames:v 1`; compose a 3×3 grid with Pillow, burning the timestamp into each tile's corner. Save to `data/media/sheets/<item_id>.png` and keep the 9 single frames for evidence crops.
-- Layer 3, visual: one Gemini Flash vision call per contact sheet with the `VisualDetection` schema (brand, tile index, kind: logo, product, on-screen text or risk; confidence). Tile index → timestamp and evidence frame.
-- Soft Warnings now appear in offers.
-
-**H8–H9 · Audience, voice and the full match score**
-
 - `services/audience.py`: sample up to 300 comments per creator → one Gemini Flash call with the `AudienceEstimate` schema (age band distribution, confidence, Romania vs diaspora countries, language mix, sentiment). Store aggregates only.
-- Voice profile: tone summary plus 10 representative transcript snippets per creator.
-- `match_creators`, full version: the deterministic score with all four weights (see Pipeline specs). Uses verified audience data when present, otherwise the estimate. Hard filters: the brief's exclusions and the 18+ rule.
-- `expand_competitors`: for unknown brands an LLM call with the `CompetitorExpansion` schema, saved back to the catalog. `parse_brief`: PDF text via PyMuPDF.
-- The full roster and watchlist run is complete: run detection over everything; hand-check 10 random exposures against the real videos.
+- `match_creators`, second version: audience fit and engagement momentum. Uses verified audience data when present, otherwise the estimate. Category affinity and tone fit join in Phase 5, with the transcripts. Hard filters: the brief's exclusions and the 18+ rule.
+- `parse_brief`: PDF text via PyMuPDF.
+- The full roster and watchlist run is complete: run Layer 1 over everything; hand-check 10 random exposures against the real posts.
 
-**H9–H10 · Tier 2, concepts and the cached run**
+**H9–H10 · Tier 2, test briefs and the cached run**
 
 - `query_vault`: published slots whose category equals the brief's or an adjacent one.
-- Tier 2: Tier 1 plus the best Vault slots and owned events, up to `tier2_budget_multiplier` × budget. The Vault fills in Phase 3; until then Tier 2 shows owned events only, from `config/internal_assets.yaml`.
-- `generate_concepts`: stronger model, one call per Tier 1 creator in parallel, `InVoiceConcept` schema. Reject any concept whose quoted snippet is not in that creator's stored snippets. A should-have: the first task to cut if the hour is short.
-- Run the 5 test briefs; fix matching and audit errors; log each run's duration.
+- Tier 2: Tier 1 plus the best Vault slots and owned events, up to `tier2_budget_multiplier` × budget. The Vault fills in Phase 3; until then Tier 2 shows owned events only, from `config/internal_assets.yaml`, which is keyed by organization.
+- Run the 5 test briefs on the demo organization and one on an organization created in the UI; fix matching and audit errors; log each run's duration.
 - By 19:30, cache one complete brief run as the fallback for the draft presentation.
 
-### Dev 2 — Evidence, profiles and the full Deal Room
+### Dev 2 — Audience, Tier 2 and the draft screens
 
-- **H6–H7 · Evidence and profiles:** EvidenceViewer opens a YouTube video at the exact second and a cropped frame with zoom; CreatorCard gets audience chips and the Verified audience badge; the creator profile gets the audience section with its confidence.
-- **H7–H9 · Deal Room complete:** PDF drop on the brief intake; Tier 1 / Tier 2 toggle; Tier 2 slot cards (production, scene, integration level, price, preview thumbnail); concepts accordion; BudgetRecoveryBar as a reusable component, needed for the draft screens.
-- **H9–H10 · Draft screens:** see Draft review below. Share view and print stylesheet move to Phase 5.
+- **H8–H9 · Audience and Tier 2:** CreatorCard gets audience chips and the Verified audience badge; the creator profile gets the audience section with its confidence; PDF drop on the brief intake; Tier 1 / Tier 2 toggle and Tier 2 slot cards (production, scene, integration level, price, preview thumbnail).
+- **H9–H10 · Draft screens:** see Draft review below, including BudgetRecoveryBar as a reusable component. Share view and print stylesheet move to Phase 5.
 
-**Gate G2 (H10): all roster and watchlist creators are in SQLite with content items, or the cuts are decided; a real brief runs end to end on real data in under 60 seconds (cached index); at least one creator is hard-blocked with real, clickable evidence, and one Soft Warning opens a real frame or a YouTube video at the exact second; client totals equal backend totals to the cent.**
+**Gate G2 (H10): all roster and watchlist creators are in SQLite with content items, or the cuts are decided; a real brief runs end to end on real data in under 60 seconds (cached index), for the demo organization and for one created in the UI; at least one creator is hard-blocked with real, clickable evidence; client totals equal backend totals to the cent.**
 
 ## Draft review (H10–H12 · 20:00–22:00)
 
@@ -231,6 +243,7 @@ The draft shows the whole product story: Inbound running live on real data, Prod
 **What the draft shows**
 
 - The problem and the three loops, in under a minute.
+- Live: create an organization and add a sponsor and a creator in the UI (Gate S3).
 - Live: a real brief run end to end (Gate G2), with a Hard Block and its real evidence, Tier 1 ↔ Tier 2 and a CPM slider.
 - Mocked, and said so: the Script-to-Sponsors and Market Radar screens on fixture data. Never present a mock as live.
 
@@ -317,25 +330,32 @@ By H17 a real campaign found on outside creators turns into a ready Deal Room an
 
 **Gate G4 (H17): at least 2 real campaigns are detected from watchlist data; Build counter-campaign produces a Deal Room in under 60 seconds with the rival's roster creators blocked; every number in the pitch matches the offer.**
 
-## Phase 5 — Integrations and should-haves (H17–H20 · 03:00–06:00)
+## Phase 5 — Detection depth, integrations and should-haves (H17–H20 · 03:00–06:00)
 
-These three hours add the verified audience and the proof features, in priority order; whatever is unfinished at H20 is cut, not carried into hardening.
+These three hours finish the evidence ledger and add the verified audience and the proof features, in priority order; whatever is unfinished at H20 is cut, not carried into hardening.
 
-Priority order: 1. Verified audience (OAuth) → 2. Live URL Analyzer → 3. PDF export polish → 4. Per-brand sponsor pitch from Production → 5. Post-Campaign Proof → 6. Calibration view.
+Priority order: 1. Transcripts and Layer 2 → 2. Contact sheets and Layer 3 → 3. Verified audience (OAuth) → 4. Live URL Analyzer → 5. Voice profiles and in-voice concepts → 6. PDF export polish → 7. Per-brand sponsor pitch from Production → 8. Post-Campaign Proof → 9. Calibration view.
+
+Items 1, 2 and 5 moved here from Phase 2 to make room for organization setup. If the 22:00 re-plan finds slack, pull item 1 forward: with spoken sponsorships in the ledger, the Radar finds more campaigns.
 
 ### Dev 1
 
+- Transcripts and Layer 2: `services/transcripts.py` with youtube-transcript-api, languages `ro` then `en`; 30-second chunks with start time in the ChromaDB `transcripts` collection; Groq Whisper fallback only for demo creators with no captions. Dictionary match on transcript chunks; only matching chunks go to Gemini Flash with the `AudioMention` schema (brand, is_sponsored, quote, timestamp_sec, confidence). Evidence is the YouTube link at the exact second.
+- Contact sheets and Layer 3: download MP4s to `data/media/tiktok/`. `services/contact_sheet.py`: `ffprobe` gives duration; take 9 frames at (i + 0.5) / 9 × duration with `ffmpeg -ss <t> -frames:v 1`; compose a 3×3 grid with Pillow, burning the timestamp into each tile's corner; save to `data/media/sheets/<item_id>.png` and keep the 9 single frames for evidence crops. One Gemini Flash vision call per contact sheet with the `VisualDetection` schema (brand, tile index, kind: logo, product, on-screen text or risk; confidence). Soft Warnings now appear in offers.
 - Verified audience: `GET /api/connect/youtube/start` → Google consent with the YouTube Analytics read-only scope → `/callback` saves the connection in `platform_connections` (tokens in a local secrets file, only a reference in the DB) → pull viewer percentage by age group and gender, and views by country → `verified_audience_json`, `audience_source = verified`.
 - `scripts/import_analytics.py`: load analytics exports from Global Records into the same fields.
 - Live URL Analyzer: `POST /api/analyze-url`. YouTube: metadata, transcript, layers 1 and 2, under 10 seconds. TikTok: single-video Apify run, contact sheet, layer 3, with progress over SSE since it can take longer.
+- Voice profiles and concepts: tone summary plus 10 representative transcript snippets per creator; category affinity and tone fit added to the match score (see Pipeline specs); `generate_concepts` with the stronger model, one call per Tier 1 creator in parallel, `InVoiceConcept` schema, rejecting any concept whose quoted snippet is not in that creator's stored snippets.
 - Per-brand sponsor pitch: extend `/api/pitches` to take a production and brand, attaching only that brand's slots and previews.
 - Post-Campaign Proof: `POST /api/proof` with offer, creator and URL → mandatory messages checked in the transcript (fuzzy match, then LLM confirmation), disclosure tag check, top 100 comments split into sponsor-related and general with sentiment → new paid exposure written to the ledger.
 - Calibration: for creators with both sources, the difference between estimated and official age-band shares.
 
 ### Dev 2
 
+- Evidence depth: EvidenceViewer opens a YouTube video at the exact second and a cropped frame with zoom; Soft Warning badges in offers and on creator profiles.
 - Creator profile: Connect YouTube button, Verified audience badge, official vs estimated audience side by side.
 - Live URL Analyzer drawer: URL input, RunProgress, transcript excerpt, contact sheet, detected brands with evidence.
+- Concepts accordion on the offer's creator cards.
 - Read-only share view for offers (moved from Phase 2), print stylesheet and PDF polish for offers and pitches: cover, brand name, tiers, evidence thumbnails, page breaks.
 - Per-brand pitch button on Production slots; Post-Campaign Proof tab on offers.
 
@@ -367,6 +387,21 @@ The last four hours make the 5-minute demo impossible to break: tested inputs, a
 
 **Gate G6 (H24): three clean rehearsals in a row under 5 minutes, one of them fully offline.**
 
+## Organizations and setup
+
+The product is multi-organization: nothing in it is specific to the hackathon's group. This section extends the data model in the feature structure doc from 9 to 11 tables.
+
+- `organizations`: `name`, `slug`, `created_at`. Everything below belongs to exactly one organization.
+- `entities`: the organization's own brands (labels, agencies, production companies, events): `org_id`, `name`, `kind`. `creators.agency` and `productions.entity` become `entity_id`.
+- `org_id` on `creators` (roster and watchlist), `sponsor_catalog`, `productions`, `campaigns` and `offers`. Content items, exposures, slots and connections are reached through their creator or production.
+- The selected organization travels in an `X-Org-Id` header, set once in `lib/api.ts`. One FastAPI dependency (`current_org`) reads it and every query filters by it. No endpoint returns another organization's rows.
+- The demo organization is not special: `scripts/seed_org.py` creates it from the seed CSVs by calling the same functions in `services/orgs.py` that the setup endpoints call.
+- Sponsor catalog per organization: the 16 categories are shared; the brands, their competitors, cooldowns and the partner flag (`is_ecosystem_partner`) are the organization's own.
+- External calls are cached by request hash, so a creator added by two organizations is fetched once.
+- Creators carry `index_status` (pending, indexing, ready, failed), because a creator added in the UI is indexed in the background.
+
+Not in this build: login, passwords, roles and invitations (the console trusts whoever opens it); pricing config per organization (`pricing.yaml` stays global); editing owned events and catalog tracks in the UI (`internal_assets.yaml`, keyed by organization).
+
 ## Repository structure
 
 One repo, two apps. Each service file maps to one pipeline step, so both developers know where everything lives.
@@ -381,26 +416,28 @@ deal-os/
 │   │   ├── main.py           # FastAPI app, CORS, routers
 │   │   ├── api/              # briefs, offers, productions, slots,
 │   │   │                     # radar, pitches, vault, creators,
-│   │   │                     # analyze_url, proof, connect
+│   │   │                     # analyze_url, proof, connect,
+│   │   │                     # orgs, entities, sponsors
 │   │   ├── graphs/           # inbound.py, production.py, radar.py
 │   │   ├── services/
 │   │   │   ├── youtube.py, tiktok_apify.py, transcripts.py
 │   │   │   ├── contact_sheet.py, detection.py, audience.py
 │   │   │   ├── scenes.py, images.py, pricing.py, severity.py
 │   │   │   ├── llm.py        # one wrapper: model routing, schema, retry
+│   │   │   ├── orgs.py       # create org; add own brand, sponsor, creator
 │   │   │   └── cache.py      # disk cache keyed by request hash
 │   │   ├── models/           # schemas.py (Pydantic), db.py (SQLite)
 │   │   └── prompts/          # one .md file per LLM call
 │   ├── config/               # pricing.yaml, internal_assets.yaml
 │   ├── seed/                 # creators.csv, watchlist.csv, brands.csv,
 │   │                         # brand_terms.csv, demo scripts and briefs
-│   ├── scripts/              # create_db, ingest, detect, cluster_campaigns,
+│   ├── scripts/              # create_db, seed_org, ingest, detect, cluster_campaigns,
 │   │                         # import_analytics, reset_demo
 │   └── tests/                # pricing, severity, scene splitter
 ├── data/                     # gitignored: deal_os.db, chroma/, cache/,
 │                             # media/ (tiktok, sheets, frames, previews)
 └── frontend/
-    ├── app/                  # deal-room, radar, script-to-sponsors,
+    ├── app/                  # setup, deal-room, radar, script-to-sponsors,
     │                         # vault, creators, offers/[id]
     ├── components/           # EvidenceViewer, SeverityBadge, RunProgress,
     │                         # CreatorCard, PriceSlider, BudgetRecoveryBar,
@@ -410,11 +447,20 @@ deal-os/
 
 ## API contract
 
-All endpoints are stubbed with mocks at H1 and made real in the phase listed. Long runs stream progress as Server-Sent Events (`step`, `status`, `detail`); the final event carries the result ID.
+All endpoints are stubbed with mocks at H1 and made real in the phase listed. Long runs stream progress as Server-Sent Events (`step`, `status`, `detail`); the final event carries the result ID. Every endpoint except `/api/orgs` is scoped to the organization in the `X-Org-Id` header.
 
 | Method | Path | Purpose | Returns | Real by |
 | --- | --- | --- | --- | --- |
-| GET | `/api/creators` | Roster and watchlist list | Creator summaries | Phase 1 |
+| GET, POST | `/api/orgs` | List and create organizations | Organizations | Phase 1 (list), Phase 2b (create) |
+| GET | `/api/orgs/{id}` | Setup status | Counts of own brands, creators, sponsors; creators still indexing | Phase 2b |
+| GET, POST, DELETE | `/api/entities` | The organization's own brands | Entities | Phase 2b |
+| POST | `/api/sponsors/suggest` | Suggest a sponsor's details from its name | `CompetitorExpansion` | Phase 2b |
+| GET, POST, PATCH, DELETE | `/api/sponsors` | The organization's sponsor catalog | Sponsors | Phase 2b |
+| POST | `/api/sponsors/import` | Load sponsors from CSV | Counts | Phase 2b |
+| GET | `/api/creators` | Roster and watchlist list, with index status | Creator summaries | Phase 1 |
+| POST | `/api/creators` | Add a creator and index it in the background | Creator with `index_status` | Phase 2b |
+| POST | `/api/creators/{id}/reindex` | Retry a failed creator | Creator with `index_status` | Phase 2b |
+| POST | `/api/creators/import` | Load creators from CSV | Counts | Phase 2b |
 | GET | `/api/creators/{id}` | Creator profile | Metrics, audience, exposures, cooldowns | Phase 1 |
 | POST | `/api/briefs/parse` | Parse brief text or PDF | `ParsedBrief` | Phase 2 |
 | POST | `/api/briefs/run` | Run inbound pipeline (SSE) | `offer_id` | Phase 2 |
@@ -468,7 +514,7 @@ One function: prompt file, Pydantic schema, model tier (`fast` or `strong`). It 
 | Schema | Step | Key fields | Tier |
 | --- | --- | --- | --- |
 | `ParsedBrief` | `parse_brief` | `brand`, `category`, `budget_eur`, `target_age_bands`, `target_countries`, `objectives`, `mandatory_messages`, `exclusions`, `timeline` | `fast` |
-| `CompetitorExpansion` | `expand_competitors` | `competitors`, `adjacent_categories`, `cooldown_days` | `fast` |
+| `CompetitorExpansion` | `expand_competitors`, `/api/sponsors/suggest` | `category`, `competitors`, `adjacent_categories`, `cooldown_days`, `name_variants` | `fast` |
 | `AudioMention` | detection layer 2 | `brand`, `is_sponsored`, `quote`, `timestamp_sec`, `confidence` | `fast` |
 | `VisualDetection` | detection layer 3 | `brand`, `tile_index`, `kind` (logo, product, text, risk), `description`, `confidence` | `fast` |
 | `AudienceEstimate` | audience | `age_band_shares`, `confidence`, `country_shares`, `language_mix`, `sentiment` | `fast` |
@@ -519,10 +565,10 @@ A feature is done only when its check passes on real data, with no hard-coded re
 
 | ID | Feature | Check | Gate |
 | --- | --- | --- | --- |
-| AC-01 | Ingestion | All roster and watchlist creators indexed with 10 recent posts each; contact sheets for every TikTok; 10 hand-checked exposures are correct | G2 |
-| AC-02 | Evidence | Every badge opens a real frame or a YouTube video at the exact second | S1 for the demo story, G2 for all |
+| AC-01 | Ingestion | All roster and watchlist creators indexed with 10 recent posts each; 10 hand-checked exposures are correct (contact sheets for every TikTok: G5) | G2 |
+| AC-02 | Evidence | Every badge opens a real frame or a YouTube video at the exact second | S1 for the demo story (the post itself), G5 for frames and exact seconds |
 | AC-03 | Inbound run | A real brief produces a two-tier offer in under 60 s with a cached index | G2 |
-| AC-04 | Brand safety | A paid competitor exposure inside the cooldown gives a Hard Block; an organic one gives a Soft Warning | G2 |
+| AC-04 | Brand safety | A paid competitor exposure inside the cooldown gives a Hard Block; an organic one gives a Soft Warning | S2 for the Hard Block, G5 for the Soft Warning |
 | AC-05 | Pricing | Client and server totals match to the cent; slider changes recompute in under 100 ms | G2 |
 | AC-06 | Production run | Script A gives at least 4 slots, 1 real cast conflict and Before / After rewrites in under 15 s | G3 |
 | AC-07 | Previews | A watermarked preview is generated for an approved slot in under 20 s | G3 |
@@ -532,6 +578,7 @@ A feature is done only when its check passes on real data, with no hard-coded re
 | AC-11 | Verified audience | One channel connected live via OAuth shows official demographics and the badge | G5 |
 | AC-12 | Live URL | A YouTube URL returns transcript and detections in under 10 s | G5 |
 | AC-13 | Resilience | The full demo runs with Wi-Fi off, except the Live URL step | G6 |
+| AC-14 | Organization setup | An organization created in the UI, with one own brand, two creators and two sponsors added by hand, runs a brief to a priced offer and sees no other organization's data | S3 |
 
 ## Risks and fallbacks
 
@@ -550,3 +597,4 @@ The biggest schedule risk is the bulk ingestion, which runs in the background fr
 | Artist unavailable for live OAuth | No test user by H17 | Imported analytics export, badge labelled "Verified (imported)" |
 | Weak or distorted previews | Product or logo looks wrong | Generate several ahead of the demo and keep the best; fallback composite: packshot pasted onto a generated empty scene with Pillow |
 | Fatigue after H16 | Rising bug rate | Each developer takes one 60–90 minute break between H14 and H18 (00:00–04:00), while the other works on tasks that do not block |
+| Indexing a creator added in the UI is slow or fails | The status stays on indexing for minutes, or turns to failed | The row shows the reason and a retry button; YouTube alone is enough to reach ready, and TikTok posts are added when their run finishes; in the demo, add a creator whose calls are already cached |
