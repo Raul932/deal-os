@@ -4,6 +4,7 @@ from app.config import SEED_DIR
 from app.models.schemas import Organization
 from app.services.detection import (
     PLATFORM_SIGNAL,
+    PLATFORM_SIGNALS,
     Brand,
     BrandTerm,
     Detection,
@@ -65,6 +66,14 @@ def test_brand_and_is_sponsored_is_paid() -> None:
     [d] = _detect("Noul meu favorit @lidlromania", is_sponsored=True)
     assert (d.brand, d.confidence) == ("Lidl", 0.95)
     assert d.matched_text.endswith(f"[{PLATFORM_SIGNAL}]")
+
+
+def test_signal_names_platform() -> None:
+    [d] = detect_post("Comandă pe Glovo", True, BRANDS, DISCLOSURES, platform="instagram")
+    assert d.matched_text.endswith("[Instagram paid partnership]")
+    [y] = detect_post("Comandă pe Glovo", True, BRANDS, DISCLOSURES, platform="youtube")
+    assert y.matched_text.endswith("[YouTube paid promotion]")
+    assert PLATFORM_SIGNALS["tiktok"] == PLATFORM_SIGNAL == "TikTok paid partnership"
 
 
 def test_weak_term_needs_brand_on_same_line() -> None:

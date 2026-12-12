@@ -31,7 +31,7 @@ from app.services.detection import (
     verify_audio,
 )
 from app.services.llm import LlmError, ModelClient
-from app.services.media import download_cover
+from app.services.media import evidence_image
 from app.services.transcripts import (
     TranscriptSources,
     chunk_transcript,
@@ -123,15 +123,17 @@ def detect_creator(
         report.scanned += 1
         hashtags = cast(list[str], json.loads(post["hashtags_json"] or "[]"))
         text = post_text(post["title"], post["caption"], hashtags)
-        found = detect_post(text, bool(post["is_sponsored"]), brands, disclosures)
+        found = detect_post(
+            text, bool(post["is_sponsored"]), brands, disclosures, post["platform"]
+        )
         if not found and post["is_sponsored"]:
             report.brand_unknown.append(post["url"])
         if found and post["posted_at"] is None:
             report.undated.append(post["url"])
             found = []
         cover = None
-        if found and post["platform"] == "tiktok":
-            cover = download_cover(
+        if found:
+            cover = evidence_image(
                 post["platform"], post["external_id"], post["cover_image_url"], http
             )
         stored_cover: str | None = None

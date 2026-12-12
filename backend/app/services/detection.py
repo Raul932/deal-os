@@ -35,7 +35,13 @@ BRAND_TERMS_PATH = SEED_DIR / "brand_terms.csv"
 DISCLOSURE_TERMS_PATH = SEED_DIR / "disclosure_terms.csv"
 
 CONFIDENCE: dict[str, float] = {"platform": 0.95, "strong": 0.9, "weak": 0.6}
-PLATFORM_SIGNAL = "TikTok paid partnership"
+# The platform's own paid label, named in the evidence snippet.
+PLATFORM_SIGNALS: dict[str, str] = {
+    "tiktok": "TikTok paid partnership",
+    "instagram": "Instagram paid partnership",
+    "youtube": "YouTube paid promotion",
+}
+PLATFORM_SIGNAL = PLATFORM_SIGNALS["tiktok"]
 
 
 @dataclass(frozen=True)
@@ -262,10 +268,11 @@ def detect_post(
     is_sponsored: bool,
     brands: Sequence[Brand],
     disclosures: Sequence[DisclosureTerm],
+    platform: str = "tiktok",
 ) -> list[Detection]:
     """One detection per brand that is named together with a paid signal (Design 5): a
-    strong term anywhere (0.9), the TikTok paid flag (0.95), or a weak term on the brand's
-    line (0.6). The highest signal wins. A brand with no signal gives nothing."""
+    strong term anywhere (0.9), the platform's paid flag (0.95), or a weak term on the
+    brand's line (0.6). The highest signal wins. A brand with no signal gives nothing."""
     categories = {b.name: b.category for b in brands}
     found = find_disclosures(text, disclosures)
     strong = [d for d in found if d.term.strength == "strong"]
@@ -274,7 +281,8 @@ def detect_post(
     for hit in find_brand_hits(text, brands):
         signals: list[tuple[float, str]] = []
         if is_sponsored:
-            signals.append((CONFIDENCE["platform"], PLATFORM_SIGNAL))
+            signal = PLATFORM_SIGNALS.get(platform, f"{platform} paid label")
+            signals.append((CONFIDENCE["platform"], signal))
         if strong:
             signals.append((CONFIDENCE["strong"], text[strong[0].start : strong[0].end]))
         same_line = [w for w in weak if _line(text, w.start) == _line(text, hit.start)]

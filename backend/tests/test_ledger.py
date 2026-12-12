@@ -305,3 +305,27 @@ def test_instagram_paid_partnership_with_coauthor_brand(
     [row] = _rows(conn)
     assert (row["brand"], row["exposure_type"]) == ("Pepsi", "paid_ad")
     assert row["evidence_url"] == "https://www.instagram.com/p/DdIG001/"
+
+
+def test_instagram_paid_row_gets_screenshot(conn: sqlite3.Connection, org: Organization) -> None:
+    seed_sponsors(conn, org.id)
+    shot = data_dir() / "imports" / "chrome" / "instagram" / "screens" / "DdIG002.png"
+    shot.parent.mkdir(parents=True)
+    shot.write_bytes(b"\x89PNGfake")
+    post = IngestedPost(
+        platform="instagram",
+        external_id="DdIG002",
+        url="https://www.instagram.com/p/DdIG002/",
+        caption="Pepsi cu zmeură",
+        posted_at="2026-09-15T14:39:55.000Z",
+        views=None,
+        comments_count=3,
+        is_sponsored=True,
+    )
+    creator_id = make_creator_with_posts(conn, org.id, [post])
+    report = detect_creator(conn, org.id, creator_id, http=transport()[0])
+    [row] = _rows(conn)
+    assert row["evidence_frame_path"] == "media/frames/instagram-DdIG002.png"
+    assert (data_dir() / row["evidence_frame_path"]).read_bytes() == b"\x89PNGfake"
+    assert row["matched_text"].endswith("[Instagram paid partnership]")
+    assert report.covers_missing == []
