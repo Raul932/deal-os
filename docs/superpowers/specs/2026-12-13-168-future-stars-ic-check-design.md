@@ -299,3 +299,13 @@ schema and contract → screen → prompt → real-data run.
 - Pydantic names of the new response models (`CheckQueue`, `CheckImport`), within the shapes
   above.
 - Copy wording on the card beyond the strings named here.
+
+## Calls made during the build (orchestrator, 13 Dec)
+
+- List order tie-break: prospects with the same reason count and the same `last_seen` now come
+  fastest growth first (`growth_pct DESC NULLS LAST`), then the newest row. Without it the 300
+  Influencers.club prospects (all seen the same day) listed slowest growth first, and the check
+  queue would have checked the +51% creators before the +3698% ones.
+- The live database had an older `star_prospect_reasons` key (one reason per post), which
+  crashed Discover. `create_tables` now rebuilds such a table, keeping the newest row of each
+  (prospect, source, subject).

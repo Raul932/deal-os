@@ -428,14 +428,15 @@ _LIST_SQL = (
     "SELECT p.*, (SELECT COUNT(*) FROM star_prospect_reasons r WHERE r.prospect_id = p.id) AS n"
     " FROM star_prospects p WHERE p.org_id = ?"
 )
-_ORDER = " ORDER BY n DESC, p.last_seen DESC, p.id DESC"
+# Ties go to the fastest growth (Influencers.club), then the newest row.
+_ORDER = " ORDER BY n DESC, p.last_seen DESC, p.growth_pct DESC NULLS LAST, p.id DESC"
 
 
 def list_prospects(
     conn: sqlite3.Connection, org_id: int, status: ProspectStatus | None = None
 ) -> list[Prospect]:
-    """Most reasons first, then the newest sighting. A prospect who has since joined the roster
-    or the watchlist is left out."""
+    """Most reasons first, then the newest sighting, then the fastest growth. A prospect who has
+    since joined the roster or the watchlist is left out."""
     if status is None:
         rows = conn.execute(_LIST_SQL + _ORDER, (org_id,)).fetchall()
     else:

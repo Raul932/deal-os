@@ -2,6 +2,7 @@ import json
 import sqlite3
 import threading
 import time
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -856,3 +857,11 @@ def test_old_reason_table_is_rebuilt_newest_kept(
     create_tables(conn)  # a second start changes nothing
     assert reasons_count(conn) == 2
     assert record_prospect(conn, org.id, found(url="u4", day=date(2026, 12, 12))) == "seen_again"
+
+
+def test_ties_go_to_the_fastest_growth(conn: sqlite3.Connection, org: Organization) -> None:
+    """Same reasons and same day: the fastest-growing prospect comes first, none last."""
+    for handle, growth in (("@slow", 51.0), ("@none", None), ("@fast", 3698.0)):
+        record_prospect(conn, org.id, replace(found(handle, url=handle), growth_pct=growth))
+    order = [p.handles.tiktok_handle for p in list_prospects(conn, org.id)]
+    assert order == ["@fast", "@slow", "@none"]
