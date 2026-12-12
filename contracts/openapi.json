@@ -3566,6 +3566,7 @@
         ]
       },
       "post": {
+        "description": "Resolves the YouTube handle, saves the creator `pending` and indexes it after the\nresponse is sent.",
         "operationId": "create_creator",
         "parameters": [
           {
@@ -3625,6 +3626,7 @@
     },
     "/api/creators/import": {
       "post": {
+        "description": "Seed columns (`backend/seed/creators.csv`). Handles are not resolved here: the rows it\ncreated or updated that are not ready and have a handle are indexed in the background,\none at a time, and an unknown handle shows as `failed` on its creator.",
         "operationId": "import_creators",
         "parameters": [
           {
@@ -3742,6 +3744,7 @@
     },
     "/api/creators/{creator_id}/reindex": {
       "post": {
+        "description": "Sets the creator `pending` and indexes it again in the background, from any status.\n409 while a run for it is going.",
         "operationId": "reindex_creator",
         "parameters": [
           {
@@ -5050,6 +5053,7 @@
     },
     "/api/sponsors/import": {
       "post": {
+        "description": "Seed columns (`backend/seed/brands.csv`). A row with an unknown category is skipped and\nreported. Layer 1 reruns once if anything was saved.",
         "operationId": "import_sponsors",
         "parameters": [
           {
