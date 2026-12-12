@@ -84,7 +84,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     text = args.brief.read_text(encoding="utf-8")
 
     with TestClient(app) as client:
+        started = time.perf_counter()
         r = client.post("/api/briefs/parse", headers=headers, data={"text": text})
+        parse_seconds = time.perf_counter() - started
         if r.status_code != 200:
             print(f"parse failed: {r.status_code} {r.text}")
             return 1
@@ -92,7 +94,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("PARSED")
         print(f"  {json.dumps(brief, ensure_ascii=False)}")
 
-        started = time.perf_counter()
         r = client.post("/api/briefs/run", headers=headers, json={"brief": brief})
         seconds = time.perf_counter() - started
         events = sse_events(r.text)
@@ -134,7 +135,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         url = first.exposure.evidence_url if first and first.exposure else ""
         reason = first.reason if first else ""
         print(f"  {c.name} | {c.severity} | {reason} | {url}")
-    print(f"\nrun: {seconds:.1f} s")
+    # AC-03 times the whole path, brief text to saved offer: parse plus the graph.
+    print(f"\nrun: {seconds:.1f} s (parse {parse_seconds:.1f} s)")
     print(f"recompute: {recompute(offer)}")
     return 0
 
