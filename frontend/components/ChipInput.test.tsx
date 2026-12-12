@@ -24,6 +24,20 @@ describe("ChipInput", () => {
     expect(onChange).toHaveBeenCalledWith(["Coca-Cola", "Fanta"]);
   });
 
+  it("keeps commas in the text when commas do not separate chips", async () => {
+    const { onChange, input } = setup({ values: [], commaSeparates: false });
+    await userEvent.type(input, "no alcohol, no gambling{Enter}");
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith(["no alcohol, no gambling"]);
+  });
+
+  it("lets a long chip wrap instead of overflowing", () => {
+    setup({ values: ["Creators with a paid soft-drink deal in the last 60 days"] });
+    const chip = screen.getByText("Creators with a paid soft-drink deal in the last 60 days").closest("li");
+    expect(chip).not.toHaveClass("h-8");
+    expect(chip).toHaveClass("max-w-full");
+  });
+
   it("removes a chip with its button", async () => {
     const { onChange } = setup();
     await userEvent.click(screen.getByRole("button", { name: "Remove Coca-Cola" }));

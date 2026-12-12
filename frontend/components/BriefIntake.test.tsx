@@ -267,3 +267,12 @@ describe("BriefIntake: run", () => {
     expect(signal.aborted).toBe(true);
   });
 });
+
+describe("BriefIntake: exclusions", () => {
+  it("keeps a comma inside an exclusion", async () => {
+    await parsed();
+    await userEvent.type(screen.getByRole("textbox", { name: "Add to Exclusions" }), "no alcohol, no gambling{Enter}");
+    const exclusions = screen.getByRole("group", { name: "Exclusions" });
+    expect(within(exclusions).getByText("no alcohol, no gambling")).toBeInTheDocument();
+  });
+});

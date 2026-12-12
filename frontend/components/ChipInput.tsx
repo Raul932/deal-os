@@ -14,10 +14,12 @@ export interface ChipInputProps {
   /** Turns typed text into a chip value, or `null` to refuse it (then `invalidHint` shows). */
   normalize?: (raw: string) => string | null;
   invalidHint?: string;
+  /** A comma adds the chip too. Off for free text, like exclusions, that may contain commas. */
+  commaSeparates?: boolean;
   disabled?: boolean;
 }
 
-/** Removable chips with a field that adds one on Enter or comma. */
+/** Removable chips with a field that adds one on Enter (and on comma, unless turned off). */
 export function ChipInput({
   label,
   values,
@@ -25,6 +27,7 @@ export function ChipInput({
   placeholder = "Type and press Enter",
   normalize,
   invalidHint,
+  commaSeparates = true,
   disabled = false,
 }: ChipInputProps) {
   const [draft, setDraft] = useState("");
@@ -44,7 +47,7 @@ export function ChipInput({
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.key === "Enter" || event.key === ",") {
+    if (event.key === "Enter" || (commaSeparates && event.key === ",")) {
       event.preventDefault();
       commit();
     }
@@ -58,14 +61,14 @@ export function ChipInput({
           {values.map((value) => (
             <li
               key={value}
-              className="inline-flex h-8 items-center gap-1 rounded-full border border-border bg-secondary pr-1 pl-3 text-sm text-secondary-foreground"
+              className="inline-flex min-h-8 max-w-full items-center gap-1 rounded-2xl border border-border bg-secondary py-1 pr-1 pl-3 text-sm text-secondary-foreground"
             >
-              <span>{value}</span>
+              <span className="min-w-0 break-words">{value}</span>
               <button
                 type="button"
                 aria-label={`Remove ${value}`}
                 onClick={() => onChange(removeChip(values, value))}
-                className="relative grid size-6 place-items-center rounded-full text-muted-foreground transition-colors after:absolute after:-inset-2.5 hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
+                className="relative grid size-6 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors after:absolute after:-inset-2.5 hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
               >
                 <X aria-hidden className="size-3.5" />
               </button>

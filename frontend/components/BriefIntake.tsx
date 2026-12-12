@@ -263,6 +263,7 @@ function BriefFields({ form, disabled = false, onBrand, onBrief, onCompetitors }
         label="Exclusions"
         values={brief.exclusions}
         onChange={(values) => onBrief({ exclusions: values })}
+        commaSeparates={false}
         placeholder="Add an exclusion"
         disabled={disabled}
       />
