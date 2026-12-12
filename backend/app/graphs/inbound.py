@@ -10,7 +10,17 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 from app.config import PricingConfig, load_pricing
-from app.models.schemas import CompetitorExpansion, Finding, ParsedBrief, ScoreParts, Severity
+from app.models.schemas import (
+    CompetitorExpansion,
+    Exposure,
+    Finding,
+    Offer,
+    OfferCreator,
+    OfferTier,
+    ParsedBrief,
+    ScoreParts,
+    Severity,
+)
 from app.services.creators import (
     DEFAULT_COOLDOWN_DAYS,
     EXPOSURE_SELECT,
@@ -341,3 +351,185 @@ def select_tier1(
         else:
             pick.over_budget.append(priced)
     return pick
+
+
+# --- The run beyond #10: check the brief, price its exclusions, assemble the offer -------
+
+
+def check_brief(conn: sqlite3.Connection, org_id: int, brief: ParsedBrief) -> ParsedBrief:
+    """The run's first step. The brief arrives parsed and edited, so nothing is parsed here:
+    it needs a brand and a euro budget, a catalog brand takes the catalog's spelling and
+    category, and the countries are upper-cased."""
+    if not brief.brand:
+        raise ValueError("The brief needs a brand")
+    if brief.budget_eur is None:
+        raise ValueError("The brief needs a budget in euros")
+    sponsor = find_sponsor(conn, org_id, brief.brand)
+    brand, category = (
+        (sponsor.brand, sponsor.category) if sponsor else (brief.brand, brief.category)
+    )
+    return brief.model_copy(
+        update={
+            "brand": brand,
+            "category": category,
+            "target_countries": [c.strip().upper() for c in brief.target_countries],
+        }
+    )
+
+
+@dataclass(frozen=True)
+class PricedExclusion:
+    excluded: ExcludedCreator
+    exposure: Exposure  # the ledger row that hit the brief's exclusion
+    median_views_10: int
+    cpm_eur: float
+    price_eur: float
+
+
+def price_excluded(
+    conn: sqlite3.Connection,
+    org_id: int,
+    excluded: Sequence[ExcludedCreator],
+    media_base: str,
+    cfg: PricingConfig | None = None,
+) -> list[PricedExclusion]:
+    """The creators the brief's exclusions rule out, priced like any candidate so the offer
+    shows what they would cost. A creator or exposure outside the org is dropped."""
+    if not excluded:
+        return []
+    exposure_ids = [e.exposure_id for e in excluded]
+    marks = ", ".join("?" for _ in exposure_ids)
+    exposures = {
+        row["id"]: exposure_from_row(row, media_base)
+        for row in conn.execute(
+            EXPOSURE_SELECT + f" WHERE c.org_id = ? AND b.id IN ({marks})",
+            (org_id, *exposure_ids),
+        ).fetchall()
+    }
+    creator_ids = [e.creator_id for e in excluded]
+    marks = ", ".join("?" for _ in creator_ids)
+    metrics = {
+        row["id"]: row
+        for row in conn.execute(
+            "SELECT id, median_views_10, default_cpm_eur FROM creators"
+            f" WHERE org_id = ? AND id IN ({marks}) AND median_views_10 IS NOT NULL",
+            (org_id, *creator_ids),
+        ).fetchall()
+    }
+    cfg = cfg or load_pricing()
+    priced: list[PricedExclusion] = []
+    for e in excluded:
+        exposure, row = exposures.get(e.exposure_id), metrics.get(e.creator_id)
+        if exposure is None or row is None:
+            continue
+        views: int = row["median_views_10"]
+        cpm = creator_cpm(views, row["default_cpm_eur"], cfg)
+        priced.append(PricedExclusion(e, exposure, views, cpm, creator_price(views, cpm)))
+    return priced
+
+
+def _profiles(
+    conn: sqlite3.Connection, org_id: int, creator_ids: Sequence[int]
+) -> dict[int, tuple[str | None, str | None]]:
+    """creator id → (avatar_url, entity_name), inside the org."""
+    if not creator_ids:
+        return {}
+    marks = ", ".join("?" for _ in creator_ids)
+    rows = conn.execute(
+        "SELECT c.id, c.avatar_url, e.name AS entity_name"
+        " FROM creators c LEFT JOIN entities e ON e.id = c.entity_id"
+        f" WHERE c.org_id = ? AND c.id IN ({marks})",
+        (org_id, *creator_ids),
+    ).fetchall()
+    return {r["id"]: (r["avatar_url"], r["entity_name"]) for r in rows}
+
+
+def assemble_offer(
+    conn: sqlite3.Connection,
+    org_id: int,
+    brief: ParsedBrief,
+    expansion: CompetitorExpansion | None,
+    asking: AskingBrand,
+    tier1: Tier1Pick,
+    audits: Mapping[int, CreatorAudit],
+    exclusions: Sequence[PricedExclusion],
+    today: date,
+    now: datetime,
+) -> Offer:
+    """The offer before it is saved (id 0, no share token). Tier 1 holds the picked creators
+    then the ones over budget, each in rank order; `excluded` holds the hard-blocked ones then
+    the brief's exclusion hits. Tier 1's total is the sum of the included prices, to the cent.
+    Tier 2 stays empty until #18."""
+    ids = [
+        *(p.candidate.creator_id for p in (*tier1.picked, *tier1.over_budget, *tier1.blocked)),
+        *(x.excluded.creator_id for x in exclusions),
+    ]
+    profiles = _profiles(conn, org_id, ids)
+
+    def from_pick(p: PricedCandidate, included: bool) -> OfferCreator:
+        c = p.candidate
+        avatar, entity = profiles.get(c.creator_id, (None, None))
+        return OfferCreator(
+            creator_id=c.creator_id,
+            name=c.name,
+            avatar_url=avatar,
+            entity_name=entity,
+            match_score=c.match_score,
+            score_parts=c.score_parts,
+            severity=p.audit.severity,
+            findings=p.audit.findings,
+            median_views_10=c.median_views_10,
+            cpm_eur=p.cpm_eur,
+            price_eur=p.price_eur,
+            included=included,
+            concepts=[],
+        )
+
+    def from_exclusion(x: PricedExclusion) -> OfferCreator:
+        e, exposure = x.excluded, x.exposure
+        hit = Finding(
+            severity="hard_block",
+            reason=f"The brief excludes '{e.exclusion}': {exposure.brand} ({exposure.category})"
+            f" post {age_days(exposure.posted_at, today)} days ago",
+            exposure=exposure,
+        )
+        audit = audits.get(e.creator_id)
+        avatar, entity = profiles.get(e.creator_id, (None, None))
+        return OfferCreator(
+            creator_id=e.creator_id,
+            name=e.name,
+            avatar_url=avatar,
+            entity_name=entity,
+            match_score=0.0,
+            score_parts=ScoreParts(),
+            severity="hard_block",
+            findings=[hit, *(audit.findings if audit else [])],
+            median_views_10=x.median_views_10,
+            cpm_eur=x.cpm_eur,
+            price_eur=x.price_eur,
+            included=False,
+            concepts=[],
+        )
+
+    creators = [
+        *(from_pick(p, True) for p in tier1.picked),
+        *(from_pick(p, False) for p in tier1.over_budget),
+    ]
+    total = offer_total(c.price_eur for c in creators if c.included)
+    return Offer(
+        id=0,
+        source="brief",
+        brand=asking.brand,
+        category=brief.category or (expansion.category if expansion else None) or "uncategorized",
+        created_at=now,
+        parsed_brief=brief,
+        competitors=list(asking.competitors),
+        cooldown_days=asking.cooldown_days,
+        tier1=OfferTier(creators=creators, slots=[], internal_assets=[], total_eur=total),
+        tier2=OfferTier(creators=[], slots=[], internal_assets=[], total_eur=0),
+        excluded=[
+            *(from_pick(p, False) for p in tier1.blocked),
+            *(from_exclusion(x) for x in exclusions),
+        ],
+        share_token="",
+    )

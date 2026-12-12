@@ -1,0 +1,257 @@
+"""The inbound run beyond #10: the brief check, pricing the brief's exclusions, assembling the
+offer (#11, AC 2 and AC 3)."""
+
+import sqlite3
+from datetime import UTC, date, datetime, timedelta
+
+import pytest
+
+from app.graphs.inbound import (
+    Candidate,
+    CreatorAudit,
+    ExcludedCreator,
+    asking_brand,
+    assemble_offer,
+    audit_exposures,
+    check_brief,
+    price_excluded,
+    select_tier1,
+)
+from app.models.schemas import (
+    CompetitorExpansion,
+    CreatorCreate,
+    OfferTier,
+    Organization,
+    ParsedBrief,
+    ScoreParts,
+    SponsorCreate,
+)
+from app.services.orgs import add_creator, add_sponsor
+from app.services.pricing import creator_price, offer_total
+from tests.test_inbound import add_exposure
+
+TODAY = date(2026, 12, 12)
+NOW = datetime(2026, 12, 12, 10, 0, tzinfo=UTC)
+MEDIA = "http://testserver/"
+EXPANSION = CompetitorExpansion(
+    category="soft_drinks",
+    competitors=["Coca-Cola"],
+    adjacent_categories=[],
+    cooldown_days=60,
+    name_variants=["Pepsi Max"],
+)
+
+
+def _parsed(**fields: object) -> ParsedBrief:
+    base: dict[str, object] = {
+        "brand": "Pepsi",
+        "category": "soft_drinks",
+        "budget_eur": 40000,
+        "target_age_bands": ["13-17", "18-24"],
+        "target_countries": ["RO"],
+        "objectives": [],
+        "mandatory_messages": [],
+        "exclusions": ["alcohol"],
+        "timeline": None,
+    }
+    return ParsedBrief.model_validate(base | fields)
+
+
+def _pepsi(conn: sqlite3.Connection, org: Organization) -> None:
+    add_sponsor(
+        conn,
+        org.id,
+        SponsorCreate(
+            brand="Pepsi",
+            category="soft_drinks",
+            competitors=["Coca-Cola"],
+            cooldown_days=60,
+            name_variants=["Pepsi Max"],
+        ),
+    )
+
+
+def _creator(conn: sqlite3.Connection, org_id: int, name: str) -> int:
+    return add_creator(conn, org_id, CreatorCreate(name=name))[0].id
+
+
+def _days_ago(days: int) -> datetime:
+    return datetime(2026, 12, 12, 12, 0) - timedelta(days=days)
+
+
+def _priced_creator(
+    conn: sqlite3.Connection, org_id: int, name: str, views: int, cpm: float | None
+) -> int:
+    cid = _creator(conn, org_id, name)
+    conn.execute(
+        "UPDATE creators SET median_views_10 = ?, default_cpm_eur = ?, comments_to_views = 0.01,"
+        " avatar_url = ? WHERE id = ?",
+        (views, cpm, f"https://img.example/{cid}.jpg", cid),
+    )
+    conn.commit()
+    return cid
+
+
+def _candidate(cid: int, name: str, views: int, cpm: float | None, score: float) -> Candidate:
+    return Candidate(cid, name, views, cpm, score, ScoreParts(engagement_momentum=score))
+
+
+# --- check_brief -------------------------------------------------------------------------
+
+
+def test_check_brief_requires_brand_and_budget(conn: sqlite3.Connection, org: Organization) -> None:
+    with pytest.raises(ValueError, match="^The brief needs a brand$"):
+        check_brief(conn, org.id, _parsed(brand=None))
+    with pytest.raises(ValueError, match="^The brief needs a budget in euros$"):
+        check_brief(conn, org.id, _parsed(budget_eur=None))
+
+
+def test_check_brief_takes_catalog_spelling(conn: sqlite3.Connection, org: Organization) -> None:
+    _pepsi(conn, org)
+    checked = check_brief(
+        conn, org.id, _parsed(brand="pepsi", category=None, target_countries=["ro"])
+    )
+    assert checked.brand == "Pepsi"
+    assert checked.category == "soft_drinks"
+    assert checked.target_countries == ["RO"]
+
+
+def test_check_brief_keeps_unknown_brand(conn: sqlite3.Connection, org: Organization) -> None:
+    checked = check_brief(conn, org.id, _parsed(brand="Glovo", category="delivery"))
+    assert (checked.brand, checked.category) == ("Glovo", "delivery")
+
+
+# --- price_excluded ----------------------------------------------------------------------
+
+
+def test_price_excluded_prices_and_carries_the_exposure(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    cid = _priced_creator(conn, org.id, "Drinker", 200_000, 12.5)
+    exposure_id = add_exposure(conn, cid, "Ursus", "beer", "paid_ad", _days_ago(10))
+    [priced] = price_excluded(
+        conn, org.id, [ExcludedCreator(cid, "Drinker", "alcohol", exposure_id)], MEDIA
+    )
+    assert priced.exposure.id == exposure_id and priced.exposure.brand == "Ursus"
+    assert (priced.median_views_10, priced.cpm_eur) == (200_000, 12.5)
+    assert priced.price_eur == creator_price(200_000, 12.5) == 2500.0
+
+
+def test_price_excluded_is_org_scoped(conn: sqlite3.Connection, org: Organization) -> None:
+    from app.services.orgs import create_org
+
+    other = create_org(conn, "Other Org")
+    cid = _priced_creator(conn, other.id, "Elsewhere", 200_000, 12.5)
+    exposure_id = add_exposure(conn, cid, "Ursus", "beer", "paid_ad", _days_ago(10))
+    assert (
+        price_excluded(
+            conn, org.id, [ExcludedCreator(cid, "Elsewhere", "alcohol", exposure_id)], MEDIA
+        )
+        == []
+    )
+
+
+# --- assemble_offer ----------------------------------------------------------------------
+
+
+def test_assemble_places_every_creator(conn: sqlite3.Connection, org: Organization) -> None:
+    alpha = _priced_creator(conn, org.id, "Alpha", 100_000, 10.0)  # €1,000
+    bravo = _priced_creator(conn, org.id, "Bravo", 300_000, 10.0)  # €3,000: over budget
+    charlie = _priced_creator(conn, org.id, "Charlie", 100_000, 5.0)  # €500
+    selly = _priced_creator(conn, org.id, "Selly", 100_000, 10.0)  # blocked
+    drinker = _priced_creator(conn, org.id, "Drinker", 200_000, 12.5)
+    add_exposure(conn, selly, "Coca-Cola", "soft_drinks", "paid_ad", _days_ago(4))
+    beer = add_exposure(conn, drinker, "Ursus", "beer", "paid_ad", _days_ago(10))
+
+    brief = _parsed(budget_eur=2000)
+    asking = asking_brand(brief, EXPANSION)
+    audits = audit_exposures(
+        conn, org.id, [alpha, bravo, charlie, selly, drinker], asking, TODAY, MEDIA
+    )
+    candidates = [
+        _candidate(alpha, "Alpha", 100_000, 10.0, 0.9),
+        _candidate(selly, "Selly", 100_000, 10.0, 0.8),
+        _candidate(bravo, "Bravo", 300_000, 10.0, 0.7),
+        _candidate(charlie, "Charlie", 100_000, 5.0, 0.6),
+    ]
+    tier1 = select_tier1(candidates, audits, 2000)
+    exclusions = price_excluded(
+        conn, org.id, [ExcludedCreator(drinker, "Drinker", "alcohol", beer)], MEDIA
+    )
+
+    offer = assemble_offer(
+        conn, org.id, brief, EXPANSION, asking, tier1, audits, exclusions, TODAY, NOW
+    )
+
+    assert [(c.name, c.included) for c in offer.tier1.creators] == [
+        ("Alpha", True),
+        ("Charlie", True),
+        ("Bravo", False),
+    ]
+    assert offer.tier1.creators[0].avatar_url == f"https://img.example/{alpha}.jpg"
+    assert [(c.name, c.severity, c.included) for c in offer.excluded] == [
+        ("Selly", "hard_block", False),
+        ("Drinker", "hard_block", False),
+    ]
+    assert offer.excluded[0].findings[0].exposure is not None
+    hit = offer.excluded[1].findings[0]
+    assert hit.severity == "hard_block"
+    assert hit.reason == "The brief excludes 'alcohol': Ursus (beer) post 10 days ago"
+    assert hit.exposure is not None and hit.exposure.id == beer
+    assert offer.excluded[1].price_eur == 2500.0
+    assert offer.tier2 == OfferTier(creators=[], slots=[], internal_assets=[], total_eur=0)
+    assert offer.tier1.total_eur == 1500.0
+    assert (offer.id, offer.share_token, offer.source) == (0, "", "brief")
+    assert (offer.brand, offer.category, offer.competitors) == (
+        "Pepsi",
+        "soft_drinks",
+        ["Coca-Cola"],
+    )
+    assert offer.cooldown_days == 60 and offer.created_at == NOW
+    assert offer.parsed_brief == brief
+
+
+def test_totals_recompute_to_the_cent(conn: sqlite3.Connection, org: Organization) -> None:
+    specs = [
+        ("Dime", 1000, 0.10, 0.9),  # €0.10
+        ("Twenty", 1000, 0.20, 0.8),  # €0.20
+        ("Odd", 1000, 1234.565, 0.7),  # €1,234.565 → €1,234.57
+        ("Late", 100_000, 10.0, 0.6),  # €1,000: over budget
+    ]
+    candidates: list[Candidate] = []
+    for name, views, cpm, score in specs:
+        cid = _priced_creator(conn, org.id, name, views, cpm)
+        candidates.append(_candidate(cid, name, views, cpm, score))
+    audits = {c.creator_id: CreatorAudit(c.creator_id, "clean", []) for c in candidates}
+    brief = _parsed(budget_eur=1300)
+    tier1 = select_tier1(candidates, audits, 1300)
+
+    offer = assemble_offer(
+        conn, org.id, brief, EXPANSION, asking_brand(brief, EXPANSION), tier1, audits, [],
+        TODAY, NOW,
+    )  # fmt: skip
+
+    for c in offer.tier1.creators:
+        assert creator_price(c.median_views_10, c.cpm_eur) == c.price_eur
+    included = [c.price_eur for c in offer.tier1.creators if c.included]
+    assert included == [0.1, 0.2, 1234.57]
+    assert offer.tier1.total_eur == offer_total(included) == 1234.87
+    assert [c.name for c in offer.tier1.creators if not c.included] == ["Late"]
+
+
+def test_offer_category_fallback(conn: sqlite3.Connection, org: Organization) -> None:
+    brief = _parsed(brand="Glovo", category=None)
+    empty = select_tier1([], {}, 1000)
+    offer = assemble_offer(
+        conn, org.id, brief, None, asking_brand(brief, None), empty, {}, [], TODAY, NOW
+    )
+    assert offer.category == "uncategorized"
+    assert offer.competitors == [] and offer.cooldown_days == 60
+    assert offer.tier1.creators == [] and offer.tier1.total_eur == 0
+
+    from_expansion = assemble_offer(
+        conn, org.id, _parsed(category=None), EXPANSION,
+        asking_brand(_parsed(), EXPANSION, ["Wolt"]), empty, {}, [], TODAY, NOW,
+    )  # fmt: skip
+    assert from_expansion.category == "soft_drinks"
+    assert from_expansion.competitors == ["Wolt"]
