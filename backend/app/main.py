@@ -15,6 +15,7 @@ from fastapi.routing import APIRoute
 from app.api import api_router, media
 from app.config import load_pricing
 from app.models.db import connect, create_tables
+from app.services.analysis_runs import sweep_interrupted_runs
 from app.services.cache import demo_mode
 from app.services.indexing import sweep_interrupted
 from app.services.vectors import warm_embedding_model
@@ -64,12 +65,14 @@ def start_warmup() -> threading.Thread | None:
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
     """Creates missing tables, so a fresh clone answers `[]` instead of a 500, and fails the
-    creators a restart cut off mid-index, so none stays `indexing` for good."""
+    creators and the script analyses a restart cut off, so none stays `indexing` or
+    `analyzing` for good."""
     load_pricing()  # a bad pricing.yaml (brand factors, category names) stops the start
     conn = connect()
     try:
         create_tables(conn)
         sweep_interrupted(conn)
+        sweep_interrupted_runs(conn)
     finally:
         conn.close()
     start_warmup()

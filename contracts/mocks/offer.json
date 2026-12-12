@@ -981,5 +981,32 @@
     }
   ],
   "share_token": "mock-share-token-1",
-  "source_campaign_id": null
+  "source_campaign_id": null,
+  "status": "sent",
+  "edits": {
+    "5": {
+      "included": false,
+      "cpm_eur": null,
+      "fee_eur": null
+    }
+  },
+  "updated_at": "2026-12-12T11:20:00Z",
+  "archived_at": null,
+  "events": [
+    {
+      "at": "2026-12-12T10:00:00Z",
+      "kind": "built",
+      "detail": "Offer built from a brief: 5 creators fit, 2 blocked"
+    },
+    {
+      "at": "2026-12-12T10:45:00Z",
+      "kind": "edited",
+      "detail": "Saved: Ioana Radu (mock) removed · total €29,500.00"
+    },
+    {
+      "at": "2026-12-12T11:20:00Z",
+      "kind": "status",
+      "detail": "Status set to Sent"
+    }
+  ]
 }

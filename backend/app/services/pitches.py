@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from app.models.schemas import Campaign, Offer, Opportunity, PitchEmail
 from app.services.llm import LlmValidationError, ModelClient, call_llm
+from app.services.offers import current_creators, current_total
 
 PLACEHOLDER = re.compile(r"\{([a-z][a-z0-9_]*)\}")
 DIGIT = re.compile(r"\d")
@@ -90,9 +91,10 @@ def campaign_evidence_bullets(campaign: Campaign) -> list[str]:
 
 
 def offer_source(offer: Offer, sender: str, campaign: Campaign | None) -> PitchSource:
-    """Facts from an offer's included tier-1 creators and totals. The evidence is the source
-    campaign's rows when the offer came from one, else one line per included creator."""
-    included = [c for c in offer.tier1.creators if c.included]
+    """Facts from an offer's included tier-1 creators and total, saved edits applied. The
+    evidence is the source campaign's rows when the offer came from one, else one line per
+    included creator."""
+    included = [c for c in current_creators(offer) if c.included]
     facts = {
         "sender": sender,
         "brand": offer.brand,
@@ -100,7 +102,7 @@ def offer_source(offer: Offer, sender: str, campaign: Campaign | None) -> PitchS
         "creators": ", ".join(c.name for c in included),
         "creator_count": str(len(included)),
         "combined_median_views": fmt_int(sum(c.median_views_10 for c in included)),
-        "tier1_total_eur": fmt_eur(offer.tier1.total_eur),
+        "tier1_total_eur": fmt_eur(current_total(offer)),
         "tier2_total_eur": fmt_eur(offer.tier2.total_eur),
         "cooldown_days": str(offer.cooldown_days),
     }

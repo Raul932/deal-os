@@ -46,7 +46,11 @@ def walk(value: Any) -> Iterator[Any]:
 
 def test_every_fixture_file_is_registered_and_none_is_missing() -> None:
     assert {p.stem for p in MOCKS_DIR.glob("*.json")} == set(FIXTURES)
+<<<<<<< HEAD
     assert len(FIXTURES) == 33
+=======
+    assert len(FIXTURES) == 34
+>>>>>>> origin/main
 
 
 @pytest.mark.parametrize("name", FIXTURES)

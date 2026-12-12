@@ -1,6 +1,6 @@
 import { Suspense } from "react";
-import { IntakeSkeleton } from "@/components/production/IntakeSkeleton";
-import { ScriptIntakeLoader } from "@/components/production/ScriptIntakeLoader";
+import { ScriptListLoader } from "@/components/production/ScriptListLoader";
+import { ScriptUpload } from "@/components/production/ScriptUpload";
 
 export default function Page() {
   return (
@@ -9,13 +9,14 @@ export default function Page() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Script-to-Sponsors</h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            Find sponsor moments in a production script and price them.
+            Drop a script. The analysis starts on its own and keeps running while you work elsewhere.
           </p>
         </div>
       </header>
-      {/* Own brands and roster are read per request, so the intake streams in. */}
-      <Suspense fallback={<IntakeSkeleton />}>
-        <ScriptIntakeLoader />
+      <ScriptUpload />
+      {/* The scripts are read per request, so the list streams in. */}
+      <Suspense fallback={<p className="text-sm text-muted-foreground">Loading your scripts…</p>}>
+        <ScriptListLoader />
       </Suspense>
     </section>
   );

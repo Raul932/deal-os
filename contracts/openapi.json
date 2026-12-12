@@ -301,9 +301,16 @@
       "Body_create_production": {
         "properties": {
           "budget_eur": {
-            "exclusiveMinimum": 0.0,
-            "title": "Budget Eur",
-            "type": "number"
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Eur"
           },
           "cast": {
             "default": "[]",
@@ -329,24 +336,35 @@
             "type": "string"
           },
           "title": {
-            "title": "Title",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
           },
           "type": {
-            "enum": [
-              "film",
-              "youtube_show",
-              "music_video"
+            "anyOf": [
+              {
+                "enum": [
+                  "film",
+                  "youtube_show",
+                  "music_video"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Type",
-            "type": "string"
+            "title": "Type"
           }
         },
         "required": [
-          "file",
-          "title",
-          "type",
-          "budget_eur"
+          "file"
         ],
         "title": "Body_create_production",
         "type": "object"
@@ -444,23 +462,35 @@
             "type": "integer"
           },
           "budget_eur": {
-            "title": "Budget Eur",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Eur"
           },
           "covered_eur": {
             "title": "Covered Eur",
             "type": "number"
           },
           "percent": {
-            "title": "Percent",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Percent"
           }
         },
         "required": [
-          "budget_eur",
           "covered_eur",
-          "approved_slots",
-          "percent"
+          "approved_slots"
         ],
         "title": "BudgetRecovery",
         "type": "object"
@@ -600,6 +630,75 @@
             "title": "Creator Id",
             "type": "integer"
           },
+          "median_views_10": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Views 10"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reach_uplift_percent": {
+            "default": 0.0,
+            "title": "Reach Uplift Percent",
+            "type": "number"
+          }
+        },
+        "required": [
+          "creator_id",
+          "name"
+        ],
+        "title": "CastMember",
+        "type": "object"
+      },
+      "CastMemberInput": {
+        "properties": {
+          "character": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Character"
+          },
+          "creator_id": {
+            "title": "Creator Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "creator_id"
+        ],
+        "title": "CastMemberInput",
+        "type": "object"
+      },
+      "CastSuggestion": {
+        "properties": {
+          "character": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Character"
+          },
+          "creator_id": {
+            "title": "Creator Id",
+            "type": "integer"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -609,7 +708,7 @@
           "creator_id",
           "name"
         ],
-        "title": "CastMember",
+        "title": "CastSuggestion",
         "type": "object"
       },
       "CategoryPrice": {
@@ -656,6 +755,24 @@
           "default_factor"
         ],
         "title": "CategoryPrice",
+        "type": "object"
+      },
+      "CharacterSlots": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "slots": {
+            "title": "Slots",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "slots"
+        ],
+        "title": "CharacterSlots",
         "type": "object"
       },
       "CompetitorExpansion": {
@@ -839,6 +956,47 @@
           "name"
         ],
         "title": "CreatorCreate",
+        "type": "object"
+      },
+      "CreatorEdit": {
+        "additionalProperties": false,
+        "description": "A saved override on one editable Tier 1 creator. The run's tiers are never rewritten.",
+        "properties": {
+          "cpm_eur": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1000.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpm Eur"
+          },
+          "fee_eur": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1000000.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Eur"
+          },
+          "included": {
+            "title": "Included",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "included"
+        ],
+        "title": "CreatorEdit",
         "type": "object"
       },
       "CreatorMetrics": {
@@ -2038,6 +2196,18 @@
       },
       "Offer": {
         "properties": {
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
           "brand": {
             "title": "Brand",
             "type": "string"
@@ -2061,6 +2231,22 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "edits": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/CreatorEdit"
+            },
+            "default": {},
+            "title": "Edits",
+            "type": "object"
+          },
+          "events": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/OfferEvent"
+            },
+            "title": "Events",
+            "type": "array"
           },
           "excluded": {
             "items": {
@@ -2100,11 +2286,34 @@
             ],
             "title": "Source Campaign Id"
           },
+          "status": {
+            "default": "draft",
+            "enum": [
+              "draft",
+              "sent",
+              "won",
+              "lost"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
           "tier1": {
             "$ref": "#/components/schemas/OfferTier"
           },
           "tier2": {
             "$ref": "#/components/schemas/OfferTier"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
           }
         },
         "required": [
@@ -2247,6 +2456,232 @@
           "concepts"
         ],
         "title": "OfferCreator",
+        "type": "object"
+      },
+      "OfferEvent": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "built",
+              "edited",
+              "status",
+              "archived",
+              "restored"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "kind",
+          "detail"
+        ],
+        "title": "OfferEvent",
+        "type": "object"
+      },
+      "OfferPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "archived": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived"
+          },
+          "edits": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/CreatorEdit"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edits"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "draft",
+                  "sent",
+                  "won",
+                  "lost"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "title": "OfferPatch",
+        "type": "object"
+      },
+      "OfferRun": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "sent",
+              "won",
+              "lost"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "total_eur": {
+            "title": "Total Eur",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "total_eur",
+          "status"
+        ],
+        "title": "OfferRun",
+        "type": "object"
+      },
+      "OfferSummary": {
+        "properties": {
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "blocked_count": {
+            "title": "Blocked Count",
+            "type": "integer"
+          },
+          "brand": {
+            "title": "Brand",
+            "type": "string"
+          },
+          "budget_eur": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Eur"
+          },
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "earlier_runs": {
+            "items": {
+              "$ref": "#/components/schemas/OfferRun"
+            },
+            "title": "Earlier Runs",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "included_count": {
+            "title": "Included Count",
+            "type": "integer"
+          },
+          "source": {
+            "enum": [
+              "brief",
+              "radar",
+              "production"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "sent",
+              "won",
+              "lost"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "total_eur": {
+            "title": "Total Eur",
+            "type": "number"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "brand",
+          "category",
+          "status",
+          "created_at",
+          "updated_at",
+          "archived_at",
+          "total_eur",
+          "budget_eur",
+          "included_count",
+          "blocked_count",
+          "earlier_runs"
+        ],
+        "title": "OfferSummary",
         "type": "object"
       },
       "OfferTier": {
@@ -2753,8 +3188,15 @@
       "Production": {
         "properties": {
           "budget_eur": {
-            "title": "Budget Eur",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Eur"
           },
           "cast": {
             "items": {
@@ -2767,6 +3209,14 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "dismissed_cast": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Dismissed Cast",
+            "type": "array"
           },
           "entity_id": {
             "anyOf": [
@@ -2794,6 +3244,9 @@
             "title": "Id",
             "type": "integer"
           },
+          "run": {
+            "$ref": "#/components/schemas/ProductionRun"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -2806,15 +3259,25 @@
             ],
             "title": "Type",
             "type": "string"
+          },
+          "type_source": {
+            "default": "user",
+            "enum": [
+              "pending",
+              "detected",
+              "user"
+            ],
+            "title": "Type Source",
+            "type": "string"
           }
         },
         "required": [
           "id",
           "title",
           "type",
-          "budget_eur",
           "cast",
-          "created_at"
+          "created_at",
+          "run"
         ],
         "title": "Production",
         "type": "object"
@@ -2823,6 +3286,22 @@
         "properties": {
           "budget_recovery": {
             "$ref": "#/components/schemas/BudgetRecovery"
+          },
+          "cast_suggestions": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CastSuggestion"
+            },
+            "title": "Cast Suggestions",
+            "type": "array"
+          },
+          "characters": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CharacterSlots"
+            },
+            "title": "Characters",
+            "type": "array"
           },
           "internal_slots": {
             "items": {
@@ -2859,56 +3338,6 @@
         "title": "ProductionAnalysis",
         "type": "object"
       },
-      "ProductionAnalyzeEvent": {
-        "description": "A `RunEvent`; the final `save_slots` event of `/api/productions/{id}/analyze` also\ncarries the full analysis.",
-        "properties": {
-          "detail": {
-            "title": "Detail",
-            "type": "string"
-          },
-          "result": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ProductionAnalysis"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "result_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Result Id"
-          },
-          "status": {
-            "enum": [
-              "running",
-              "done",
-              "error"
-            ],
-            "title": "Status",
-            "type": "string"
-          },
-          "step": {
-            "title": "Step",
-            "type": "string"
-          }
-        },
-        "required": [
-          "step",
-          "status",
-          "detail"
-        ],
-        "title": "ProductionAnalyzeEvent",
-        "type": "object"
-      },
       "ProductionCreated": {
         "properties": {
           "production_id": {
@@ -2920,6 +3349,272 @@
           "production_id"
         ],
         "title": "ProductionCreated",
+        "type": "object"
+      },
+      "ProductionRun": {
+        "description": "The production's analysis run, saved in its row (#116).",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "events": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/RunEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "enum": [
+              "analyzing",
+              "ready",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "step_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Step Names",
+            "type": "array"
+          }
+        },
+        "required": [
+          "status",
+          "step_names"
+        ],
+        "title": "ProductionRun",
+        "type": "object"
+      },
+      "ProductionSummary": {
+        "description": "One row of the organization's scripts (#116).",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "draft_slots": {
+            "title": "Draft Slots",
+            "type": "integer"
+          },
+          "entity_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Name"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "removable": {
+            "title": "Removable",
+            "type": "boolean"
+          },
+          "slot_count": {
+            "title": "Slot Count",
+            "type": "integer"
+          },
+          "slots_value_eur": {
+            "title": "Slots Value Eur",
+            "type": "number"
+          },
+          "status": {
+            "enum": [
+              "analyzing",
+              "ready",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          },
+          "step_count": {
+            "title": "Step Count",
+            "type": "integer"
+          },
+          "step_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Number"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "film",
+              "youtube_show",
+              "music_video"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "type_source": {
+            "enum": [
+              "pending",
+              "detected",
+              "user"
+            ],
+            "title": "Type Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "type",
+          "type_source",
+          "created_at",
+          "status",
+          "step_count",
+          "slot_count",
+          "draft_slots",
+          "slots_value_eur",
+          "removable"
+        ],
+        "title": "ProductionSummary",
+        "type": "object"
+      },
+      "ProductionUpdate": {
+        "description": "Only the fields that are sent are applied; `null` clears `entity_id` and `budget_eur`.",
+        "properties": {
+          "budget_eur": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Eur"
+          },
+          "cast": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CastMemberInput"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cast"
+          },
+          "dismissed_cast": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dismissed Cast"
+          },
+          "entity_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "film",
+                  "youtube_show",
+                  "music_video"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
+          }
+        },
+        "title": "ProductionUpdate",
         "type": "object"
       },
       "ProofReport": {
@@ -5429,6 +6124,70 @@
         ]
       }
     },
+    "/api/offers": {
+      "get": {
+        "description": "Live offers newest first, runs of the same brief folded into one row; with\n`archived=true` the archived ones, not folded.",
+        "operationId": "list_offers",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "archived",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Archived",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OfferSummary"
+                  },
+                  "title": "Response List Offers",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Offers",
+        "tags": [
+          "offers"
+        ]
+      }
+    },
     "/api/offers/{offer_id}": {
       "get": {
         "operationId": "get_offer",
@@ -5482,6 +6241,73 @@
           }
         },
         "summary": "Get Offer",
+        "tags": [
+          "offers"
+        ]
+      },
+      "patch": {
+        "description": "Sets the status, replaces the saved edits, or archives / restores every run of the\noffer's brief. 422 for an edit the offer cannot take; nothing is saved then.",
+        "operationId": "update_offer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "offer_id",
+            "required": true,
+            "schema": {
+              "title": "Offer Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfferPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Offer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Offer",
         "tags": [
           "offers"
         ]
@@ -5777,8 +6603,60 @@
       }
     },
     "/api/productions": {
+      "get": {
+        "description": "The organization's scripts, newest first, each with its run state and slot totals.\nPages poll it every 2 s while any row is `analyzing`; a row stuck past a run's longest\ntime is failed here.",
+        "operationId": "list_productions",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProductionSummary"
+                  },
+                  "title": "Response List Productions",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Productions",
+        "tags": [
+          "productions"
+        ]
+      },
       "post": {
-        "description": "Multipart: the script as a PDF or a UTF-8 text file, saved for the organization with its\nextracted text. Errors: 413 over 10 MB, 415 for a file that is neither a readable PDF nor\nUTF-8 text, 422 for a file with no text, an invalid `cast`, or an entity or cast creator\noutside the organization (then nothing is saved).",
+        "description": "Multipart: the script as a PDF or a UTF-8 text file; every other field is optional.\nThe title, the type and the maker are read from the script when not sent. The production\nis saved as `analyzing` and its analysis runs after the response: poll\n`GET /api/productions`. Errors: 413 over 10 MB, 415 for a file that is neither a readable\nPDF nor UTF-8 text, 422 for a file with no text, a budget not above 0, an invalid `cast`,\nor an entity or cast creator outside the organization (then nothing is saved).",
         "operationId": "create_production",
         "parameters": [
           {
@@ -5837,8 +6715,58 @@
       }
     },
     "/api/productions/{production_id}": {
+      "delete": {
+        "description": "Removes the script and its slots. 409 while it analyzes, or when a slot is published,\nreserved or sold; 404 for another organization's production.",
+        "operationId": "delete_production",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "production_id",
+            "required": true,
+            "schema": {
+              "title": "Production Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Production",
+        "tags": [
+          "productions"
+        ]
+      },
       "get": {
-        "description": "The production with its saved scenes, slots and budget recovery. Before the first\nanalysis `scenes` and `slots` are empty. 404 for another organization's production.",
+        "description": "The production with its run state, saved scenes, slots, characters, cast suggestions\nand budget recovery. Before the first analysis `scenes` and `slots` are empty. 404 for\nanother organization's production.",
         "operationId": "get_production",
         "parameters": [
           {
@@ -5893,11 +6821,78 @@
         "tags": [
           "productions"
         ]
+      },
+      "patch": {
+        "description": "Applies the fields sent. A change of `type` or `cast` runs the analysis again (approved\nslots whose price or sponsors change go back to draft); 409 when either is sent while a\nrun is going. 422 for a blank title, a budget not above 0, or an entity or cast creator\noutside the organization; nothing changes then. 404 for another organization's\nproduction.",
+        "operationId": "update_production",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "production_id",
+            "required": true,
+            "schema": {
+              "title": "Production Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductionUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductionAnalysis"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Production",
+        "tags": [
+          "productions"
+        ]
       }
     },
     "/api/productions/{production_id}/analyze": {
       "post": {
-        "description": "SSE: one event per step (split_scenes, detect_opportunities, price_slots,\ncast_conflict_check, sponsor_match, generate_rewrites, place_internal, save_slots); an\n`error` event ends the stream. The last `done` event carries the production ID in\n`result_id` and the full analysis in `result`. 404 before the stream for an unknown or\nanother organization's production.",
+        "description": "Starts the analysis again (Retry, Run again); it runs after the response, poll\n`GET /api/productions`. 409 while a run is going, 404 for another organization's\nproduction.",
         "operationId": "analyze_production",
         "parameters": [
           {
@@ -5927,33 +6922,11 @@
           }
         ],
         "responses": {
-          "200": {
+          "202": {
             "content": {
-              "text/event-stream": {
-                "itemSchema": {
-                  "properties": {
-                    "data": {
-                      "contentMediaType": "application/json",
-                      "contentSchema": {
-                        "$ref": "#/components/schemas/ProductionAnalyzeEvent"
-                      },
-                      "type": "string"
-                    },
-                    "event": {
-                      "type": "string"
-                    },
-                    "id": {
-                      "type": "string"
-                    },
-                    "retry": {
-                      "minimum": 0,
-                      "type": "integer"
-                    }
-                  },
-                  "required": [
-                    "data"
-                  ],
-                  "type": "object"
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductionRun"
                 }
               }
             },
@@ -5978,7 +6951,7 @@
     },
     "/api/productions/{production_id}/publish": {
       "post": {
-        "description": "Publishes the approved slots to the Vault and returns their IDs. Draft, rejected and\nunsafe slots stay where they are; a second call returns no IDs. 404 for another\norganization's production.",
+        "description": "Publishes the approved slots to the Vault and returns their IDs. Draft, rejected and\nunsafe slots stay where they are; a second call returns no IDs. 404 for another\norganization's production, 409 while it is being analyzed.",
         "operationId": "publish_production",
         "parameters": [
           {
@@ -6740,7 +7713,7 @@
     },
     "/api/slots/{slot_id}": {
       "patch": {
-        "description": "Approves, rejects or reprices a slot; the change is saved. A price is rounded to cents.\nErrors: 422 for an empty body or a price that is not above 0, 409 for a slot that is no\nlonger in review (published, reserved, sold) or for approving an unsafe slot, 404 for\nanother organization's slot.",
+        "description": "Approves, rejects or reprices a slot; the change is saved. A price is rounded to cents.\nErrors: 422 for an empty body or a price that is not above 0, 409 for a slot that is no\nlonger in review (published, reserved, sold) or for approving an unsafe slot, 404 for\nanother organization's slot, 409 also while its production is being analyzed.",
         "operationId": "update_slot",
         "parameters": [
           {
