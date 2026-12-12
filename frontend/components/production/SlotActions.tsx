@@ -9,7 +9,7 @@ import { api, unwrap } from "@/lib/api";
 import { STATUS_LABEL, type Slot } from "@/lib/production";
 import { actionErrorMessage } from "@/lib/setup";
 import { canReview, parsePriceInput } from "@/lib/slot-review";
-import { useReportSlotBusy } from "./SlotRequests";
+import { useReportSlotBusy, useSlotRequests } from "./SlotRequests";
 
 type Decision = "approved" | "rejected";
 type SlotPatch = { status: Decision } | { value_eur: number };
@@ -21,6 +21,7 @@ type SlotPatch = { status: Decision } | { value_eur: number };
  */
 export function SlotActions({ slot }: { slot: Slot }) {
   const router = useRouter();
+  const { locked } = useSlotRequests();
   const lock = useRef(false);
   const [status, setStatus] = useState<Slot["status"]>(slot.status);
   const [pending, setPending] = useState(false);
@@ -112,7 +113,7 @@ export function SlotActions({ slot }: { slot: Slot }) {
       type="button"
       variant={status === decision ? "default" : "outline"}
       aria-pressed={status === decision}
-      disabled={pending}
+      disabled={pending || locked}
       onClick={() => decide(decision)}
       className="min-h-11 px-4"
     >
@@ -133,7 +134,7 @@ export function SlotActions({ slot }: { slot: Slot }) {
             ref={editButton}
             type="button"
             variant="ghost"
-            disabled={pending}
+            disabled={pending || locked}
             onClick={openEditor} className="min-h-11 px-4">
             <Pencil aria-hidden />
             Edit price
@@ -157,13 +158,13 @@ export function SlotActions({ slot }: { slot: Slot }) {
               className="min-h-11 w-36 rounded-lg border border-input bg-background px-3 tabular-nums outline-none focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive"
             />
           </label>
-          <Button type="submit" disabled={pending} className="min-h-11 px-4">
+          <Button type="submit" disabled={pending || locked} className="min-h-11 px-4">
             Save
           </Button>
           <Button
             type="button"
             variant="ghost"
-            disabled={pending}
+            disabled={pending || locked}
             onClick={closeEditor}
             className="min-h-11 px-4"
           >

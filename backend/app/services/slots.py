@@ -13,6 +13,7 @@ from pydantic import TypeAdapter
 from app.models.schemas import (
     BlockedBrand,
     BudgetRecovery,
+    CharacterSlots,
     ProductionAnalysis,
     SceneAnalysis,
     Slot,
@@ -21,7 +22,7 @@ from app.models.schemas import (
 )
 from app.services.internal_assets import InternalSlotDraft
 from app.services.pricing import budget_recovery_totals
-from app.services.productions import get_production
+from app.services.productions import cast_suggestions, get_production, production_row
 from app.services.vault import SLOT_SELECT, slot_from_row, slots_from_rows
 
 if TYPE_CHECKING:
@@ -37,6 +38,7 @@ REVIEWED = ("approved", "published", "reserved", "sold")
 COVERED = REVIEWED
 # Statuses the review (approve, reject, reprice) can change.
 REVIEWABLE = ("draft", "approved", "rejected")
+SPOT_GONE = "The cast or type changed and this spot was not found again: review it before approving"
 
 
 def save_analysis(
@@ -46,6 +48,8 @@ def save_analysis(
     priced: "list[PricedOpportunity]",
     failed_scenes: Collection[int] = (),
     internal: Sequence[InternalSlotDraft] | None = None,
+    *,
+    refresh_approved: bool = False,
 ) -> None:
     """Saves the scenes and the priced spots as slots, with their blocked and suggested
     brands and their rewrite (#26), in one transaction.
@@ -60,7 +64,13 @@ def save_analysis(
 
     `internal` are the org's own assets placed in scenes (#27), saved as internal slots by
     the same rules, keyed by scene and kind (their category is the kind). With `None` (the
-    placement did not run) the production's internal slots are left as they are."""
+    placement did not run) the production's internal slots are left as they are.
+
+    With `refresh_approved` (a cast or type change, #116) an approved sponsor slot is updated
+    in place like a draft, and goes back to draft when its price, its sponsors, its blocked
+    brands or its safety changed; one whose spot no longer comes back goes back to draft with a
+    note in `fit_reason` and keeps its price set by hand.
+    Published, reserved and sold slots are never touched."""
     failed = set(failed_scenes)
     headings = {s.scene_number: s.heading for s in scenes}
     with conn:
@@ -82,13 +92,13 @@ def save_analysis(
         open_rows: dict[tuple[int, str], sqlite3.Row] = {}
         candidates: set[int] = set()  # draft and rejected slots outside the failed scenes
         for row in conn.execute(
-            "SELECT id, scene_number, category, status, price_edited, is_internal"
+            "SELECT id, scene_number, category, status, price_edited, is_internal, value_eur,"
+            " suggested_brands_json, blocked_brands_json"
             " FROM placement_slots WHERE production_id = ? ORDER BY id",
             (production_id,),
         ):
             key = (row["scene_number"], row["category"])
             if row["status"] in REVIEWED:
-                reviewed.add(key)
                 scene = unsafe.get(row["scene_number"])
                 if scene is not None and row["scene_number"] not in failed:
                     conn.execute(
@@ -97,6 +107,16 @@ def save_analysis(
                         " WHERE id = ?",
                         (scene.safety_reason, row["id"]),
                     )
+                elif (
+                    refresh_approved
+                    and row["status"] == "approved"
+                    and not row["is_internal"]
+                    and row["scene_number"] not in failed
+                ):
+                    # A cast or type change: updated in place below, never deleted.
+                    open_rows.setdefault(key, row)
+                    continue
+                reviewed.add(key)
             elif row["scene_number"] not in failed:
                 if internal is None and row["is_internal"]:
                     # No placement answer: an internal draft is kept, unless its scene has
@@ -128,14 +148,22 @@ def save_analysis(
             row = open_rows.pop(key, None)
             if row is not None:
                 used.add(row["id"])
+                value = row["value_eur"] if row["price_edited"] else item.value_eur
+                # An approved slot whose price or sponsors changed goes back for a new look.
+                back_to_draft = row["status"] == "approved" and (
+                    value != row["value_eur"]
+                    or bool(fields[5])  # a risky spot can't stay approved
+                    or fields[8] != row["suggested_brands_json"]
+                    or fields[9] != row["blocked_brands_json"]
+                )
                 conn.execute(
                     "UPDATE placement_slots SET scene_heading = ?, integration_level = ?,"
                     " character = ?, fit_score = ?, fit_reason = ?, safety_flag = ?,"
                     " safety_reason = ?, source_lines_json = ?, suggested_brands_json = ?,"
-                    " blocked_brands_json = ?, rewrites_json = ?,"
-                    " value_eur = CASE WHEN price_edited = 1 THEN value_eur ELSE ? END"
+                    " blocked_brands_json = ?, rewrites_json = ?, value_eur = ?,"
+                    " status = CASE WHEN ? THEN 'draft' ELSE status END"
                     " WHERE id = ?",
-                    (*fields, item.value_eur, row["id"]),
+                    (*fields, value, int(back_to_draft), row["id"]),
                 )
                 continue
             top += 1
@@ -184,6 +212,17 @@ def save_analysis(
                     draft.asset.kind,
                 ),
             )
+        # An approved slot whose spot did not come back (refresh_approved) can't stay
+        # approved at its old price: back to draft with a note. A price set by hand and the
+        # rejections stay; draft slots whose spot is gone are deleted below.
+        conn.executemany(
+            "UPDATE placement_slots SET status = 'draft', fit_reason = ? WHERE id = ?",
+            [
+                (SPOT_GONE, row["id"])
+                for row in open_rows.values()
+                if row["status"] == "approved" and row["id"] not in used
+            ],
+        )
         conn.executemany(
             "DELETE FROM placement_slots WHERE id = ?",
             [(i,) for i in sorted(candidates - used)],
@@ -214,32 +253,53 @@ def production_slots(conn: sqlite3.Connection, production_id: int, media_base: s
     return slots_from_rows(rows, "production_slots", media_base)
 
 
-def budget_recovery(budget_eur: float, slots: list[Slot]) -> BudgetRecovery:
-    """What the approved and sold non-internal slots cover of the budget."""
+def budget_recovery(budget_eur: float | None, slots: list[Slot]) -> BudgetRecovery:
+    """What the approved and sold non-internal slots cover of the budget. With no budget the
+    percent is None; the covered total and the count are still given."""
     covered = [s for s in slots if not s.is_internal and s.status in COVERED]
-    total, percent = budget_recovery_totals(budget_eur, (s.value_eur for s in covered))
+    total, percent = budget_recovery_totals(budget_eur or 0, (s.value_eur for s in covered))
     return BudgetRecovery(
-        budget_eur=budget_eur, covered_eur=total, approved_slots=len(covered), percent=percent
+        budget_eur=budget_eur,
+        covered_eur=total,
+        approved_slots=len(covered),
+        percent=percent if budget_eur else None,
     )
+
+
+def slot_characters(slots: list[Slot]) -> list[CharacterSlots]:
+    """The characters of the sponsor slots with how many slots each has: most slots first,
+    then by name. Internal slots and slots with no character are not counted."""
+    counts: dict[str, int] = {}
+    for slot in slots:
+        if slot.is_internal or not slot.character:
+            continue
+        counts[slot.character] = counts.get(slot.character, 0) + 1
+    ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    return [CharacterSlots(name=name, slots=count) for name, count in ranked]
 
 
 def get_analysis(
     conn: sqlite3.Connection, org_id: int, production_id: int, media_base: str
 ) -> ProductionAnalysis | None:
-    """The production with its saved scenes, slots and budget recovery; None when it is
-    unknown or belongs to another organization. The org's own assets placed in scenes are in
-    `internal_slots`, never in `slots`."""
+    """The production with its saved scenes, slots, budget recovery, the characters of its
+    slots and the roster creators the script names; None when it is unknown or belongs to
+    another organization. The org's own assets placed in scenes are in `internal_slots`,
+    never in `slots`."""
+    row = production_row(conn, org_id, production_id)
     production = get_production(conn, org_id, production_id)
-    if production is None:
+    if row is None or production is None:
         return None
     every = production_slots(conn, production_id, media_base)
     slots = [s for s in every if not s.is_internal]
+    characters = slot_characters(slots)
     return ProductionAnalysis(
         production=production,
         scenes=load_scenes(conn, production_id),
         slots=slots,
         internal_slots=[s for s in every if s.is_internal],
         budget_recovery=budget_recovery(production.budget_eur, slots),
+        characters=characters,
+        cast_suggestions=cast_suggestions(conn, org_id, row, [c.name for c in characters]),
     )
 
 
@@ -256,6 +316,16 @@ def _slot_row(conn: sqlite3.Connection, org_id: int, slot_id: int) -> sqlite3.Ro
         f"{SLOT_SELECT} WHERE s.id = ? AND p.org_id = ?", (slot_id, org_id)
     ).fetchone()
     return row
+
+
+def slot_production_id(conn: sqlite3.Connection, org_id: int, slot_id: int) -> int | None:
+    """The production of the organization's slot; None when it is not the organization's."""
+    row = conn.execute(
+        "SELECT s.production_id FROM placement_slots s JOIN productions p"
+        " ON p.id = s.production_id WHERE s.id = ? AND p.org_id = ?",
+        (slot_id, org_id),
+    ).fetchone()
+    return int(row["production_id"]) if row else None
 
 
 def get_slot(conn: sqlite3.Connection, org_id: int, slot_id: int, media_base: str) -> Slot | None:

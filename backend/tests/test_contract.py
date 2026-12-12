@@ -175,6 +175,16 @@ REAL_CASES: list[Case] = [
     # Reading and analyzing a production: tested in test_production_analyze.py. 404 on the
     # empty test database (the analysis answers 404 before its stream starts).
     Case("GET", "/api/productions/1", "/api/productions/{production_id}", 404, None),
+    Case("GET", "/api/productions", "/api/productions", 200, None),
+    Case(
+        "PATCH",
+        "/api/productions/1",
+        "/api/productions/{production_id}",
+        404,
+        None,
+        json={"title": "New title"},
+    ),
+    Case("DELETE", "/api/productions/1", "/api/productions/{production_id}", 404, None),
     Case(
         "POST",
         "/api/productions/1/analyze",
@@ -287,9 +297,9 @@ def declared_operations() -> set[tuple[str, str]]:
     }
 
 
-def test_the_contract_has_49_operations_and_each_one_has_a_test() -> None:  # AC 1
+def test_the_contract_has_52_operations_and_each_one_has_a_test() -> None:  # AC 1
     covered = {(c.method, c.template) for c in JSON_CASES + REAL_CASES} | UNSCOPED
-    assert declared_operations() == covered and len(covered) == 49
+    assert declared_operations() == covered and len(covered) == 52
 
 
 def test_operation_ids_are_unique_function_names() -> None:  # Decision 9
@@ -300,7 +310,7 @@ def test_operation_ids_are_unique_function_names() -> None:  # Decision 9
 
 
 # Fixtures of files the app reads, not of responses it sends.
-IMPORT_SHAPES = {"ChromeDiscoveryRow"}
+IMPORT_SHAPES = {"ChromeDiscoveryRow", "ProductionAnalyzeEvent"}
 
 
 def test_every_response_model_is_in_the_openapi_document() -> None:  # AC 11

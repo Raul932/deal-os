@@ -28,6 +28,7 @@ from app.services.offers import (
     EditError,
     current_price,
     current_total,
+    find_radar_offer,
     get_offer,
     list_offers,
     normalize_edits,
@@ -439,3 +440,97 @@ def test_patch_rejects_a_blocked_creator(
     r = client.patch(f"/api/offers/{saved.id}", headers=org_headers, json=body)
     assert r.status_code == 422
     assert client.get(f"/api/offers/{saved.id}", headers=org_headers).json()["edits"] == {}
+
+
+def test_patch_rejects_huge_and_non_finite_prices(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    saved = save_offer(conn, org.id, _editable_offer())
+    for field in ("cpm_eur", "fee_eur"):
+        for raw in ("1e30", "Infinity", "NaN", "0", "-1"):
+            body = f'{{"edits": {{"1": {{"included": true, "{field}": {raw}}}}}}}'
+            r = client.patch(
+                f"/api/offers/{saved.id}",
+                headers={**org_headers, "content-type": "application/json"},
+                content=body,
+            )
+            assert r.status_code == 422, (field, raw, r.text)
+
+
+def test_patch_rejects_unknown_fields(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    saved = save_offer(conn, org.id, sample_offer())
+    r = client.patch(f"/api/offers/{saved.id}", headers=org_headers, json={"archive": True})
+    assert r.status_code == 422
+    body = {"edits": {"1": {"included": True, "cpm": 30}}}
+    assert (
+        client.patch(f"/api/offers/{saved.id}", headers=org_headers, json=body).status_code == 422
+    )
+
+
+def test_archiving_an_archived_offer_leaves_a_newer_live_run(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    older = save_offer(conn, org.id, sample_offer())
+    update_offer(conn, org.id, older.id, OfferPatch(archived=True), NOW)
+    newer = save_offer(conn, org.id, sample_offer())
+    again = update_offer(conn, org.id, older.id, OfferPatch(archived=True), NOW)
+    assert again is not None and [e.kind for e in again.events].count("archived") == 1
+    live = get_offer(conn, org.id, newer.id)
+    assert live is not None and live.archived_at is None
+    assert [row.id for row in list_offers(conn, org.id)] == [newer.id]
+    # restoring a live offer does not restore the archived sibling either
+    update_offer(conn, org.id, newer.id, OfferPatch(archived=False), NOW)
+    sibling = get_offer(conn, org.id, older.id)
+    assert sibling is not None and sibling.archived_at is not None
+
+
+def test_find_radar_offer_skips_archived_offers(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    conn.execute("PRAGMA foreign_keys = OFF")  # the rival campaign row is not what is tested
+    saved = save_offer(conn, org.id, sample_offer())
+    conn.execute(
+        "UPDATE offers SET source = 'radar', source_campaign_id = 5 WHERE id = ?", (saved.id,)
+    )
+    conn.commit()
+    assert find_radar_offer(conn, org.id, 5, "Pepsi") == saved.id
+    update_offer(conn, org.id, saved.id, OfferPatch(archived=True), NOW)
+    assert find_radar_offer(conn, org.id, 5, "Pepsi") is None
+    rebuilt = save_offer(conn, org.id, sample_offer())
+    conn.execute(
+        "UPDATE offers SET source = 'radar', source_campaign_id = 5 WHERE id = ?", (rebuilt.id,)
+    )
+    conn.commit()
+    assert find_radar_offer(conn, org.id, 5, "Pepsi") == rebuilt.id
+
+
+def test_archive_and_restore_never_touch_another_organization(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    mine = save_offer(conn, org.id, sample_offer())
+    other = create_org(conn, "Other Org")
+    theirs = save_offer(conn, other.id, sample_offer())
+    r = client.patch(f"/api/offers/{mine.id}", headers=org_headers, json={"archived": True})
+    assert r.status_code == 200, r.text
+    survivor = get_offer(conn, other.id, theirs.id)
+    assert survivor is not None and survivor.archived_at is None
+    assert [e.kind for e in survivor.events] == ["built"]
+    assert [row.id for row in list_offers(conn, other.id)] == [theirs.id]
+    for archived in (True, False):
+        r = client.patch(
+            f"/api/offers/{theirs.id}", headers=org_headers, json={"archived": archived}
+        )
+        assert r.status_code == 404
+    survivor = get_offer(conn, other.id, theirs.id)
+    assert survivor is not None and survivor.archived_at is None
+
+
+def test_earlier_runs_keep_their_own_status(conn: sqlite3.Connection, org: Organization) -> None:
+    older = save_offer(conn, org.id, sample_offer())
+    newer = save_offer(conn, org.id, sample_offer())
+    update_offer(conn, org.id, older.id, OfferPatch(status="won"), NOW)
+    [row] = list_offers(conn, org.id)
+    assert row.id == newer.id and row.status == "draft"
+    assert [(run.id, run.status) for run in row.earlier_runs] == [(older.id, "won")]

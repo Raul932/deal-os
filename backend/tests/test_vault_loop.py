@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api import creators as creators_api
-from app.models.schemas import Offer, Organization, ProductionAnalyzeEvent, SponsorCreate
+from app.models.schemas import Offer, Organization, ProductionAnalysis, SponsorCreate
 from app.services.llm import ModelClient
 from app.services.orgs import add_sponsor
 from tests.test_briefs_run import run_brief
@@ -18,7 +18,6 @@ from tests.test_inbound_graph import TODAY, _days_ago, priced_creator  # pyright
 from tests.test_production_analyze import UNSAFE
 from tests.test_production_graph import FOOD, SCRIPT_A, BatchFake
 from tests.test_rewrites import FakeClaude
-from tests.test_sse import read_events
 
 # Brief 1 (scripts/briefs/brief1_bolt_food.txt) as the brief intake parses it; the run takes
 # the parsed, edited brief.
@@ -76,7 +75,8 @@ def test_published_slot_appears_in_tier2(
     seed_bolt_food(conn, org)
     use_strong_llm.append(FakeClaude({}, failing={"Bolt Food"}))  # no rewrite: like no key
 
-    # 1. Upload Script A.
+    # 1. Upload Script A: its analysis runs in the background after the response.
+    use_llm.append(BatchFake([FOOD], unsafe=UNSAFE))
     r = client.post(
         "/api/productions",
         headers=org_headers,
@@ -86,12 +86,10 @@ def test_published_slot_appears_in_tier2(
     assert r.status_code == 201, r.text
     pid = r.json()["production_id"]
 
-    # 2. Analyze it.
-    use_llm.append(BatchFake([FOOD], unsafe=UNSAFE))
-    with client.stream("POST", f"/api/productions/{pid}/analyze", headers=org_headers) as r:
-        events = read_events(r)
-    result = ProductionAnalyzeEvent.model_validate(events[-1]).result
-    assert result is not None
+    # 2. Read the finished analysis.
+    r = client.get(f"/api/productions/{pid}", headers=org_headers)
+    result = ProductionAnalysis.model_validate(r.json())
+    assert result.production.run.status == "ready", result.production.run.error
     [slot] = [s for s in result.slots if s.category == "food_delivery"]
 
     # 3. Approve it: approved is not yet published, so Brief 1 does not offer it.

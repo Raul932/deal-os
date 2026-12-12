@@ -107,7 +107,7 @@ def find_radar_offer(
     """The id of the newest radar offer built for this rival campaign and counter brand."""
     row = conn.execute(
         "SELECT id FROM offers WHERE org_id = ? AND source = 'radar' AND source_campaign_id = ?"
-        " AND brand = ? ORDER BY id DESC LIMIT 1",
+        " AND brand = ? AND archived_at IS NULL ORDER BY id DESC LIMIT 1",
         (org_id, campaign_id, brand),
     ).fetchone()
     return row["id"] if row else None
@@ -326,7 +326,8 @@ def _summary(offer: Offer, earlier: list[Offer]) -> OfferSummary:
         included_count=sum(1 for c in current_creators(offer) if c.included),
         blocked_count=blocked_count(offer),
         earlier_runs=[
-            OfferRun(id=o.id, created_at=o.created_at, total_eur=current_total(o)) for o in earlier
+            OfferRun(id=o.id, created_at=o.created_at, total_eur=current_total(o), status=o.status)
+            for o in earlier
         ],
     )
 
@@ -407,7 +408,11 @@ def update_offer(
                 conn, offer_id, now, "status", f"Status set to {_STATUS_NAMES[patch.status]}"
             )
             changed = True
-        if patch.archived is not None and _set_archived(conn, org_id, offer, patch.archived, now):
+        if (
+            patch.archived is not None
+            and (offer.archived_at is not None) != patch.archived
+            and _set_archived(conn, org_id, offer, patch.archived, now)
+        ):
             kind: OfferEventKind = "archived" if patch.archived else "restored"
             _add_event(conn, offer_id, now, kind, "Archived" if patch.archived else "Restored")
             changed = True

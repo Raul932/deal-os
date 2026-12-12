@@ -1,17 +1,19 @@
 import { Ban, Heart } from "lucide-react";
 import { EvidenceButton } from "@/components/EvidenceButton";
 import { toCents } from "@/lib/pricing";
-import { formatEurWhole, LEVEL_LABEL, type Slot } from "@/lib/production";
+import { formatEurWhole, LEVEL_LABEL, playedBy, type CastMember, type Slot } from "@/lib/production";
 import { BeforeAfter } from "./BeforeAfter";
 import { SlotActions } from "./SlotActions";
 
 export const categoryLabel = (category: string) => category.replaceAll("_", " ");
 
-/** One sponsor slot: what it is, its fit and value, who fits and who is blocked. */
-export function SlotCard({ slot }: { slot: Slot }) {
+/** One sponsor slot: what it is, its fit and value, who fits and who is blocked, who plays it. */
+export function SlotCard({ slot, cast = [] }: { slot: Slot; cast?: readonly CastMember[] }) {
+  const actor = playedBy(slot, cast);
   const facts = [
     slot.integration_level && LEVEL_LABEL[slot.integration_level],
     slot.character && `Character ${slot.character}`,
+    actor && `played by ${actor.name}`,
   ].filter(Boolean);
 
   return (
