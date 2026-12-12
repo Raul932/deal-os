@@ -1,5 +1,6 @@
 import json
 import sqlite3
+from collections.abc import Sequence
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -262,6 +263,18 @@ def add_exposure(
     conn.commit()
     assert cur.lastrowid is not None
     return cur.lastrowid
+
+
+def make_premium(
+    conn: sqlite3.Connection, creator_id: int, fee: float, refused: Sequence[str] = ()
+) -> None:
+    """Makes the creator premium at `fee`, refusing the `refused` categories."""
+    conn.execute(
+        "UPDATE creators SET is_premium = 1, base_fee_eur = ?, refused_categories_json = ?"
+        " WHERE id = ?",
+        (fee, json.dumps(list(refused)), creator_id),
+    )
+    conn.commit()
 
 
 def _days_ago(days: int) -> datetime:
@@ -788,3 +801,45 @@ def test_forced_block_leaves_tier1() -> None:
     candidate = Candidate(1, "Ana", 100_000, 10.0, 0.9, ScoreParts())
     pick = select_tier1([candidate], audits, 100_000)
     assert pick.picked == [] and [p.candidate.creator_id for p in pick.blocked] == [1]
+
+
+# --- premium refusals (#89) --------------------------------------------------------------
+
+
+def test_match_premium_refusal_is_not_a_candidate(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    alpha = _indexed(conn, org.id, "Alpha", 0.002, 3)
+    _indexed(conn, org.id, "Bravo", 0.002, 3)
+    make_premium(conn, alpha, 15000, ["betting"])
+
+    betting = match_creators(conn, org.id, [], TODAY, category="betting")
+    assert alpha not in [c.creator_id for c in betting.candidates]
+    assert [(r.creator_id, r.category) for r in betting.refused] == [(alpha, "betting")]
+    assert betting.refused[0].premium.base_fee_eur == 15000
+
+    beer = match_creators(conn, org.id, [], TODAY, category="beer")
+    assert alpha in [c.creator_id for c in beer.candidates]
+    assert beer.refused == []
+
+
+def test_refusal_counts_only_while_premium(conn: sqlite3.Connection, org: Organization) -> None:
+    alpha = _indexed(conn, org.id, "Alpha", 0.002, 3)
+    make_premium(conn, alpha, 15000, ["betting"])
+    conn.execute("UPDATE creators SET is_premium = 0 WHERE id = ?", (alpha,))
+    conn.commit()
+    result = match_creators(conn, org.id, [], TODAY, category="betting")
+    assert alpha in [c.creator_id for c in result.candidates]
+    assert result.refused == []
+
+
+def test_ledger_exclusion_wins_over_refusal(
+    conn: sqlite3.Connection, org: Organization
+) -> None:  # Review Focus 4
+    alpha = _indexed(conn, org.id, "Alpha", 0.002, 3)
+    make_premium(conn, alpha, 15000, ["betting"])
+    add_exposure(conn, alpha, "Ursus", "beer", "paid_ad", _days_ago(4))
+    result = match_creators(conn, org.id, ["alcohol"], TODAY, category="betting")
+    assert [e.creator_id for e in result.excluded] == [alpha]
+    assert result.refused == []
+    assert alpha not in [c.creator_id for c in result.candidates]

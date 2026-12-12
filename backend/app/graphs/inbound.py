@@ -37,6 +37,7 @@ from app.models.schemas import (
     OfferSource,
     OfferTier,
     ParsedBrief,
+    PremiumPrice,
     RunEvent,
     ScoreParts,
     Severity,
@@ -56,12 +57,23 @@ from app.services.audience import (
 from app.services.creators import (
     DEFAULT_COOLDOWN_DAYS,
     EXPOSURE_SELECT,
+    PremiumTerms,
     exposure_from_row,
+    premium_terms,
 )
 from app.services.internal_assets import OwnedEvents, owned_events
 from app.services.llm import ModelClient, call_llm
 from app.services.orgs import catalog_categories, find_sponsor, fold, get_org, suggest_sponsor
-from app.services.pricing import creator_cpm, creator_price, offer_total, tier2_cap
+from app.services.pricing import (
+    category_factor,
+    creator_cpm,
+    creator_price,
+    effective_cpm,
+    offer_total,
+    partner_factor,
+    premium_price,
+    tier2_cap,
+)
 from app.services.severity import (
     SAFETY_HARD_CONFIDENCE,
     SAFETY_WINDOW_DAYS,
@@ -304,6 +316,7 @@ class Candidate:
     score_parts: ScoreParts
     audience: Audience | None = None
     notes: tuple[str, ...] = ()  # Soft Warning texts from the audience check
+    premium: PremiumTerms | None = None
 
 
 @dataclass(frozen=True)
@@ -327,12 +340,75 @@ class AudienceExclusion:
     audience: Audience | None = None
 
 
+@dataclass(frozen=True)
+class RefusedCreator:
+    """A premium creator who refuses the brand's category."""
+
+    creator_id: int
+    name: str
+    category: str
+    median_views_10: int
+    premium: PremiumTerms
+    audience: Audience | None = None
+
+
 @dataclass
 class MatchResult:
     candidates: list[Candidate]  # ranked, best first
     excluded: list[ExcludedCreator]
     not_indexed: list[str]  # names
     audience_excluded: list[AudienceExclusion] = field(default_factory=lambda: [])
+    refused: list[RefusedCreator] = field(default_factory=lambda: [])
+
+
+@dataclass(frozen=True)
+class BrandPricing:
+    """What a premium creator's price depends on: the brand's category and whether the brand
+    is one of the org's ecosystem partners."""
+
+    category: str | None
+    is_partner: bool
+
+
+NO_BRAND = BrandPricing(None, False)
+
+
+def brand_pricing(
+    conn: sqlite3.Connection, org_id: int, brand: str | None, category: str | None
+) -> BrandPricing:
+    """The brand's pricing context. The partner flag comes from the org's sponsor catalog,
+    found under any spelling or name variant; a brand not in the catalog is no partner."""
+    sponsor = find_sponsor(conn, org_id, brand) if brand else None
+    return BrandPricing(category, bool(sponsor and sponsor.is_ecosystem_partner))
+
+
+@dataclass(frozen=True)
+class CreatorPrice:
+    cpm_eur: float
+    price_eur: float
+    premium: PremiumPrice | None  # how a premium price was built; None for a CPM price
+
+
+def price_creator(
+    median_views_10: int,
+    default_cpm_eur: float | None,
+    premium: PremiumTerms | None,
+    brand: BrandPricing,
+    cfg: PricingConfig,
+) -> CreatorPrice:
+    """A premium creator: base fee × category factor × partner factor, with the effective CPM
+    so the card's CPM stays true. Anyone else: views / 1000 × CPM, as always."""
+    if premium is None:
+        cpm = creator_cpm(median_views_10, default_cpm_eur, cfg)
+        return CreatorPrice(cpm, creator_price(median_views_10, cpm), None)
+    price = premium_price(premium.base_fee_eur, brand.category, brand.is_partner, cfg)
+    build = PremiumPrice(
+        base_fee_eur=premium.base_fee_eur,
+        category=brand.category,
+        category_factor=category_factor(brand.category, cfg),
+        partner_factor=partner_factor(brand.is_partner, cfg),
+    )
+    return CreatorPrice(effective_cpm(price, median_views_10), price, build)
 
 
 def _share(value: float | None, best: float) -> float:
@@ -364,6 +440,7 @@ def match_creators(
     target_age_bands: Sequence[str] = (),
     target_countries: Sequence[str] = (),
     under18_limit: float | None = None,
+    category: str | None = None,
 ) -> MatchResult:
     """The org's indexed creators ranked on audience fit (0.40) and engagement momentum (0.25),
     scaled to 0-1 by the weights in use. A creator without audience data counts as fit 0.5; a
@@ -372,12 +449,15 @@ def match_creators(
     Block confidence: that one stays a candidate and the audit rates it a Soft Warning. With
     `under18_limit`, a creator whose audience data puts more than that share under 18 is not a
     candidate either; no audience data never excludes.
+    A premium creator who refuses `category` is not a candidate: they go to `refused`, unless
+    a ledger exclusion already rules them out.
     Ties are broken by name, then id, so the ranking is deterministic.
     With `indexed_ids`, only those creators count as indexed: the run passes the same snapshot
     to the audit, so a creator indexed mid-run is never a candidate without an audit."""
     rows = conn.execute(
         "SELECT id, name, median_views_10, comments_to_views, default_cpm_eur,"
-        " verified_audience_json, estimated_audience_json FROM creators"
+        " verified_audience_json, estimated_audience_json,"
+        " is_premium, base_fee_eur, refused_categories_json FROM creators"
         " WHERE org_id = ? ORDER BY name COLLATE NOCASE, id",
         (org_id,),
     ).fetchall()
@@ -411,12 +491,29 @@ def match_creators(
             if tag is not None:
                 hits[r["creator_id"]] = ExcludedCreator(r["creator_id"], r["name"], tag, r["id"])
 
-    audiences = {r["id"]: creator_audience(r) for r in indexed if r["id"] not in hits}
+    terms = {r["id"]: premium_terms(r) for r in indexed}
+    refused: list[RefusedCreator] = []
+    if category is not None:
+        for r in indexed:
+            t = terms[r["id"]]
+            if r["id"] not in hits and t is not None and category in t.refused_categories:
+                refused.append(
+                    RefusedCreator(
+                        r["id"], r["name"], category, r["median_views_10"], t, creator_audience(r)
+                    )
+                )
+    refused_ids = {x.creator_id for x in refused}
+
+    audiences = {
+        r["id"]: creator_audience(r)
+        for r in indexed
+        if r["id"] not in hits and r["id"] not in refused_ids
+    }
     over_limit: list[AudienceExclusion] = []
     notes: dict[int, tuple[str, ...]] = {}
     if under18_limit is not None:
         for r in indexed:
-            if r["id"] in hits:
+            if r["id"] in hits or r["id"] in refused_ids:
                 continue
             audience = audiences.get(r["id"])
             share = under18_share(audience) if audience is not None else None
@@ -439,7 +536,7 @@ def match_creators(
                     over_limit.append(exclusion)
                 else:  # a low-confidence estimate only warns, like safety_risk below 0.8
                     notes[r["id"]] = (under18_reason(exclusion) + ": low confidence",)
-    out = set(hits) | {x.creator_id for x in over_limit}
+    out = set(hits) | refused_ids | {x.creator_id for x in over_limit}
     pool = [r for r in indexed if r["id"] not in out]
     activity = {r["id"]: recent_posts_per_week(conn, r["id"], today) for r in pool}
     best_er = max((r["comments_to_views"] or 0.0 for r in pool), default=0.0)
@@ -467,11 +564,12 @@ def match_creators(
                 score_parts=ScoreParts(audience_fit=fit, engagement_momentum=momentum),
                 audience=audiences[r["id"]],
                 notes=notes.get(r["id"], ()),
+                premium=terms[r["id"]],
             )
         )
     candidates.sort(key=lambda c: (-c.match_score, c.name.casefold(), c.creator_id))
     excluded = sorted(hits.values(), key=lambda e: (e.name.casefold(), e.creator_id))
-    return MatchResult(candidates, excluded, not_indexed, over_limit)
+    return MatchResult(candidates, excluded, not_indexed, over_limit, refused)
 
 
 @dataclass(frozen=True)
@@ -480,6 +578,7 @@ class PricedCandidate:
     audit: CreatorAudit
     cpm_eur: float
     price_eur: float
+    premium: PremiumPrice | None = None
 
 
 @dataclass
@@ -495,6 +594,8 @@ def select_tier1(
     audits: Mapping[int, CreatorAudit],
     budget_eur: float,
     cfg: PricingConfig | None = None,
+    *,
+    brand: BrandPricing = NO_BRAND,
 ) -> Tier1Pick:
     """Greedy in rank order: a hard-blocked creator is set aside, anyone else is added while
     the offer total stays within budget; one who does not fit is skipped and the walk goes
@@ -503,10 +604,10 @@ def select_tier1(
     pick = Tier1Pick([], [], [], 0.0)
     for candidate in candidates:
         audit = audits[candidate.creator_id]
-        cpm = creator_cpm(candidate.median_views_10, candidate.default_cpm_eur, cfg)
-        priced = PricedCandidate(
-            candidate, audit, cpm, creator_price(candidate.median_views_10, cpm)
+        price = price_creator(
+            candidate.median_views_10, candidate.default_cpm_eur, candidate.premium, brand, cfg
         )
+        priced = PricedCandidate(candidate, audit, price.cpm_eur, price.price_eur, price.premium)
         if audit.severity == "hard_block":
             pick.blocked.append(priced)
             continue
@@ -585,6 +686,7 @@ class PricedExclusion:
     median_views_10: int
     cpm_eur: float
     price_eur: float
+    premium: PremiumPrice | None = None
 
 
 def price_excluded(
@@ -593,6 +695,8 @@ def price_excluded(
     excluded: Sequence[ExcludedCreator],
     media_base: str,
     cfg: PricingConfig | None = None,
+    *,
+    brand: BrandPricing = NO_BRAND,
 ) -> list[PricedExclusion]:
     """The creators the brief's exclusions rule out, priced like any candidate so the offer
     shows what they would cost. A creator or exposure outside the org is dropped."""
@@ -609,14 +713,7 @@ def price_excluded(
     }
     creator_ids = [e.creator_id for e in excluded]
     marks = ", ".join("?" for _ in creator_ids)
-    metrics = {
-        row["id"]: row
-        for row in conn.execute(
-            "SELECT id, median_views_10, default_cpm_eur FROM creators"
-            f" WHERE org_id = ? AND id IN ({marks}) AND median_views_10 IS NOT NULL",
-            (org_id, *creator_ids),
-        ).fetchall()
-    }
+    metrics = _metrics(conn, org_id, creator_ids)
     cfg = cfg or load_pricing()
     priced: list[PricedExclusion] = []
     for e in excluded:
@@ -624,9 +721,25 @@ def price_excluded(
         if exposure is None or row is None:
             continue
         views: int = row["median_views_10"]
-        cpm = creator_cpm(views, row["default_cpm_eur"], cfg)
-        priced.append(PricedExclusion(e, exposure, views, cpm, creator_price(views, cpm)))
+        p = price_creator(views, row["default_cpm_eur"], premium_terms(row), brand, cfg)
+        priced.append(PricedExclusion(e, exposure, views, p.cpm_eur, p.price_eur, p.premium))
     return priced
+
+
+def _metrics(
+    conn: sqlite3.Connection, org_id: int, creator_ids: Sequence[int]
+) -> dict[int, sqlite3.Row]:
+    """creator id → the row `price_creator` needs, for the org's indexed creators."""
+    marks = ", ".join("?" for _ in creator_ids)
+    return {
+        row["id"]: row
+        for row in conn.execute(
+            "SELECT id, median_views_10, default_cpm_eur, is_premium, base_fee_eur,"
+            " refused_categories_json FROM creators"
+            f" WHERE org_id = ? AND id IN ({marks}) AND median_views_10 IS NOT NULL",
+            (org_id, *creator_ids),
+        ).fetchall()
+    }
 
 
 @dataclass(frozen=True)
@@ -635,6 +748,7 @@ class PricedAudienceExclusion:
     median_views_10: int
     cpm_eur: float
     price_eur: float
+    premium: PremiumPrice | None = None
 
 
 def price_audience_excluded(
@@ -642,21 +756,14 @@ def price_audience_excluded(
     org_id: int,
     excluded: Sequence[AudienceExclusion],
     cfg: PricingConfig | None = None,
+    *,
+    brand: BrandPricing = NO_BRAND,
 ) -> list[PricedAudienceExclusion]:
     """The creators over the brief's under-18 limit, priced like any candidate. A creator
     outside the org or not indexed is dropped."""
     if not excluded:
         return []
-    creator_ids = [e.creator_id for e in excluded]
-    marks = ", ".join("?" for _ in creator_ids)
-    metrics = {
-        row["id"]: row
-        for row in conn.execute(
-            "SELECT id, median_views_10, default_cpm_eur FROM creators"
-            f" WHERE org_id = ? AND id IN ({marks}) AND median_views_10 IS NOT NULL",
-            (org_id, *creator_ids),
-        ).fetchall()
-    }
+    metrics = _metrics(conn, org_id, [e.creator_id for e in excluded])
     cfg = cfg or load_pricing()
     priced: list[PricedAudienceExclusion] = []
     for e in excluded:
@@ -664,9 +771,31 @@ def price_audience_excluded(
         if row is None:
             continue
         views: int = row["median_views_10"]
-        cpm = creator_cpm(views, row["default_cpm_eur"], cfg)
-        priced.append(PricedAudienceExclusion(e, views, cpm, creator_price(views, cpm)))
+        p = price_creator(views, row["default_cpm_eur"], premium_terms(row), brand, cfg)
+        priced.append(PricedAudienceExclusion(e, views, p.cpm_eur, p.price_eur, p.premium))
     return priced
+
+
+@dataclass(frozen=True)
+class PricedRefusal:
+    refused: RefusedCreator
+    price: CreatorPrice
+
+
+def price_refused(
+    refused: Sequence[RefusedCreator], brand: BrandPricing, cfg: PricingConfig | None = None
+) -> list[PricedRefusal]:
+    """The premium creators who refuse the brand's category, priced at what they would have
+    cost, so the offer shows it."""
+    cfg = cfg or load_pricing()
+    return [
+        PricedRefusal(x, price_creator(x.median_views_10, None, x.premium, brand, cfg))
+        for x in refused
+    ]
+
+
+def refusal_reason(name: str, category: str) -> str:
+    return f"{name} does not work with {category} brands (premium refusal)"
 
 
 def under18_reason(e: AudienceExclusion) -> str:
@@ -712,10 +841,12 @@ def assemble_offer(
     tier2: Tier2Pick,
     source: OfferSource = "brief",
     source_campaign_id: int | None = None,
+    refusals: Sequence[PricedRefusal] = (),
 ) -> Offer:
     """The offer before it is saved (id 0, no share token). Tier 1 holds the picked creators
     then the ones over budget, each in rank order; `excluded` holds the hard-blocked ones, the
-    brief's exclusion hits, then the creators over the brief's under-18 limit. Tier 1's total
+    brief's exclusion hits, the premium creators who refuse the category, then the creators
+    over the brief's under-18 limit. Tier 1's total
     is the sum of the included prices, to the cent. Tier 2 holds Tier 1's creators plus the
     picked slots and owned events, at `tier2`'s total. The offer lists the user's competitor
     chips if sent, else the catalog's competitors: `asking.competitors` also holds every
@@ -724,6 +855,7 @@ def assemble_offer(
         *(p.candidate.creator_id for p in (*tier1.picked, *tier1.over_budget, *tier1.blocked)),
         *(x.excluded.creator_id for x in exclusions),
         *(x.excluded.creator_id for x in audience_exclusions),
+        *(x.refused.creator_id for x in refusals),
     ]
     profiles = _profiles(conn, org_id, ids)
 
@@ -749,6 +881,8 @@ def assemble_offer(
             price_eur=p.price_eur,
             included=included,
             concepts=[],
+            pricing_mode="premium" if p.premium else "cpm",
+            premium=p.premium,
         )
 
     def from_exclusion(x: PricedExclusion) -> OfferCreator:
@@ -775,6 +909,34 @@ def assemble_offer(
             price_eur=x.price_eur,
             included=False,
             concepts=[],
+            pricing_mode="premium" if x.premium else "cpm",
+            premium=x.premium,
+        )
+
+    def from_refusal(x: PricedRefusal) -> OfferCreator:
+        r = x.refused
+        hit = Finding(
+            severity="hard_block", reason=refusal_reason(r.name, r.category), exposure=None
+        )
+        audit = audits.get(r.creator_id)
+        avatar, entity = profiles.get(r.creator_id, (None, None))
+        return OfferCreator(
+            creator_id=r.creator_id,
+            name=r.name,
+            avatar_url=avatar,
+            entity_name=entity,
+            match_score=0.0,
+            score_parts=ScoreParts(),
+            severity="hard_block",
+            findings=[hit, *(audit.findings if audit else [])],
+            audience=r.audience,
+            median_views_10=r.median_views_10,
+            cpm_eur=x.price.cpm_eur,
+            price_eur=x.price.price_eur,
+            included=False,
+            concepts=[],
+            pricing_mode="premium",
+            premium=x.price.premium,
         )
 
     def from_audience(x: PricedAudienceExclusion) -> OfferCreator:
@@ -797,6 +959,8 @@ def assemble_offer(
             price_eur=x.price_eur,
             included=False,
             concepts=[],
+            pricing_mode="premium" if x.premium else "cpm",
+            premium=x.premium,
         )
 
     creators = [
@@ -825,6 +989,7 @@ def assemble_offer(
         excluded=[
             *(from_pick(p, False) for p in tier1.blocked),
             *(from_exclusion(x) for x in exclusions),
+            *(from_refusal(x) for x in refusals),
             *(from_audience(x) for x in audience_exclusions),
         ],
         share_token="",
@@ -868,6 +1033,8 @@ class InboundState(TypedDict):
     tier2: Tier2Pick
     exclusions: list[PricedExclusion]
     audience_exclusions: list[PricedAudienceExclusion]
+    pricing: BrandPricing
+    refusals: list[PricedRefusal]
     offer: Offer
     offer_id: int
     indexed_ids: list[int]
@@ -949,8 +1116,12 @@ def _expand_detail(state: InboundState, update: Update) -> str:
 
 def _match_node(state: InboundState) -> Update:
     brief = state["brief"]
+    expansion = state["expansion"]
+    category = brief.category or (expansion.category if expansion else None)
     with closing(connect()) as conn:
+        pricing = brand_pricing(conn, state["org_id"], brief.brand, category)
         return {
+            "pricing": pricing,
             "match": match_creators(
                 conn,
                 state["org_id"],
@@ -960,7 +1131,8 @@ def _match_node(state: InboundState) -> Update:
                 target_age_bands=brief.target_age_bands,
                 target_countries=brief.target_countries,
                 under18_limit=brief_under18_limit(conn, state["org_id"], brief),
-            )
+                category=pricing.category,
+            ),
         }
 
 
@@ -970,6 +1142,7 @@ def _match_detail(state: InboundState, update: Update) -> str:
         f"{len(match.candidates)} candidates · {len(match.excluded)} excluded by the brief"
         f" · {len(match.audience_excluded)} over the under-18 limit"
         f" · {len(match.not_indexed)} not indexed"
+        + (f" · {len(match.refused)} refused the category" if match.refused else "")
     )
 
 
@@ -1037,7 +1210,7 @@ def _vault_detail(state: InboundState, update: Update) -> str:
 
 def _select_node(state: InboundState) -> Update:
     budget = _budget(state["brief"])
-    tier1 = select_tier1(state["match"].candidates, state["audits"], budget)
+    tier1 = select_tier1(state["match"].candidates, state["audits"], budget, brand=state["pricing"])
     tier2 = select_tier2(tier1.total_eur, state["vault_slots"], state["events"].offered, budget)
     return {"tier1": tier1, "tier2": tier2}
 
@@ -1054,13 +1227,18 @@ def _select_detail(state: InboundState, update: Update) -> str:
 
 def _price_node(state: InboundState) -> Update:
     with closing(connect()) as conn:
+        brand = state["pricing"]
         exclusions = price_excluded(
-            conn, state["org_id"], state["match"].excluded, state["media_base"]
+            conn, state["org_id"], state["match"].excluded, state["media_base"], brand=brand
         )
         audience_exclusions = price_audience_excluded(
-            conn, state["org_id"], state["match"].audience_excluded
+            conn, state["org_id"], state["match"].audience_excluded, brand=brand
         )
-    return {"exclusions": exclusions, "audience_exclusions": audience_exclusions}
+    return {
+        "exclusions": exclusions,
+        "audience_exclusions": audience_exclusions,
+        "refusals": price_refused(state["match"].refused, state["pricing"]),
+    }
 
 
 def _price_detail(state: InboundState, update: Update) -> str:
@@ -1089,6 +1267,7 @@ def _assemble_node(state: InboundState) -> Update:
             tier2=state["tier2"],
             source=state["source"],
             source_campaign_id=state["source_campaign_id"],
+            refusals=state["refusals"],
         )
     return {"offer": offer}
 
