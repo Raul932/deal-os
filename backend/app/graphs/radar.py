@@ -24,13 +24,32 @@ from pydantic import model_validator
 from app.config import PricingConfig, load_pricing
 from app.graphs.events import StepFailed, Update, step
 from app.models.db import connect
-from app.models.schemas import BudgetTier, CampaignCreator, CampaignSummary, ScanCounts
+from app.models.schemas import (
+    AgeBand,
+    BriefRunRequest,
+    BudgetTier,
+    CampaignCreator,
+    CampaignSummary,
+    Exposure,
+    Finding,
+    ParsedBrief,
+    ScanCounts,
+)
+from app.services.audience import combined_target, creator_audience
 from app.services.cache import CacheMissError, JsonValue, cached
 from app.services.creators import local_day
 from app.services.llm import LlmValidationError, ModelClient, call_llm
 from app.services.orgs import find_sponsor, fold
-from app.services.pricing import creator_cpm, creator_price, offer_total
-from app.services.radar import CampaignDraft, OpportunityDraft, save_scan
+from app.services.pricing import counter_budget, creator_cpm, creator_price, offer_total
+from app.services.radar import (
+    CampaignDraft,
+    OpportunityDraft,
+    campaign_creators,
+    campaign_evidence,
+    get_campaign_row,
+    get_opportunity,
+    save_scan,
+)
 
 
 @dataclass(frozen=True)
@@ -512,3 +531,119 @@ def run_scan(
 ) -> ScanCounts:
     """Re-clusters the org's ledger and replaces its radar feed."""
     return scan_state(org_id, today, llm, cfg)["counts"]
+
+
+# --- Counter-campaign: a radar opportunity as a brief for the competitor (#34) -----------
+
+
+@dataclass(frozen=True)
+class CounterBrief:
+    """What the counter-campaign run starts from."""
+
+    request: BriefRunRequest  # the synthetic brief and the competitor chips
+    campaign_id: int
+    rival: str  # the campaign brand
+    est_spend_eur: float
+    blocked: dict[int, Finding]  # creator id → forced hard_block finding
+
+
+def _counter_chips(conn: sqlite3.Connection, org_id: int, brand: str, rival: str) -> list[str]:
+    """The competitor's catalog competitors, then the rival unless one of them already names it
+    (any spelling of its catalog entry); de-duplicated by `fold`, in that order."""
+    rival_sponsor = find_sponsor(conn, org_id, rival)
+    rival_names = {fold(rival)}
+    if rival_sponsor is not None:
+        rival_names |= {fold(n) for n in (rival_sponsor.brand, *rival_sponsor.name_variants)}
+    sponsor = find_sponsor(conn, org_id, brand)
+    chips: list[str] = []
+    seen: set[str] = set()
+    for name in sponsor.competitors if sponsor else ():
+        key = fold(name)
+        if key and key not in seen:
+            seen.add(key)
+            chips.append(name.strip())
+    if not seen & rival_names:
+        chips.append(rival.strip())
+    return chips
+
+
+def _counter_target(
+    conn: sqlite3.Connection, org_id: int, creators: Sequence[CampaignCreator]
+) -> tuple[list[AgeBand], list[str]]:
+    """The rival creators' combined audience, each weighted by their views in the campaign.
+    Creators without audience data are skipped."""
+    if not creators:
+        return [], []
+    marks = ",".join("?" * len(creators))
+    audiences = {
+        r["id"]: creator_audience(r)
+        for r in conn.execute(
+            "SELECT id, verified_audience_json, estimated_audience_json FROM creators"
+            f" WHERE org_id = ? AND id IN ({marks})",
+            (org_id, *(c.creator_id for c in creators)),
+        )
+    }
+    weighted = [
+        (audience, c.views)
+        for c in creators
+        if (audience := audiences.get(c.creator_id)) is not None
+    ]
+    return combined_target(weighted)
+
+
+def build_counter_brief(
+    conn: sqlite3.Connection,
+    org_id: int,
+    opportunity_id: int,
+    media_base: str,
+    cfg: PricingConfig | None = None,
+) -> CounterBrief:
+    """The synthetic brief for an opportunity's competitor: sized on the rival's estimated
+    spend, aimed at the rival creators' combined audience, with every rival creator blocked by
+    their newest post in the campaign. Raises `LookupError` for an opportunity that is not the
+    org's or whose campaign is no longer current."""
+    opportunity = get_opportunity(conn, org_id, opportunity_id)
+    campaign = get_campaign_row(conn, org_id, opportunity.campaign_id) if opportunity else None
+    if opportunity is None or campaign is None:
+        raise LookupError(f"Opportunity {opportunity_id} not found")
+    rival: str = campaign["brand"]
+    spend: float = campaign["est_spend_eur"] or 0.0
+    creators = campaign_creators(campaign)
+    bands, countries = _counter_target(conn, org_id, creators)
+    objectives = [f"Reach the audience {rival} reached with {len(creators)} creators"]
+    angle = (campaign["angle_summary"] or "").strip()
+    if angle:
+        objectives.append(f"Differentiate from {rival}'s angle: {angle}")
+    brief = ParsedBrief(
+        brand=opportunity.brand,
+        category=opportunity.category,
+        budget_eur=counter_budget(spend, cfg),
+        target_age_bands=bands,
+        target_countries=countries,
+        objectives=objectives,
+        mandatory_messages=[],
+        exclusions=[],
+    )
+    newest: dict[int, Exposure] = {}
+    for exposure in campaign_evidence(
+        conn, org_id, json.loads(campaign["exposure_ids_json"]), media_base
+    ):
+        newest[exposure.creator_id] = exposure  # oldest first, so the last one wins
+    reason = (
+        f"Ran {rival}'s paid campaign {campaign['first_seen']} – {campaign['last_seen']}:"
+        " blocked for this counter-campaign"
+    )
+    blocked = {
+        c.creator_id: Finding(
+            severity="hard_block", reason=reason, exposure=newest.get(c.creator_id)
+        )
+        for c in creators
+    }
+    chips = _counter_chips(conn, org_id, opportunity.brand, rival)
+    return CounterBrief(
+        request=BriefRunRequest(brief=brief, competitors=chips),
+        campaign_id=campaign["id"],
+        rival=rival,
+        est_spend_eur=spend,
+        blocked=blocked,
+    )
