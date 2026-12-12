@@ -79,8 +79,8 @@ export function SlotCard({ slot }: { slot: Slot }) {
 
       {slot.rewrite && <BeforeAfter rewrite={slot.rewrite} />}
 
-      {/* Keyed on the saved values: after a refresh the actions start again from the backend. */}
-      <SlotActions key={`${slot.status}-${slot.value_eur}`} slot={slot} />
+      {/* Keyed on the slot, so a refresh never remounts it while a request is in flight. */}
+      <SlotActions key={slot.id} slot={slot} />
     </article>
   );
 }

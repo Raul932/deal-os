@@ -11,6 +11,12 @@ vi.mock("@/lib/api", async (importOriginal) => ({
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 
 import { PublishToVault } from "./PublishToVault";
+import { SlotRequestsProvider, useReportSlotBusy } from "./SlotRequests";
+
+function SavingSlot({ busy }: { busy: boolean }) {
+  useReportSlotBusy(7, busy);
+  return null;
+}
 
 afterEach(() => vi.clearAllMocks());
 
@@ -66,6 +72,20 @@ describe("PublishToVault", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Production not found");
     expect(dialog).toBeInTheDocument();
     expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("is disabled while a slot request is pending and enabled once it settles", async () => {
+    const view = (busy: boolean) => (
+      <SlotRequestsProvider>
+        <SavingSlot busy={busy} />
+        <PublishToVault productionId={1} approved={2} />
+      </SlotRequestsProvider>
+    );
+    const { rerender } = render(view(true));
+    expect(openButton()).toBeDisabled();
+    rerender(view(false));
+    expect(openButton()).toBeEnabled();
+    expect(post).not.toHaveBeenCalled();
   });
 
   it("publishes once on a double click of Publish", async () => {

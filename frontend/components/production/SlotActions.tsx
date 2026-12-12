@@ -2,13 +2,14 @@
 
 import { Check, Pencil, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useRef, useState, useTransition, type FormEvent, type KeyboardEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { api, unwrap } from "@/lib/api";
 import { STATUS_LABEL, type Slot } from "@/lib/production";
 import { actionErrorMessage } from "@/lib/setup";
 import { canReview, parsePriceInput } from "@/lib/slot-review";
+import { useReportSlotBusy } from "./SlotRequests";
 
 type Decision = "approved" | "rejected";
 type SlotPatch = { status: Decision } | { value_eur: number };
@@ -23,9 +24,21 @@ export function SlotActions({ slot }: { slot: Slot }) {
   const lock = useRef(false);
   const [status, setStatus] = useState<Slot["status"]>(slot.status);
   const [pending, setPending] = useState(false);
+  const [refreshing, startRefresh] = useTransition();
+  const [seenStatus, setSeenStatus] = useState(slot.status);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [priceText, setPriceText] = useState("");
+
+  // Publish waits until the save and the refresh that follows it are both done.
+  useReportSlotBusy(slot.id, pending || refreshing);
+
+  // The key is the slot id, so a refresh keeps this component: take the saved status from the
+  // props unless a request of ours is still in flight.
+  if (slot.status !== seenStatus) {
+    setSeenStatus(slot.status);
+    if (!pending) setStatus(slot.status);
+  }
 
   if (!canReview(slot.status)) {
     return <p className="text-sm font-medium text-muted-foreground">{STATUS_LABEL[slot.status]}</p>;
@@ -38,7 +51,7 @@ export function SlotActions({ slot }: { slot: Slot }) {
     setError(null);
     try {
       await unwrap(api.PATCH("/api/slots/{slot_id}", { params: { path: { slot_id: slot.id } }, body }));
-      router.refresh();
+      startRefresh(() => router.refresh());
       return true;
     } catch (err) {
       setStatus(rollback);

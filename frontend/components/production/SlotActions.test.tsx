@@ -103,6 +103,32 @@ describe("SlotActions", () => {
     expect(patch).not.toHaveBeenCalled();
   });
 
+  it("keeps its state and shows a failure when the props refresh during a second request", async () => {
+    patch.mockImplementationOnce(() => saved({ ...draft, status: "approved" }));
+    const { rerender } = render(<SlotActions slot={draft} />);
+    await userEvent.click(approve());
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    let fail!: (v: unknown) => void;
+    patch.mockReturnValueOnce(new Promise((r) => (fail = r)));
+    await userEvent.click(reject());
+    // The refresh from the first save lands while the second PATCH is still in flight.
+    rerender(<SlotActions slot={{ ...draft, status: "approved" }} />);
+    expect(reject()).toBeDisabled();
+    expect(reject()).toHaveAttribute("aria-pressed", "true");
+    fail({ error: { detail: "Slot is locked" }, response: new Response(null, { status: 409 }) });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Slot is locked");
+    expect(approve()).toHaveAttribute("aria-pressed", "true");
+    expect(patch).toHaveBeenCalledTimes(2);
+  });
+
+  it("takes the saved status from the props once nothing is in flight", async () => {
+    patch.mockImplementation(() => saved({ ...draft, status: "approved" }));
+    const { rerender } = render(<SlotActions slot={draft} />);
+    expect(approve()).toHaveAttribute("aria-pressed", "false");
+    rerender(<SlotActions slot={{ ...draft, status: "approved" }} />);
+    expect(approve()).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("shows only the status for a published slot", () => {
     render(<SlotActions slot={byStatus("published")} />);
     expect(screen.queryByRole("button")).not.toBeInTheDocument();

@@ -18,6 +18,7 @@ import {
 import { api, unwrap } from "@/lib/api";
 import { actionErrorMessage } from "@/lib/setup";
 import { slotNoun } from "@/lib/slot-review";
+import { useSlotRequests } from "./SlotRequests";
 
 /**
  * Publishes the production's approved slots to the Inventory Vault after a confirmation.
@@ -25,6 +26,7 @@ import { slotNoun } from "@/lib/slot-review";
  */
 export function PublishToVault({ productionId, approved }: { productionId: number; approved: number }) {
   const router = useRouter();
+  const { busy: slotsSaving } = useSlotRequests();
   const lock = useRef(false);
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
@@ -32,7 +34,7 @@ export function PublishToVault({ productionId, approved }: { productionId: numbe
   const [published, setPublished] = useState<number | null>(null);
 
   async function publish() {
-    if (lock.current) return;
+    if (lock.current || slotsSaving) return;
     lock.current = true;
     setPending(true);
     setError(null);
@@ -64,7 +66,7 @@ export function PublishToVault({ productionId, approved }: { productionId: numbe
 
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <Button type="button" disabled={approved === 0} onClick={() => onOpenChange(true)} className="min-h-11 px-4">
+      <Button type="button" disabled={approved === 0 || slotsSaving} onClick={() => onOpenChange(true)} className="min-h-11 px-4">
         <Archive aria-hidden />
         Publish to Vault
       </Button>
@@ -96,11 +98,12 @@ export function PublishToVault({ productionId, approved }: { productionId: numbe
               {error}
             </p>
           )}
+          {slotsSaving && <p className="text-sm text-muted-foreground">Saving your slot changes…</p>}
           <DialogFooter>
             <DialogClose render={<Button variant="outline" className="min-h-11 px-4" disabled={pending} />}>
               Cancel
             </DialogClose>
-            <Button type="button" onClick={publish} disabled={pending} className="min-h-11 px-4">
+            <Button type="button" onClick={publish} disabled={pending || slotsSaving} className="min-h-11 px-4">
               {pending ? "Publishing…" : "Publish"}
             </Button>
           </DialogFooter>
