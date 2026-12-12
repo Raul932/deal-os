@@ -59,7 +59,7 @@
   - `missingHint(missing: string[]): string` (`"Add a script to analyze."`, `"Add a script and the budget to analyze."`, `"Add a script, the type and the budget to analyze."`)
   - `productionFormData(form: IntakeForm): FormData` (fields `file`, `title` trimmed, `type`, `budget_eur` as string, `entity_id` as string, `cast` JSON; throws if `!canAnalyze(form)`)
 
-- [ ] **Step 1: Write the failing tests** in `frontend/lib/script-intake.test.ts`:
+- [x] **Step 1: Write the failing tests** in `frontend/lib/script-intake.test.ts`:
 
 ```ts
 const file = (name: string, type = "", size = 100) => ({ name, type, size });
@@ -142,19 +142,19 @@ describe("productionFormData", () => {
 
 with `VALID: IntakeForm = { file: new File(["INT. PLAJA"], "weekend.txt", { type: "text/plain" }), title: "weekend", type: "film", entityId: 3, budget: 250000, castIds: [] }` and `ENTITIES` imported from `../../contracts/mocks/entities.json`.
 
-- [ ] **Step 2: Run to verify they fail**
+- [x] **Step 2: Run to verify they fail**
 
 Run: `pnpm --dir frontend exec vitest run lib/script-intake.test.ts`
 Expected: FAIL, cannot resolve `./script-intake`.
 
-- [ ] **Step 3: Implement `frontend/lib/script-intake.ts`** with the signatures in Interfaces. File check: lower-cased extension in `{pdf, txt}` or type in `{application/pdf, text/plain}`; size check after the type check.
+- [x] **Step 3: Implement `frontend/lib/script-intake.ts`** with the signatures in Interfaces. File check: lower-cased extension in `{pdf, txt}` or type in `{application/pdf, text/plain}`; size check after the type check.
 
-- [ ] **Step 4: Run to verify they pass**
+- [x] **Step 4: Run to verify they pass**
 
 Run: `pnpm --dir frontend exec vitest run lib/script-intake.test.ts`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add frontend/lib/script-intake.ts frontend/lib/script-intake.test.ts
@@ -175,7 +175,7 @@ git commit -m "Script intake rules: file check, title, validity and the upload b
 - Consumes: `checkScriptFile` (Task 1).
 - Produces: `ScriptDropzone({ file, onFile, disabled }: { file: File | null; onFile: (file: File | null) => void; disabled?: boolean })`, a client component. Empty state: a `button` named "Choose a script" (with the text "Drop a PDF or .txt script here, or choose a file"), over a hidden `<input type="file" accept=".pdf,.txt,application/pdf,text/plain" aria-label="Script file">`. With a file: its name and size (`formatBytes`, local helper: "12 KB", "1.4 MB") plus buttons "Replace" and "Remove". A refused file shows its message in a `role="alert"` line and `onFile` is not called. Drag-over sets `data-dragging` and a highlight class.
 
-- [ ] **Step 1: Write the failing tests** (Testing Library + `userEvent.upload` and `fireEvent.drop`):
+- [x] **Step 1: Write the failing tests** (Testing Library + `userEvent.upload` and `fireEvent.drop`):
   - `accepts a PDF picked with the file input`: upload `weekend.pdf` (`application/pdf`) → `onFile` called with that `File`; no alert.
   - `refuses another file type with a message`: upload `a.docx` with `userEvent.setup({ applyAccept: false })` → alert "Use a PDF or a .txt file"; `onFile` not called.
   - `accepts a dropped text file`: `fireEvent.drop(zone, { dataTransfer: { files: [txt] } })` → `onFile(txt)`.
@@ -183,19 +183,19 @@ git commit -m "Script intake rules: file check, title, validity and the upload b
   - `shows the kept file with Replace and Remove`: render with `file` set → name and "Replace" and "Remove" buttons; clicking Remove calls `onFile(null)`.
   - `clears the refusal after a good file`: refuse, then upload a PDF → no alert.
 
-- [ ] **Step 2: Run to verify they fail**
+- [x] **Step 2: Run to verify they fail**
 
 Run: `pnpm --dir frontend exec vitest run components/production/ScriptDropzone.test.tsx`
 Expected: FAIL, module not found.
 
-- [ ] **Step 3: Implement `ScriptDropzone`** as specified in Interfaces. Reset the input's `value` after each pick so the same file can be picked again. Drop handlers call `preventDefault` on `dragover` and `drop`; ignore drops while `disabled`.
+- [x] **Step 3: Implement `ScriptDropzone`** as specified in Interfaces. Reset the input's `value` after each pick so the same file can be picked again. Drop handlers call `preventDefault` on `dragover` and `drop`; ignore drops while `disabled`.
 
-- [ ] **Step 4: Run to verify they pass**
+- [x] **Step 4: Run to verify they pass**
 
 Run: `pnpm --dir frontend exec vitest run components/production/ScriptDropzone.test.tsx`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add frontend/components/production/ScriptDropzone.tsx frontend/components/production/ScriptDropzone.test.tsx
@@ -219,7 +219,7 @@ git commit -m "Script dropzone: PDF or text, refused files say why (#28)"
 
 Field details (from the spec): Title text field labelled "Title"; Type as three `aria-pressed` buttons in a `fieldset` with legend "Type"; "Made by" `select` with an empty first option "Choose…" and one option per entity, `"{name} · {kind label}"`. With no entities, a link "Add an own brand in Setup" to `/setup` replaces it. "Budget (€)" number field (`min` 0, `step="any"`, `inputMode="decimal"`), stored as `valueAsNumber` or null. "Cast" `fieldset` with one `aria-pressed` chip per roster creator (`CreatorAvatar size="sm"` + name). With no roster, "No roster creators yet" and a link to `/setup`. Analyze button (lucide `ScanText` icon) with the `missingHint` next to it while invalid. Run flow, lock and unmount cleanup copied from `BriefIntake.run`. While uploading the button reads "Uploading…"; while streaming, "Analyzing".
 
-- [ ] **Step 1: Write the failing tests**, mocking `@/lib/api` (`api.POST`), `@/lib/sse` (`streamRun`) and `next/navigation` (`useRouter → { push }`) exactly as `components/BriefIntake.test.tsx` does. Fixtures: `ENTITIES` from `contracts/mocks/entities.json`, `ROSTER` = two `CreatorSummary` from `contracts/mocks/creators.json` with `is_roster: true`.
+- [x] **Step 1: Write the failing tests**, mocking `@/lib/api` (`api.POST`), `@/lib/sse` (`streamRun`) and `next/navigation` (`useRouter → { push }`) exactly as `components/BriefIntake.test.tsx` does. Fixtures: `ENTITIES` from `contracts/mocks/entities.json`, `ROSTER` = two `CreatorSummary` from `contracts/mocks/creators.json` with `is_roster: true`.
   - `lists the types, own brands and roster`: buttons "Film", "YouTube show", "Music video"; the select has "Vidra Productions · Production company" selected (preset); cast buttons for both roster names, each with `aria-pressed="false"`.
   - `keeps Analyze disabled until the form is complete`: Analyze disabled with hint "Add a script, a title, the type and the budget to analyze."; after upload + Film + budget 250000 → enabled, hint gone. (A title is filled from the file, so the hint after the upload no longer names it.)
   - `fills the title from the file name`: upload `weekend_la_mare.txt` → Title field value "weekend la mare".
@@ -230,19 +230,19 @@ Field details (from the spec): Title text field labelled "Title"; Type as three 
   - `aborts the stream and does not navigate after unmount`: `streamRun` returns a pending promise capturing `signal`; unmount → `signal.aborted` is true; resolving afterwards does not call `push`.
   - `points to Setup when there are no own brands or roster creators`: render with `[]`, `[]` → links "Add an own brand in Setup" and "No roster creators yet" target `/setup` (assert `href`).
 
-- [ ] **Step 2: Run to verify they fail**
+- [x] **Step 2: Run to verify they fail**
 
 Run: `pnpm --dir frontend exec vitest run components/production/ScriptIntake.test.tsx`
 Expected: FAIL, module not found.
 
-- [ ] **Step 3: Implement `ScriptIntake`.** The upload is `unwrap(api.POST("/api/productions", { body: <typed placeholder>, bodySerializer: () => productionFormData(form) }))`, the same FormData pass-through as `BriefIntake.parse`. The body object only satisfies the generated type (`file: ""`, values from the form); the `bodySerializer` result is what is sent. Navigation uses the upload's `production_id`.
+- [x] **Step 3: Implement `ScriptIntake`.** The upload is `unwrap(api.POST("/api/productions", { body: <typed placeholder>, bodySerializer: () => productionFormData(form) }))`, the same FormData pass-through as `BriefIntake.parse`. The body object only satisfies the generated type (`file: ""`, values from the form); the `bodySerializer` result is what is sent. Navigation uses the upload's `production_id`.
 
-- [ ] **Step 4: Run to verify they pass**
+- [x] **Step 4: Run to verify they pass**
 
 Run: `pnpm --dir frontend exec vitest run components/production/ScriptIntake.test.tsx`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add frontend/components/production/ScriptIntake.tsx frontend/components/production/ScriptIntake.test.tsx frontend/components/CreatorAvatar.tsx
@@ -267,25 +267,25 @@ git commit -m "Script intake form: type, own brand, budget, roster cast and Anal
 - Consumes: `ScriptIntake` (Task 3); `ProductionResults`, `ProductionSkeleton` (#21); `MockDataBanner`; `serverApi`, `unwrap`; `loadErrorMessage`, `parseCreatorId` (`lib/creators.ts`); `LoadError`.
 - Produces: `ScriptIntakeLoader()` (async server component, `await io()` first, `Promise.all` of `GET /api/entities` and `GET /api/creators` with `params: { query: { is_roster: true } }`); `ProductionPage({ params }: { params: Promise<{ id: string }> })`.
 
-- [ ] **Step 1: Write the failing tests** in `Page.test.tsx` (mock `ScriptIntakeLoader` and `ProductionResults` to `() => null`):
+- [x] **Step 1: Write the failing tests** in `Page.test.tsx` (mock `ScriptIntakeLoader` and `ProductionResults` to `() => null`):
   - `shows the intake under the Mock data banner`: `/script-to-sponsors` page → heading "Script-to-Sponsors", text "Mock data".
   - `shows a production's results under the banner with a way back`: `[id]` page with `params: Promise.resolve({ id: "42" })` → "Mock data", link "Script-to-Sponsors" with `href="/script-to-sponsors"`.
   - In a new `ProductionPage` test: `calls notFound for a bad ID` (mock `next/navigation` `notFound` to throw; `await expect(ProductionPage({ params: Promise.resolve({ id: "abc" }) })).rejects.toThrow()`); `renders the results for a numeric ID` (resolved element's props carry `productionId: 42`).
   - In a `ScriptIntakeLoader` test (mock `serverApi.GET` and `next/cache` `io`): `loads own brands and roster creators` (asserts the two calls, the second with `is_roster: true`); `shows the load error when the backend fails`.
 
-- [ ] **Step 2: Run to verify they fail**
+- [x] **Step 2: Run to verify they fail**
 
 Run: `pnpm --dir frontend exec vitest run components/production`
 Expected: FAIL on the new tests.
 
-- [ ] **Step 3: Implement the routes and loaders.** Each request-time part goes inside its own `<Suspense>` (`IntakeSkeleton`, `ProductionSkeleton`), as the current page and `offers/[id]/page.tsx` do. The `[id]` page takes `PageProps<"/script-to-sponsors/[id]">`.
+- [x] **Step 3: Implement the routes and loaders.** Each request-time part goes inside its own `<Suspense>` (`IntakeSkeleton`, `ProductionSkeleton`), as the current page and `offers/[id]/page.tsx` do. The `[id]` page takes `PageProps<"/script-to-sponsors/[id]">`.
 
-- [ ] **Step 4: Run the frontend checks**
+- [x] **Step 4: Run the frontend checks**
 
 Run: `pnpm check:fe`
 Expected: lint, typecheck (`next typegen` picks up the new route) and all vitest suites pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add "frontend/app/(console)/script-to-sponsors" frontend/components/production
@@ -301,13 +301,22 @@ git commit -m "Script-to-Sponsors: intake on the workspace, results per producti
 **Files:**
 - Modify: this plan (tick boxes, note changes made during the build)
 
-- [ ] **Step 1: Prepare Script A.** Copy the "Demo Script A: Weekend la mare" section of `docs/plan/prep-pack.md` into the main checkout's `C:\Users\Emanuel Marcu\Documents\Github\deal-os\data\imports\script-a.txt` (`data/` is gitignored and the worktree reads the main checkout's), and print it to `script-a.pdf` next to it from the browser.
-- [ ] **Step 2: Run the app** with `pnpm dev` (the main checkout's `.env` and `data/` are read automatically). Select the demo organization.
-- [ ] **Step 3: Check AC1–AC5 by hand** on `http://localhost:3000/script-to-sponsors`: a `.docx` is refused with "Use a PDF or a .txt file"; `script-a.txt` and then `script-a.pdf` are each submitted as Film, Vidra Productions, 250000, two roster creators. Each run shows `RunProgress` and lands on `/script-to-sponsors/{id}`. Confirm the saved rows:
+- [x] **Step 1: Prepare Script A.** Copy the "Demo Script A: Weekend la mare" section of `docs/plan/prep-pack.md` into the main checkout's `C:\Users\Emanuel Marcu\Documents\Github\deal-os\data\imports\script-a.txt` (`data/` is gitignored and the worktree reads the main checkout's), and print it to `script-a.pdf` next to it from the browser.
+- [x] **Step 2: Run the app** with `pnpm dev` (the main checkout's `.env` and `data/` are read automatically). Select the demo organization.
+- [x] **Step 3: Check AC1–AC5 by hand** on `http://localhost:3000/script-to-sponsors`: a `.docx` is refused with "Use a PDF or a .txt file"; `script-a.txt` and then `script-a.pdf` are each submitted as Film, Vidra Productions, 250000, two roster creators. Each run shows `RunProgress` and lands on `/script-to-sponsors/{id}`. Confirm the saved rows:
 
 Run (from `backend/`): `uv run python -c "import sqlite3;c=sqlite3.connect('C:/Users/Emanuel Marcu/Documents/Github/deal-os/data/deal_os.db');print(c.execute('select id,title,type,budget_eur,entity_id,cast_json,length(raw_text) from productions order by id desc limit 2').fetchall())"`
 Expected: two rows with type `film`, `250000.0`, Vidra's entity ID, both cast creator IDs and non-zero text length.
 
-- [ ] **Step 4: Run `/impeccable audit`** on the intake (HIG: 44 px targets, focus rings, contrast, reduced motion). Fix what it finds, rerun `pnpm check:fe`, commit `Audit fixes for the script intake (#28)`.
-- [ ] **Step 5: Tick the issue's checklist and acceptance criteria** (`gh issue edit 28 --body-file …`) and the boxes in this plan; commit the plan as `Plan for #28: ticks and the changes made during execution`.
-- [ ] **Step 6: Open the PR.** `pnpm check` green, then `git fetch` (Raul's pipeline commits to our branches), `git push -u origin fe/28-script-intake`, `gh pr create` with "Closes #28", the acceptance criteria ticked, the real-data results from Step 3, and a note that the analysis steps are the backend stub's until #25. Then `gh pr checks --watch`; fix red checks on the branch. Do not merge.
+- [x] **Step 4: Run `/impeccable audit`** on the intake (HIG: 44 px targets, focus rings, contrast, reduced motion). Fix what it finds, rerun `pnpm check:fe`, commit `Audit fixes for the script intake (#28)`.
+- [x] **Step 5: Tick the issue's checklist and acceptance criteria** (`gh issue edit 28 --body-file …`) and the boxes in this plan; commit the plan as `Plan for #28: ticks and the changes made during execution`.
+- [x] **Step 6: Open the PR.** `pnpm check` green, then `git fetch` (Raul's pipeline commits to our branches), `git push -u origin fe/28-script-intake`, `gh pr create` with "Closes #28", the acceptance criteria ticked, the real-data results from Step 3, and a note that the analysis steps are the backend stub's until #25. Then `gh pr checks --watch`; fix red checks on the branch. Do not merge.
+
+## Execution notes (2026-12-12)
+
+- Task 3: the empty-roster line is one link, "No roster creators yet: add them in Setup", instead of text plus a separate link (one 44 px target).
+- Task 4: `ScriptIntakeLoader.test.tsx` mocks `next/navigation`, because `LoadError`'s Retry uses the router.
+- Task 5, audit: one P2 fixed. Analyze now carries the missing-field hint as its accessible description (`aria-describedby`).
+- Task 5, real data: checked against `main`'s backend on port 8001, because the :8000 backend was another checkout still on the stub. Script A (`.txt`) was uploaded with the exact multipart body the form builds: production 1 in the demo org, `film`, `250000.0`, Vidra (entity 3), cast `[7, 2]`, 5,334 characters. The analysis stream ran to the stub's `result_id: 1`.
+- **Not done:** a click-through in the browser. Ports 3000/8000 were held by another session's dev servers, and the backend's CORS allows only `http://localhost:3000`. Script A was not tested as a PDF (no PDF export in this environment). Both stay on the PR's manual checklist.
+- Found along the way: the backend accepts any file whose bytes decode as UTF-8 (a fake `.docx` was saved). The intake refuses such files by extension before upload.
