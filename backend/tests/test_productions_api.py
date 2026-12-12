@@ -5,15 +5,23 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from app.graphs.production import STEPS
 from app.models.schemas import (
     CastMemberInput,
     CreatorCreate,
     EntityCreate,
     Organization,
+    ProductionAnalysis,
+    ProductionRun,
+    ProductionSummary,
     ProductionUpdate,
 )
-from app.services import pricing, productions
+from app.services import analysis_runs, pricing, productions
+from app.services.llm import ModelClient
 from app.services.orgs import add_creator, add_entity, create_org
+from tests.production_fixtures import TODAY, add_paid_exposure, seed_food_and_drinks
+from tests.test_production_graph import FOOD, BatchFake
+from tests.test_rewrites import FakeClaude
 from tests.test_scenes import make_pdf
 
 SCRIPT_A = (Path(__file__).parent / "fixtures" / "scripts" / "script_a.txt").read_bytes()
@@ -232,7 +240,9 @@ def test_the_list_is_newest_first_and_scoped_to_the_organization(
     first = make_production(conn, org.id, "First")
     make_production(conn, other.id, "Theirs")
     second = make_production(conn, org.id, "Second")
-    conn.execute("UPDATE productions SET created_at = '2026-01-01T00:00:00+00:00' WHERE id = ?", (first,))
+    conn.execute(
+        "UPDATE productions SET created_at = '2026-01-01T00:00:00+00:00' WHERE id = ?", (first,)
+    )
     conn.commit()
     assert [p.id for p in productions.list_productions(conn, org.id)] == [second, first]
 
@@ -379,3 +389,252 @@ def test_update_refuses_bad_values_and_changes_nothing(
     production = productions.get_production(conn, org.id, production_id)
     assert production is not None
     assert production.title == "Weekend la mare" and production.cast == []
+
+
+# --- Routes (#116): background runs, list, update, delete --------------------------------
+
+
+@pytest.fixture
+def batch(use_llm: list[ModelClient], use_strong_llm: list[ModelClient]) -> BatchFake:
+    """The food-delivery spot in scene 1; rewrites fail, so no Claude answer is needed."""
+    fake = BatchFake([FOOD])
+    use_llm.append(fake)
+    use_strong_llm.append(FakeClaude({}, failing={"Wolt", "Glovo", "Bolt Food", "Uber Eats"}))
+    return fake
+
+
+def summaries(client: TestClient, headers: dict[str, str]) -> list[ProductionSummary]:
+    r = client.get("/api/productions", headers=headers)
+    assert r.status_code == 200, r.text
+    return [ProductionSummary.model_validate(row) for row in r.json()]
+
+
+def analysis_of(client: TestClient, headers: dict[str, str], pid: int) -> ProductionAnalysis:
+    r = client.get(f"/api/productions/{pid}", headers=headers)
+    assert r.status_code == 200, r.text
+    return ProductionAnalysis.model_validate(r.json())
+
+
+def upload(client: TestClient, headers: dict[str, str]) -> int:
+    r = client.post(
+        "/api/productions",
+        headers=headers,
+        files={"file": ("script_a.txt", SCRIPT_A, "text/plain")},
+    )
+    assert r.status_code == 201, r.text
+    return r.json()["production_id"]
+
+
+def test_a_file_alone_creates_and_analyzes(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    org_headers: dict[str, str],
+    batch: BatchFake,
+) -> None:
+    entity, _ = add_entity(conn, org.id, EntityCreate(name="Vidra", kind="production_company"))
+    pid = upload(client, org_headers)
+
+    [row] = summaries(client, org_headers)
+    assert row.id == pid
+    assert (row.title, row.type, row.type_source) == ("Weekend la mare", "film", "detected")
+    assert row.entity_name == entity.name
+    assert row.status == "ready", row.error
+    assert row.slot_count == 1
+    analysis = analysis_of(client, org_headers, pid)
+    assert analysis.production.budget_eur is None
+    assert analysis.budget_recovery.budget_eur is None
+    assert analysis.budget_recovery.percent is None
+    assert [(e.step, e.status) for e in analysis.production.run.events] == [
+        (step, "done") for step in STEPS
+    ]
+
+
+def test_two_production_companies_leave_the_maker_empty(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    org_headers: dict[str, str],
+    batch: BatchFake,
+) -> None:
+    add_entity(conn, org.id, EntityCreate(name="Vidra", kind="production_company"))
+    add_entity(conn, org.id, EntityCreate(name="Studio 2", kind="production_company"))
+    upload(client, org_headers)
+    [row] = summaries(client, org_headers)
+    assert row.entity_name is None
+
+
+def test_the_list_is_scoped_to_the_organization(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    other = create_org(conn, "Other Org")
+    make_production(conn, org.id, "Ours")
+    make_production(conn, other.id, "Theirs")
+    assert [p.title for p in summaries(client, org_headers)] == ["Ours"]
+    assert [p.title for p in summaries(client, {"X-Org-Id": str(other.id)})] == ["Theirs"]
+
+
+def test_analyze_again_answers_202_and_runs(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    org_headers: dict[str, str],
+    batch: BatchFake,
+) -> None:
+    pid = make_production(conn, org.id, scenes=False)
+    r = client.post(f"/api/productions/{pid}/analyze", headers=org_headers)
+    assert r.status_code == 202, r.text
+    assert ProductionRun.model_validate(r.json()).status == "analyzing"
+    run = analysis_of(client, org_headers, pid).production.run
+    assert run.status == "ready", run.error
+
+
+def test_retry_after_a_restart_runs_the_analysis(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    org_headers: dict[str, str],
+    batch: BatchFake,
+) -> None:
+    pid = make_production(conn, org.id, scenes=False)
+    analysis_runs.begin(conn, pid)
+    assert analysis_runs.sweep_interrupted_runs(conn) == 1
+    run = analysis_of(client, org_headers, pid).production.run
+    assert (run.status, run.error) == ("failed", analysis_runs.RESTARTED)
+    assert client.post(f"/api/productions/{pid}/analyze", headers=org_headers).status_code == 202
+    assert analysis_of(client, org_headers, pid).production.run.status == "ready"
+
+
+def test_analyze_while_analyzing_is_409(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    pid = make_production(conn, org.id)
+    analysis_runs.begin(conn, pid)
+    r = client.post(f"/api/productions/{pid}/analyze", headers=org_headers)
+    assert r.status_code == 409
+
+    other = make_production(conn, org.id, "Held in this process")
+    assert analysis_runs.claim(other)
+    try:
+        assert (
+            client.post(f"/api/productions/{other}/analyze", headers=org_headers).status_code == 409
+        )
+    finally:
+        analysis_runs.release(other)
+    assert analysis_of(client, org_headers, other).production.run.status == "ready"
+
+
+def test_patch_title_budget_and_entity_do_not_rerun(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    entity, _ = add_entity(conn, org.id, EntityCreate(name="Vidra", kind="production_company"))
+    pid = make_production(conn, org.id)
+    r = client.patch(
+        f"/api/productions/{pid}",
+        headers=org_headers,
+        json={"title": "Weekend la munte", "budget_eur": 250000, "entity_id": entity.id},
+    )
+    assert r.status_code == 200, r.text
+    production = ProductionAnalysis.model_validate(r.json()).production
+    assert (production.title, production.budget_eur) == ("Weekend la munte", 250000)
+    assert production.entity_id == entity.id
+    # no run: the conftest's NoLlm would have failed it
+    run = analysis_of(client, org_headers, pid).production.run
+    assert (run.status, run.events) == ("ready", [])
+
+
+def test_patch_cast_reruns_with_the_cast(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    org_headers: dict[str, str],
+    batch: BatchFake,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("app.api.creators.today", lambda: TODAY)
+    seed_food_and_drinks(conn, org.id)
+    tudor, _ = add_creator(conn, org.id, CreatorCreate(name="Tudor Pavel"))
+    add_paid_exposure(conn, tudor.id, "Wolt", "food_delivery", "2026-12-09T18:00:00")
+    pid = upload(client, org_headers)
+    [before] = analysis_of(client, org_headers, pid).slots
+    assert before.blocked_brands == []
+
+    r = client.patch(
+        f"/api/productions/{pid}",
+        headers=org_headers,
+        json={"cast": [{"creator_id": tudor.id, "character": "TUDOR"}]},
+    )
+    assert r.status_code == 200, r.text
+    analysis = analysis_of(client, org_headers, pid)
+    assert analysis.production.run.status == "ready", analysis.production.run.error
+    assert [m.creator_id for m in analysis.production.cast] == [tudor.id]
+    [after] = analysis.slots
+    assert after.id == before.id
+    assert {b.brand for b in after.blocked_brands} == {"Glovo", "Bolt Food", "Uber Eats"}
+
+
+def test_patch_type_or_cast_while_analyzing_is_409(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    pid = make_production(conn, org.id)
+    analysis_runs.begin(conn, pid)
+    url = f"/api/productions/{pid}"
+    assert client.patch(url, headers=org_headers, json={"type": "youtube_show"}).status_code == 409
+    assert client.patch(url, headers=org_headers, json={"cast": []}).status_code == 409
+    r = client.patch(url, headers=org_headers, json={"title": "Renamed while it runs"})
+    assert r.status_code == 200, r.text
+    production = productions.get_production(conn, org.id, pid)
+    assert production is not None
+    assert (production.title, production.type) == ("Renamed while it runs", "film")
+
+
+def test_patch_null_budget_clears_it_and_zero_is_422(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    pid = make_production(conn, org.id)
+    url = f"/api/productions/{pid}"
+    assert client.patch(url, headers=org_headers, json={"budget_eur": 1000}).status_code == 200
+    r = client.patch(url, headers=org_headers, json={"budget_eur": None})
+    assert r.status_code == 200, r.text
+    assert ProductionAnalysis.model_validate(r.json()).production.budget_eur is None
+    assert client.patch(url, headers=org_headers, json={"budget_eur": 0}).status_code == 422
+    assert client.patch(url, headers=org_headers, json={"title": "  "}).status_code == 422
+
+
+def test_delete_and_its_two_refusals(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    held = make_production(conn, org.id, "Held")
+    put_slot(conn, held, "published", 6000)
+    running = make_production(conn, org.id, "Running")
+    analysis_runs.begin(conn, running)
+    free = make_production(conn, org.id, "Free")
+    put_slot(conn, free, "draft", 6000)
+
+    r = client.delete(f"/api/productions/{held}", headers=org_headers)
+    assert r.status_code == 409
+    assert r.json()["detail"] == "A slot of this script is published, reserved or sold"
+    assert client.delete(f"/api/productions/{running}", headers=org_headers).status_code == 409
+    assert client.delete(f"/api/productions/{free}", headers=org_headers).status_code == 204
+    assert client.get(f"/api/productions/{free}", headers=org_headers).status_code == 404
+    assert {p.title for p in summaries(client, org_headers)} == {"Held", "Running"}
+    left = conn.execute(
+        "SELECT COUNT(*) FROM placement_slots WHERE production_id = ?", (free,)
+    ).fetchone()[0]
+    assert left == 0
+
+
+def test_another_organizations_production_is_404_on_every_route(
+    client: TestClient, conn: sqlite3.Connection, org: Organization
+) -> None:
+    pid = make_production(conn, org.id)
+    other = create_org(conn, "Other Org")
+    headers = {"X-Org-Id": str(other.id)}
+    url = f"/api/productions/{pid}"
+    assert client.get(url, headers=headers).status_code == 404
+    assert client.patch(url, headers=headers, json={"title": "Mine now"}).status_code == 404
+    assert client.patch(url, headers=headers, json={"type": "youtube_show"}).status_code == 404
+    assert client.post(f"{url}/analyze", headers=headers).status_code == 404
+    assert client.delete(url, headers=headers).status_code == 404
+    production = productions.get_production(conn, org.id, pid)
+    assert production is not None and production.title == "Weekend la mare"

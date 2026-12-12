@@ -363,9 +363,7 @@ def delete_production(conn: sqlite3.Connection, org_id: int, production_id: int)
         ).fetchone():
             raise ProductionHeld("A slot of this script is published, reserved or sold")
         conn.execute("DELETE FROM placement_slots WHERE production_id = ?", (production_id,))
-        conn.execute(
-            "DELETE FROM productions WHERE id = ? AND org_id = ?", (production_id, org_id)
-        )
+        conn.execute("DELETE FROM productions WHERE id = ? AND org_id = ?", (production_id, org_id))
 
 
 # --- Cast suggestions --------------------------------------------------------------------

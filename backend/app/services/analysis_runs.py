@@ -78,9 +78,7 @@ def _save_event(conn: sqlite3.Connection, production_id: int, event: RunEvent) -
     conn.commit()
 
 
-def _finish(
-    conn: sqlite3.Connection, production_id: int, status: str, error: str | None
-) -> None:
+def _finish(conn: sqlite3.Connection, production_id: int, status: str, error: str | None) -> None:
     conn.execute(
         "UPDATE productions SET analysis_status = ?, analysis_error = ? WHERE id = ?",
         (status, error, production_id),

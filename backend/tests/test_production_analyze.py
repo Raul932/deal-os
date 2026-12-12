@@ -1,4 +1,6 @@
-"""`POST /api/productions/{id}/analyze` and `GET /api/productions/{id}` (#25, AC 1)."""
+"""`POST /api/productions/{id}/analyze` and `GET /api/productions/{id}` (#25, AC 1). Since
+#116 the analysis runs after the response and saves each step in the production's row; the
+TestClient runs the background task before `post` returns, so a test reads the finished run."""
 
 import asyncio
 import sqlite3
@@ -17,7 +19,9 @@ from app.models.schemas import (
     Organization,
     ProductionAnalysis,
     ProductionAnalyzeEvent,
+    ProductionRun,
     ProductionUpdate,
+    RunEvent,
     SceneRewrite,
     SlotUpdate,
 )
@@ -30,7 +34,6 @@ from app.services.slots import production_slots, update_slot
 from tests.production_fixtures import TODAY, add_paid_exposure, seed_food_and_drinks
 from tests.test_production_graph import FOOD, SCRIPT_A, BatchFake
 from tests.test_rewrites import FakeClaude
-from tests.test_sse import read_events
 
 UNSAFE = {5: "Drunk driving"}
 
@@ -64,33 +67,35 @@ def script_a(conn: sqlite3.Connection, org: Organization) -> int:
 
 def analyze(
     client: TestClient, org_id: int, production_id: int, llm: list[ModelClient], answer: ModelClient
-) -> list[dict[str, Any]]:
+) -> ProductionAnalysis:
+    """Starts the run (202), then reads the production back once the run has finished."""
     llm.append(answer)
-    with client.stream(
-        "POST", f"/api/productions/{production_id}/analyze", headers={"X-Org-Id": str(org_id)}
-    ) as r:
-        assert r.status_code == 200
-        assert r.headers["content-type"].startswith("text/event-stream")
-        return read_events(r)
+    headers = {"X-Org-Id": str(org_id)}
+    r = client.post(f"/api/productions/{production_id}/analyze", headers=headers)
+    assert r.status_code == 202, r.text
+    got = client.get(f"/api/productions/{production_id}", headers=headers)
+    assert got.status_code == 200
+    return ProductionAnalysis.model_validate(got.json())
 
 
-def test_analyze_streams_steps_and_full_analysis(
+def events_of(analysis: ProductionAnalysis) -> list[RunEvent]:
+    return analysis.production.run.events
+
+
+def test_analyze_saves_every_step_and_the_analysis(
     client: TestClient,
     conn: sqlite3.Connection,
     org: Organization,
     use_llm: list[ModelClient],
 ) -> None:
     pid = script_a(conn, org)
-    events = analyze(client, org.id, pid, use_llm, fake())
+    result = analyze(client, org.id, pid, use_llm, fake())
 
-    assert [(e["step"], e["status"]) for e in events] == [
-        (name, status) for name in STEPS for status in ("running", "done")
-    ]
-    assert all(e["detail"] for e in events)
-    assert all(e["result_id"] is None and e.get("result") is None for e in events[:-1])
-    last = ProductionAnalyzeEvent.model_validate(events[-1])
-    assert last.result_id == pid and last.result is not None
-    result = last.result
+    run = result.production.run
+    assert (run.status, run.error) == ("ready", None)
+    assert run.step_names == list(STEPS)
+    assert [(e.step, e.status) for e in run.events] == [(name, "done") for name in STEPS]
+    assert all(e.detail for e in run.events)
     assert result.production.title == "Weekend la mare"
     assert [m.name for m in result.production.cast] == ["Tudor Pavel"]
     assert len(result.scenes) == 7
@@ -101,7 +106,7 @@ def test_analyze_streams_steps_and_full_analysis(
     assert result.internal_slots == []
 
 
-def test_get_production_matches_analysis(
+def test_analyze_answers_with_the_run_it_started(
     client: TestClient,
     conn: sqlite3.Connection,
     org: Organization,
@@ -109,12 +114,12 @@ def test_get_production_matches_analysis(
     use_llm: list[ModelClient],
 ) -> None:
     pid = script_a(conn, org)
-    events = analyze(client, org.id, pid, use_llm, fake())
-    r = client.get(f"/api/productions/{pid}", headers=org_headers)
-    assert r.status_code == 200
-    assert ProductionAnalysis.model_validate(r.json()) == ProductionAnalysis.model_validate(
-        events[-1]["result"]
-    )
+    use_llm.append(fake())
+    r = client.post(f"/api/productions/{pid}/analyze", headers=org_headers)
+    assert r.status_code == 202
+    run = ProductionRun.model_validate(r.json())
+    assert (run.status, run.events, run.error) == ("analyzing", [], None)
+    assert run.step_names == list(STEPS) and run.started_at is not None
 
 
 def test_get_production_before_analyze(
@@ -180,7 +185,7 @@ def test_analyze_cancelled_saves_nothing(conn: sqlite3.Connection, org: Organiza
     assert row["scenes_json"] is None
 
 
-def test_analyze_step_error_streams_error(
+def test_analyze_step_error_ends_the_run_failed(
     client: TestClient,
     conn: sqlite3.Connection,
     org: Organization,
@@ -189,34 +194,39 @@ def test_analyze_step_error_streams_error(
     pid = script_a(conn, org)
     failing = fake()
     failing.fail_calls = 100  # every batch fails: detection raises
-    events = analyze(client, org.id, pid, use_llm, failing)
+    result = analyze(client, org.id, pid, use_llm, failing)
 
-    last = events[-1]
-    assert (last["step"], last["status"]) == ("detect_opportunities", "error")
-    assert last["detail"]
+    last = events_of(result)[-1]
+    assert (last.step, last.status) == ("detect_opportunities", "error")
+    assert last.detail
+    assert result.production.run.status == "failed"
+    assert result.production.run.error == last.detail
     assert production_slots(conn, pid, "http://testserver/") == []
 
 
-def test_analyze_read_back_failure_streams_error(
+def test_analyze_read_back_failure_ends_the_run_failed(
     client: TestClient,
     conn: sqlite3.Connection,
     org: Organization,
     use_llm: list[ModelClient],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A failure reading the saved analysis back still ends the stream with an error event."""
+    """A failure reading the saved analysis back still ends the run with an error event."""
 
     def broken(*args: object) -> None:
         raise IndexError("No item with that key")
 
     monkeypatch.setattr("app.graphs.production.get_analysis", broken)
     pid = script_a(conn, org)
-    events = analyze(client, org.id, pid, use_llm, fake())
+    result = analyze(client, org.id, pid, use_llm, fake())
 
-    last = events[-1]
-    assert (last["step"], last["status"]) == ("save_slots", "error")
-    assert last["detail"] == "No item with that key"
-    assert last.get("result") is None
+    last = events_of(result)[-1]
+    assert (last.step, last.status) == ("save_slots", "error")
+    assert last.detail == "No item with that key"
+    assert (result.production.run.status, result.production.run.error) == (
+        "failed",
+        "No item with that key",
+    )
 
 
 def test_analyze_returns_conflicts_sponsors_rewrites(
@@ -250,18 +260,16 @@ def test_analyze_returns_conflicts_sponsors_rewrites(
     claude = FakeClaude({"Wolt": answer})
     use_strong_llm.append(claude)
 
-    events = analyze(client, org.id, pid, use_llm, fake())
+    result = analyze(client, org.id, pid, use_llm, fake())
 
-    steps = [e["step"] for e in events if e["status"] == "done"]
+    events = events_of(result)
+    steps = [e.step for e in events if e.status == "done"]
     assert steps == list(STEPS)
-    assert {"cast_conflict_check", "sponsor_match", "generate_rewrites"} <= set(steps)
-    details = {e["step"]: e["detail"] for e in events if e["status"] == "done"}
+    details = {e.step: e.detail for e in events if e.status == "done"}
     assert details["cast_conflict_check"] == (
         "1 conflict: Glovo, Bolt Food, Uber Eats blocked in food_delivery"
     )
     assert details["generate_rewrites"] == "1 rewrite, 0 rejected"
-    result = ProductionAnalyzeEvent.model_validate(events[-1]).result
-    assert result is not None
     [slot] = result.slots
     assert {b.brand for b in slot.blocked_brands} == {"Glovo", "Bolt Food", "Uber Eats"}
     for blocked in slot.blocked_brands:
@@ -305,8 +313,8 @@ def test_analyze_failed_batch_ends_in_error_and_keeps_drafts(
     """I3: a re-run where one batch fails saves the rest, keeps the old drafts of the failed
     scenes and does not end as `done`."""
     pid = script_a(conn, org)
-    events = analyze(client, org.id, pid, use_llm, fake())
-    assert events[-1]["status"] == "done"
+    first = analyze(client, org.id, pid, use_llm, fake())
+    assert events_of(first)[-1].status == "done"
     before = {
         (s.scene_number, s.category): s.id
         for s in production_slots(conn, pid, "http://testserver/")
@@ -323,13 +331,17 @@ def test_analyze_failed_batch_ends_in_error_and_keeps_drafts(
                 raise LlmError("Gemini returned 500")
             return super().generate(system, user, schema)
 
-    events = analyze(client, org.id, pid, use_llm, FoodBatchFails([FOOD], unsafe=UNSAFE))
+    result = analyze(client, org.id, pid, use_llm, FoodBatchFails([FOOD], unsafe=UNSAFE))
 
-    detect = [e for e in events if e["step"] == "detect_opportunities" and e["status"] == "done"]
-    assert "scenes not checked" in detect[0]["detail"]
+    events = events_of(result)
+    [detect] = [e for e in events if e.step == "detect_opportunities"]
+    assert detect.status == "done" and "scenes not checked" in (detect.detail or "")
     last = events[-1]
-    assert (last["step"], last["status"]) == ("save_slots", "error")
-    assert "scenes 1, 2, 3, 4" in last["detail"]
+    assert (last.step, last.status) == ("save_slots", "error")
+    assert "scenes 1, 2, 3, 4" in (last.detail or "")
+    # the slots were saved: the run is ready, with the warning
+    assert result.production.run.status == "ready"
+    assert result.production.run.error == last.detail
     assert {
         (s.scene_number, s.category): s.id
         for s in production_slots(conn, pid, "http://testserver/")
