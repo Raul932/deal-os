@@ -793,6 +793,13 @@ class PreviewRequest(BaseModel):
     variant: PreviewVariant
 
 
+class PackshotCheck(BaseModel):
+    """A brand's product image check: the organization's own image or a shared seed one."""
+
+    brand: str
+    has_image: bool
+
+
 class SceneAnalysis(BaseModel):
     scene_number: int
     heading: str

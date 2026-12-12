@@ -93,7 +93,7 @@ def generate_preview(
                     image_url=media_base + entry.path,
                 )
 
-    packshot = packshot_path(brand)
+    packshot = packshot_path(org_id, brand)
     if packshot is None:
         raise PreviewError(422, f"No packshot for {brand}: add data/packshots/{slug}.png")
     scenes = {s.scene_number: s for s in load_scenes(conn, row["production_id"])}
