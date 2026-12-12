@@ -4,13 +4,26 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from app.graphs.inbound import asking_brand, audit_exposures, expand_competitors, parse_brief
+from app.graphs.inbound import (
+    Candidate,
+    CreatorAudit,
+    PricedCandidate,
+    asking_brand,
+    audit_exposures,
+    expand_competitors,
+    match_creators,
+    parse_brief,
+    select_tier1,
+)
 from app.models.schemas import (
     CompetitorExpansion,
     CreatorCreate,
     ExposureType,
+    Finding,
     Organization,
     ParsedBrief,
+    ScoreParts,
+    Severity,
     SponsorCreate,
 )
 from app.services.cache import JsonValue
@@ -302,3 +315,144 @@ def test_asking_brand_from_expansion_override_and_unknown() -> None:
     assert unknown.cooldown_days == 60
     with pytest.raises(ValueError, match="the brief needs a brand"):
         asking_brand(ParsedBrief.model_validate(_brief(brand=None)), expansion)
+
+
+# --- match_creators ----------------------------------------------------------------------
+
+
+def _indexed(
+    conn: sqlite3.Connection,
+    org_id: int,
+    name: str,
+    er: float,
+    posts: int,
+    views: int = 50_000,
+) -> int:
+    """An indexed creator with `posts` posts spread evenly over the 7 days before TODAY."""
+    cid = _creator(conn, org_id, name)
+    conn.execute(
+        "UPDATE creators SET median_views_10 = ?, comments_to_views = ? WHERE id = ?",
+        (views, er, cid),
+    )
+    for i in range(posts):
+        add_post(conn, cid, _days_ago(1) - timedelta(days=7 * i / (posts - 1)))
+    conn.commit()
+    return cid
+
+
+def test_match_scores_engagement_and_activity(conn: sqlite3.Connection, org: Organization) -> None:
+    _indexed(conn, org.id, "Bravo", 0.002, 3)  # 2 posts/week
+    _indexed(conn, org.id, "Alpha", 0.001, 5)  # 4 posts/week
+    _indexed(conn, org.id, "Charlie", 0.002, 5)
+    result = match_creators(conn, org.id, [], TODAY)
+    assert [(c.name, c.match_score) for c in result.candidates] == [
+        ("Charlie", 1.0),
+        ("Alpha", 0.75),
+        ("Bravo", 0.75),
+    ]
+    for c in result.candidates:
+        assert c.score_parts == ScoreParts(engagement_momentum=c.match_score)
+
+
+def test_match_is_deterministic(conn: sqlite3.Connection, org: Organization) -> None:
+    for name in ("B", "A", "C"):
+        _indexed(conn, org.id, name, 0.001, 3)
+    first = match_creators(conn, org.id, [], TODAY)
+    assert first.candidates == match_creators(conn, org.id, [], TODAY).candidates
+    assert [c.name for c in first.candidates] == ["A", "B", "C"]
+
+
+def test_match_skips_unindexed_creators(conn: sqlite3.Connection, org: Organization) -> None:
+    _indexed(conn, org.id, "Indexed", 0.001, 3)
+    _creator(conn, org.id, "Fresh")
+    result = match_creators(conn, org.id, [], TODAY)
+    assert [c.name for c in result.candidates] == ["Indexed"]
+    assert result.not_indexed == ["Fresh"]
+
+
+def test_match_missing_metrics_count_as_zero(conn: sqlite3.Connection, org: Organization) -> None:
+    cid = _indexed(conn, org.id, "Bare", 0.0, 0)
+    conn.execute("UPDATE creators SET comments_to_views = NULL WHERE id = ?", (cid,))
+    conn.commit()
+    assert match_creators(conn, org.id, [], TODAY).candidates[0].match_score == 0.0
+
+
+def test_exclusion_hit_is_not_a_candidate(conn: sqlite3.Connection, org: Organization) -> None:
+    cid = _indexed(conn, org.id, "Drinker", 0.001, 3)
+    exposure_id = add_exposure(conn, cid, "Ursus", "Beer", "paid_ad", _days_ago(10))
+    result = match_creators(conn, org.id, ["alcohol"], TODAY)
+    assert result.candidates == []
+    assert [(e.creator_id, e.exclusion, e.exposure_id) for e in result.excluded] == [
+        (cid, "alcohol", exposure_id)
+    ]
+    assert [c.name for c in match_creators(conn, org.id, [], TODAY).candidates] == ["Drinker"]
+
+
+def test_old_exclusion_hit_is_a_candidate(conn: sqlite3.Connection, org: Organization) -> None:
+    cid = _indexed(conn, org.id, "Former", 0.001, 3)
+    add_exposure(conn, cid, "Ursus", "beer", "paid_ad", _days_ago(181))
+    result = match_creators(conn, org.id, ["alcohol"], TODAY)
+    assert [c.name for c in result.candidates] == ["Former"]
+    assert result.excluded == []
+
+
+def test_exclusion_is_org_scoped(conn: sqlite3.Connection, org: Organization) -> None:
+    _indexed(conn, org.id, "Ours", 0.001, 3)
+    other = create_org(conn, "Other Org")
+    theirs = _indexed(conn, other.id, "Theirs", 0.001, 3)
+    add_exposure(conn, theirs, "Ursus", "beer", "paid_ad", _days_ago(10))
+    result = match_creators(conn, org.id, ["alcohol"], TODAY)
+    assert [c.name for c in result.candidates] == ["Ours"]
+    assert result.excluded == []
+
+
+# --- select_tier1 ------------------------------------------------------------------------
+
+
+def _candidate(cid: int, views: int) -> Candidate:
+    """Priced at `views` / 1000 × €10."""
+    return Candidate(cid, f"C{cid}", views, 10.0, 1.0 - cid / 100, ScoreParts())
+
+
+def _audit(cid: int, level: Severity = "clean") -> CreatorAudit:
+    findings = [] if level == "clean" else [Finding(severity=level, reason=level)]
+    return CreatorAudit(cid, level, findings)
+
+
+def _ids(items: list[PricedCandidate]) -> list[int]:
+    return [p.candidate.creator_id for p in items]
+
+
+def test_tier1_adds_in_score_order_within_budget() -> None:
+    cands = [_candidate(1, 30_000), _candidate(2, 50_000), _candidate(3, 40_000)]
+    pick = select_tier1(cands, {i: _audit(i) for i in (1, 2, 3)}, 800)
+    assert _ids(pick.picked) == [1, 2]
+    assert _ids(pick.over_budget) == [3]
+    assert [p.price_eur for p in pick.picked] == [300.0, 500.0]
+    assert pick.total_eur == 800.0
+
+
+def test_tier1_skips_and_continues() -> None:
+    cands = [_candidate(1, 70_000), _candidate(2, 50_000), _candidate(3, 10_000)]
+    pick = select_tier1(cands, {i: _audit(i) for i in (1, 2, 3)}, 850)
+    assert _ids(pick.picked) == [1, 3]
+    assert _ids(pick.over_budget) == [2]
+    assert pick.total_eur == 800.0
+
+
+def test_tier1_never_picks_hard_block() -> None:
+    cands = [_candidate(1, 10_000), _candidate(2, 10_000)]
+    audits = {1: _audit(1, "hard_block"), 2: _audit(2, "soft_warning")}
+    pick = select_tier1(cands, audits, 10_000)
+    assert _ids(pick.blocked) == [1]
+    assert _ids(pick.picked) == [2]
+    assert pick.total_eur == 100.0
+    assert pick.blocked[0].audit.findings[0].severity == "hard_block"
+
+
+def test_tier1_zero_budget_and_missing_audit() -> None:
+    pick = select_tier1([_candidate(1, 10_000)], {1: _audit(1)}, 0)
+    assert pick.picked == []
+    assert pick.total_eur == 0.0
+    with pytest.raises(KeyError):
+        select_tier1([_candidate(1, 10_000)], {}, 1000)

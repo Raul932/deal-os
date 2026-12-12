@@ -5,15 +5,31 @@ LangGraph."""
 
 import re
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 
-from app.models.schemas import CompetitorExpansion, Finding, ParsedBrief, Severity
-from app.services.creators import DEFAULT_COOLDOWN_DAYS, EXPOSURE_SELECT, exposure_from_row
+from app.config import PricingConfig, load_pricing
+from app.models.schemas import CompetitorExpansion, Finding, ParsedBrief, ScoreParts, Severity
+from app.services.creators import (
+    DEFAULT_COOLDOWN_DAYS,
+    EXPOSURE_SELECT,
+    exposure_from_row,
+    posts_per_week,
+)
 from app.services.llm import ModelClient, call_llm
 from app.services.orgs import catalog_categories, find_sponsor
-from app.services.severity import AskingBrand, creator_severity, finding_order, severity
+from app.services.pricing import creator_cpm, creator_price, offer_total
+from app.services.severity import (
+    SAFETY_WINDOW_DAYS,
+    AskingBrand,
+    age_days,
+    creator_severity,
+    excluded_categories,
+    finding_order,
+    matching_exclusion,
+    severity,
+)
 
 _NUMBER = re.compile(r"\d[\d.,]*\d|\d")
 _GROUPED = re.compile(r"\d{1,3}(?:[.,]\d{3})+")
@@ -156,3 +172,138 @@ def audit_exposures(
         found.sort(key=finding_order)
         audits[cid] = CreatorAudit(cid, creator_severity(found), found)
     return audits
+
+
+@dataclass(frozen=True)
+class Candidate:
+    creator_id: int
+    name: str
+    median_views_10: int
+    default_cpm_eur: float | None
+    match_score: float
+    score_parts: ScoreParts
+
+
+@dataclass(frozen=True)
+class ExcludedCreator:
+    creator_id: int
+    name: str
+    exclusion: str  # the brief's tag that matched
+    exposure_id: int
+
+
+@dataclass
+class MatchResult:
+    candidates: list[Candidate]  # ranked, best first
+    excluded: list[ExcludedCreator]
+    not_indexed: list[str]  # names
+
+
+def _share(value: float | None, best: float) -> float:
+    return (value or 0.0) / best if best > 0 else 0.0
+
+
+def match_creators(
+    conn: sqlite3.Connection, org_id: int, exclusions: Sequence[str], today: date
+) -> MatchResult:
+    """The org's indexed creators ranked on engagement momentum (first version of the match
+    score). A creator with any ledger exposure in an excluded category within 180 days is not
+    a candidate. Ties are broken by name, then id, so the ranking is deterministic."""
+    rows = conn.execute(
+        "SELECT id, name, median_views_10, comments_to_views, default_cpm_eur FROM creators"
+        " WHERE org_id = ? ORDER BY name COLLATE NOCASE, id",
+        (org_id,),
+    ).fetchall()
+    not_indexed = [r["name"] for r in rows if r["median_views_10"] is None]
+    indexed = [r for r in rows if r["median_views_10"] is not None]
+
+    indexed_ids = {r["id"] for r in indexed}
+    hits: dict[int, ExcludedCreator] = {}
+    categories = sorted(excluded_categories(exclusions))
+    if categories and indexed:
+        marks = ", ".join("?" for _ in categories)
+        exposure_rows = conn.execute(
+            "SELECT b.id, b.creator_id, c.name, b.category, b.posted_at"
+            " FROM brand_exposures b JOIN creators c ON c.id = b.creator_id"
+            f" WHERE c.org_id = ? AND LOWER(b.category) IN ({marks})"
+            " ORDER BY b.posted_at DESC, b.id DESC",
+            (org_id, *categories),
+        ).fetchall()
+        for r in exposure_rows:
+            if r["creator_id"] in hits or r["creator_id"] not in indexed_ids:
+                continue
+            if age_days(datetime.fromisoformat(r["posted_at"]), today) > SAFETY_WINDOW_DAYS:
+                continue
+            tag = matching_exclusion(r["category"], exclusions)
+            if tag is not None:
+                hits[r["creator_id"]] = ExcludedCreator(r["creator_id"], r["name"], tag, r["id"])
+
+    pool = [r for r in indexed if r["id"] not in hits]
+    activity = {r["id"]: posts_per_week(conn, r["id"]) for r in pool}
+    best_er = max((r["comments_to_views"] or 0.0 for r in pool), default=0.0)
+    best_ppw = max((p or 0.0 for p in activity.values()), default=0.0)
+    candidates: list[Candidate] = []
+    for r in pool:
+        momentum = round(
+            0.5 * _share(r["comments_to_views"], best_er)
+            + 0.5 * _share(activity[r["id"]], best_ppw),
+            4,
+        )
+        candidates.append(
+            Candidate(
+                creator_id=r["id"],
+                name=r["name"],
+                median_views_10=r["median_views_10"],
+                default_cpm_eur=r["default_cpm_eur"],
+                match_score=momentum,
+                score_parts=ScoreParts(engagement_momentum=momentum),
+            )
+        )
+    candidates.sort(key=lambda c: (-c.match_score, c.name.casefold(), c.creator_id))
+    excluded = sorted(hits.values(), key=lambda e: (e.name.casefold(), e.creator_id))
+    return MatchResult(candidates, excluded, not_indexed)
+
+
+@dataclass(frozen=True)
+class PricedCandidate:
+    candidate: Candidate
+    audit: CreatorAudit
+    cpm_eur: float
+    price_eur: float
+
+
+@dataclass
+class Tier1Pick:
+    picked: list[PricedCandidate]
+    blocked: list[PricedCandidate]  # hard_block, with their findings and evidence
+    over_budget: list[PricedCandidate]
+    total_eur: float  # offer_total of picked
+
+
+def select_tier1(
+    candidates: Sequence[Candidate],
+    audits: Mapping[int, CreatorAudit],
+    budget_eur: float,
+    cfg: PricingConfig | None = None,
+) -> Tier1Pick:
+    """Greedy in rank order: a hard-blocked creator is set aside, anyone else is added while
+    the offer total stays within budget; one who does not fit is skipped and the walk goes
+    on. A candidate with no audit raises KeyError: never clean by default."""
+    cfg = cfg or load_pricing()
+    pick = Tier1Pick([], [], [], 0.0)
+    for candidate in candidates:
+        audit = audits[candidate.creator_id]
+        cpm = creator_cpm(candidate.median_views_10, candidate.default_cpm_eur, cfg)
+        priced = PricedCandidate(
+            candidate, audit, cpm, creator_price(candidate.median_views_10, cpm)
+        )
+        if audit.severity == "hard_block":
+            pick.blocked.append(priced)
+            continue
+        total = offer_total([*(p.price_eur for p in pick.picked), priced.price_eur])
+        if total <= budget_eur:
+            pick.picked.append(priced)
+            pick.total_eur = total
+        else:
+            pick.over_budget.append(priced)
+    return pick

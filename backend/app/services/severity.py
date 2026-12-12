@@ -3,7 +3,7 @@ Clean (with a note) or Prior partner. Pure functions; the plan's Severity rules 
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 
 from app.models.schemas import Exposure, Finding, Severity
 from app.services.orgs import fold
@@ -57,17 +57,16 @@ def matching_exclusion(category: str, exclusions: Iterable[str]) -> str | None:
     return None
 
 
-def _age_days(exposure: Exposure, today: date) -> int:
+def age_days(posted_at: datetime, today: date) -> int:
     """Whole days since the post's local calendar day, as `active_cooldowns` counts them. A
     post dated after today counts as today."""
-    posted = exposure.posted_at
-    day = posted.date() if posted.tzinfo is None else posted.astimezone().date()
+    day = posted_at.date() if posted_at.tzinfo is None else posted_at.astimezone().date()
     return max((today - day).days, 0)
 
 
 def severity(exposure: Exposure, asking: AskingBrand, today: date) -> Finding | None:
     """The exposure's finding for the asking brand, or None when it is not relevant."""
-    age = _age_days(exposure, today)
+    age = age_days(exposure.posted_at, today)
     brand = fold(exposure.brand)
     own = {fold(n) for n in (asking.brand, *asking.name_variants)}
     competitors = {fold(n) for n in asking.competitors}
