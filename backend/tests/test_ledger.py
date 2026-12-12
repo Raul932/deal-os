@@ -7,6 +7,7 @@ from app.config import SEED_DIR, data_dir
 from app.models.schemas import CreatorCreate, Organization
 from app.services.content import IngestedPost, upsert_content_items
 from app.services.detection import BrandTerm, load_brand_terms, org_brands
+from app.services.instagram_import import parse_items as instagram_parse_items
 from app.services.ledger import detect_creator, redetect_org
 from app.services.media import download_cover, frame_rel_path
 from app.services.orgs import add_creator, create_org, import_sponsors_csv
@@ -281,3 +282,26 @@ def test_redetect_org_covers_every_creator_in_the_org_only(
     reports = redetect_org(conn, org.id)
     assert [r.creator for r in reports] == ["A1", "A2"]
     assert all(r.written == 1 for r in reports)
+
+
+def test_instagram_paid_partnership_with_coauthor_brand(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    seed_sponsors(conn, org.id)
+    [post] = instagram_parse_items(
+        [
+            {
+                "shortCode": "DdIG001",
+                "url": "https://www.instagram.com/p/DdIG001/",
+                "caption": "Outfit-ul all-black avea nevoie de culoare",
+                "coauthors": ["pepsi"],
+                "timestamp": "2026-09-15T14:39:55.000Z",
+                "paidPartnershipLabel": True,
+            }
+        ]
+    )
+    creator_id = make_creator_with_posts(conn, org.id, [post])
+    detect_creator(conn, org.id, creator_id, http=transport()[0])
+    [row] = _rows(conn)
+    assert (row["brand"], row["exposure_type"]) == ("Pepsi", "paid_ad")
+    assert row["evidence_url"] == "https://www.instagram.com/p/DdIG001/"

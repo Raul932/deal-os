@@ -11,6 +11,7 @@ from app.models.schemas import CreatorCreate, Organization
 from app.services import cache, ingest
 from app.services.content import IngestedPost
 from app.services.ingest import ingest_creator, select_creators
+from app.services.instagram_import import import_path as instagram_import_path
 from app.services.orgs import add_creator, create_org
 from app.services.tiktok_apify import import_path
 from app.services.youtube import YouTubeClient
@@ -276,3 +277,33 @@ def test_flagged_video_missing_from_api_is_skipped(
     report = ingest_creator(conn, row, yt, None)
     assert (report.error, report.youtube) == (None, 3)
     assert _sponsored(conn, row["id"]) == {"a": 0, "b": 0, "c": 0}
+
+
+INSTAGRAM_FIXTURE = Path(__file__).parent / "fixtures" / "instagram" / "profile.json"
+
+
+def test_instagram_handle_without_file_indexes_ok(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    row = _row(conn, org, instagram_handle="@nofile")
+    report = ingest_creator(conn, row, None, None)
+    assert (report.instagram, report.error) == (0, None)
+    assert _status(conn, row["id"])["index_status"] == "ready"
+
+
+def test_ingest_instagram_twice_same_rows(conn: sqlite3.Connection, org: Organization) -> None:
+    row = _row(conn, org, instagram_handle="@AlinaEremia")
+    path = instagram_import_path("alinaeremia")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(INSTAGRAM_FIXTURE, path)
+    first = ingest_creator(conn, row, None, None)
+    second = ingest_creator(conn, row, None, None)
+    assert (first.instagram, second.instagram, second.error) == (6, 6, None)
+    rows = conn.execute(
+        "SELECT COUNT(*), SUM(is_sponsored) FROM content_items WHERE creator_id = ?"
+        " AND platform = 'instagram'",
+        (row["id"],),
+    ).fetchone()
+    assert tuple(rows) == (6, 2)
+    # Reel views count toward the median.
+    assert _status(conn, row["id"])["median_views_10"] is not None

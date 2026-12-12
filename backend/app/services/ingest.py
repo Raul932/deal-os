@@ -1,5 +1,5 @@
-"""Ingest one creator end to end: last 10 YouTube videos and last 10 TikTok posts into
-`content_items`, then the creator metrics. Sets `index_status` along the way, so the
+"""Ingest one creator end to end: the latest YouTube videos, TikTok posts and Instagram posts
+(up to `POSTS_KEPT` each) into `content_items`, then the creator metrics. Sets `index_status` along the way, so the
 on-demand indexing of a new creator (#52) reuses it. `scripts/ingest.py` is a CLI over it."""
 
 import sqlite3
@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 import httpx2
 
+from app.services import instagram_import
 from app.services.content import IngestedPost, refresh_creator_metrics, upsert_content_items
 from app.services.tiktok_apify import latest_posts
 from app.services.youtube import YouTubeClient
@@ -23,6 +24,7 @@ class IngestReport:
     creator: str
     youtube: int
     tiktok: int
+    instagram: int
     median_views_10: int | None
     comments_to_views: float | None
     error: str | None
@@ -115,6 +117,14 @@ def fetch_tiktok_posts(
     return latest_posts(handle, token, http, refresh=refresh)
 
 
+def fetch_instagram_posts(creator: sqlite3.Row) -> list[IngestedPost]:
+    """The creator's Instagram posts from the import file; [] without a handle or a file."""
+    handle: str | None = creator["instagram_handle"]
+    if not handle:
+        return []
+    return instagram_import.latest_posts(handle)
+
+
 def ingest_creator(
     conn: sqlite3.Connection,
     creator: sqlite3.Row,
@@ -124,10 +134,10 @@ def ingest_creator(
     refresh: bool = False,
     http: httpx2.Client | None = None,
 ) -> IngestReport:
-    """Fetches and stores both platforms. A platform with no handle is skipped. Any failure
+    """Fetches and stores every platform. A platform with no handle is skipped. Any failure
     marks this creator `failed` with the reason and is returned, never raised."""
     creator_id: int = creator["id"]
-    report = IngestReport(creator["name"], 0, 0, None, None, None)
+    report = IngestReport(creator["name"], 0, 0, 0, None, None, None)
     set_status(conn, creator_id, "indexing")
     errors: list[str] = []
     try:
@@ -138,6 +148,10 @@ def ingest_creator(
     try:
         posts = fetch_tiktok_posts(creator, tiktok_token, http, refresh=refresh)
         report.tiktok = upsert_content_items(conn, creator_id, posts)
+    except Exception as error:  # noqa: BLE001
+        errors.append(str(error) or type(error).__name__)
+    try:
+        report.instagram = upsert_content_items(conn, creator_id, fetch_instagram_posts(creator))
     except Exception as error:  # noqa: BLE001
         errors.append(str(error) or type(error).__name__)
     try:
