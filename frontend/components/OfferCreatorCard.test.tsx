@@ -79,6 +79,23 @@ describe("OfferCreatorCard", () => {
     expect(card.className).toContain("border-dashed");
   });
 
+  it("two findings on the same post both show, with no duplicate-key warning", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const finding = ANDA.findings[0]!;
+    const twice = {
+      ...ANDA,
+      findings: [
+        { ...finding, reason: "Ran the rival's paid campaign: blocked for this counter-campaign" },
+        { ...finding, reason: "Paid post 6 days ago, inside the 60-day cooldown" },
+      ],
+    };
+    render(<OfferCreatorCard variant="blocked" creator={twice} priceCents={950_000} />);
+    expect(screen.getByText(/blocked for this counter-campaign/)).toBeInTheDocument();
+    expect(screen.getByText(/inside the 60-day cooldown/)).toBeInTheDocument();
+    expect(error.mock.calls.flat().join(" ")).not.toMatch(/same key/);
+    error.mockRestore();
+  });
+
   it("the blocked variant has no toggle or slider", async () => {
     render(<OfferCreatorCard variant="blocked" creator={ANDA} priceCents={950_000} />);
     expect(screen.queryByRole("switch")).toBeNull();
