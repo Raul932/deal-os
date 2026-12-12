@@ -235,7 +235,9 @@ for unknown brands supplies competitors.
   badge (or "Verified"), a "Source" link that opens `source_url` in a new tab, and a small
   menu: Mark verified, Mark bounced, Mark opted out. A bounced or opted-out contact
   disappears from the card after the request succeeds. No contact: "No contact found yet".
-- **Pitch modal:** shows "To: <value> (unverified)" when a contact exists.
+- **Pitch modal:** the frontend has no pitch modal yet (no `/api/pitches` caller), so the
+  contact lives on the opportunity card only. When the modal is built, it shows
+  "To: <value> (unverified)".
 - Every UI change follows the project's design rules and gets the `/impeccable audit`
   afterwards.
 
