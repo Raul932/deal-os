@@ -438,3 +438,21 @@ def test_channel_stats_chunks_of_fifty() -> None:
     YouTubeClient("KEY", rec.client()).channel_stats([f"UC{i:022d}" for i in range(51)], DAY)
     assert [len(r.url.params["id"].split(",")) for r in rec.requests] == [50, 1]
     assert YouTubeClient("KEY", rec.client()).channel_stats([], DAY) == {}
+
+
+def test_demo_mode_serves_videos_cached_before_the_paid_placement_part(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # review S6
+    old_request: dict[str, Any] = {
+        "endpoint": "videos",
+        "params": {"part": "snippet,statistics", "id": "vid00000000"},
+    }
+    body = _fixture("videos.json")
+    cache.cached("youtube", old_request, lambda: body)
+    monkeypatch.setenv("DEMO_MODE", "1")
+    rec = Recorder()
+    got = YouTubeClient("KEY", rec.client()).videos(["vid00000000"])
+    assert rec.requests == [] and [p.external_id for p in got] == ["vid00000000"]
+    assert got == YouTubeClient("KEY", rec.client()).videos(["vid00000000"])
+    with pytest.raises(cache.CacheMissError):
+        YouTubeClient("KEY", rec.client()).videos(["never-cached"])
