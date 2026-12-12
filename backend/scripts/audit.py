@@ -23,7 +23,7 @@ from app.graphs.inbound import (
 )
 from app.models.db import connect, create_tables
 from app.models.schemas import ParsedBrief
-from app.services.orgs import get_org_by_slug, slugify
+from app.services.orgs import find_sponsor, get_org_by_slug, slugify
 from scripts.seed_org import DEMO_ORG_NAME
 
 
@@ -57,6 +57,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             mandatory_messages=[],
             exclusions=list(args.exclude),
         )
+        in_catalog = find_sponsor(conn, org.id, args.brand) is not None
         expansion = expand_competitors(conn, org.id, brief.brand)
         asking = asking_brand(conn, org.id, brief, expansion)
         match = match_creators(conn, org.id, brief.exclusions, today)
@@ -67,7 +68,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     finally:
         conn.close()
 
-    known = "catalog" if expansion else "not in the catalog"
+    known = "catalog" if in_catalog else "not in the catalog: suggested by the model"
     print(f"{asking.brand} ({known}) | today {today} | cooldown {asking.cooldown_days} days")
     print(f"competitors: {', '.join(asking.competitors) or '(none)'}")
     print(f"exclusions: {', '.join(asking.exclusions) or '(none)'}")

@@ -9,8 +9,10 @@ from fastapi.testclient import TestClient
 from app.api import creators as creators_api
 from app.graphs.inbound import STEPS
 from app.models.schemas import Offer, Organization
+from app.services.llm import ModelClient
 from app.services.orgs import create_org
 from tests.test_inbound_graph import TODAY, parsed, priced_creator, seed_run
+from tests.test_sponsors_api import BRAUN, ScriptedClient
 from tests.test_sse import read_events
 
 
@@ -85,8 +87,9 @@ def test_offer_from_other_org_is_404(
 
 
 def test_run_with_no_indexed_creators(
-    client: TestClient, conn: sqlite3.Connection, org: Organization
+    client: TestClient, conn: sqlite3.Connection, org: Organization, use_llm: list[ModelClient]
 ) -> None:
+    use_llm.append(ScriptedClient(BRAUN | {"category": "soft_drinks"}))  # Pepsi is not saved
     events = _run(client, org.id)
     assert events[-1]["status"] == "done"
     offer = _offer(client, org.id, events[-1]["result_id"])
@@ -101,3 +104,14 @@ def test_run_reports_a_bad_brief_as_an_error_event(client: TestClient, org: Orga
         "detail": "The brief needs a budget in euros",
         "result_id": None,
     }
+
+
+def test_run_endpoint_suggests_for_an_unknown_brand(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, use_llm: list[ModelClient]
+) -> None:  # #51 AC 4
+    use_llm.append(ScriptedClient(BRAUN))
+    events = _run(client, org.id, brand="Braun", category="beauty")
+    [expand] = [e for e in events if e["step"] == "expand_competitors" and e["status"] == "done"]
+    assert expand["detail"].endswith(" · suggested by the model: not in the catalog")
+    offer = _offer(client, org.id, events[-1]["result_id"])
+    assert offer.competitors == ["Philips", "Remington"]

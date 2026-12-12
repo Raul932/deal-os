@@ -115,6 +115,14 @@ def test_import_sponsors_blank_cooldown_is_sixty(
     assert conn.execute("SELECT cooldown_days FROM sponsor_catalog").fetchone()[0] == 60
 
 
+def test_import_skips_unknown_category(conn: sqlite3.Connection, org: Organization) -> None:
+    text = SPONSOR_HEADER + "IKEA,furniture,,,60,mid,,no,\n"
+    assert import_sponsors_csv(conn, org.id, text) == ImportCounts(
+        created=0, updated=0, skipped=1, errors=["row 1: unknown category furniture"]
+    )
+    assert count(conn, "sponsor_catalog", org.id) == 0
+
+
 def test_import_creators_links_agency_and_roster_flag(
     conn: sqlite3.Connection, org: Organization
 ) -> None:

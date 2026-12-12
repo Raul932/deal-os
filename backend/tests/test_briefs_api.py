@@ -1,12 +1,8 @@
 import sqlite3
-from collections.abc import Iterator
 
-import pytest
 from fastapi.testclient import TestClient
 
-from app.api.deps import fast_llm
 from app.config import MOCKS_DIR
-from app.main import app
 from app.models.schemas import Organization, SponsorCreate
 from app.services.cache import CacheMissError, JsonValue
 from app.services.llm import LlmConfigError, LlmError, ModelClient
@@ -29,15 +25,6 @@ class FakeClient:
         if self.error is not None:
             raise self.error
         return self.answer
-
-
-@pytest.fixture
-def use_llm() -> Iterator[list[ModelClient]]:
-    """Set `use_llm.append(fake)`; the route gets the last one."""
-    clients: list[ModelClient] = []
-    app.dependency_overrides[fast_llm] = lambda: clients[-1]
-    yield clients
-    app.dependency_overrides.pop(fast_llm, None)
 
 
 def test_parse_returns_the_parsed_brief(

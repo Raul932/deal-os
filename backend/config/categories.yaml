@@ -1,0 +1,21 @@
+# The shared sponsor categories. A sponsor's category and adjacent categories must be on this
+# list, and the sponsor suggestion picks from it. Matching competitors and the Vault relies on
+# every organization using the same names.
+- telecom
+- banking
+- ecommerce
+- grocery_retail
+- food_delivery
+- quick_service_restaurants
+- soft_drinks
+- energy_drinks
+- beer
+- betting
+- ride_hailing
+- cars
+- coffee
+- tickets
+- smartphones
+- beauty
+- audio
+- hotels

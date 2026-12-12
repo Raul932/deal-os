@@ -2,14 +2,16 @@
 LLM client."""
 
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
+from contextlib import contextmanager
 from typing import Annotated
 
 from fastapi import Depends, Header, HTTPException
 
 from app.models.db import connect
 from app.models.schemas import Organization
-from app.services.llm import ModelClient, client_for
+from app.services.cache import CacheMissError
+from app.services.llm import LlmConfigError, LlmError, ModelClient, client_for
 from app.services.orgs import get_org
 
 
@@ -42,3 +44,19 @@ CurrentOrg = Annotated[Organization, Depends(current_org)]
 def fast_llm() -> ModelClient:
     """The fast-tier client. Never raises: a missing key surfaces when it is used."""
     return client_for("fast")
+
+
+@contextmanager
+def llm_http_errors() -> Generator[None]:
+    """Turns LLM failures into HTTP errors: a demo-mode cache miss or a missing key → 503,
+    any other LLM error → 502, each with a readable `detail`."""
+    try:
+        yield
+    except CacheMissError:
+        raise HTTPException(
+            503, "This request is not cached in demo mode: re-warm the cache or turn DEMO_MODE off"
+        ) from None
+    except LlmConfigError as error:
+        raise HTTPException(503, str(error)) from None
+    except LlmError as error:
+        raise HTTPException(502, str(error)) from None

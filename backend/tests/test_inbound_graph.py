@@ -35,9 +35,12 @@ from app.models.schemas import (
     ScoreParts,
     SponsorCreate,
 )
+from app.services.llm import LlmError, ModelClient
+from app.services.offers import get_offer
 from app.services.orgs import add_creator, add_sponsor
 from app.services.pricing import creator_price, offer_total
-from tests.test_inbound import add_exposure, add_post
+from tests.test_inbound import Unreachable, add_exposure, add_post
+from tests.test_sponsors_api import BRAUN, ScriptedClient
 
 TODAY = date(2026, 12, 12)
 NOW = datetime(2026, 12, 12, 10, 0, tzinfo=UTC)
@@ -322,9 +325,12 @@ def run_request(**fields: object) -> BriefRunRequest:
     return BriefRunRequest(brief=parsed(**fields))
 
 
-def collect(org_id: int, request: BriefRunRequest) -> list[RunEvent]:
+def collect(
+    org_id: int, request: BriefRunRequest, llm: ModelClient | None = None
+) -> list[RunEvent]:
     async def run() -> list[RunEvent]:
-        return [e async for e in run_inbound(org_id, request, TODAY, MEDIA)]
+        client = llm or Unreachable()
+        return [e async for e in run_inbound(org_id, request, TODAY, MEDIA, client)]
 
     return asyncio.run(run())
 
@@ -435,3 +441,60 @@ def test_creator_indexed_after_the_snapshot_is_not_a_candidate(
     match = inbound.match_creators(conn, org.id, [], TODAY, snapshot)
     assert {c.creator_id for c in match.candidates} == set(snapshot)
     assert "Selly" in match.not_indexed
+
+
+# --- A brief brand outside the catalog (#51, AC 4) --------------------------------------
+
+SUGGESTED = " · suggested by the model: not in the catalog"
+
+
+def test_run_unknown_brand_gets_competitors(conn: sqlite3.Connection, org: Organization) -> None:
+    selly = priced_creator(conn, org.id, "Selly", 100_000, 10.0)
+    add_post(conn, selly, _days_ago(2))
+    add_exposure(conn, selly, "Philips", "beauty", "paid_ad", _days_ago(5))
+    conn.commit()
+    request = run_request(brand="Braun", category="beauty", exclusions=[])
+    events = collect(org.id, request, ScriptedClient(BRAUN))
+    [expand] = [e for e in events if e.step == "expand_competitors" and e.status == "done"]
+    assert expand.detail.endswith(SUGGESTED)
+    last = events[-1]
+    assert (last.step, last.status) == ("save_offer", "done") and last.result_id is not None
+    offer = get_offer(conn, org.id, last.result_id)
+    assert offer is not None
+    assert offer.competitors == ["Philips", "Remington"]
+    [excluded] = offer.excluded
+    assert (excluded.name, excluded.severity) == ("Selly", "hard_block")
+
+
+def test_run_known_brand_has_no_suggestion_note(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    seed_run(conn, org)
+    events = collect(org.id, run_request())
+    [expand] = [e for e in events if e.step == "expand_competitors" and e.status == "done"]
+    assert not expand.detail.endswith(SUGGESTED)
+
+
+def test_run_llm_failure_at_expand_ends_the_stream(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    failing = ScriptedClient(LlmError("Gemini rate limit: try again in a minute"))
+    events = collect(org.id, run_request(brand="Braun"), failing)
+    assert events[-1] == RunEvent(
+        step="expand_competitors",
+        status="error",
+        detail="Gemini rate limit: try again in a minute",
+    )
+    assert conn.execute("SELECT COUNT(*) FROM offers").fetchone()[0] == 0
+
+
+def test_run_with_chips_skips_the_suggestion(conn: sqlite3.Connection, org: Organization) -> None:
+    request = run_request(brand="Braun", category="beauty", exclusions=[]).model_copy(
+        update={"competitors": ["Philips"]}
+    )
+    failing = ScriptedClient(LlmError("Gemini rate limit: try again in a minute"))
+    events = collect(org.id, request, failing)
+    [expand] = [e for e in events if e.step == "expand_competitors" and e.status == "done"]
+    assert expand.detail.startswith("1 competitors from your chips: Philips")
+    assert not expand.detail.endswith(SUGGESTED)
+    assert events[-1].step == "save_offer" and events[-1].status == "done"

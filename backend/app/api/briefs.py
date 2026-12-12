@@ -7,11 +7,10 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from fastapi.sse import EventSourceResponse
 
 from app.api import creators as creators_api
-from app.api.deps import CurrentOrg, Db, fast_llm
+from app.api.deps import CurrentOrg, Db, fast_llm, llm_http_errors
 from app.graphs import inbound
 from app.models.schemas import BriefRunRequest, ParsedBrief, RunEvent
-from app.services.cache import CacheMissError
-from app.services.llm import LlmConfigError, LlmError, ModelClient
+from app.services.llm import ModelClient
 
 router = APIRouter(tags=["briefs"])
 
@@ -29,24 +28,19 @@ def parse_brief(
         raise HTTPException(400, "Send text or a file")
     if not text:
         raise HTTPException(400, "Paste the brief text: PDF upload comes in #18")
-    try:
+    with llm_http_errors():
         return inbound.parse_brief(conn, org.id, text, client=llm)
-    except CacheMissError:
-        raise HTTPException(
-            503, "This brief is not cached in demo mode: re-warm the cache or turn DEMO_MODE off"
-        ) from None
-    except LlmConfigError as error:
-        raise HTTPException(503, str(error)) from None
-    except LlmError as error:
-        raise HTTPException(502, str(error)) from None
 
 
 @router.post("/briefs/run", response_class=EventSourceResponse)
 async def run_brief(
-    body: BriefRunRequest, org: CurrentOrg, request: Request
+    body: BriefRunRequest,
+    org: CurrentOrg,
+    request: Request,
+    llm: Annotated[ModelClient, Depends(fast_llm)],
 ) -> AsyncIterator[RunEvent]:
     """SSE: one `RunEvent` per step; the last one carries the offer ID in `result_id`."""
     # Each graph step sends `running` then `done`; an `error` event ends the stream.
-    events = inbound.run_inbound(org.id, body, creators_api.today(), str(request.base_url))
+    events = inbound.run_inbound(org.id, body, creators_api.today(), str(request.base_url), llm)
     async for event in events:
         yield event

@@ -40,7 +40,7 @@ from app.services.creators import (
     exposure_from_row,
 )
 from app.services.llm import ModelClient, call_llm
-from app.services.orgs import catalog_categories, find_sponsor, fold
+from app.services.orgs import catalog_categories, find_sponsor, fold, suggest_sponsor
 from app.services.pricing import creator_cpm, creator_price, offer_total
 from app.services.severity import (
     SAFETY_HARD_CONFIDENCE,
@@ -124,13 +124,23 @@ def parse_brief(
 
 
 def expand_competitors(
-    conn: sqlite3.Connection, org_id: int, brand: str | None
+    conn: sqlite3.Connection,
+    org_id: int,
+    brand: str | None,
+    *,
+    client: ModelClient | None = None,
+    suggest: bool = True,
 ) -> CompetitorExpansion | None:
-    """The brand's competitor set from the org's catalog, or None if the brand is unknown.
-    No LLM: the fallback for unknown brands comes in #51."""
-    sponsor = find_sponsor(conn, org_id, brand) if brand else None
-    if sponsor is None:
+    """The brand's competitor set from the org's catalog. A brand outside the catalog gets the
+    model's suggestion (`suggest_sponsor`, the same call as the Setup screen's), which is not
+    saved, unless `suggest` is False (the user's chips are the list): then None. None also
+    without a brand. LLM errors propagate: a run must not go on with no competitors, which
+    would hide a Hard Block."""
+    if not brand:
         return None
+    sponsor = find_sponsor(conn, org_id, brand)
+    if sponsor is None:
+        return suggest_sponsor(brand, client=client) if suggest else None
     return CompetitorExpansion(
         category=sponsor.category,
         competitors=sponsor.competitors,
@@ -578,14 +588,17 @@ STEPS = (
 
 
 class InboundState(TypedDict):
-    """The run's state. The run starts with the first four keys; each step adds its own."""
+    """The run's state. The run starts with `org_id`, `request`, `today`, `media_base`, `llm`
+    and `cancelled`; each step adds its own."""
 
     org_id: int
     request: BriefRunRequest
     today: date
     media_base: str
+    llm: ModelClient
     brief: ParsedBrief
     expansion: CompetitorExpansion | None
+    suggested: bool
     asking: AskingBrand
     match: MatchResult
     audits: dict[int, CreatorAudit]
@@ -633,9 +646,22 @@ def _expand_node(state: InboundState) -> Update:
                 (state["org_id"],),
             ).fetchall()
         ]
-        expansion = expand_competitors(conn, state["org_id"], brief.brand)
+        chips = state["request"].competitors
+        suggested = (
+            chips is None
+            and brief.brand is not None
+            and find_sponsor(conn, state["org_id"], brief.brand) is None
+        )
+        expansion = expand_competitors(
+            conn, state["org_id"], brief.brand, client=state["llm"], suggest=chips is None
+        )
         asking = asking_brand(conn, state["org_id"], brief, expansion, state["request"].competitors)
-    return {"expansion": expansion, "asking": asking, "indexed_ids": indexed_ids}
+    return {
+        "expansion": expansion,
+        "asking": asking,
+        "indexed_ids": indexed_ids,
+        "suggested": suggested,
+    }
 
 
 def _expand_detail(state: InboundState, update: Update) -> str:
@@ -643,12 +669,14 @@ def _expand_detail(state: InboundState, update: Update) -> str:
     expansion: CompetitorExpansion | None = update["expansion"]
     chips = state["request"].competitors
     listed = chips if chips is not None else (expansion.competitors if expansion else [])
-    source = "your chips" if chips is not None else "the catalog"
+    suggested: bool = update["suggested"]
+    source = "your chips" if chips is not None else "the model" if suggested else "the catalog"
+    note = " · suggested by the model: not in the catalog" if suggested else ""
     if not listed:
-        return f"No competitors for {asking.brand} in {source}"
+        return f"No competitors for {asking.brand} from {source}{note}"
     return (
         f"{len(listed)} competitors from {source}: {', '.join(listed)}"
-        f" · {asking.cooldown_days}-day cooldown"
+        f" · {asking.cooldown_days}-day cooldown{note}"
     )
 
 
@@ -787,9 +815,10 @@ def build_inbound_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
 
 
 def run_inbound(
-    org_id: int, request: BriefRunRequest, today: date, media_base: str
+    org_id: int, request: BriefRunRequest, today: date, media_base: str, llm: ModelClient
 ) -> AsyncIterator[RunEvent]:
-    """The run's events, one running/done pair per step; the last carries the offer id."""
+    """The run's events, one running/done pair per step; the last carries the offer id. `llm`
+    suggests competitors for a brand outside the catalog."""
     cancelled = threading.Event()
     state: dict[str, Any] = {
         "cancelled": cancelled,
@@ -797,5 +826,6 @@ def run_inbound(
         "request": request,
         "today": today,
         "media_base": media_base,
+        "llm": llm,
     }
     return stream_events(build_inbound_graph(), state, cancelled)

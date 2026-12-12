@@ -7,7 +7,7 @@ from app.config import SEED_DIR, data_dir
 from app.models.schemas import CreatorCreate, Organization
 from app.services.content import IngestedPost, upsert_content_items
 from app.services.detection import BrandTerm, load_brand_terms, org_brands
-from app.services.ledger import detect_creator
+from app.services.ledger import detect_creator, redetect_org
 from app.services.media import download_cover, frame_rel_path
 from app.services.orgs import add_creator, create_org, import_sponsors_csv
 
@@ -268,3 +268,16 @@ def test_stale_cover_of_another_post_is_not_reused(conn: sqlite3.Connection) -> 
 def test_malformed_cover_url_does_not_raise(conn: sqlite3.Connection) -> None:  # S2
     http, _ = transport()
     assert download_cover("tiktok", "t1", "http://example.com:badport/c.jpg", http) is None
+
+
+def test_redetect_org_covers_every_creator_in_the_org_only(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    other = create_org(conn, "Other Org")
+    make_creator_with_posts(conn, org.id, [youtube_post("y1")], name="A1")
+    make_creator_with_posts(conn, org.id, [youtube_post("y2")], name="A2")
+    make_creator_with_posts(conn, other.id, [youtube_post("y3")], name="B1")
+    seed_sponsors(conn, org.id)
+    reports = redetect_org(conn, org.id)
+    assert [r.creator for r in reports] == ["A1", "A2"]
+    assert all(r.written == 1 for r in reports)

@@ -1,10 +1,15 @@
-"""The sponsor catalog. Stub until #51."""
+"""The sponsor catalog of the organization in `X-Org-Id`, and the sponsor suggestion. Every
+catalog write reruns Layer 1 over the org's stored posts before it returns, so the evidence
+ledger matches the catalog."""
 
+from collections.abc import Generator
+from contextlib import contextmanager
 from typing import Annotated
 
-from fastapi import APIRouter, File, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 
-from app.api.mocks import mock, mock_list
+from app.api.deps import CurrentOrg, Db, fast_llm, llm_http_errors
+from app.api.mocks import mock
 from app.models.schemas import (
     CompetitorExpansion,
     ImportCounts,
@@ -13,23 +18,44 @@ from app.models.schemas import (
     SponsorSuggestRequest,
     SponsorUpdate,
 )
+from app.services import orgs
+from app.services.ledger import redetect_org
+from app.services.llm import ModelClient
+from app.services.orgs import add_sponsor
 
 router = APIRouter(tags=["sponsors"])
 
 
 @router.post("/sponsors/suggest", response_model=CompetitorExpansion)
-def suggest_sponsor(body: SponsorSuggestRequest) -> CompetitorExpansion:
-    return mock("sponsor_suggestion", CompetitorExpansion)
+def suggest_sponsor(
+    body: SponsorSuggestRequest,
+    org: CurrentOrg,
+    llm: Annotated[ModelClient, Depends(fast_llm)],
+) -> CompetitorExpansion:
+    # The model's catalog entry for a brand, for the user to edit before saving.
+    if not body.brand.strip():
+        raise HTTPException(422, "Type a brand name")
+    with llm_http_errors():
+        return orgs.suggest_sponsor(body.brand, client=llm)
 
 
 @router.get("/sponsors", response_model=list[Sponsor])
-def list_sponsors() -> list[Sponsor]:
-    return mock_list("sponsors", Sponsor)
+def list_sponsors(org: CurrentOrg, conn: Db) -> list[Sponsor]:
+    return orgs.list_sponsors(conn, org.id)
 
 
 @router.post("/sponsors", status_code=201, response_model=Sponsor)
-def create_sponsor(body: SponsorCreate) -> Sponsor:
-    return mock("sponsor", Sponsor)
+def create_sponsor(body: SponsorCreate, org: CurrentOrg, conn: Db) -> Sponsor:
+    if not body.brand.strip():
+        raise HTTPException(422, "Type a brand name")
+    claimed = [body.brand.strip(), *(n for n in body.name_variants if n.strip())]
+    clash = orgs.sponsor_clash(conn, org.id, claimed)
+    if clash is not None:
+        raise HTTPException(409, f"{clash} is already in the catalog")
+    with _category_errors():
+        sponsor, _ = add_sponsor(conn, org.id, body)
+    redetect_org(conn, org.id)
+    return sponsor
 
 
 @router.post("/sponsors/import", response_model=ImportCounts)
@@ -38,10 +64,31 @@ def import_sponsors(file: Annotated[UploadFile, File()]) -> ImportCounts:
 
 
 @router.patch("/sponsors/{sponsor_id}", response_model=Sponsor)
-def update_sponsor(sponsor_id: int, body: SponsorUpdate) -> Sponsor:
-    return mock("sponsor", Sponsor)
+def update_sponsor(sponsor_id: int, body: SponsorUpdate, org: CurrentOrg, conn: Db) -> Sponsor:
+    if body.brand is not None and not body.brand.strip():
+        raise HTTPException(422, "Type a brand name")
+    try:
+        with _category_errors():
+            sponsor = orgs.update_sponsor(conn, org.id, sponsor_id, body)
+    except orgs.SponsorExistsError as error:
+        raise HTTPException(409, f"{error.args[0]} is already in the catalog") from None
+    if sponsor is None:
+        raise HTTPException(404, "Sponsor not found")
+    redetect_org(conn, org.id)
+    return sponsor
 
 
 @router.delete("/sponsors/{sponsor_id}", status_code=204)
-def delete_sponsor(sponsor_id: int) -> None:
-    return None
+def delete_sponsor(sponsor_id: int, org: CurrentOrg, conn: Db) -> Response:
+    if not orgs.delete_sponsor(conn, org.id, sponsor_id):
+        raise HTTPException(404, "Sponsor not found")
+    redetect_org(conn, org.id)
+    return Response(status_code=204)
+
+
+@contextmanager
+def _category_errors() -> Generator[None]:
+    try:
+        yield
+    except orgs.UnknownCategoryError as error:
+        raise HTTPException(422, f"Unknown category: {error.args[0]}") from None
