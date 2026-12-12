@@ -1,5 +1,7 @@
 import json
 import sqlite3
+import threading
+import time
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -8,6 +10,7 @@ import httpx2
 import pytest
 
 from app.config import FutureStarsConfig, FutureStarsSeeds, load_pricing
+from app.models.db import connect, create_tables
 from app.models.schemas import Organization, ProspectDiscovery
 from app.services.content import IngestedPost
 from app.services.orgs import create_org
@@ -22,7 +25,7 @@ from app.services.prospects import (
     youtube_found,
 )
 from app.services.tiktok_apify import TikTokAuthor, TikTokSeedPost
-from app.services.youtube import ChannelStats, SearchHit, YouTubeClient
+from app.services.youtube import ChannelStats, SearchHit, TrendingVideo, YouTubeClient
 
 DAY = date(2026, 12, 12)
 
@@ -63,6 +66,16 @@ def test_looks_romanian() -> None:
     assert not looks_romanian("")
 
 
+def test_looks_romanian_rejects_other_languages() -> None:
+    assert not looks_romanian("Mon île préférée, un âge de château")  # French
+    assert not looks_romanian("Việt Nam đẹp quá, ăn ngon lắm")  # Vietnamese
+    assert not looks_romanian("noi e voi si divertiamo")  # Italian
+    assert not looks_romanian("Çok güzel bir gün, şimdi")  # Turkish cedilla
+    assert looks_romanian("Aici în România, sunt acasă")  # ă/â/î with a Romanian word
+    assert looks_romanian("Mulțumesc")  # comma-below ț alone
+    assert not looks_romanian("română")  # one ă and no Romanian word
+
+
 def _seed(handle: str, region: str | None, caption: str) -> TikTokSeedPost:
     post = IngestedPost(
         platform="tiktok",
@@ -92,7 +105,7 @@ def test_tiktok_found_filters_region() -> None:
 def test_youtube_found_filters_country() -> None:
     hits = [
         SearchHit("v1", "UCro", "Ro", "Vlog", "hello"),
-        SearchHit("v2", "UCnone", "None", "Vlog nou", "asta e si pentru voi"),
+        SearchHit("v2", "UCnone", "None", "Vlog nou", "sunt aici pentru voi"),
         SearchHit("v3", "UCus", "Us", "ce faceți fraților", ""),
     ]
     stats = {
@@ -107,6 +120,20 @@ def test_youtube_found_filters_country() -> None:
     assert result[1].followers is None
 
 
+def test_trending_checks_video_title_and_description() -> None:
+    videos = [
+        TrendingVideo(1, "v1", "UCa", "Mihai TV", None, None, "Azi în București, mulțumesc", ""),
+        TrendingVideo(2, "v2", "UCb", "Mon Canal", None, None, "Mon île préférée", ""),
+        TrendingVideo(3, "v3", "UCc", "Neutral", None, None, "vlog", "sunt aici pentru voi"),
+    ]
+    stats = {
+        v.channel_id: ChannelStats(v.channel_id, v.channel_title, None, None, 1, None)
+        for v in videos
+    }
+    result = youtube_found(videos, stats, "youtube_trending", "trending", DAY)
+    assert [f.youtube_channel_id for f in result] == ["UCa", "UCc"]
+
+
 def test_record_new_then_seen_again(conn: sqlite3.Connection, org: Organization) -> None:
     assert record_prospect(conn, org.id, found()) == "new"
     later = found(
@@ -118,10 +145,12 @@ def test_record_new_then_seen_again(conn: sqlite3.Connection, org: Organization)
     )
     assert record_prospect(conn, org.id, unknown) == "seen_again"
     [p] = list_prospects(conn, org.id)
-    assert len(p.reasons) == 3
+    assert len(p.reasons) == 1  # one reason per seed, not per post
+    assert p.reasons[0].evidence_url.endswith("/video/3")  # the newest sighting
     assert p.followers == 50000  # an unknown count never overwrites a known one
     assert p.first_seen == DAY and p.last_seen == date(2026, 12, 14)
-    assert p.reasons[0].seen_on == date(2026, 12, 14)  # newest first
+    assert p.reasons[0].seen_on == date(2026, 12, 14)
+    assert p.romanian_by == "country"
 
 
 def test_same_sighting_twice_adds_no_reason(conn: sqlite3.Connection, org: Organization) -> None:
@@ -135,6 +164,91 @@ def test_same_author_two_sources_one_prospect(conn: sqlite3.Connection, org: Org
     record_prospect(conn, org.id, found("@ANA", source="tiktok_search", subject="vlog romania"))
     [p] = list_prospects(conn, org.id)
     assert {r.source for r in p.reasons} == {"tiktok_hashtag", "tiktok_search"}
+
+
+def test_reasons_count_seeds_not_posts(conn: sqlite3.Connection, org: Organization) -> None:
+    for n in range(20):  # A: 20 posts under one hashtag
+        record_prospect(conn, org.id, found("@a", url=f"https://www.tiktok.com/@a/video/{n}"))
+    for seed in ("s1", "s2", "s3", "s4", "s5"):  # B: one post under each of 5 seeds
+        record_prospect(conn, org.id, found("@b", subject=seed, url=f"https://x/{seed}"))
+    assert [p.handles.tiktok_handle for p in list_prospects(conn, org.id)] == ["@b", "@a"]
+
+
+def test_followers_stay_on_their_own_platform(conn: sqlite3.Connection, org: Organization) -> None:
+    yt = ProspectFound(
+        "Ana", "youtube", "youtube_search", "vlog", "https://yt/1", DAY, 120000, "RO",
+        youtube_channel_id="UCana", tiktok_handle="@ana",
+    )  # fmt: skip
+    record_prospect(conn, org.id, yt)
+    record_prospect(conn, org.id, found("@ana", followers=2000))  # TikTok, 2k fans
+    [p] = list_prospects(conn, org.id)
+    assert (p.platform, p.followers) == ("youtube", 120000)
+    record_prospect(conn, org.id, yt)
+    assert list_prospects(conn, org.id)[0].followers == 120000
+
+
+def test_language_guess_is_labelled(conn: sqlite3.Connection, org: Organization) -> None:
+    guess = ProspectFound(
+        "Ion", "tiktok", "tiktok_hashtag", "romania", "https://t/1", DAY, 5000, None,
+        tiktok_handle="@ion",
+    )  # fmt: skip
+    record_prospect(conn, org.id, guess)
+    [p] = list_prospects(conn, org.id)
+    assert (p.country, p.romanian_by) == (None, "language")
+    record_prospect(conn, org.id, found("@ion", url="https://t/2"))  # a platform says RO
+    assert list_prospects(conn, org.id)[0].romanian_by == "country"
+
+
+def test_prospect_who_joins_the_watchlist_drops_out(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    record_prospect(conn, org.id, found("@ana"))
+    record_prospect(conn, org.id, found("@bea", url="https://t/b"))
+    conn.execute(
+        "INSERT INTO watch_candidates (org_id, name, platform, tiktok_handle, first_seen,"
+        " last_seen) VALUES (?, 'Ana', 'tiktok', '@ana', ?, ?)",
+        (org.id, DAY.isoformat(), DAY.isoformat()),
+    )
+    conn.execute(
+        "INSERT INTO creators (org_id, name, is_roster, tiktok_handle, created_at)"
+        " VALUES (?, 'Bea', 1, '@bea', '2026-12-01')",
+        (org.id,),
+    )
+    assert record_prospect(conn, org.id, found("@ana")) == "known"
+    assert list_prospects(conn, org.id) == []
+    assert list_prospects(conn, org.id, "new") == []
+
+
+def test_two_runs_at_once_make_no_duplicates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    first = connect()
+    create_tables(first)
+    org_id = create_org(first, "Acme").id
+    errors: list[BaseException] = []
+    barrier = threading.Barrier(2)
+
+    def run() -> None:
+        own = connect()
+        try:
+            barrier.wait()
+            for n in range(25):
+                record_prospect(own, org_id, found("@ana", url=f"https://t/{n}"))
+        except BaseException as error:
+            errors.append(error)
+        finally:
+            own.close()
+
+    threads = [threading.Thread(target=run) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+    assert first.execute("SELECT COUNT(*) FROM star_prospects").fetchone()[0] == 1
+    assert reasons_count(first) == 1
+    first.close()
 
 
 def test_name_alone_never_merges(conn: sqlite3.Connection, org: Organization) -> None:
@@ -191,7 +305,7 @@ def test_list_prospects_order_and_filter(conn: sqlite3.Connection, org: Organiza
     record_prospect(conn, org.id, found("@one", url="https://t/1"))
     record_prospect(conn, org.id, found("@two", url="https://t/2", day=date(2026, 12, 13)))
     record_prospect(conn, org.id, found("@three", url="https://t/3a"))
-    record_prospect(conn, org.id, found("@three", url="https://t/3b"))
+    record_prospect(conn, org.id, found("@three", subject="vlog", url="https://t/3b"))
     names = [p.handles.tiktok_handle for p in list_prospects(conn, org.id)]
     assert names == ["@three", "@two", "@one"]
     [p] = [p for p in list_prospects(conn, org.id) if p.handles.tiktok_handle == "@two"]
@@ -394,3 +508,55 @@ def test_discover_hides_dismissed(conn: sqlite3.Connection, org: Organization) -
     set_status(conn, org.id, ana.id, "dismissed")
     again = _run(conn, org, Network(), _cfg())
     assert "Ana" not in {p.name for p in again.prospects}
+
+
+@pytest.mark.usefixtures("data")
+def test_discover_counts_people_not_posts(conn: sqlite3.Connection, org: Organization) -> None:
+    posts = [dict(_tiktok_item("ana", "RO"), webVideoUrl=f"https://t/@ana/{n}") for n in range(5)]
+    for n, post in enumerate(posts):
+        post["id"] = f"7447{n:012d}"
+    result = _run(conn, org, Network({"romania": posts}), _cfg(youtube_queries=[]))
+    assert (result.new_prospects, result.seen_again) == (1, 0)
+    again = _run(conn, org, Network({"romania": posts}), _cfg(youtube_queries=[]))
+    assert (again.new_prospects, again.seen_again) == (0, 1)
+
+
+@pytest.mark.usefixtures("data")
+def test_empty_apify_answer_is_noted_not_cached(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    net = Network({"romania": []})
+    result = _run(conn, org, net, _cfg(youtube_queries=[]))
+    assert any("'romania' skipped" in n and "no posts" in n for n in result.notes)
+    net.tiktok = {"romania": [{"error": "nope"}]}
+    again = _run(conn, org, net, _cfg(youtube_queries=[]))
+    assert any("'romania' skipped" in n for n in again.notes)
+    assert sum(r.url.host == "api.apify.com" for r in net.requests) == 2  # retried, not cached
+    net.tiktok = {"romania": [_tiktok_item("ana", "RO")]}
+    ok = _run(conn, org, net, _cfg(youtube_queries=[]))
+    assert ok.new_prospects == 1 and ok.notes == []
+
+
+@pytest.mark.usefixtures("data")
+def test_discover_stops_at_the_deadline(conn: sqlite3.Connection, org: Organization) -> None:
+    release = threading.Event()
+    net = Network({"fast": [_tiktok_item("ana", "RO")]})
+
+    def slow(request: httpx2.Request) -> httpx2.Response:
+        if request.url.host == "api.apify.com" and b"slow" in request.content:
+            release.wait(10)
+            return httpx2.Response(201, json=[_tiktok_item("late", "RO")])
+        return net(request)
+
+    http = httpx2.Client(transport=httpx2.MockTransport(slow))
+    cfg = _cfg(hashtags=["slow", "fast"], youtube_queries=[])
+    started = time.monotonic()
+    try:
+        result = discover_prospects(
+            conn, org.id, YouTubeClient("KEY", http), "TOKEN", http, DAY, cfg, deadline_s=0.3
+        )
+    finally:
+        release.set()
+    assert time.monotonic() - started < 5
+    assert [p.name for p in result.prospects] == ["Ana"]
+    assert any("'slow' not finished within the run limit" in n for n in result.notes)

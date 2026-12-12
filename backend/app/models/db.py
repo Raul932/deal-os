@@ -123,7 +123,7 @@ CREATE TABLE IF NOT EXISTS star_prospect_reasons (
     subject TEXT NOT NULL,
     evidence_url TEXT NOT NULL,
     seen_on TEXT NOT NULL,
-    UNIQUE (prospect_id, source, subject, evidence_url)
+    UNIQUE (prospect_id, source, subject)
 );
 
 CREATE TABLE IF NOT EXISTS content_items (

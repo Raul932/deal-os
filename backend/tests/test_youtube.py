@@ -373,7 +373,7 @@ def test_search_recent_cached_per_day() -> None:
 
 def test_channel_stats_parses() -> None:
     rec = Recorder(_search_handler)
-    stats = YouTubeClient("KEY", rec.client()).channel_stats(["UCnewcreator00000000001"])
+    stats = YouTubeClient("KEY", rec.client()).channel_stats(["UCnewcreator00000000001"], DAY)
     assert rec.requests[0].url.params["part"] == "snippet,statistics"
     s = stats["UCnewcreator00000000001"]
     assert (s.title, s.handle, s.country, s.subscribers) == (
@@ -385,15 +385,26 @@ def test_channel_stats_parses() -> None:
     assert s.avatar_url == "https://yt3.ggpht.com/new=s88"
 
 
+def test_channel_stats_cached_per_day() -> None:
+    rec = Recorder(_search_handler)
+    yt = YouTubeClient("KEY", rec.client())
+    ids = ["UCnewcreator00000000001"]
+    yt.channel_stats(ids, DAY)
+    yt.channel_stats(ids, DAY)
+    assert len(rec.requests) == 1
+    yt.channel_stats(ids, date(2026, 12, 13))
+    assert len(rec.requests) == 2
+
+
 def test_channel_stats_hidden_subscribers() -> None:
     rec = Recorder(_search_handler)
-    stats = YouTubeClient("KEY", rec.client()).channel_stats(["UChidden0000000000000002"])
+    stats = YouTubeClient("KEY", rec.client()).channel_stats(["UChidden0000000000000002"], DAY)
     hidden = stats["UChidden0000000000000002"]
     assert hidden.subscribers is None and hidden.country is None and hidden.handle is None
 
 
 def test_channel_stats_chunks_of_fifty() -> None:
     rec = Recorder(lambda _: httpx2.Response(200, json={"items": []}))
-    YouTubeClient("KEY", rec.client()).channel_stats([f"UC{i:022d}" for i in range(51)])
+    YouTubeClient("KEY", rec.client()).channel_stats([f"UC{i:022d}" for i in range(51)], DAY)
     assert [len(r.url.params["id"].split(",")) for r in rec.requests] == [50, 1]
-    assert YouTubeClient("KEY", rec.client()).channel_stats([]) == {}
+    assert YouTubeClient("KEY", rec.client()).channel_stats([], DAY) == {}

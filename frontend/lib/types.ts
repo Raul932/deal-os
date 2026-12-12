@@ -2275,6 +2275,11 @@ export interface components {
             /** Reasons */
             reasons: components["schemas"]["ProspectReason"][];
             /**
+             * Romanian By
+             * @enum {string}
+             */
+            romanian_by: "country" | "language";
+            /**
              * Status
              * @enum {string}
              */

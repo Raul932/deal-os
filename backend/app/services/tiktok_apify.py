@@ -244,7 +244,8 @@ def search_posts(
 ) -> list[TikTokSeedPost]:
     """The posts of one hashtag (no `#`) or search query, with their authors. One actor run,
     cached per seed and day (results change daily). Items without a post or an author are
-    skipped. Raises `ApifyError` without a token or on failure."""
+    skipped. Raises `ApifyError` without a token, on failure or when no post comes back (that
+    answer is not cached)."""
     run_input: dict[str, JsonValue] = {
         "hashtags" if kind == "hashtag" else "searchQueries": [seed],
         "resultsPerPage": per_seed,
@@ -253,7 +254,11 @@ def search_posts(
     }
 
     def fetch() -> JsonValue:
-        return _run_actor(POST_ACTOR, run_input, token, http)
+        body = _run_actor(POST_ACTOR, run_input, token, http)
+        # An empty or error answer is not cached: the seed is noted and can be retried.
+        if not any(isinstance(i, dict) and _post(i) and _author(i) for i in as_list(body)):
+            raise ApifyError("actor returned no posts")
+        return body
 
     request: dict[str, JsonValue] = {
         "actor": POST_ACTOR,

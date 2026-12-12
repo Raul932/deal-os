@@ -902,8 +902,11 @@ class Prospect(BaseModel):
     platform: Platform  # where first found
     handles: Handles
     avatar_url: str | None = None
-    followers: int | None = None  # newest sighting; None is unknown, never 0
+    followers: int | None = None  # on `platform`; None is unknown, never 0
     country: str | None = None  # ISO alpha-2 when the source gives it
+    # "country": a platform gave a Romanian country. "language": an estimate, from the
+    # Romanian text of a caption, title or description.
+    romanian_by: Literal["country", "language"]
     status: ProspectStatus
     note: str | None = None
     first_seen: date

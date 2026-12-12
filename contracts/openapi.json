@@ -3783,6 +3783,14 @@
             "title": "Reasons",
             "type": "array"
           },
+          "romanian_by": {
+            "enum": [
+              "country",
+              "language"
+            ],
+            "title": "Romanian By",
+            "type": "string"
+          },
           "status": {
             "enum": [
               "new",
@@ -3798,6 +3806,7 @@
           "name",
           "platform",
           "handles",
+          "romanian_by",
           "status",
           "first_seen",
           "last_seen",
