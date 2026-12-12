@@ -1,15 +1,24 @@
+import json
 import sqlite3
+from datetime import datetime
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.api import creators as creators_api
-from app.models.schemas import Organization
+from app.config import MOCKS_DIR
+from app.graphs.radar import COUNTER_STEPS
+from app.models.schemas import Offer, OfferTier, Organization
 from app.services.llm import ModelClient
 from app.services.orgs import create_org
+from tests.test_inbound import Unreachable, add_post
 from tests.test_llm import FakeClient
-from tests.test_radar import TODAY
+from tests.test_radar import TODAY, creator
 from tests.test_radar_graph import ANSWER, NoKey, seed_wolt_campaign
+from tests.test_sse import read_events
+
+TODAY_NOON = datetime(2026, 12, 11, 12, 0)
 
 
 @pytest.fixture(autouse=True)
@@ -71,7 +80,124 @@ def test_scan_without_key_is_503(
         ("post", "/api/radar/scan"),
         ("get", "/api/radar/campaigns"),
         ("get", "/api/radar/opportunities"),
+        ("post", "/api/radar/opportunities/1/build"),
     ],
 )
 def test_radar_routes_require_org_header(client: TestClient, method: str, path: str) -> None:
     assert client.request(method, path).status_code == 400
+
+
+# --- Counter-campaign build (#34) -------------------------------------------------------
+
+
+def scanned_glovo(
+    client: TestClient, org_headers: dict[str, str], use_llm: list[ModelClient]
+) -> dict[str, Any]:
+    """Scans with the fake LLM and returns the Glovo opportunity. Later LLM calls fail."""
+    use_llm.append(FakeClient([ANSWER]))
+    assert client.post("/api/radar/scan", headers=org_headers).status_code == 200
+    use_llm.append(Unreachable())
+    opps = client.get("/api/radar/opportunities", headers=org_headers).json()
+    [glovo] = [o for o in opps if o["brand"] == "Glovo"]
+    return glovo
+
+
+def build(client: TestClient, headers: dict[str, str], opportunity_id: int) -> Any:
+    return client.stream(
+        "POST", f"/api/radar/opportunities/{opportunity_id}/build", headers=headers
+    )
+
+
+def test_build_streams_and_saves_a_radar_offer(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    org_headers: dict[str, str],
+    use_llm: list[ModelClient],
+) -> None:
+    seed_wolt_campaign(conn, org)
+    cara = creator(conn, org, "Cara", 50_000)
+    conn.execute("UPDATE creators SET comments_to_views = 0.01 WHERE org_id = ?", (org.id,))
+    for cid in (cara,):
+        add_post(conn, cid, TODAY_NOON)
+    conn.commit()
+    glovo = scanned_glovo(client, org_headers, use_llm)
+
+    with build(client, org_headers, glovo["id"]) as r:
+        assert r.status_code == 200
+        events = read_events(r)
+
+    for name in COUNTER_STEPS:
+        assert [e["status"] for e in events if e["step"] == name] == ["running", "done"], name
+    assert len(events) == 2 * len(COUNTER_STEPS)
+    assert events[0]["step"] == "build_synthetic_brief"
+    first_done = events[1]
+    assert first_done["detail"] == (
+        "Glovo vs Wolt · budget €5,000.00 (rival spend est. €2,600.00) · 2 rival creators blocked"
+    )
+    last = events[-1]
+    assert (last["step"], last["status"]) == ("save_offer", "done")
+    assert isinstance(last["result_id"], int)
+    assert all(e["result_id"] is None for e in events[:-1])
+
+    r = client.get(f"/api/offers/{last['result_id']}", headers=org_headers)
+    assert r.status_code == 200
+    offer = Offer.model_validate(r.json())
+    [campaign] = client.get("/api/radar/campaigns", headers=org_headers).json()
+    assert (offer.source, offer.source_campaign_id) == ("radar", campaign["id"])
+    assert offer.brand == "Glovo" and offer.parsed_brief.budget_eur == 5000
+    assert "Wolt" in offer.competitors
+    tier1 = {c.name for c in offer.tier1.creators}
+    assert "Cara" in tier1 and not tier1 & {"Ana", "Bogdan"}
+    blocked = {c.name: c for c in offer.excluded if c.name in {"Ana", "Bogdan"}}
+    assert set(blocked) == {"Ana", "Bogdan"}
+    for c in blocked.values():
+        assert c.severity == "hard_block" and not c.included
+        assert c.findings[0].reason.startswith("Ran Wolt's paid campaign")
+        assert c.findings[0].exposure is not None
+        assert c.findings[0].exposure.brand == "Wolt"
+    OfferTier.model_validate(offer.tier2.model_dump())
+
+
+def test_build_step_names_match_the_contract_mock() -> None:
+    mock = json.loads((MOCKS_DIR / "events_radar_build.json").read_text(encoding="utf-8"))
+    mocked = list(dict.fromkeys(e["step"] for e in mock))
+    # The mock predates #18's query_vault step; every mocked step is a real one, in order.
+    assert [s for s in COUNTER_STEPS if s in mocked] == mocked
+    assert set(COUNTER_STEPS) - set(mocked) == {"query_vault"}
+
+
+def test_build_unknown_opportunity_is_404(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    assert client.post("/api/radar/opportunities/999/build", headers=org_headers).status_code == 404
+
+
+def test_build_other_orgs_opportunity_is_404(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    org_headers: dict[str, str],
+    use_llm: list[ModelClient],
+) -> None:
+    seed_wolt_campaign(conn, org)
+    glovo = scanned_glovo(client, org_headers, use_llm)
+    other = {"X-Org-Id": str(create_org(conn, "Other Org").id)}
+    r = client.post(f"/api/radar/opportunities/{glovo['id']}/build", headers=other)
+    assert r.status_code == 404
+    assert conn.execute("SELECT COUNT(*) FROM offers").fetchone()[0] == 0
+
+
+def test_build_hidden_campaign_is_404(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    org_headers: dict[str, str],
+    use_llm: list[ModelClient],
+) -> None:
+    seed_wolt_campaign(conn, org)
+    glovo = scanned_glovo(client, org_headers, use_llm)
+    conn.execute("UPDATE campaigns SET is_current = 0 WHERE org_id = ?", (org.id,))
+    conn.commit()
+    r = client.post(f"/api/radar/opportunities/{glovo['id']}/build", headers=org_headers)
+    assert r.status_code == 404

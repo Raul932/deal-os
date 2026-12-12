@@ -8,8 +8,9 @@ import math
 import re
 import sqlite3
 import statistics
+import threading
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import date
@@ -22,7 +23,8 @@ from langgraph.graph.state import (  # pyright: ignore[reportMissingTypeStubs]
 from pydantic import model_validator
 
 from app.config import PricingConfig, load_pricing
-from app.graphs.events import StepFailed, Update, step
+from app.graphs import inbound
+from app.graphs.events import StepFailed, Update, step, stream_events
 from app.models.db import connect
 from app.models.schemas import (
     AgeBand,
@@ -33,6 +35,7 @@ from app.models.schemas import (
     Exposure,
     Finding,
     ParsedBrief,
+    RunEvent,
     ScanCounts,
 )
 from app.services.audience import combined_target, creator_audience
@@ -647,3 +650,72 @@ def build_counter_brief(
         est_spend_eur=spend,
         blocked=blocked,
     )
+
+
+COUNTER_STEPS = ("build_synthetic_brief", *inbound.STEPS[1:])
+
+
+def _eur(amount: float) -> str:
+    return f"€{amount:,.2f}"
+
+
+class _CounterFirstStep:
+    """The counter-campaign's first step, bound to its opportunity: the inbound state has no
+    key for it. It keeps the `CounterBrief` for its detail line."""
+
+    def __init__(self, opportunity_id: int) -> None:
+        self.opportunity_id = opportunity_id
+        self.counter: CounterBrief | None = None
+
+    def node(self, state: inbound.InboundState) -> Update:
+        with closing(connect()) as conn:
+            counter = build_counter_brief(
+                conn, state["org_id"], self.opportunity_id, state["media_base"]
+            )
+            brief = inbound.check_brief(conn, state["org_id"], counter.request.brief)
+        self.counter = counter
+        return {
+            "brief": brief,
+            "request": counter.request,
+            "source": "radar",
+            "source_campaign_id": counter.campaign_id,
+            "blocked": counter.blocked,
+        }
+
+    def detail(self, state: inbound.InboundState, update: Update) -> str:
+        assert self.counter is not None
+        brief: ParsedBrief = update["brief"]
+        return (
+            f"{brief.brand} vs {self.counter.rival} · budget {_eur(brief.budget_eur or 0.0)}"
+            f" (rival spend est. {_eur(self.counter.est_spend_eur)})"
+            f" · {len(self.counter.blocked)} rival creators blocked"
+        )
+
+
+# The run's state needs a request before the first step replaces it with the synthetic one.
+_PLACEHOLDER_BRIEF = ParsedBrief(
+    target_age_bands=[], target_countries=[], objectives=[], mandatory_messages=[], exclusions=[]
+)
+
+
+def run_counter_campaign(
+    org_id: int, opportunity_id: int, today: date, media_base: str, llm: ModelClient
+) -> AsyncIterator[RunEvent]:
+    """The inbound run on the opportunity's synthetic brief, with `build_synthetic_brief` in
+    place of `parse_brief`: one running/done pair per step, the last carrying the offer id.
+    The offer is saved with `source = radar` and the rival campaign's id."""
+    first = _CounterFirstStep(opportunity_id)
+    cancelled = threading.Event()
+    state: dict[str, Any] = {
+        "cancelled": cancelled,
+        "org_id": org_id,
+        "request": BriefRunRequest(brief=_PLACEHOLDER_BRIEF),
+        "today": today,
+        "media_base": media_base,
+        "llm": llm,
+        "source": "radar",
+        "source_campaign_id": None,
+        "blocked": {},
+    }
+    graph = inbound.build_inbound_graph((COUNTER_STEPS[0], first.node, first.detail))
+    return stream_events(graph, state, cancelled)

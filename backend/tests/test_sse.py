@@ -18,12 +18,6 @@ SSE_CASES: list[tuple[str, str, str, dict[str, Any]]] = [
         {},
     ),
     (
-        "/api/radar/opportunities/1/build",
-        "/api/radar/opportunities/{opportunity_id}/build",
-        "events_radar_build",
-        {},
-    ),
-    (
         "/api/analyze-url",
         "/api/analyze-url",
         "events_analyze_url",
