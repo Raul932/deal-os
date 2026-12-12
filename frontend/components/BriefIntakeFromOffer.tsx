@@ -28,7 +28,7 @@ export async function BriefIntakeFromOffer({ searchParams }: { searchParams: Sea
     const brand = param(query.brand);
     const category = param(query.category);
     if (!brand && !category) return <BriefIntake />;
-    return <BriefIntakeFromVault brand={brand} category={category || null} />;
+    return vaultBrief(brand, category || null);
   }
   // Request-time IO (cookie, backend): keep it out of the prerendered shell.
   await io();
@@ -42,9 +42,8 @@ export async function BriefIntakeFromOffer({ searchParams }: { searchParams: Sea
   // Keyed by offer, so opening another offer's brief starts a fresh form.
   return offer ? <BriefIntake key={offer.id} initialForm={formFromOffer(offer)} /> : <BriefIntake />;
 }
-
 /** The brief for a Vault slot, with the catalog read so a catalog brand brings its competitors. */
-async function BriefIntakeFromVault({ brand, category }: { brand: string; category: string | null }) {
+async function vaultBrief(brand: string, category: string | null) {
   await io();
   let catalog: Sponsor[] | null = null;
   try {
