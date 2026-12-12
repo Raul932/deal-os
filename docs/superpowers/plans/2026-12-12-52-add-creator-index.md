@@ -282,3 +282,16 @@ def sweep_interrupted(conn) -> int
 3. A bad handle gives 422 and saves nothing. A demo seed creator brought through reindex reaches `ready`.
 4. The imports return counts. Imported creators move to `ready` one at a time. A sponsor import reruns Layer 1.
 5. The isolation test passes. Gate S3 (#55) can then be clicked through once Marcu's Setup UI lands.
+
+## Changes during the build
+
+- **#51 merged first** (PR #73, with a review fix). The branch was rebased onto `origin/main` before Task 5. One import-line conflict in `orgs.py` was resolved.
+- **`YouTubeKeyMissingError`** was added to `orgs.py`, so a missing key maps to 503 apart from `YouTubeError` (502).
+- **Claims.** `index_creator` expects the caller to hold the creator's claim and releases it. `index_creators` claims each id. Reindex claims in the route before queueing, so two quick reindexes cannot both queue a run.
+- **No handle.** A creator with no handle at all ends `failed` with "No YouTube or TikTok handle".
+- **The creators import** also normalizes handles to `@x`. The seed CSV already uses `@x`, so `seed_org.py` is unchanged.
+- **Shared decoding.** `deps.csv_text` decodes both uploads.
+- **The Layer 1 check** in `test_indexing.py` uses a fake TikTok post naming Glovo, because no fixture post names a brand.
+- **`test_briefs_run._run` became `run_brief`**, so the isolation test can reuse it under pyright strict. The isolation test also has positive controls.
+- **Contract.** `pnpm types` now gives a description-only diff, from the route docstrings. It was regenerated and committed.
+- **Real runs (Task 6).** No demo seed creator with handles was still `pending`. So reindex ran on a Creator Check creator, and a never-fetched creator proved the live fetch. The demo org was not touched.
