@@ -47,6 +47,7 @@ from app.services.youtube import TrendingVideo, YouTubeClient, YouTubeError
 NonBlank = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 HANDLE_FIELDS = ("youtube_handle", "tiktok_handle", "instagram_handle")
 ID_FIELDS = ("youtube_channel_id", *HANDLE_FIELDS)
+_LINK = re.compile(r"https?://\S+|www\.\S+", re.IGNORECASE)
 _INSTAGRAM_URL = re.compile(r"^(?:https?://)?(?:www\.)?instagram\.com/@?([^/?#\s]+)", re.IGNORECASE)
 
 
@@ -409,7 +410,8 @@ def trending_paid_found(
 ) -> list[Found]:
     """One `paid_post` per trending video whose creator declared paid promotion on YouTube
     (the Data API flag in `posts`), in chart order. The brand is the first catalog brand in
-    the title or description, else the account the description tags, else unnamed."""
+    the title or description, else the account the description tags (not one inside a link,
+    not the channel itself), else unnamed."""
     paid = {p.external_id: p for p in posts if p.is_sponsored}
     brands = org_brands(conn, org_id, load_brand_terms())
     found: list[Found] = []
@@ -421,7 +423,7 @@ def trending_paid_found(
         hits = find_brand_hits(text, brands)
         if hits:
             brand = subject = hits[0].brand
-        elif account := tagged_account(text):
+        elif account := tagged_account(_LINK.sub(" ", text), video.channel_handle):
             brand, subject = account, brand_key(account) or account.lower()
         else:
             brand, subject = UNNAMED_BRAND, "unnamed"

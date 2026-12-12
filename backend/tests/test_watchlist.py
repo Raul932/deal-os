@@ -369,6 +369,18 @@ def test_trending_paid_video_outside_the_catalog(
     ]
 
 
+def test_trending_paid_brand_is_never_a_link_or_the_channel_itself(
+    conn: sqlite3.Connection, seeded: Organization
+) -> None:
+    """Seen on 2026-12-12: a TikTok link in the description became the brand."""
+    posts = [
+        paid_video("trendvid0006", "Descopera Richer!\nTiktok: https://www.tiktok.com/@sixth"),
+        paid_video("trendvid0007", "Abonati-va la @seventhchannel"),
+    ]
+    found = watchlist.trending_paid_found(conn, seeded.id, recorded_trending(), posts)
+    assert [f.subject for f in found] == ["unnamed", "unnamed"]
+
+
 def test_trending_video_without_the_paid_flag_is_not_paid(
     conn: sqlite3.Connection, seeded: Organization
 ) -> None:
