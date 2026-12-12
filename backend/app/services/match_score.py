@@ -4,7 +4,13 @@ Brand fit (#131) is the model's 1-10 judgement of the creator against the brief,
 and the largest part. A creator without audience data counts as audience fit `UNKNOWN_FIT`.
 Brand fit, category affinity and tone fit are left out of both sums when they are unknown (the
 brand-fit model unavailable, no transcripts, no voice profile or the tone model unavailable),
-so such a creator is scored on the parts that are known."""
+so such a creator is scored on the parts that are known.
+
+Rule for a creator the brand-fit judge did not rate while it rated others (no content profile,
+or left out of its answer): the run scores it a neutral brand fit of `UNKNOWN_FIT` (0.5), not
+the missing part, so it cannot outrank a creator rated above average through the absent 0.35
+(`match_creators`). Its card still shows the brand fit as unknown. When the judge failed for the
+whole run, nobody has the part and the others are scaled as above."""
 
 from app.models.schemas import ScoreParts
 

@@ -5,7 +5,6 @@ import { useId } from "react";
 
 import {
   FORMAT_LABEL,
-  MAX_QUANTITY,
   mainFormat,
   packageLines,
   type DeliverableFormat,
@@ -39,6 +38,7 @@ export function DeliverablesEditor({ creator, quantities, priceEur, onQuantity }
   const main = mainFormat(creator);
   const lines = packageLines(creator, quantities);
   const count = lines.reduce((sum, l) => sum + l.quantity, 0);
+  const maxOf = (format: DeliverableFormat) => formats.find((f) => f.format === format)?.max_quantity ?? 0;
   const missing = formats.filter((f) => (quantities[f.format] ?? 0) === 0);
 
   return (
@@ -70,7 +70,7 @@ export function DeliverablesEditor({ creator, quantities, priceEur, onQuantity }
               <button
                 type="button"
                 aria-label={`One more ${label}`}
-                disabled={line.quantity >= MAX_QUANTITY}
+                disabled={line.quantity >= maxOf(line.format)}
                 onClick={() => onQuantity(line.format, line.quantity + 1)}
                 className={STEP}
               >

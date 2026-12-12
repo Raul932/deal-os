@@ -6,15 +6,7 @@ import {
   withQuantity,
   type Quantities,
 } from "./deliverables";
-import { NO_TERMS, sameTerms, savedTerms, termFactors, type DealTerms } from "./deal-terms";
-import {
-  applyTermsCents,
-  creatorPriceCents,
-  offerPriceCents,
-  offerTotalCents,
-  packageTotalCents,
-  toCents,
-} from "./pricing";
+import { creatorPriceCents, offerPriceCents, offerTotalCents, packageTotalCents, toCents } from "./pricing";
 import type { components } from "./types";
 
 export type Offer = components["schemas"]["Offer"];
@@ -45,8 +37,6 @@ export interface CreatorEdit {
 /** Keyed by `creator_id`; holds the editable (non-blocked) Tier 1 creators only. */
 export interface OfferState {
   creators: Record<number, CreatorEdit>;
-  /** The deal terms on screen (#131): each set one multiplies every creator's price. */
-  terms: DealTerms;
 }
 
 export type OfferAction =
@@ -57,8 +47,6 @@ export type OfferAction =
   | { type: "resetFee"; id: number }
   /** One format's quantity, clamped 0–10; ignored when it would empty the package (#131). */
   | { type: "setQuantity"; id: number; format: string; quantity: number }
-  /** The deal's terms (#131): they reprice every editable creator, Bench included. */
-  | { type: "setTerms"; terms: DealTerms }
   /** A new offer came in with nothing unsaved: start from it. */
   | { type: "load"; offer: Offer }
   /**
@@ -68,7 +56,7 @@ export type OfferAction =
   | { type: "saved"; sent: OfferState; offer: Offer }
   /** Back to the last save. */
   | { type: "resetAll" }
-  /** Back to the run's offer, edits dropped and terms back to none (saved only with Save). */
+  /** Back to the run's offer, edits dropped (saved only with Save). */
   | { type: "clearEdits" };
 
 export interface Totals {
@@ -145,10 +133,10 @@ export function runState(offer: Offer): OfferState {
       deliverables: runPackage(c),
     };
   }
-  return { creators, terms: NO_TERMS };
+  return { creators };
 }
 
-/** The offer as last saved: the run's values overlaid with `offer.edits`, and its terms. */
+/** The offer as last saved: the run's values overlaid with `offer.edits`. */
 export function initialState(offer: Offer): OfferState {
   const creators: Record<number, CreatorEdit> = {};
   for (const c of splitCreators(offer).editable) {
@@ -162,7 +150,7 @@ export function initialState(offer: Offer): OfferState {
       deliverables: saved?.deliverables ? positive(saved.deliverables) : runPackage(c),
     };
   }
-  return { creators, terms: savedTerms(offer) };
+  return { creators };
 }
 
 const sameEdit = (a: CreatorEdit | undefined, b: CreatorEdit | undefined) =>
@@ -171,13 +159,11 @@ const sameEdit = (a: CreatorEdit | undefined, b: CreatorEdit | undefined) =>
   a?.feeEur === b?.feeEur &&
   samePackage(a?.deliverables, b?.deliverables);
 
-/** How many creators differ from the last save, plus 1 when the terms do. */
+/** How many creators differ from the last save. */
 export function unsavedCount(offer: Offer, state: OfferState): number {
   const saved = initialState(offer).creators;
-  const creators = Object.keys(state.creators).filter(
-    (id) => !sameEdit(state.creators[Number(id)], saved[Number(id)]),
-  ).length;
-  return creators + (sameTerms(state.terms, savedTerms(offer)) ? 0 : 1);
+  return Object.keys(state.creators).filter((id) => !sameEdit(state.creators[Number(id)], saved[Number(id)]))
+    .length;
 }
 
 /**
@@ -205,9 +191,9 @@ export function editsBody(offer: Offer, state: OfferState): SavedEdits {
   return body;
 }
 
-/** Whether the screen differs from the run's offer (saved edits and terms included). */
+/** Whether the screen differs from the run's offer (saved edits included). */
 export function differsFromRun(offer: Offer, state: OfferState): boolean {
-  return Object.keys(editsBody(offer, state)).length > 0 || !sameTerms(state.terms, NO_TERMS);
+  return Object.keys(editsBody(offer, state)).length > 0;
 }
 
 function original(offer: Offer, id: number): OfferCreator | undefined {
@@ -219,20 +205,15 @@ export function offerReducer(offer: Offer) {
     if (action.type === "resetAll") return initialState(offer);
     if (action.type === "load") return initialState(action.offer);
     if (action.type === "saved") {
-      const fresh = initialState(action.offer);
+      const fresh = initialState(action.offer).creators;
       const creators: Record<number, CreatorEdit> = {};
-      for (const id of Object.keys(fresh.creators).map(Number)) {
+      for (const id of Object.keys(fresh).map(Number)) {
         const current = state.creators[id];
-        creators[id] = current && !sameEdit(current, action.sent.creators[id]) ? current : fresh.creators[id];
+        creators[id] = current && !sameEdit(current, action.sent.creators[id]) ? current : fresh[id];
       }
-      // Terms changed while the save was in flight stay as they are, unsaved.
-      const terms = sameTerms(state.terms, action.sent.terms) ? fresh.terms : state.terms;
-      return { creators, terms };
+      return { creators };
     }
     if (action.type === "clearEdits") return runState(offer);
-    if (action.type === "setTerms") {
-      return sameTerms(state.terms, action.terms) ? state : { ...state, terms: action.terms };
-    }
     const edit = state.creators[action.id];
     const source = original(offer, action.id);
     if (!edit || !source) return state;
@@ -264,7 +245,7 @@ export function offerReducer(offer: Offer) {
         break;
       }
     }
-    return { ...state, creators: { ...state.creators, [action.id]: next } };
+    return { creators: { ...state.creators, [action.id]: next } };
   };
 }
 
@@ -290,23 +271,14 @@ export function unitPriceCents(offer: Offer, state: OfferState, id: number): num
 }
 
 /**
- * The creator's package before the deal terms: the creator price, then `packageTotalCents` over
- * the package. The run's package costs the creator price.
+ * What the creator costs in the offer, like the backend's `current_price`: the creator price,
+ * then `packageTotalCents` over the package. The run's package costs the creator price.
  */
-export function packageCents(offer: Offer, state: OfferState, id: number): number {
+export function priceCents(offer: Offer, state: OfferState, id: number): number {
   const source = original(offer, id) ?? offer.excluded.find((c) => c.creator_id === id);
   if (!source) return 0;
   const quantities = state.creators[id]?.deliverables ?? runPackage(source);
   return packageTotalCents(unitPriceCents(offer, state, id) / 100, packageLines(source, quantities));
-}
-
-/**
- * What the creator costs in the offer, like the backend's `current_price`: the package, then
- * `applyTermsCents` with the factors of the terms on screen (#131). Bench creators carry them too.
- */
-export function priceCents(offer: Offer, state: OfferState, id: number): number {
-  const pkg = packageCents(offer, state, id);
-  return applyTermsCents(pkg / 100, termFactors(state.terms, offer.term_options));
 }
 
 /** Tier 2's Vault slots and owned events, at the prices the backend set. Never edited. */

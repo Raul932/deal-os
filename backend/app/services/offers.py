@@ -3,15 +3,14 @@ parsed brief are stored as JSON; the row keeps `total_eur` (Tier 1's total with 
 edits) for listings.
 
 A deal is an offer. The run's tiers are never rewritten: saved edits are overrides on the
-editable Tier 1 creators, repriced here through `pricing`; the deal terms (#131), saved in
-`terms_json`, multiply every editable creator's price. The "built" event is computed from
+editable Tier 1 creators, repriced here through `pricing`. The "built" event is computed from
 the offer; the other events are rows of `offer_events`."""
 
 import hashlib
 import json
 import secrets
 import sqlite3
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from datetime import datetime
 
 from pydantic import TypeAdapter
@@ -20,7 +19,6 @@ from app.config import load_pricing
 from app.models.schemas import (
     Audience,
     CreatorEdit,
-    DealTerms,
     Deliverable,
     DeliverableFormat,
     Offer,
@@ -39,15 +37,12 @@ from app.models.schemas import (
     SharedOffer,
     SharedSlot,
     Slot,
-    TermLine,
-    TermOptions,
 )
 from app.services import holds, pricing
 from app.services.orgs import brand_key, fold
 
 _CREATORS = TypeAdapter(list[OfferCreator])
 _EDITS = TypeAdapter(dict[int, CreatorEdit])
-_EXCLUSIVITY_NAMES = {"3_months": "3 months", "6_months": "6 months"}
 
 _STATUS_NAMES = {"draft": "Draft", "sent": "Sent", "won": "Won", "lost": "Lost"}
 _SOURCE_NAMES = {"brief": "a brief", "radar": "the Radar", "production": "a production"}
@@ -84,8 +79,8 @@ def save_offer(conn: sqlite3.Connection, org_id: int, offer: Offer) -> Offer:
     cur = conn.execute(
         "INSERT INTO offers (org_id, source, brand, category, competitors_json, cooldown_days,"
         " excluded_json, source_campaign_id, parsed_brief_json, tier1_json, tier2_json,"
-        " total_eur, share_token, created_at, selection_note, terms_json)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " total_eur, share_token, created_at, selection_note)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             org_id,
             offer.source,
@@ -102,7 +97,6 @@ def save_offer(conn: sqlite3.Connection, org_id: int, offer: Offer) -> Offer:
             token,
             offer.created_at.isoformat(),
             offer.selection_note,
-            offer.terms.model_dump_json(),
         ),
     )
     conn.commit()
@@ -118,12 +112,7 @@ def save_offer(conn: sqlite3.Connection, org_id: int, offer: Offer) -> Offer:
         }
     )
     return saved.model_copy(
-        update={
-            "events": [built_event(saved)],
-            "current_total": current_total(saved),
-            "term_lines": term_lines(saved.terms),
-            "term_options": term_options(),
-        }
+        update={"events": [built_event(saved)], "current_total": current_total(saved)}
     )
 
 
@@ -160,7 +149,6 @@ def _offer(row: sqlite3.Row) -> Offer:
         updated_at=row["updated_at"],
         archived_at=row["archived_at"],
         selection_note=row["selection_note"],
-        terms=DealTerms.model_validate_json(row["terms_json"]),
     )
 
 
@@ -188,8 +176,6 @@ def get_offer(conn: sqlite3.Connection, org_id: int, offer_id: int) -> Offer | N
             "events": [built_event(offer), *stored],
             "current_total": current_total(offer),
             "slot_states": slot_states,
-            "term_lines": term_lines(offer.terms),
-            "term_options": term_options(),
         }
     )
 
@@ -263,37 +249,12 @@ def _creator_price(creator: OfferCreator, edit: CreatorEdit | None) -> float:
     return creator.price_eur
 
 
-def current_price(
-    creator: OfferCreator, edit: CreatorEdit | None, factors: Sequence[float] = ()
-) -> float:
-    """The creator's price with the edit and the deal terms: the creator price (a new fee or
-    CPM, else the run's), then `package_total` over `package_of`, then × the factors of the
-    set terms (`apply_terms`). The run's package with no terms costs the creator price."""
+def current_price(creator: OfferCreator, edit: CreatorEdit | None) -> float:
+    """The creator's price with the edit: the creator price (a new fee or CPM, else the run's),
+    then `package_total` over `package_of`. The run's package costs the creator price."""
     price = _creator_price(creator, edit)
-    package = pricing.package_total(
+    return pricing.package_total(
         price, ((share, qty) for _, qty, share in package_of(creator, edit))
-    )
-    return pricing.apply_terms(package, factors)
-
-
-def term_lines(terms: DealTerms) -> list[TermLine]:
-    """The set terms with their factors, in `pricing.term_lines` order (#131)."""
-    lines = pricing.term_lines(terms.exclusivity, terms.usage_rights, terms.peak_season)
-    return [TermLine(label=label, factor=factor) for label, factor in lines]
-
-
-def term_factors(terms: DealTerms) -> list[float]:
-    """The factors of the set terms, the multipliers on every creator's price."""
-    return [line.factor for line in term_lines(terms)]
-
-
-def term_options() -> TermOptions:
-    """Every configured term factor, for the deal page's terms panel."""
-    cfg = load_pricing().deal_terms
-    return TermOptions(
-        exclusivity=dict(cfg.exclusivity),
-        usage_rights=cfg.usage_rights,
-        peak_season=cfg.peak_season,
     )
 
 
@@ -310,18 +271,15 @@ def _deliverables(price_eur: float, package: list[PackageLine]) -> list[Delivera
 
 
 def current_creators(offer: Offer) -> list[OfferCreator]:
-    """The editable creators with the saved edits and the deal terms applied (included, CPM,
-    price and the priced deliverables). Bench creators carry the terms too. The deliverables
-    are priced before the terms, and the CPM is the creator price's, one post in the main
-    format."""
-    factors = term_factors(offer.terms)
+    """The editable creators with the saved edits applied (included, CPM, price and the
+    priced deliverables). The CPM is the creator price's, one post in the main format."""
     result: list[OfferCreator] = []
     for creator in editable_creators(offer):
         edit = offer.edits.get(creator.creator_id)
         unit_price = _creator_price(creator, edit)
         package = package_of(creator, edit)
         update: dict[str, object] = {
-            "price_eur": current_price(creator, edit, factors),
+            "price_eur": current_price(creator, edit),
             "deliverables": _deliverables(unit_price, package),
         }
         if edit is not None:
@@ -337,7 +295,7 @@ def current_creators(offer: Offer) -> list[OfferCreator]:
 
 
 def current_total(offer: Offer) -> float:
-    """Tier 1's total with the saved edits and terms: the included creators' prices."""
+    """Tier 1's total with the saved edits: the included creators' prices."""
     return pricing.offer_total(c.price_eur for c in current_creators(offer) if c.included)
 
 
@@ -351,6 +309,10 @@ def _normal_package(
     for fmt in quantities:
         if fmt not in offered:
             raise EditError(f"{creator.name} cannot deliver {fmt}")
+    limit = load_pricing().deliverables.max_quantity
+    for fmt, quantity in quantities.items():
+        if quantity > limit:
+            raise EditError(f"{creator.name}: at most {limit} of {fmt}")
     package: dict[DeliverableFormat, int] = {
         f.format: quantities[f.format] for f in creator.formats if quantities.get(f.format, 0) > 0
     }
@@ -435,8 +397,8 @@ def describe_edits(
 
 def brief_key(offer: Offer) -> str:
     """The same brief gives the same key: source, rival campaign, brand, category, budget,
-    ages, countries, the under-18 limit, exclusions, competitors and cooldown days, order and
-    case ignored."""
+    ages, countries, the under-18 limit, the number of creators wanted, exclusions, competitors
+    and cooldown days, order and case ignored."""
     brief = offer.parsed_brief
     parts = [
         offer.source,
@@ -447,6 +409,7 @@ def brief_key(offer: Offer) -> str:
         sorted(brief.target_age_bands),
         sorted(c.upper() for c in brief.target_countries),
         brief.max_under18_share,
+        brief.creators_wanted,
         sorted(fold(e) for e in brief.exclusions),
         sorted(fold(c) for c in offer.competitors),
         offer.cooldown_days,
@@ -536,9 +499,9 @@ def _shared_audience(audience: Audience | None) -> SharedAudience | None:
 
 
 def shared_offer(offer: Offer, organization: str) -> SharedOffer:
-    """The client view: the creators included after the saved edits, at their saved prices
-    (deal terms included), each with its deliverables, and one line per set term; Tier 2 adds
-    the run's slots and owned events, never surcharged, to that Tier 1 total."""
+    """The client view: the creators included after the saved edits, at their saved prices,
+    each with its deliverables; Tier 2 adds the run's slots and owned events to that Tier 1
+    total."""
     creators = [c for c in current_creators(offer) if c.included]
     tier1_total = pricing.offer_total(c.price_eur for c in creators)
     brief = offer.parsed_brief
@@ -581,7 +544,6 @@ def shared_offer(offer: Offer, organization: str) -> SharedOffer:
                 *(a.price_eur for a in offer.tier2.internal_assets),
             ]
         ),
-        term_lines=term_lines(offer.terms),
     )
 
 
@@ -598,23 +560,6 @@ def get_shared_offer(conn: sqlite3.Connection, token: str) -> SharedOffer | None
     if row is None:
         return None
     return shared_offer(_offer(row), row["org_name"])
-
-
-def describe_terms(before: DealTerms, after: DealTerms) -> list[str]:
-    """One "terms" event detail per changed term, in `term_lines` order: "Exclusivity set to
-    3 months" / "Exclusivity cleared", "Usage rights set" / "… cleared", "Peak season set" /
-    "… cleared"."""
-    details: list[str] = []
-    if before.exclusivity != after.exclusivity:
-        if after.exclusivity == "none":
-            details.append("Exclusivity cleared")
-        else:
-            details.append(f"Exclusivity set to {_EXCLUSIVITY_NAMES[after.exclusivity]}")
-    if before.usage_rights != after.usage_rights:
-        details.append("Usage rights set" if after.usage_rights else "Usage rights cleared")
-    if before.peak_season != after.peak_season:
-        details.append("Peak season set" if after.peak_season else "Peak season cleared")
-    return details
 
 
 def _add_event(
@@ -653,13 +598,10 @@ def update_offer(
     if offer is None:
         return None
     edits = normalize_edits(offer, patch.edits) if patch.edits is not None else None
-    terms = patch.terms if patch.terms is not None and patch.terms != offer.terms else None
-    # The edited event's total is the one saved: with the new terms when they change too.
-    termed = offer.model_copy(update={"terms": terms}) if terms is not None else offer
     changed = False
     try:
         if edits is not None and edits != offer.edits:
-            edited = termed.model_copy(update={"edits": edits})
+            edited = offer.model_copy(update={"edits": edits})
             conn.execute(
                 "UPDATE offers SET edits_json = ?, total_eur = ? WHERE id = ?",
                 (
@@ -668,17 +610,7 @@ def update_offer(
                     offer_id,
                 ),
             )
-            _add_event(conn, offer_id, now, "edited", describe_edits(termed, offer.edits, edits))
-            changed = True
-        if terms is not None:
-            saved_edits = edits if edits is not None else offer.edits
-            priced = termed.model_copy(update={"edits": saved_edits})
-            conn.execute(
-                "UPDATE offers SET terms_json = ?, total_eur = ? WHERE id = ?",
-                (terms.model_dump_json(), current_total(priced), offer_id),
-            )
-            for detail in describe_terms(offer.terms, terms):
-                _add_event(conn, offer_id, now, "terms", detail)
+            _add_event(conn, offer_id, now, "edited", describe_edits(offer, offer.edits, edits))
             changed = True
         if patch.status is not None and patch.status != offer.status:
             conn.execute("UPDATE offers SET status = ? WHERE id = ?", (patch.status, offer_id))

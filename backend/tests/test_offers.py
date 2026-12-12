@@ -8,10 +8,10 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from app.config import load_pricing
 from app.models.db import create_tables
 from app.models.schemas import (
     CreatorEdit,
-    DealTerms,
     Deliverable,
     DeliverableFormat,
     Exposure,
@@ -28,7 +28,6 @@ from app.models.schemas import (
     ScoreParts,
     Severity,
     SharedDeliverable,
-    TermLine,
 )
 from app.services.offers import (
     EditError,
@@ -202,7 +201,7 @@ def test_database_made_before_gets_the_columns(tmp_path: Path) -> None:
     old.commit()
     create_tables(old)
     columns = {r[1] for r in old.execute("PRAGMA table_info(offers)")}
-    assert {"status", "edits_json", "updated_at", "archived_at", "terms_json"} <= columns
+    assert {"status", "edits_json", "updated_at", "archived_at"} <= columns
     tables = {r[0] for r in old.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert "offer_events" in tables
     old.close()
@@ -337,6 +336,21 @@ def test_a_different_under18_limit_or_cooldown_is_another_brief(
     rows = list_offers(conn, org.id)
     assert len(rows) == 3
     assert all(row.earlier_runs == [] for row in rows)
+
+
+def test_a_different_creators_wanted_is_another_brief(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    base = sample_offer()
+    wanting_five = base.model_copy(
+        update={"parsed_brief": base.parsed_brief.model_copy(update={"creators_wanted": 5})}
+    )
+    save_offer(conn, org.id, base)
+    save_offer(conn, org.id, wanting_five)
+    save_offer(conn, org.id, base)  # a rerun of the first brief still folds with it
+    rows = list_offers(conn, org.id)
+    assert len(rows) == 2
+    assert sorted(len(row.earlier_runs) for row in rows) == [0, 1]
 
 
 def test_list_row_has_counts_and_total(conn: sqlite3.Connection, org: Organization) -> None:
@@ -767,8 +781,8 @@ def test_extra_short_reprices_the_creator_and_the_total(
 
 
 def test_edit_package_terms_chain(conn: sqlite3.Connection, org: Organization) -> None:
-    """Review Focus 1: an edited fee with an extra deliverable and a deal term; the card's
-    price, the saved total and the client link agree to the cent."""
+    """Review Focus 1: an edited fee with an extra deliverable; the card's price, the saved
+    total and the client link agree to the cent (terms join in Part E)."""
     [bravo] = _current(conn, org, fee=4000.0, short=1)
     assert bravo.price_eur == 5000.0  # 4000 + 4000 × 0.25
     [row] = list_offers(conn, org.id)
@@ -778,112 +792,6 @@ def test_edit_package_terms_chain(conn: sqlite3.Connection, org: Organization) -
     shared = shared_offer(offer, "Test Org")
     assert [c.price_eur for c in shared.creators] == [3500.0, 5000.0]
     assert shared.tier1_total_eur == row.total_eur
-    # Part E: 3 months of exclusivity on top of the fee and the package.
-    terms = OfferPatch(terms=DealTerms(exclusivity="3_months"))
-    termed = update_offer(conn, org.id, row.id, terms, NOW)
-    assert termed is not None
-    prices = [c.price_eur for c in current_creators(termed)]
-    assert prices == [4550.0, 6500.0]  # 3500 × 1.3, (4000 + 1000) × 1.3
-    [row] = list_offers(conn, org.id)
-    stored = conn.execute("SELECT total_eur FROM offers WHERE id = ?", (row.id,)).fetchone()
-    assert termed.current_total == row.total_eur == stored["total_eur"] == 11050.0
-    shared = shared_offer(termed, "Test Org")
-    assert [c.price_eur for c in shared.creators] == prices
-    assert shared.tier1_total_eur == 11050.0
-
-
-def _both_included(conn: sqlite3.Connection, org: Organization) -> Offer:
-    """`sample_offer` saved with Bravo added by an edit: Alpha €2,500 and Bravo €2,000."""
-    saved = save_offer(conn, org.id, sample_offer())
-    offer = update_offer(
-        conn, org.id, saved.id, OfferPatch(edits={2: CreatorEdit(included=True)}), NOW
-    )
-    assert offer is not None and offer.current_total == 4500.0
-    return offer
-
-
-def test_exclusivity_reprices_every_creator(conn: sqlite3.Connection, org: Organization) -> None:
-    offer = _both_included(conn, org)
-    patch = OfferPatch(terms=DealTerms(exclusivity="3_months"))
-    termed = update_offer(conn, org.id, offer.id, patch, NOW)
-    assert termed is not None
-    assert termed.terms == DealTerms(exclusivity="3_months")
-    assert [c.price_eur for c in current_creators(termed)] == [3250.0, 2600.0]
-    assert termed.current_total == 5850.0
-    assert termed.term_lines == [TermLine(label="Exclusivity, 3 months", factor=1.3)]
-    row = conn.execute("SELECT total_eur FROM offers WHERE id = ?", (offer.id,)).fetchone()
-    assert row["total_eur"] == 5850.0
-    assert get_offer(conn, org.id, offer.id) == termed
-
-
-def test_a_bench_creator_carries_the_terms() -> None:
-    offer = sample_offer().model_copy(update={"terms": DealTerms(peak_season=True)})
-    alpha, bravo = current_creators(offer)
-    assert (alpha.included, alpha.price_eur) == (True, 3000.0)
-    assert (bravo.included, bravo.price_eur) == (False, 2400.0)  # benched, still × 1.2
-    assert current_total(offer) == 3000.0
-
-
-def test_no_terms_prices_as_before() -> None:
-    offer = packaged_offer()
-    assert offer.terms == DealTerms()
-    for creator in offer.tier1.creators:
-        assert current_price(creator, None, []) == current_price(creator, None) == 3500.0
-    assert [c.price_eur for c in current_creators(offer)] == [3500.0, 3500.0]
-    assert current_total(offer) == 7000.0
-    assert shared_offer(offer, "Test Org").term_lines == []
-
-
-def test_old_offer_loads_with_no_terms(conn: sqlite3.Connection, org: Organization) -> None:
-    saved = save_offer(conn, org.id, sample_offer())
-    # A row saved before terms: the added column's default.
-    conn.execute("UPDATE offers SET terms_json = '{}' WHERE id = ?", (saved.id,))
-    conn.commit()
-    offer = get_offer(conn, org.id, saved.id)
-    assert offer is not None
-    assert offer.terms == DealTerms() and offer.term_lines == []
-    assert offer.current_total == 2500.0
-    assert offer.term_options is not None
-    assert offer.term_options.exclusivity == {"3_months": 1.3, "6_months": 1.5}
-    assert (offer.term_options.usage_rights, offer.term_options.peak_season) == (1.3, 1.2)
-
-
-def test_each_changed_term_is_an_event(conn: sqlite3.Connection, org: Organization) -> None:
-    saved = save_offer(conn, org.id, sample_offer())
-
-    def set_terms(terms: DealTerms) -> list[str]:
-        before = get_offer(conn, org.id, saved.id)
-        assert before is not None
-        after = update_offer(conn, org.id, saved.id, OfferPatch(terms=terms), NOW)
-        assert after is not None
-        return [e.detail for e in after.events[len(before.events) :] if e.kind == "terms"]
-
-    assert set_terms(DealTerms(exclusivity="3_months", usage_rights=True)) == [
-        "Exclusivity set to 3 months",
-        "Usage rights set",
-    ]
-    assert set_terms(DealTerms(exclusivity="6_months", peak_season=True)) == [
-        "Exclusivity set to 6 months",
-        "Usage rights cleared",
-        "Peak season set",
-    ]
-    assert set_terms(DealTerms(exclusivity="6_months", peak_season=True)) == []
-    assert set_terms(DealTerms()) == ["Exclusivity cleared", "Peak season cleared"]
-    offer = get_offer(conn, org.id, saved.id)
-    assert offer is not None and offer.updated_at == NOW
-    assert offer.current_total == 2500.0
-
-
-def test_edits_and_terms_in_one_save(conn: sqlite3.Connection, org: Organization) -> None:
-    saved = save_offer(conn, org.id, sample_offer())
-    patch = OfferPatch(
-        edits={2: CreatorEdit(included=True)}, terms=DealTerms(exclusivity="3_months")
-    )
-    offer = update_offer(conn, org.id, saved.id, patch, NOW)
-    assert offer is not None and offer.current_total == 5850.0
-    assert [e.kind for e in offer.events] == ["built", "edited", "terms"]
-    assert offer.events[1].detail == "Saved: Bravo added · total €5,850.00"
-    assert offer.events[2].detail == "Exclusivity set to 3 months"
 
 
 def test_old_offer_keeps_its_total_and_shows_a_package(
@@ -937,10 +845,28 @@ def test_default_package_is_not_saved_as_an_edit() -> None:
     }
 
 
-def test_a_patch_rejects_a_quantity_over_ten(
+def test_a_patch_rejects_a_quantity_over_the_configured_maximum(
     client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
 ) -> None:
     saved = save_offer(conn, org.id, packaged_offer())
     body = {"edits": {"1": {"included": True, "deliverables": {"youtube_short": 11}}}}
     r = client.patch(f"/api/offers/{saved.id}", headers=org_headers, json=body)
     assert r.status_code == 422, r.text
+
+
+def test_max_quantity_comes_from_the_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    cfg = load_pricing()
+    cfg.deliverables.max_quantity = 3
+    monkeypatch.setattr("app.services.offers.load_pricing", lambda: cfg)
+    offer = packaged_offer()
+    ok: dict[DeliverableFormat, int] = {"youtube_integration": 1, "youtube_short": 3}
+    assert normalize_edits(offer, {1: CreatorEdit(included=True, deliverables=ok)}) != {}
+    with pytest.raises(EditError, match="^Alpha: at most 3 of youtube_short$"):
+        normalize_edits(
+            offer,
+            {1: CreatorEdit(included=True, deliverables={"youtube_short": 4})},
+        )
+
+
+def test_a_format_option_carries_the_configured_maximum() -> None:
+    assert FormatOption(format="youtube_short", share=0.25).max_quantity == 10

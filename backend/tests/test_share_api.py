@@ -6,7 +6,6 @@ from fastapi.testclient import TestClient
 
 from app.api.mocks import mock
 from app.models.schemas import (
-    DealTerms,
     InternalAsset,
     Offer,
     OfferTier,
@@ -151,46 +150,3 @@ def test_client_view_lists_the_deliverables(
     assert alpha["price_eur"] == 4375.0
     [row] = client.get("/api/offers", headers=org_headers).json()
     assert after["tier1_total_eur"] == row["total_eur"] == patch.json()["current_total"] == 7875.0
-
-
-def test_slot_and_asset_keep_their_price() -> None:
-    """A term multiplies the creators only: Tier 2 = the terms-priced Tier 1 + the unchanged
-    slot and owned event."""
-    slot = mock("slot", Slot).model_copy(update={"value_eur": 15000.0, "previews": []})
-    event = InternalAsset(
-        id="event-1", kind="owned_event", name="Summer gig", description="", price_eur=5000.0
-    )
-    offer = sample_offer().model_copy(
-        update={
-            "tier2": OfferTier(
-                creators=[], slots=[slot], internal_assets=[event], total_eur=22500.0
-            ),
-            "terms": DealTerms(exclusivity="3_months"),
-        }
-    )
-    shared = shared_offer(offer, "Test Org")
-    assert shared.tier1_total_eur == 3250.0  # €2,500 × 1.3
-    assert [s.value_eur for s in shared.slots] == [15000.0]
-    assert [a.price_eur for a in shared.internal_assets] == [5000.0]
-    assert shared.tier2_total_eur == 23250.0  # €3,250 + €15,000 + €5,000
-
-
-def test_client_view_lists_only_set_terms(
-    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
-) -> None:
-    saved = save_offer(conn, org.id, packaged_offer())
-    assert client.get(f"/api/share/{saved.share_token}").json()["term_lines"] == []
-    body = {"terms": {"exclusivity": "3_months", "usage_rights": False, "peak_season": True}}
-    patch = client.patch(f"/api/offers/{saved.id}", headers=org_headers, json=body)
-    assert patch.status_code == 200, patch.text
-    after = client.get(f"/api/share/{saved.share_token}").json()
-    assert after["term_lines"] == [
-        {"label": "Exclusivity, 3 months", "factor": 1.3},
-        {"label": "Peak season", "factor": 1.2},
-    ]
-    assert [c["price_eur"] for c in after["creators"]] == [5460.0, 5460.0]  # 3500 × 1.56
-    [row] = client.get("/api/offers", headers=org_headers).json()
-    assert after["tier1_total_eur"] == row["total_eur"] == patch.json()["current_total"] == 10920.0
-    unknown = {"terms": {"exclusivity": "12_months"}}
-    bad = client.patch(f"/api/offers/{saved.id}", headers=org_headers, json=unknown)
-    assert bad.status_code == 422, bad.text

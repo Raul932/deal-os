@@ -2,7 +2,6 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import fixture from "../../contracts/mocks/offer.json";
-import { NO_TERMS } from "@/lib/deal-terms";
 import type { Offer } from "@/lib/offer-state";
 
 const patch = vi.fn();
@@ -168,7 +167,7 @@ describe("OfferEditor: saving", () => {
     expect(patch).toHaveBeenCalledTimes(1);
     expect(patch).toHaveBeenCalledWith("/api/offers/{offer_id}", {
       params: { path: { offer_id: 1 } },
-      body: { edits, terms: NO_TERMS },
+      body: { edits },
       signal: expect.any(AbortSignal),
     });
     expect(total().getByText("€25,000.00")).toBeInTheDocument();
@@ -271,7 +270,7 @@ describe("OfferEditor: base-fee creators", () => {
     expect(total().getByText("€37,000.00")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(total().getByText("All changes saved")).toBeInTheDocument());
-    expect(patch.mock.calls[0]?.[1].body).toEqual({ edits, terms: NO_TERMS });
+    expect(patch.mock.calls[0]?.[1].body).toEqual({ edits });
   });
 
   it("a saved fee shows on load and total equals the backend's, and survives another save", async () => {
@@ -371,47 +370,5 @@ describe("OfferEditor: robustness", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Not saved: cpm_eur: Input should be less than or equal to 1000; fee_eur: Input should be greater than 0",
     );
-  });
-});
-
-describe("OfferEditor: deal terms (#131)", () => {
-  const threeMonths = { ...NO_TERMS, exclusivity: "3_months" as const };
-
-  it("a term reprices every included creator and the total without a request", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch");
-    render(<OfferEditor offer={runOffer} />);
-    await userEvent.click(screen.getByRole("button", { name: "3 months × 1.3" }));
-    // (8200 + 4500 + 16800 + 2400) × 1.3
-    expect(total().getByText("€41,470.00")).toBeInTheDocument();
-    expect(total().getByText("1 unsaved change")).toBeInTheDocument();
-    const tudor = screen.getByRole("article", { name: "Tudor Pavel (mock)" });
-    expect(within(tudor).getByText("€10,660.00")).toBeInTheDocument();
-    expect(within(tudor).getByText("× 1.3 exclusivity, 3 months")).toBeInTheDocument();
-    // A Bench price carries the term: Sorina's €15,000 × 1.3.
-    expect(region(/Bench/).getByText("€19,500.00")).toBeInTheDocument();
-    expect(fetchSpy).not.toHaveBeenCalled();
-    expect(patch).not.toHaveBeenCalled();
-  });
-
-  it("Save sends the terms with the edits, then shows the backend's total", async () => {
-    patch.mockResolvedValue(ok({ ...runOffer, terms: threeMonths, current_total: 41470 }));
-    render(<OfferEditor offer={runOffer} />);
-    await userEvent.click(screen.getByRole("button", { name: "3 months × 1.3" }));
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(total().getByText("All changes saved")).toBeInTheDocument());
-    expect(patch.mock.calls[0]?.[1].body).toEqual({ edits: {}, terms: threeMonths });
-    expect(total().getByText("€41,470.00")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "3 months × 1.3" })).toHaveAttribute("aria-pressed", "true");
-  });
-
-  it("a saved term loads set, and Discard returns to it", async () => {
-    render(<OfferEditor offer={{ ...runOffer, terms: threeMonths, current_total: 41470 }} />);
-    expect(screen.getByRole("button", { name: "3 months × 1.3" })).toHaveAttribute("aria-pressed", "true");
-    expect(total().getByText("€41,470.00")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "None" }));
-    expect(total().getByText("€31,900.00")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Discard" }));
-    expect(total().getByText("€41,470.00")).toBeInTheDocument();
-    expect(total().getByText("All changes saved")).toBeInTheDocument();
   });
 });

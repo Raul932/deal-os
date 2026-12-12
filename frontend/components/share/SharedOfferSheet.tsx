@@ -20,15 +20,13 @@ const eur = (x: number) => formatEur(toCents(x));
 
 /**
  * The offer as the client reads it and prints it: the included creators with their audience,
- * deliverables (the first concept under them) and price, the Tier 1 total, the deal terms in the
- * prices when any is set (#131), the Tier 2 extras when there are any, and the
+ * deliverables (the first concept under them) and price, the Tier 1 total, the Tier 2 extras when there are any, and the
  * brand-safety line. No scores, findings, bench or blocked creators: the backend sends none.
  */
 export function SharedOfferSheet({ offer, autoPrint = false }: { offer: SharedOffer; autoPrint?: boolean }) {
   const target = targetLine(offer);
   const cooldown = cooldownLine(offer);
   const hasTier2 = offer.slots.length > 0 || offer.internal_assets.length > 0;
-  const terms = offer.term_lines ?? [];
   const about = [categoryLabel(offer.category), offer.timeline, target].filter(Boolean).join(" · ");
 
   return (
@@ -131,24 +129,6 @@ export function SharedOfferSheet({ offer, autoPrint = false }: { offer: SharedOf
           </tfoot>
         </table>
       </section>
-
-      {terms.length > 0 && (
-        <section aria-labelledby="terms-title" className="keep-together flex flex-col gap-2">
-          <h2 id="terms-title" className="text-base font-semibold">
-            Terms included in the prices
-          </h2>
-          <ul className="flex flex-col gap-1">
-            {terms.map((t) => (
-              <li key={t.label} className="tabular-nums">
-                {t.label} × {t.factor}
-              </li>
-            ))}
-          </ul>
-          <p className="text-xs text-muted-foreground">
-            Each term multiplies every creator&apos;s price. Slots and events are not surcharged.
-          </p>
-        </section>
-      )}
 
       {hasTier2 && (
         <section aria-labelledby="tier2-title" className="flex flex-col gap-2">

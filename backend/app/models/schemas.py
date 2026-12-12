@@ -10,7 +10,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from app.config import MAX_BRAND_FACTOR, Platform
+from app.config import MAX_BRAND_FACTOR, DeliverableFormat, Platform, load_pricing
 
 IndexStatus = Literal["pending", "indexing", "ready", "failed"]
 ExposureType = Literal["paid_ad", "organic_visual", "audio_mention", "safety_risk"]
@@ -442,25 +442,18 @@ class PriceBuild(BaseModel):
 # line, or the list was already full.
 BenchReason = Literal["over_budget", "weak_fit", "not_needed"]
 
-# A deliverable a creator's price can buy (#131): the formats of `deliverables.formats` in
-# `config/pricing.yaml`, plus "package", the one line of an offer saved before deliverables.
-DeliverableFormat = Literal[
-    "youtube_integration",
-    "youtube_dedicated",
-    "youtube_short",
-    "tiktok_video",
-    "instagram_reel",
-    "instagram_story_set",
-    "package",
-]
-
 
 class FormatOption(BaseModel):
     """A format the creator can deliver and its share of the creator's price (1.0 for the main
     format of their main platform)."""
 
+    # Required in the generated type: the frontend takes its bound from here.
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
     format: DeliverableFormat
     share: float
+    # The most of this format one package may hold: `deliverables.max_quantity` in pricing.yaml.
+    max_quantity: int = Field(default_factory=lambda: load_pricing().deliverables.max_quantity)
 
 
 class Deliverable(BaseModel):
@@ -531,37 +524,7 @@ OfferSlotState = Literal[
     "not_held",
     "gone",
 ]
-OfferEventKind = Literal["built", "edited", "status", "archived", "restored", "terms"]
-
-# Deal terms (#131): each one set multiplies every creator's price by its factor in
-# `deal_terms` of `config/pricing.yaml`. Slots, owned events and tracks are not surcharged.
-Exclusivity = Literal["none", "3_months", "6_months"]
-
-
-class DealTerms(BaseModel):
-    """The terms set on a deal: exclusivity by length, usage rights (the brand may run the
-    content as paid ads) and peak season (the campaign runs in Q4)."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    exclusivity: Exclusivity = "none"
-    usage_rights: bool = False
-    peak_season: bool = False
-
-
-class TermLine(BaseModel):
-    """One set term as the build-up shows it: "Exclusivity, 3 months" × 1.3."""
-
-    label: str
-    factor: float
-
-
-class TermOptions(BaseModel):
-    """The configured factor of every term, for the deal page's terms panel."""
-
-    exclusivity: dict[str, float]
-    usage_rights: float
-    peak_season: float
+OfferEventKind = Literal["built", "edited", "status", "archived", "restored"]
 
 
 class CreatorEdit(BaseModel):
@@ -577,7 +540,7 @@ class CreatorEdit(BaseModel):
         None  # base-fee creators only
     )
     # The creator's package (#131): quantity by format, each 0-10; None keeps the run's package.
-    deliverables: dict[DeliverableFormat, Annotated[int, Field(ge=0, le=10)]] | None = None
+    deliverables: dict[DeliverableFormat, Annotated[int, Field(ge=0)]] | None = None
 
 
 class OfferEvent(BaseModel):
@@ -615,7 +578,6 @@ class OfferPatch(BaseModel):
     status: OfferStatus | None = None
     edits: dict[int, CreatorEdit] | None = None  # replaces the saved edits
     archived: bool | None = None
-    terms: DealTerms | None = None  # replaces the saved terms (#131)
 
 
 class Offer(BaseModel):
@@ -644,12 +606,6 @@ class Offer(BaseModel):
     slot_states: dict[int, OfferSlotState] = {}
     # What the run says about its pick (#131): no strong fit, or fewer than the brief wanted.
     selection_note: str | None = None
-    # The deal's terms (#131); none set on an offer saved before them. `term_lines` (the set
-    # ones with their factors) and `term_options` (every configured factor) are set when the
-    # offer is read.
-    terms: DealTerms = DealTerms()
-    term_lines: list[TermLine] = []
-    term_options: TermOptions | None = None
 
 
 class SharedAudience(BaseModel):
@@ -723,8 +679,6 @@ class SharedOffer(BaseModel):
     slots: list[SharedSlot]
     internal_assets: list[InternalAsset]
     tier2_total_eur: float
-    # The deal terms included in the creators' prices (#131), one line per set term.
-    term_lines: list[TermLine] = []
 
 
 # --- Production and the Vault ------------------------------------------------------------

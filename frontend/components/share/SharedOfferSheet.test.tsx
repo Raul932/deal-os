@@ -122,27 +122,6 @@ describe("SharedOfferSheet", () => {
     expect(screen.queryByText(/free of paid work/)).not.toBeInTheDocument();
   });
 
-  it("lists the terms in the prices, one line each, and no section without any", () => {
-    const { unmount } = render(
-      <SharedOfferSheet
-        offer={{
-          ...offer,
-          term_lines: [
-            { label: "Exclusivity, 3 months", factor: 1.3 },
-            { label: "Peak season", factor: 1.2 },
-          ],
-        }}
-      />,
-    );
-    const terms = screen.getByRole("region", { name: "Terms included in the prices" });
-    const lines = within(terms).getAllByRole("listitem");
-    expect(lines.map((l) => l.textContent)).toEqual(["Exclusivity, 3 months × 1.3", "Peak season × 1.2"]);
-    unmount();
-
-    render(<SharedOfferSheet offer={offer} />);
-    expect(screen.queryByRole("region", { name: "Terms included in the prices" })).not.toBeInTheDocument();
-  });
-
   it("never shows scores, findings or prices of creators left out", () => {
     render(<SharedOfferSheet offer={offer} />);
     expect(screen.queryByText(/match/i)).not.toBeInTheDocument();

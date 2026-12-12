@@ -4,7 +4,7 @@ import os
 import subprocess
 from functools import cache
 from pathlib import Path
-from typing import Annotated, Literal, Self
+from typing import Annotated, Literal, Self, get_args
 
 import yaml
 from dotenv import load_dotenv
@@ -152,6 +152,19 @@ class SelectionConfig(BaseModel):
 Platform = Literal["youtube", "tiktok", "instagram"]
 
 
+# A deliverable a creator's price can buy (#131): the formats of `deliverables.formats` in
+# `config/pricing.yaml`, plus "package", the one line of an offer saved before deliverables.
+DeliverableFormat = Literal[
+    "youtube_integration",
+    "youtube_dedicated",
+    "youtube_short",
+    "tiktok_video",
+    "instagram_reel",
+    "instagram_story_set",
+    "package",
+]
+
+
 class FormatConfig(BaseModel):
     """One deliverable format (#131): its platform and its share of the creator's price."""
 
@@ -172,24 +185,24 @@ class DeliverablesConfig(BaseModel):
     max_quantity: int = Field(ge=1)
 
     @model_validator(mode="after")
+    def _formats_are_known(self) -> Self:
+        """Every format key must be a `DeliverableFormat`: a new format also needs its label
+        and generated type, so a typo or a config-only addition fails here, at load, not in a
+        brief run."""
+        unknown = sorted(set(self.formats) - set(get_args(DeliverableFormat)))
+        if unknown or "package" in self.formats:
+            raise ValueError(
+                f"deliverables.formats has unknown formats: {', '.join(unknown) or 'package'}"
+            )
+        return self
+
+    @model_validator(mode="after")
     def _main_formats_exist(self) -> Self:
         for platform, fmt in self.main.items():
             known = self.formats.get(fmt)
             if known is None or known.platform != platform:
                 raise ValueError(f"deliverables.main.{platform} must be a {platform} format")
         return self
-
-
-class DealTermsConfig(BaseModel):
-    """Deal-term surcharges (#131): the factor of each exclusivity length, of usage rights (the
-    brand may run the content as paid ads) and of peak season (Q4). The factors of the terms
-    set on a deal multiply every creator's price."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    exclusivity: dict[str, Factor]
-    usage_rights: Factor
-    peak_season: Factor
 
 
 class PricingConfig(BaseModel):
@@ -217,7 +230,6 @@ class PricingConfig(BaseModel):
     future_stars: FutureStarsConfig
     selection: SelectionConfig
     deliverables: DeliverablesConfig
-    deal_terms: DealTermsConfig
 
     @model_validator(mode="after")
     def _factor_categories_exist(self) -> Self:

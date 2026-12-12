@@ -2,7 +2,6 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import fixture from "../../contracts/mocks/offer.json";
-import type { TermLine } from "@/lib/deal-terms";
 import { runPackage } from "@/lib/deliverables";
 import type { Offer, OfferCreator } from "@/lib/offer-state";
 import { OfferCreatorCard } from "./OfferCreatorCard";
@@ -30,15 +29,7 @@ const INNA: OfferCreator = {
 
 function editable(
   creator: OfferCreator,
-  over: {
-    included?: boolean;
-    benchedAtRun?: boolean;
-    deliverables?: Record<string, number>;
-    priceCents?: number;
-    packageCents?: number;
-    terms?: TermLine[];
-    cpmEur?: number;
-  } = {},
+  over: { included?: boolean; benchedAtRun?: boolean; deliverables?: Record<string, number>; priceCents?: number } = {},
 ) {
   const onToggle = vi.fn();
   const onQuantity = vi.fn();
@@ -49,11 +40,9 @@ function editable(
       creator={creator}
       priceCents={over.priceCents ?? unitCents}
       unitPriceCents={unitCents}
-      packageCents={over.packageCents}
-      terms={over.terms}
       edit={{
         included: over.included ?? true,
-        cpmEur: over.cpmEur ?? creator.cpm_eur,
+        cpmEur: creator.cpm_eur,
         feeEur: null,
         deliverables: over.deliverables ?? runPackage(creator),
       }}
@@ -141,7 +130,11 @@ describe("OfferCreatorCard", () => {
   it("a left-out card keeps its text at full contrast", () => {
     editable(TUDOR, { included: false });
     const card = screen.getByRole("article", { name: TUDOR.name });
-    expect(card.querySelector('[class*="opacity-"]')).toBeNull();
+    // Only a plain opacity class dims text: the disabled: variant on a − button does not.
+    const dimmed = [...card.querySelectorAll("*")].filter((el) =>
+      [...el.classList].some((c) => c.startsWith("opacity-")),
+    );
+    expect(dimmed).toEqual([]);
     expect(card.className).toContain("border-dashed");
   });
 
@@ -313,50 +306,11 @@ describe("OfferCreatorCard", () => {
       expect(within(build).getByText("1 integration + 1 Short")).toBeInTheDocument();
     });
 
-    it("the deliverables line shows the package before the terms, then one line per term", () => {
-      editable(TUDOR, {
-        deliverables: { youtube_integration: 1, youtube_short: 1 },
-        packageCents: 1_025_000,
-        priceCents: 1_332_500,
-        terms: [{ label: "Exclusivity, 3 months", factor: 1.3 }],
-      });
-      expect(screen.getByText("€13,325.00")).toBeInTheDocument();
-      const build = within(screen.getByRole("list", { name: "How the price is built" }));
-      expect(build.getByText("× 1.25 deliverables = €10,250.00")).toBeInTheDocument();
-      expect(build.getByText("× 1.3 exclusivity, 3 months")).toBeInTheDocument();
-      expect(build.getByText("deal term")).toBeInTheDocument();
-    });
-
     it("an offer saved before deliverables shows one standard package and no editor", () => {
       editable({ ...TUDOR, formats: [], deliverables: [] });
       expect(screen.getByText("1 × Standard package")).toBeInTheDocument();
       expect(screen.queryByRole("group", { name: /Deliverables/ })).toBeNull();
       expect(screen.queryByRole("combobox", { name: "Add a deliverable" })).toBeNull();
-    });
-  });
-
-  describe("deal terms (#131)", () => {
-    it("adds one build-up line per set term", () => {
-      editable(TUDOR, {
-        terms: [
-          { label: "Usage rights", factor: 1.3 },
-          { label: "Peak season", factor: 1.2 },
-        ],
-      });
-      const build = within(screen.getByRole("list", { name: "How the price is built" }));
-      expect(build.getByText("× 1.3 usage rights")).toBeInTheDocument();
-      expect(build.getByText("× 1.2 peak season")).toBeInTheDocument();
-    });
-
-    it("shows no term line when no term is set", () => {
-      editable(TUDOR);
-      expect(screen.queryByText("deal term")).toBeNull();
-    });
-
-    it("keeps the term lines when the price was edited with the slider", () => {
-      editable(TUDOR, { cpmEur: TUDOR.cpm_eur + 1, terms: [{ label: "Peak season", factor: 1.2 }] });
-      expect(screen.getByText("Price edited with the slider")).toBeInTheDocument();
-      expect(screen.getByText("× 1.2 peak season")).toBeInTheDocument();
     });
   });
 });
