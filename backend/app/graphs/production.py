@@ -34,6 +34,7 @@ from app.models.schemas import (
     Exposure,
     ProductionAnalyzeEvent,
     ProductionType,
+    RunEvent,
     Scene,
     SceneAnalysis,
     SceneOpportunity,
@@ -67,10 +68,12 @@ class SegmentHeading(BaseModel):
 
 
 class SegmentHeadings(BaseModel):
-    """LLM schema (backend only): the heading lines of an outline's segments, in order. The
-    bodies are cut from the script by `split_scenes`, so the model copies nothing else."""
+    """LLM schema (backend only): the heading lines of an outline's segments, in order, and
+    what kind of production the outline is (#116). The bodies are cut from the script by
+    `split_scenes`, so the model copies nothing else."""
 
     segments: list[SegmentHeading]
+    production_type: ProductionType
 
 
 def _heading_lines(raw: str) -> list[str]:
@@ -119,6 +122,15 @@ def split_scenes(text: str, *, client: ModelClient | None = None) -> list[Scene]
     """Screenplay headings split by regex with no LLM call; text with no heading (an outline
     or a treatment) is split by Gemini Flash, which names the segment headings and the code
     cuts the bodies from the script. Scenes are sorted by number."""
+    return split_scenes_typed(text, client=client)[0]
+
+
+def split_scenes_typed(
+    text: str, *, client: ModelClient | None = None
+) -> tuple[list[Scene], ProductionType | None]:
+    """`split_scenes`, and the production type the model named when it split an outline
+    (None for a screenplay: no call was made)."""
+    detected: ProductionType | None = None
     scenes = split_by_headings(text)
     if not scenes:
         answer = call_llm("split_scenes", text, _segment_schema(text), client=client)
@@ -133,7 +145,8 @@ def split_scenes(text: str, *, client: ModelClient | None = None) -> list[Scene]
             )
             for segment, start, end in zip(answer.segments, starts, ends, strict=True)
         ]
-    return sorted(scenes, key=lambda s: s.scene_number)
+        detected = answer.production_type
+    return sorted(scenes, key=lambda s: s.scene_number), detected
 
 
 class SceneSafety(BaseModel):
@@ -680,6 +693,7 @@ class ProductionState(TypedDict):
     today: date
     media_base: str
     cancelled: threading.Event
+    refresh_approved: bool
     production_type: ProductionType
     cast: list[CastMemberInput]
     scenes: list[Scene]
@@ -700,11 +714,20 @@ def _split_node(state: ProductionState) -> Update:
     if found is None:
         raise ValueError(f"Unknown production: {state['production_id']}")
     production, text, cast = found
-    return {
-        "production_type": production.type,
-        "cast": cast,
-        "scenes": split_scenes(text, client=state["client"]),
-    }
+    scenes, detected = split_scenes_typed(text, client=state["client"])
+    production_type = production.type
+    if detected is not None and production.type_source == "pending":
+        # The outline's type is the model's guess until the user sets one (#116).
+        with closing(connect()) as conn:
+            changed = conn.execute(
+                "UPDATE productions SET type = ?, type_source = 'detected'"
+                " WHERE id = ? AND type_source = 'pending'",
+                (detected, state["production_id"]),
+            ).rowcount
+            conn.commit()
+        if changed:
+            production_type = detected
+    return {"production_type": production_type, "cast": cast, "scenes": scenes}
 
 
 def _split_detail(state: ProductionState, update: Update) -> str:
@@ -818,6 +841,19 @@ class PartialAnalysis(Exception):
     """Some batches of the detection failed: what could be saved was saved."""
 
 
+PARTIAL_MARK = "Saved, but"
+"""How the save step's error starts when the slots were saved but some scenes not checked."""
+
+
+def is_partial(event: RunEvent) -> bool:
+    """The last step's error after a save: the run is usable, with a warning."""
+    return (
+        event.step == STEPS[-1]
+        and event.status == "error"
+        and event.detail.startswith(PARTIAL_MARK)
+    )
+
+
 def _place_node(state: ProductionState) -> Update:
     """The org's own assets placed in the safe scenes (#27). A failed placement call places
     none and says so in the step detail: the sponsor slots are still saved, and the internal
@@ -854,11 +890,12 @@ def _save_node(state: ProductionState) -> Update:
             state["priced"],
             detection.failed_scenes,
             internal,
+            refresh_approved=state.get("refresh_approved", False),
         )
     if detection.failed_scenes:  # saved, but not complete: the run does not end as `done`
         numbers = ", ".join(str(n) for n in detection.failed_scenes)
         raise PartialAnalysis(
-            f"Saved, but the safety check failed for scenes {numbers}. Their earlier slots were"
+            f"{PARTIAL_MARK} the safety check failed for scenes {numbers}. Their earlier slots were"
             " kept and none were added: run the analysis again"
         )
     return {"saved": len(state["priced"]), "saved_internal": len(internal or [])}
@@ -902,9 +939,12 @@ async def run_analyze(
     today: date | None = None,
     media_base: str = "/",
     cancelled: threading.Event | None = None,
+    refresh_approved: bool = False,
 ) -> AsyncIterator[ProductionAnalyzeEvent]:
     """The run's events, one running/done pair per step. The final `save_slots` `done` event
-    carries the production ID in `result_id` and the saved analysis in `result`."""
+    carries the production ID in `result_id` and the saved analysis in `result`. With
+    `refresh_approved` (a cast or type change, #116) approved slots are updated too, and go
+    back to draft when their price or sponsors changed."""
     stop = cancelled or threading.Event()
     state: dict[str, Any] = {
         "org_id": org_id,
@@ -914,6 +954,7 @@ async def run_analyze(
         "today": today or date.today(),
         "media_base": media_base,
         "cancelled": stop,
+        "refresh_approved": refresh_approved,
     }
     async for event in stream_events(
         build_production_graph(), state, stop, timeout_s=ANALYZE_TIMEOUT_S

@@ -61,14 +61,18 @@ class FakeClient:
 B_HEADINGS = [line for line in SCRIPT_B.splitlines() if line.startswith("SEGMENT ")]
 
 
-def segments(numbers: list[int], headings: list[str] | None = None) -> str:
-    """The model's answer: heading lines only, the n-th number with the n-th heading."""
+def segments(
+    numbers: list[int], headings: list[str] | None = None, production_type: str = "youtube_show"
+) -> str:
+    """The model's answer: heading lines only, the n-th number with the n-th heading, and the
+    production type it reads (#116)."""
     heads = B_HEADINGS if headings is None else headings
     return json.dumps(
         {
             "segments": [
                 {"scene_number": n, "heading": h} for n, h in zip(numbers, heads, strict=False)
-            ]
+            ],
+            "production_type": production_type,
         }
     )
 
