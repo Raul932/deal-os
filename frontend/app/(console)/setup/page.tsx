@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 
+import { AddBrandForm } from "@/components/setup/AddBrandForm";
 import { BrandList } from "@/components/setup/BrandList";
 import { SetupCreatorList } from "@/components/setup/SetupCreatorList";
 import { SetupListSkeleton } from "@/components/setup/SetupSkeletons";
@@ -17,7 +18,7 @@ export default function Page() {
       </header>
       {/* Each list reads the org cookie and calls the backend per request, so it streams in. */}
       <Suspense fallback={<SetupListSkeleton label="your brands" />}>
-        <BrandList />
+        <BrandList before={<AddBrandForm />} />
       </Suspense>
       <Suspense fallback={<SetupListSkeleton label="sponsors" />}>
         <SponsorList />
