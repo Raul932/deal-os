@@ -1,3 +1,4 @@
+import { Activity } from "react";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -27,6 +28,9 @@ const sold = byId(12);
 const ok = (data: unknown) => Promise.resolve({ data, response: new Response(null, { status: 200 }) });
 const conflict = (detail: string) =>
   Promise.resolve({ error: { detail }, response: new Response(null, { status: 409 }) });
+
+const refused = (detail: unknown) =>
+  Promise.resolve({ error: { detail }, response: new Response(null, { status: 422 }) });
 
 afterEach(() => vi.clearAllMocks());
 
@@ -62,6 +66,7 @@ describe("VaultSlotPanel", () => {
     expect(post).toHaveBeenCalledWith("/api/vault/slots/{slot_id}/release", {
       params: { path: { slot_id: 11 } },
       body: { offer_id: 41 },
+      signal: expect.any(AbortSignal),
     });
     expect(await screen.findByRole("status")).toHaveTextContent("Released. Deal #41 keeps its status.");
     expect(refresh).toHaveBeenCalledTimes(1);
@@ -103,6 +108,7 @@ describe("VaultSlotPanel", () => {
     expect(patch).toHaveBeenCalledWith("/api/vault/slots/{slot_id}", {
       params: { path: { slot_id: 7 } },
       body: { value_eur: 6100 },
+      signal: expect.any(AbortSignal),
     });
     expect(await screen.findByRole("status")).toHaveTextContent(
       "Price saved. Saved deals keep the price they were built with.",
@@ -137,9 +143,93 @@ describe("VaultSlotPanel", () => {
     expect(patch).toHaveBeenCalledWith("/api/vault/slots/{slot_id}", {
       params: { path: { slot_id: 7 } },
       body: { published: false },
+      signal: expect.any(AbortSignal),
     });
     expect(onTakenOut).toHaveBeenCalledWith("Taken out. The slot is Approved again in Weekend la mare.");
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("flags an unsafe scene with its reason in the header", () => {
+    const flagged = { ...available, safety_flag: true, safety_reason: "Scene 4 shows a minor" };
+    render(<VaultSlotPanel slot={flagged} />);
+    expect(screen.getByText("Unsafe scene: Scene 4 shows a minor")).toBeInTheDocument();
+  });
+
+  it("shows no flag on a safe slot", () => {
+    render(<VaultSlotPanel slot={available} />);
+    expect(screen.queryByText(/Unsafe scene/)).toBeNull();
+  });
+
+  it("refuses a price above the limit at the field, without calling the backend", async () => {
+    render(<VaultSlotPanel slot={available} />);
+    await userEvent.click(screen.getByRole("button", { name: "Change price" }));
+    const input = screen.getByLabelText("New price");
+    await userEvent.clear(input);
+    await userEvent.type(input, "1000000.01");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(patch).not.toHaveBeenCalled();
+    expect(screen.getByText("The price must be above €0 and at most €1,000,000.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("refuses a price that is not a finite number", async () => {
+    render(<VaultSlotPanel slot={available} />);
+    await userEvent.click(screen.getByRole("button", { name: "Change price" }));
+    const input = screen.getByLabelText("New price");
+    await userEvent.clear(input);
+    await userEvent.click(input);
+    await userEvent.paste("9".repeat(400));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(patch).not.toHaveBeenCalled();
+    expect(screen.getByText("The price must be above €0 and at most €1,000,000.")).toBeInTheDocument();
+  });
+
+  it("shows a 422 on the price at the price field, in readable words", async () => {
+    patch.mockImplementation(() =>
+      refused([{ loc: ["body", "value_eur"], msg: "Input should be greater than 0", type: "greater_than" }]),
+    );
+    render(<VaultSlotPanel slot={available} />);
+    await userEvent.click(screen.getByRole("button", { name: "Change price" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("The price must be above €0 and at most €1,000,000.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByLabelText("New price")).toHaveAttribute("aria-invalid", "true");
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("aborts a request in flight when it unmounts", async () => {
+    patch.mockImplementation(() => new Promise(() => {}));
+    const { unmount } = render(<VaultSlotPanel slot={available} />);
+    await userEvent.click(screen.getByRole("button", { name: "Change price" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    const signal = patch.mock.calls[0]![1].signal as AbortSignal;
+    expect(signal.aborted).toBe(false);
+    unmount();
+    expect(signal.aborted).toBe(true);
+  });
+
+  it("drops a pending take-out, its dialog and its notice when hidden and shown again", async () => {
+    let resolve: (v: unknown) => void = () => {};
+    patch.mockImplementation(() => new Promise((r) => (resolve = r)));
+    const tree = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <VaultSlotPanel slot={available} />
+      </Activity>
+    );
+    const { rerender } = render(tree("visible"));
+    await userEvent.click(screen.getByRole("button", { name: "Take out of the Vault" }));
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Take out" }));
+    const signal = patch.mock.calls[0]![1].signal as AbortSignal;
+    rerender(tree("hidden"));
+    expect(signal.aborted).toBe(true);
+    resolve({ data: { ...available }, response: new Response(null, { status: 200 }) });
+    await Promise.resolve();
+    rerender(tree("visible"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Take out of the Vault" })).toBeEnabled();
   });
 
   it("sends one request on a double click of Release", async () => {

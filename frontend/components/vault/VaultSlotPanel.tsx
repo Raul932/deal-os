@@ -3,7 +3,7 @@
 import { Ban, Heart } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
 import { StatusPill } from "@/components/deals/StatusPill";
 import { EvidenceButton } from "@/components/EvidenceButton";
@@ -18,7 +18,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { api, unwrap } from "@/lib/api";
+import { ApiError, api, unwrap } from "@/lib/api";
 import { categoryLabel } from "@/lib/creator-pricing";
 import { toCents } from "@/lib/pricing";
 import { formatEurWhole, LEVEL_LABEL } from "@/lib/production";
@@ -26,7 +26,18 @@ import { actionErrorMessage } from "@/lib/setup";
 import { parsePriceInput } from "@/lib/slot-review";
 import { cn } from "@/lib/utils";
 import { PRODUCTION_TYPE_LABEL, dealsHeading, slotState, type DealRef, type VaultSlot } from "@/lib/vault";
-import { StatePill } from "./VaultSlots";
+import { SafetyFlag, StatePill } from "./VaultSlots";
+
+const MAX_PRICE_EUR = 1_000_000;
+const PRICE_BOUNDS = "The price must be above €0 and at most €1,000,000.";
+
+/** Why the backend refused a price (422): its own sentence, or a readable one for FastAPI's list of reasons. */
+function refusedPriceMessage(err: ApiError): string {
+  const detail =
+    err.body && typeof err.body === "object" && "detail" in err.body ? (err.body as { detail: unknown }).detail : null;
+  if (typeof detail === "string" && detail) return detail;
+  return PRICE_BOUNDS;
+}
 
 const label = "mb-2 text-xs font-medium text-muted-foreground";
 const textLink =
@@ -93,6 +104,7 @@ export function VaultSlotPanel({
   const headingId = useId();
   const priceId = useId();
   const lock = useRef(false);
+  const abort = useRef<AbortController | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -107,32 +119,62 @@ export function VaultSlotPanel({
   const reserving = slot.deals.filter((d) => d.hold === "reserved").length;
   const path = { params: { path: { slot_id: slot.id } } };
 
-  /** One request at a time; true when the backend accepted it. */
-  async function run(request: () => Promise<unknown>, done: string): Promise<boolean> {
+  // Leaving the page (or hiding it in Activity) stops the request and drops transient state.
+  useEffect(
+    () => () => {
+      abort.current?.abort();
+      abort.current = null;
+      lock.current = false;
+      setPending(false);
+      setNotice(null);
+      setError(null);
+      setPriceError(null);
+      setEditing(false);
+      setConfirming(false);
+    },
+    [],
+  );
+
+  /**
+   * One request at a time; true when the backend accepted it. `onRefused` may take a refused
+   * request (it returns true once it has shown the reason itself).
+   */
+  async function run(
+    request: (signal: AbortSignal) => Promise<unknown>,
+    done: string,
+    onRefused?: (err: unknown) => boolean,
+  ): Promise<boolean> {
     if (lock.current) return false;
     lock.current = true;
+    const controller = new AbortController();
+    abort.current = controller;
     setPending(true);
     setError(null);
     setNotice(null);
     try {
-      await request();
+      await request(controller.signal);
+      if (controller.signal.aborted) return false;
       setNotice(done);
       router.refresh();
       return true;
     } catch (err) {
-      setError(actionErrorMessage(err));
+      if (controller.signal.aborted) return false;
+      if (!onRefused?.(err)) setError(actionErrorMessage(err));
       return false;
     } finally {
-      lock.current = false;
-      setPending(false);
+      if (abort.current === controller) {
+        abort.current = null;
+        lock.current = false;
+        setPending(false);
+      }
     }
   }
 
   function release(deal: DealRef) {
     void run(
-      () =>
+      (signal) =>
         unwrap(
-          api.POST("/api/vault/slots/{slot_id}/release", { ...path, body: { offer_id: deal.offer_id } }),
+          api.POST("/api/vault/slots/{slot_id}/release", { ...path, body: { offer_id: deal.offer_id }, signal }),
         ),
       `Released. Deal #${deal.offer_id} keeps its status.`,
     );
@@ -151,10 +193,20 @@ export function VaultSlotPanel({
       setPriceError(parsed.error);
       return;
     }
+    if (!Number.isFinite(parsed.valueEur) || parsed.valueEur > MAX_PRICE_EUR) {
+      setPriceError(PRICE_BOUNDS);
+      return;
+    }
     setPriceError(null);
     const saved = await run(
-      () => unwrap(api.PATCH("/api/vault/slots/{slot_id}", { ...path, body: { value_eur: parsed.valueEur } })),
+      (signal) =>
+        unwrap(api.PATCH("/api/vault/slots/{slot_id}", { ...path, body: { value_eur: parsed.valueEur }, signal })),
       "Price saved. Saved deals keep the price they were built with.",
+      (err) => {
+        if (!(err instanceof ApiError) || err.status !== 422) return false;
+        setPriceError(refusedPriceMessage(err));
+        return true;
+      },
     );
     if (saved) setEditing(false);
   }
@@ -162,7 +214,7 @@ export function VaultSlotPanel({
   async function takeOut() {
     const message = `Taken out. The slot is Approved again in ${slot.production_title}.`;
     const done = await run(
-      () => unwrap(api.PATCH("/api/vault/slots/{slot_id}", { ...path, body: { published: false } })),
+      (signal) => unwrap(api.PATCH("/api/vault/slots/{slot_id}", { ...path, body: { published: false }, signal })),
       message,
     );
     setConfirming(false);
@@ -187,6 +239,7 @@ export function VaultSlotPanel({
         <p className="text-sm text-muted-foreground">
           {`${slot.production_title} · Scene ${slot.scene_number} · ${slot.scene_heading}`}
         </p>
+        <SafetyFlag slot={slot} detail />
       </header>
 
       {editing ? (

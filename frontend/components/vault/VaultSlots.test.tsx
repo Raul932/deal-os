@@ -18,6 +18,13 @@ function setup(layout: VaultLayout, list = slots, selectedId: number | null = nu
 const slotButtons = () => screen.getAllByRole("button").filter((b) => /Scene \d/.test(b.textContent ?? ""));
 
 describe("VaultSlots", () => {
+  it.each<VaultLayout>(["cards", "list"])("marks a flagged slot as unsafe, and only that one (%s)", (layout) => {
+    const flagged = slots.map((s, i) => (i === 0 ? { ...s, safety_flag: true, safety_reason: "Shows a minor" } : s));
+    setup(layout, flagged);
+    expect(screen.getAllByText("Flagged unsafe")).toHaveLength(1);
+    expect(screen.getByText("Flagged unsafe")).toHaveAttribute("title", "Shows a minor");
+  });
+
   it.each<VaultLayout>(["cards", "list"])("renders one button per slot, grouped by production (%s)", (layout) => {
     setup(layout);
     expect(slotButtons()).toHaveLength(slots.length);

@@ -1,6 +1,6 @@
 "use client";
 
-import { Clapperboard } from "lucide-react";
+import { Clapperboard, TriangleAlert } from "lucide-react";
 
 import { categoryLabel } from "@/lib/creator-pricing";
 import { toCents } from "@/lib/pricing";
@@ -28,6 +28,18 @@ export function StatePill({ state }: { state: SlotState }) {
     >
       <span aria-hidden className={cn("size-1.5 rounded-full", STATE_TONE[state].dot)} />
       {STATE_LABEL[state]}
+    </span>
+  );
+}
+
+/** An unsafe scene (set by an analysis re-run): the slot keeps its status, so say it loudly. */
+export function SafetyFlag({ slot, detail }: { slot: VaultSlot; detail?: boolean }) {
+  if (!slot.safety_flag) return null;
+  const reason = slot.safety_reason ?? "no brand placement";
+  return (
+    <span title={reason} className="inline-flex items-center gap-1.5 text-xs font-medium text-severity-hard">
+      <TriangleAlert aria-hidden className="size-3.5 shrink-0" />
+      {detail ? `Unsafe scene: ${reason}` : "Flagged unsafe"}
     </span>
   );
 }
@@ -91,6 +103,7 @@ function SlotCardButton({ slot, selected, onSelect }: { slot: VaultSlot; selecte
           <span className="ml-auto font-semibold tabular-nums">{eur(slot.value_eur)}</span>
         </span>
         <span className="truncate text-xs text-muted-foreground">{holdLine(slot)}</span>
+        <SafetyFlag slot={slot} />
       </span>
     </button>
   );
@@ -122,6 +135,7 @@ function SlotRowButton({ slot, selected, onSelect }: { slot: VaultSlot; selected
       <span className="col-span-2 flex min-w-0 flex-col items-start gap-0.5 sm:col-span-1">
         <StatePill state={slotState(slot)} />
         <span className="max-w-full truncate text-xs text-muted-foreground">{holdLine(slot)}</span>
+        <SafetyFlag slot={slot} />
       </span>
     </button>
   );
