@@ -57,3 +57,27 @@ def test_create_db_script_writes_the_file(tmp_path: Path, monkeypatch: pytest.Mo
 def test_foreign_keys_are_enforced(conn: sqlite3.Connection) -> None:
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute("INSERT INTO entities (org_id, name, kind) VALUES (999, 'x', 'label')")
+
+
+def test_content_items_has_hashtags_json(conn: sqlite3.Connection) -> None:
+    columns = {r["name"]: r for r in conn.execute("PRAGMA table_info(content_items)")}
+    assert "hashtags_json" in columns
+    assert columns["hashtags_json"]["dflt_value"] == "'[]'"
+
+
+def test_create_tables_adds_missing_columns(tmp_path: Path) -> None:
+    old = sqlite3.connect(tmp_path / "old.db")
+    old.row_factory = sqlite3.Row
+    old.execute(
+        "CREATE TABLE content_items (id INTEGER PRIMARY KEY, creator_id INTEGER NOT NULL,"
+        " platform TEXT NOT NULL, external_id TEXT NOT NULL, url TEXT NOT NULL)"
+    )
+    old.execute(
+        "INSERT INTO content_items (creator_id, platform, external_id, url)"
+        " VALUES (1, 'youtube', 'v1', 'u')"
+    )
+    old.commit()
+    create_tables(old)
+    row = old.execute("SELECT external_id, hashtags_json FROM content_items").fetchone()
+    assert (row["external_id"], row["hashtags_json"]) == ("v1", "[]")
+    old.close()
