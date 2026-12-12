@@ -493,6 +493,34 @@ def _ensure_autoincrement(conn: sqlite3.Connection) -> None:
     conn.execute("DROP TABLE own_assets_old")
 
 
+_OLD_REASON_KEY = "UNIQUE (prospect_id, source, subject, evidence_url)"
+
+
+def _ensure_reason_key(conn: sqlite3.Connection) -> None:
+    """A `star_prospect_reasons` table made when a reason was one per post (unique with its
+    `evidence_url`) breaks discovery, which keeps one reason per source and subject: rebuild it
+    with the newest row of each (prospect, source, subject) kept."""
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'star_prospect_reasons'"
+    ).fetchone()
+    if row is None or _OLD_REASON_KEY not in row[0]:
+        return
+    conn.execute("ALTER TABLE star_prospect_reasons RENAME TO star_prospect_reasons_old")
+    conn.execute(
+        "CREATE TABLE star_prospect_reasons (id INTEGER PRIMARY KEY,"
+        " prospect_id INTEGER NOT NULL REFERENCES star_prospects(id), source TEXT NOT NULL,"
+        " subject TEXT NOT NULL, evidence_url TEXT NOT NULL, seen_on TEXT NOT NULL,"
+        " UNIQUE (prospect_id, source, subject))"
+    )
+    conn.execute(
+        "INSERT INTO star_prospect_reasons (id, prospect_id, source, subject, evidence_url,"
+        " seen_on) SELECT id, prospect_id, source, subject, evidence_url, seen_on FROM ("
+        " SELECT *, ROW_NUMBER() OVER (PARTITION BY prospect_id, source, subject"
+        " ORDER BY seen_on DESC, id DESC) AS n FROM star_prospect_reasons_old) WHERE n = 1"
+    )
+    conn.execute("DROP TABLE star_prospect_reasons_old")
+
+
 def _has_table(conn: sqlite3.Connection, name: str) -> bool:
     return (
         conn.execute(
@@ -510,6 +538,7 @@ def create_tables(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
     _ensure_columns(conn)
     _ensure_autoincrement(conn)
+    _ensure_reason_key(conn)
     for ddl in INDEXES:
         conn.execute(ddl)
     if import_assets:

@@ -821,3 +821,38 @@ def test_prospect_handles_instagram(conn: sqlite3.Connection, org: Organization)
     [p] = list_prospects(conn, org.id)
     assert p.platform == "instagram" and p.handles.instagram_handle == "ana.pop"
     assert p.handles.tiktok_handle is None
+
+
+def test_old_reason_table_is_rebuilt_newest_kept(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    """A database made when reasons were one per post (unique with the url) is rebuilt to one
+    reason per source and subject, keeping the newest sighting; discovery then works."""
+    record_prospect(conn, org.id, found())
+    pid = conn.execute("SELECT id FROM star_prospects").fetchone()[0]
+    conn.executescript(
+        "DROP TABLE star_prospect_reasons;"
+        "CREATE TABLE star_prospect_reasons (id INTEGER PRIMARY KEY, prospect_id INTEGER NOT NULL,"
+        " source TEXT NOT NULL, subject TEXT NOT NULL, evidence_url TEXT NOT NULL,"
+        " seen_on TEXT NOT NULL, UNIQUE (prospect_id, source, subject, evidence_url));"
+    )
+    rows = [
+        (1, "tiktok_hashtag", "romania", "u1", "2026-12-10"),
+        (2, "tiktok_hashtag", "romania", "u2", "2026-12-11"),
+        (3, "tiktok_search", "vlog", "u3", "2026-12-09"),
+    ]
+    conn.executemany(
+        "INSERT INTO star_prospect_reasons VALUES (?, ?, ?, ?, ?, ?)",
+        [(i, pid, *rest) for i, *rest in rows],
+    )
+    conn.commit()
+    create_tables(conn)
+    kept = conn.execute("SELECT id, evidence_url FROM star_prospect_reasons ORDER BY id")
+    assert [tuple(r) for r in kept] == [(2, "u2"), (3, "u3")]
+    ddl = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE name = 'star_prospect_reasons'"
+    ).fetchone()[0]
+    assert "UNIQUE (prospect_id, source, subject)" in ddl
+    create_tables(conn)  # a second start changes nothing
+    assert reasons_count(conn) == 2
+    assert record_prospect(conn, org.id, found(url="u4", day=date(2026, 12, 12))) == "seen_again"
