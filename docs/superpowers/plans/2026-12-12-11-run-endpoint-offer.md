@@ -274,3 +274,15 @@ The brief files hold Brief 3's and Brief 2's text **exactly** as in `docs/plan/p
 2. `uv run python -m scripts.run_brief scripts/briefs/brief3_pepsi.txt` shows Selly hard-blocked with the real TikTok link, outside Tier 1, a total ≤ €40,000, and `recompute: OK`. The Glovo brief blocks Theo Zeciu.
 3. `curl -N` on the running backend shows the events streaming one by one. `GET /api/offers/{id}` with another org's header returns 404.
 
+
+## Build changes
+
+What the build changed against this plan:
+
+- **#10 merged mid-build** (PR #68, with review fix `ba854bf`). The branch was rebased onto `origin/main`. `asking_brand` now takes `(conn, org_id, …)`, and `asking.competitors` holds every catalog spelling of each rival. So `assemble_offer` takes `chips` and lists the chips, else the catalog's competitors, never the spellings (`test_offer_lists_competitors_not_their_spellings`).
+- **The demo database's `offers` table predated five columns** (`category`, `competitors_json`, `cooldown_days`, `excluded_json`, `source_campaign_id`). The first real run failed at `save_offer`. They are now in `ADDED_COLUMNS` (`test_old_offers_table_gets_the_offer_columns`).
+- **`step()`'s `detail` takes `(state, update)`**: `compute_pricing`'s detail needs the budget and Tier 1 from the state.
+- **`stream_events` runs the graph in its own task** and reads its events from a queue. The timeout wraps the graph, never a `yield`, so it cannot cancel the SSE response. The stream stops at the first `error` event.
+- **LangGraph 1.3.3 is a namespace package**, so pyright strict cannot see its types. Targeted ignores sit on the two imports, `add_node`, `compile` and `astream`. `InboundState` is a total `TypedDict`, and `run_inbound` starts it from four keys.
+- **The org-header checks for `POST /api/briefs/run`** moved to `REAL_CASES` in `test_contract.py`, not `test_briefs_run.py`: the 37-operation coverage check reads that list.
+- **`run_brief`'s docstring is unchanged**, so `contracts/openapi.json` and `frontend/lib/types.ts` do not change.
