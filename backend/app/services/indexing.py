@@ -125,6 +125,22 @@ def index_creators(org_id: int, creator_ids: Sequence[int], deps: IndexDeps) -> 
             index_creator(org_id, creator_id, deps)
 
 
+def needs_index(conn: sqlite3.Connection, org_id: int, creator_ids: Sequence[int]) -> list[int]:
+    """Of the given creators of the org, in order, those not `ready` that have a YouTube or
+    TikTok handle or channel."""
+    wanted: list[int] = []
+    for creator_id in dict.fromkeys(creator_ids):
+        row = conn.execute(
+            "SELECT 1 FROM creators WHERE id = ? AND org_id = ? AND index_status != 'ready'"
+            " AND (youtube_channel_id IS NOT NULL OR youtube_handle IS NOT NULL"
+            " OR tiktok_handle IS NOT NULL)",
+            (creator_id, org_id),
+        ).fetchone()
+        if row:
+            wanted.append(creator_id)
+    return wanted
+
+
 def sweep_interrupted(conn: sqlite3.Connection) -> int:
     """At startup no run is alive, so a creator left `indexing` was cut off by a restart: it
     becomes `failed`, to be reindexed. Returns how many."""

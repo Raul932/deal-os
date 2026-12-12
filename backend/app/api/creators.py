@@ -7,15 +7,23 @@ from typing import Annotated
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Request, UploadFile
 
 from app.api.deps import CurrentOrg, Db, index_deps, youtube_http_errors
-from app.api.mocks import mock
 from app.models.schemas import CreatorCreate, CreatorProfile, CreatorSummary, ImportCounts
-from app.services.creators import get_creator_profile, list_creator_summaries
-from app.services.indexing import IndexDeps, index_creators
+from app.services.creators import creator_summary, get_creator_profile, list_creator_summaries
+from app.services.indexing import (
+    IndexDeps,
+    claim,
+    index_creator,
+    index_creators,
+    needs_index,
+    release,
+)
+from app.services.ingest import set_status
 from app.services.orgs import (
     CreatorExistsError,
     EntityNotFoundError,
     HandleNotFoundError,
     NoHandleError,
+    import_creator_rows,
 )
 from app.services.orgs import create_creator as save_creator
 
@@ -58,13 +66,51 @@ def create_creator(
 
 # Declared before /creators/{creator_id} so "import" is never read as an ID.
 @router.post("/creators/import", response_model=ImportCounts)
-def import_creators(file: Annotated[UploadFile, File()]) -> ImportCounts:
-    return mock("import_counts", ImportCounts)
+def import_creators(
+    file: Annotated[UploadFile, File()],
+    conn: Db,
+    org: CurrentOrg,
+    background: BackgroundTasks,
+    deps: Deps,
+) -> ImportCounts:
+    """Seed columns (`backend/seed/creators.csv`). Handles are not resolved here: the rows it
+    created or updated that are not ready and have a handle are indexed in the background,
+    one at a time, and an unknown handle shows as `failed` on its creator."""
+    try:
+        text = file.file.read().decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise HTTPException(422, "The file is not UTF-8 CSV") from None
+    try:
+        counts, touched = import_creator_rows(conn, org.id, text)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+    queue = needs_index(conn, org.id, touched)
+    if queue:
+        background.add_task(index_creators, org.id, queue, deps)
+    return counts
 
 
 @router.post("/creators/{creator_id}/reindex", response_model=CreatorSummary)
-def reindex_creator(creator_id: int) -> CreatorSummary:
-    return mock("creator", CreatorSummary)
+def reindex_creator(
+    creator_id: int, conn: Db, org: CurrentOrg, background: BackgroundTasks, deps: Deps
+) -> CreatorSummary:
+    """Sets the creator `pending` and indexes it again in the background, from any status.
+    409 while a run for it is going."""
+    row = conn.execute(
+        "SELECT name FROM creators WHERE id = ? AND org_id = ?", (creator_id, org.id)
+    ).fetchone()
+    if row is None:
+        raise HTTPException(404, "Creator not found")
+    if not claim(creator_id):
+        raise HTTPException(409, f"{row['name']} is already indexing")
+    try:
+        set_status(conn, creator_id, "pending")
+        summary = creator_summary(conn, creator_id, today())
+    except BaseException:
+        release(creator_id)
+        raise
+    background.add_task(index_creator, org.id, creator_id, deps)
+    return summary
 
 
 @router.get("/creators/{creator_id}", response_model=CreatorProfile)

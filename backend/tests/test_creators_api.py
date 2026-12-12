@@ -11,10 +11,10 @@ from app.api import creators as creators_api
 from app.api.deps import index_deps
 from app.main import app
 from app.models.schemas import CreatorCreate, EntityCreate, Organization
-from app.services import ingest, ledger
+from app.services import indexing, ingest, ledger
 from app.services.content import IngestedPost, upsert_content_items
 from app.services.creators import local_day
-from app.services.indexing import IndexDeps
+from app.services.indexing import IndexDeps, claim, release
 from app.services.ledger import detect_creator
 from app.services.orgs import add_creator, add_entity, create_org
 from app.services.youtube import YouTubeClient
@@ -325,3 +325,135 @@ def test_post_then_get_shows_ready(  # AC 2
     [listed] = client.get("/api/creators", headers=_h(org)).json()
     assert (listed["index_status"], listed["index_error"]) == ("ready", None)
     assert listed["median_views_10"] is not None
+
+
+# --- Reindex and the creators CSV import (#52) -------------------------------------------
+
+
+@pytest.fixture
+def offline_tiktok(monkeypatch: pytest.MonkeyPatch) -> None:
+    def one_post(*args: object, **kwargs: object) -> list[IngestedPost]:
+        return [tiktok_post()]
+
+    monkeypatch.setattr(ledger, "download_cover", no_cover)
+    monkeypatch.setattr(ingest, "latest_posts", one_post)
+
+
+@pytest.mark.usefixtures("offline_tiktok")
+def test_reindex_brings_failed_to_ready(  # AC 2
+    client: TestClient, org: Organization, yt: YouTubeFake
+) -> None:
+    yt.fail = True  # the first run fails; a failed fetch is never cached
+    body = {"name": "Ana", "youtube_channel_id": CHANNEL}
+    created = client.post("/api/creators", json=body, headers=_h(org)).json()
+    [listed] = client.get("/api/creators", headers=_h(org)).json()
+    assert (listed["index_status"], listed["index_error"]) == ("failed", "channels returned 500")
+    yt.fail = False
+    r = client.post(f"/api/creators/{created['id']}/reindex", headers=_h(org))
+    assert r.status_code == 200
+    assert (r.json()["index_status"], r.json()["index_error"]) == ("pending", None)
+    [listed] = client.get("/api/creators", headers=_h(org)).json()
+    assert (listed["index_status"], listed["index_error"]) == ("ready", None)
+
+
+def test_reindex_other_org_is_404(client: TestClient, world: World) -> None:
+    r = client.post(f"/api/creators/{world.selly}/reindex", headers=_h(world.org_b))
+    assert r.status_code == 404
+    assert r.json()["detail"] == "Creator not found"
+
+
+def test_reindex_while_running_is_409(
+    client: TestClient, conn: sqlite3.Connection, org: Organization
+) -> None:
+    ana, _ = add_creator(conn, org.id, CreatorCreate(name="Ana", tiktok_handle="@ana"))
+    assert claim(ana.id)
+    try:
+        r = client.post(f"/api/creators/{ana.id}/reindex", headers=_h(org))
+    finally:
+        release(ana.id)
+    assert r.status_code == 409
+    assert r.json()["detail"] == "Ana is already indexing"
+
+
+IMPORT_CSV = (
+    "﻿name,agency,is_roster,youtube_channel_id,youtube_handle,tiktok_handle,"
+    "instagram_handle,notes\n"
+    "New One,,true,,https://www.youtube.com/@ana,ana,,\n"
+    ",,true,,,,,\n"
+    "New Two,,false,,,@two,,\n"
+    "No Handle,,true,,,,,\n"
+)
+
+
+@pytest.mark.usefixtures("offline_tiktok", "yt")
+def test_import_creators_counts_and_indexes_touched_rows(  # AC 5
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    old, _ = add_creator(conn, org.id, CreatorCreate(name="Old One", tiktok_handle="@old"))
+    claimed: list[int] = []
+    real_claim = indexing.claim
+
+    def spy(creator_id: int) -> bool:
+        claimed.append(creator_id)
+        return real_claim(creator_id)
+
+    monkeypatch.setattr(indexing, "claim", spy)
+    files = {"file": ("creators.csv", IMPORT_CSV.encode("utf-8"), "text/csv")}
+    r = client.post("/api/creators/import", files=files, headers=_h(org))
+    assert r.status_code == 200, r.text
+    assert r.json() == {
+        "created": 3,
+        "updated": 0,
+        "skipped": 1,
+        "errors": ["row 2: missing name"],
+    }
+    status = {
+        c["name"]: (
+            c["index_status"],
+            c["handles"]["youtube_handle"],
+            c["handles"]["tiktok_handle"],
+        )
+        for c in client.get("/api/creators", headers=_h(org)).json()
+    }
+    assert status == {
+        "New One": ("ready", "@ana", "@ana"),
+        "New Two": ("ready", None, "@two"),
+        "No Handle": ("pending", None, None),
+        "Old One": ("pending", None, "@old"),
+    }
+    assert old.id not in claimed and len(claimed) == 2
+
+
+@pytest.mark.usefixtures("queued")
+def test_import_skips_ready_rows(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    queued: list[tuple[int, list[int]]],
+) -> None:
+    ready, _ = add_creator(conn, org.id, CreatorCreate(name="Done", tiktok_handle="@done"))
+    conn.execute("UPDATE creators SET index_status = 'ready' WHERE id = ?", (ready.id,))
+    conn.commit()
+    files = {"file": ("c.csv", b"name,tiktok_handle\nDone,@done\n", "text/csv")}
+    r = client.post("/api/creators/import", files=files, headers=_h(org))
+    assert r.json()["updated"] == 1
+    assert queued == []
+
+
+@pytest.mark.parametrize(
+    ("content", "detail"),
+    [
+        (b"name\n\xff\xfe\x00bad\n", "The file is not UTF-8 CSV"),
+        (b"handle\n@ana\n", "missing column: name"),
+    ],
+)
+def test_import_bad_file_is_422(
+    client: TestClient, org: Organization, content: bytes, detail: str
+) -> None:
+    files = {"file": ("c.csv", content, "text/csv")}
+    r = client.post("/api/creators/import", files=files, headers=_h(org))
+    assert r.status_code == 422
+    assert r.json()["detail"] == detail

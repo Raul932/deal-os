@@ -649,13 +649,16 @@ def _split(value: str) -> list[str]:
     return [part.strip() for part in value.split(";") if part.strip()]
 
 
-def import_creators_csv(
+def import_creator_rows(
     conn: sqlite3.Connection, org_id: int, text: str, *, force_watchlist: bool = False
-) -> ImportCounts:
+) -> tuple[ImportCounts, list[int]]:
     """Columns: name, agency, is_roster, the four handles, notes. `agency` is matched to an
-    entity by name (created with kind `agency` if absent). `force_watchlist` makes every row
-    a watchlist creator."""
+    entity by name (created with kind `agency` if absent). YouTube and TikTok handles are
+    normalized to `@x`. `force_watchlist` makes every row a watchlist creator. Returns the
+    counts and the ids of the creators it created or updated, in file order. Raises
+    `ValueError` for a missing `name` column."""
     counts = ImportCounts(created=0, updated=0, skipped=0, errors=[])
+    touched: list[int] = []
     for number, row in enumerate(_rows(text, ("name",)), start=1):
         if not row.get("name"):
             counts.skipped += 1
@@ -679,17 +682,25 @@ def import_creators_csv(
             is_roster=is_roster,
             entity_id=entity_id,
             youtube_channel_id=_blank_to_none(row.get("youtube_channel_id")),
-            youtube_handle=_blank_to_none(row.get("youtube_handle")),
-            tiktok_handle=_blank_to_none(row.get("tiktok_handle")),
+            youtube_handle=normalize_handle(row.get("youtube_handle"), "youtube"),
+            tiktok_handle=normalize_handle(row.get("tiktok_handle"), "tiktok"),
             instagram_handle=_blank_to_none(row.get("instagram_handle")),
             notes=_blank_to_none(row.get("notes")),
         )
-        _, created = add_creator(conn, org_id, data)
+        creator, created = add_creator(conn, org_id, data)
+        touched.append(creator.id)
         if created:
             counts.created += 1
         else:
             counts.updated += 1
-    return counts
+    return counts, touched
+
+
+def import_creators_csv(
+    conn: sqlite3.Connection, org_id: int, text: str, *, force_watchlist: bool = False
+) -> ImportCounts:
+    """`import_creator_rows` without the ids."""
+    return import_creator_rows(conn, org_id, text, force_watchlist=force_watchlist)[0]
 
 
 def import_sponsors_csv(conn: sqlite3.Connection, org_id: int, text: str) -> ImportCounts:

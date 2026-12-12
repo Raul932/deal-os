@@ -41,8 +41,6 @@ PRODUCTION_FORM = {
 }
 JSON_CASES: list[Case] = [
     Case("POST", "/api/sponsors/import", "/api/sponsors/import", 200, "import_counts", files=CSV),
-    Case("POST", "/api/creators/import", "/api/creators/import", 200, "import_counts", files=CSV),
-    Case("POST", "/api/creators/1/reindex", "/api/creators/{creator_id}/reindex", 200, "creator"),
     Case(
         "POST",
         "/api/productions",
@@ -99,6 +97,9 @@ REAL_CASES: list[Case] = [
     Case("GET", "/api/creators/1", "/api/creators/{creator_id}", 200, None),
     # Adding a creator: tested in test_creators_api.py. A name alone has no handle → 422.
     Case("POST", "/api/creators", "/api/creators", 422, None, json={"name": "New One"}),
+    Case("POST", "/api/creators/import", "/api/creators/import", 200, None, files=CSV),
+    # 404 on the empty test database.
+    Case("POST", "/api/creators/1/reindex", "/api/creators/{creator_id}/reindex", 404, None),
     Case(
         "POST",
         "/api/briefs/parse",
