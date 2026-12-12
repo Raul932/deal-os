@@ -654,7 +654,12 @@ def build_counter_brief(
     )
 
 
-COUNTER_STEPS = ("build_synthetic_brief", *inbound.STEPS[1:])
+# The inbound steps after the brief, without `generate_concepts`: the counter-campaign's
+# contract (contracts/mocks/events_radar_build.json) has no concepts step.
+COUNTER_STEPS = (
+    "build_synthetic_brief",
+    *(s for s in inbound.STEPS[1:] if s != "generate_concepts"),
+)
 
 
 def _eur(amount: float) -> str:
@@ -757,5 +762,7 @@ def _stream_counter_run(
         "source_campaign_id": None,
         "blocked": {},
     }
-    graph = inbound.build_inbound_graph((COUNTER_STEPS[0], first.node, first.detail))
+    graph = inbound.build_inbound_graph(
+        (COUNTER_STEPS[0], first.node, first.detail), concepts=False
+    )
     return stream_events(graph, state, cancelled)
