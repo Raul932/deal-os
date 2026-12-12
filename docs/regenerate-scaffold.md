@@ -73,4 +73,4 @@ gh repo edit Raul932/deal-os --enable-auto-merge
 '{"required_status_checks":{"strict":false,"contexts":["backend","frontend","contract"]},"enforce_admins":true,"required_pull_request_reviews":{"required_approving_review_count":0},"restrictions":null}' | gh api -X PUT repos/Raul932/deal-os/branches/main/protection --input -
 ```
 
-Then change step 5 of the task flow in `CLAUDE.md` to `gh pr merge --auto --squash`.
+Then change step 6 of the task flow in `CLAUDE.md` to `gh pr merge --auto --squash`.
