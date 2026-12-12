@@ -147,6 +147,8 @@ function creator(id: number, index_status: CreatorSummary["index_status"]): Crea
     index_status,
     paid_exposures_count: 0,
     active_cooldowns_count: 0,
+    is_premium: false,
+    refused_categories: [],
   };
 }
 

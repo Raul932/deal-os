@@ -13,6 +13,7 @@ from app.models.schemas import (
     AnalyzeUrlEvent,
     CreatorSummary,
     Offer,
+    OfferCreator,
     ProductionAnalysis,
     RunEvent,
     UrlAnalysis,
@@ -88,9 +89,28 @@ def test_offer_prices_add_up_to_the_cent() -> None:
     assert (offer.tier1.total_eur, offer.tier2.total_eur) == (31900, 66900)
     assert offer.parsed_brief.budget_eur is not None
     assert offer.tier1.total_eur <= offer.parsed_brief.budget_eur
-    assert [f.severity for c in offer.excluded for f in c.findings] == ["hard_block"]
+    assert [f.severity for c in offer.excluded for f in c.findings] == ["hard_block", "hard_block"]
     severities = {f.severity for c in offer.tier1.creators for f in c.findings}
     assert {"soft_warning", "prior_partner"} <= severities
+
+
+def test_offer_fixture_has_premium_and_refused_premium() -> None:
+    offer = mock("offer", Offer)
+    premium = [c for c in offer.tier1.creators if c.pricing_mode == "premium"]
+    assert len(premium) == 1 and premium[0].premium is not None
+    assert premium[0].included is False  # over budget: the totals stay 31900 / 66900
+    refused = [c for c in offer.excluded if c.pricing_mode == "premium"]
+    assert len(refused) == 1
+    assert "premium refusal" in refused[0].findings[0].reason
+
+
+def test_offer_creator_saved_before_premium_loads_as_cpm() -> None:  # Review Focus 5
+    raw_creator = {
+        k: v
+        for k, v in raw("offer")["tier1"]["creators"][0].items()
+        if k not in ("pricing_mode", "premium")
+    }
+    assert OfferCreator.model_validate(raw_creator).pricing_mode == "cpm"
 
 
 def test_budget_recovery_matches_the_approved_slots() -> None:

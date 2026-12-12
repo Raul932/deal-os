@@ -23,6 +23,8 @@ function creator(id: number, name: string, is_roster: boolean): CreatorSummary {
     index_status: "ready",
     paid_exposures_count: 0,
     active_cooldowns_count: 0,
+    is_premium: false,
+    refused_categories: [],
   };
 }
 
