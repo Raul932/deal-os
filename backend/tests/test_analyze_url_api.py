@@ -111,3 +111,10 @@ def test_logs_duration(
     assert line.startswith(f"analyze-url youtube {VIDEO_ID} ")
     assert line.endswith(" s")
     float(line.split()[3])
+
+
+def test_duration_line_reaches_the_console() -> None:
+
+    app_log = logging.getLogger("app")
+    assert app_log.handlers, "the app logger prints nowhere under uvicorn"
+    assert logging.getLogger("app.analyze_url").isEnabledFor(logging.INFO)

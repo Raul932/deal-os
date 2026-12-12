@@ -387,3 +387,19 @@ What's true today (found while planning):
 4. A roster URL: `GET /api/creators/{id}/exposures` shows the new post's rows. A non-roster URL: `brand_exposures` count unchanged.
 5. A non-video URL gets 422 with `Paste a YouTube or TikTok video link`.
 6. Gemini quota: each uncached YouTube URL with a brand in speech costs one fast-tier call, and each TikTok costs one vision call. Keep the live runs to 2 or 3 URLs.
+
+---
+
+## Changes made while building
+
+- **Base.** `be/16-contact-sheets-layer3` predates #15 (Layer 2, merged to `main`). The branch is `origin/main` (00c8710) plus #16's nine commits cherry-picked (conflicts in `pyproject.toml`/`uv.lock`, `conftest.py`, `detection.py`, `ledger.py`, `test_inbound.py`, resolved by keeping both sides), then #40. The last #16 copy is `e04e5cc`: once #16 merges, `git rebase --onto origin/main e04e5cc`.
+- **Mock.** The final step is `save_analysis` (was `save_exposures`), as in the real stream.
+- **`detect_text_post`** returns `TextPostResult(found, written, covers, removed, undated)`, because `detect_creator`'s report needs all of them.
+- **`detection.shown_visual`** (overrides plus the confidence floor) is new. `visual_exposures` uses it, so `visual_detections` follow the same rules as the stored rows.
+- **`stream_events(timeout_s=None)`** reads `RUN_TIMEOUT_S` at call time, so tests that patch it keep working.
+- **Model failure** in `detect_audio_mentions` or `detect_visual_brands` ends the run with an error event, not a partial result.
+- **Logging.** `app/main.py` gives the `app.*` loggers a console handler at INFO. Without it, the duration line printed nowhere under uvicorn.
+- **Live runs (2026-12-12):**
+  - TikTok `@selly/video/7718320080647441686`: 11.15 s. All five steps ran, the sheet URL served 200, three visual detections came back, and the roster creator matched from the real post actor's `authorMeta.name`.
+  - Instagram URL: 422 with the message.
+  - YouTube `UwawnVWmh7I` and `mzCo2ZBNeIg`: 1.76 s, but the transcript was `blocked (IpBlocked)` on this laptop's IP. **AC-12 is still open:** run it again from a network YouTube doesn't block.
