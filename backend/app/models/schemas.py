@@ -442,6 +442,36 @@ class PriceBuild(BaseModel):
 # line, or the list was already full.
 BenchReason = Literal["over_budget", "weak_fit", "not_needed"]
 
+# A deliverable a creator's price can buy (#131): the formats of `deliverables.formats` in
+# `config/pricing.yaml`, plus "package", the one line of an offer saved before deliverables.
+DeliverableFormat = Literal[
+    "youtube_integration",
+    "youtube_dedicated",
+    "youtube_short",
+    "tiktok_video",
+    "instagram_reel",
+    "instagram_story_set",
+    "package",
+]
+
+
+class FormatOption(BaseModel):
+    """A format the creator can deliver and its share of the creator's price (1.0 for the main
+    format of their main platform)."""
+
+    format: DeliverableFormat
+    share: float
+
+
+class Deliverable(BaseModel):
+    """One line of a creator's package: quantity × unit, the unit the creator's price × share."""
+
+    format: DeliverableFormat
+    quantity: int
+    share: float
+    unit_eur: float
+    total_eur: float
+
 
 class OfferCreator(BaseModel):
     creator_id: int
@@ -466,6 +496,11 @@ class OfferCreator(BaseModel):
     brand_fit_reason: str | None = None
     # Set on a creator the run benched; None on an included one and on an offer saved before.
     bench_reason: BenchReason | None = None
+    # Deliverables (#131), set on Tier 1 creators. Empty on an offer saved before them: such a
+    # creator shows "1 × Standard package" and offers no formats.
+    main_platform: Platform | None = None
+    formats: list[FormatOption] = []
+    deliverables: list[Deliverable] = []
 
 
 class InternalAsset(BaseModel):

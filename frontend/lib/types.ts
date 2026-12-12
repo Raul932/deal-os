@@ -1846,6 +1846,25 @@ export interface components {
              */
             status: "draft" | "sent" | "won" | "lost";
         };
+        /**
+         * Deliverable
+         * @description One line of a creator's package: quantity × unit, the unit the creator's price × share.
+         */
+        Deliverable: {
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "youtube_integration" | "youtube_dedicated" | "youtube_short" | "tiktok_video" | "instagram_reel" | "instagram_story_set" | "package";
+            /** Quantity */
+            quantity: number;
+            /** Share */
+            share: number;
+            /** Total Eur */
+            total_eur: number;
+            /** Unit Eur */
+            unit_eur: number;
+        };
         /** Entity */
         Entity: {
             /** Id */
@@ -1926,6 +1945,20 @@ export interface components {
              * @enum {string}
              */
             severity: "hard_block" | "soft_warning" | "clean" | "prior_partner";
+        };
+        /**
+         * FormatOption
+         * @description A format the creator can deliver and its share of the creator's price (1.0 for the main
+         *     format of their main platform).
+         */
+        FormatOption: {
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "youtube_integration" | "youtube_dedicated" | "youtube_short" | "tiktok_video" | "instagram_reel" | "instagram_story_set" | "package";
+            /** Share */
+            share: number;
         };
         /** FutureStar */
         FutureStar: {
@@ -2193,12 +2226,24 @@ export interface components {
             cpm_eur: number;
             /** Creator Id */
             creator_id: number;
+            /**
+             * Deliverables
+             * @default []
+             */
+            deliverables: components["schemas"]["Deliverable"][];
             /** Entity Name */
             entity_name?: string | null;
             /** Findings */
             findings: components["schemas"]["Finding"][];
+            /**
+             * Formats
+             * @default []
+             */
+            formats: components["schemas"]["FormatOption"][];
             /** Included */
             included: boolean;
+            /** Main Platform */
+            main_platform?: ("youtube" | "tiktok" | "instagram") | null;
             /** Match Score */
             match_score: number;
             /** Median Views 10 */

@@ -100,7 +100,35 @@
         },
         "brand_fit": 9,
         "brand_fit_reason": "Tudor's music and challenge videos reach the Gen Z fans Pepsi Max wants, in a playful tone.",
-        "bench_reason": null
+        "bench_reason": null,
+        "main_platform": "youtube",
+        "formats": [
+          {
+            "format": "youtube_integration",
+            "share": 1.0
+          },
+          {
+            "format": "youtube_dedicated",
+            "share": 2.0
+          },
+          {
+            "format": "youtube_short",
+            "share": 0.25
+          },
+          {
+            "format": "tiktok_video",
+            "share": 0.5
+          }
+        ],
+        "deliverables": [
+          {
+            "format": "youtube_integration",
+            "quantity": 1,
+            "share": 1.0,
+            "unit_eur": 8200.0,
+            "total_eur": 8200.0
+          }
+        ]
       },
       {
         "creator_id": 3,
@@ -191,7 +219,31 @@
         },
         "brand_fit": 8,
         "brand_fit_reason": "Mara's lifestyle vlogs feature drinks and summer outings, a natural home for Pepsi.",
-        "bench_reason": null
+        "bench_reason": null,
+        "main_platform": "tiktok",
+        "formats": [
+          {
+            "format": "tiktok_video",
+            "share": 1.0
+          },
+          {
+            "format": "instagram_reel",
+            "share": 0.5
+          },
+          {
+            "format": "instagram_story_set",
+            "share": 0.25
+          }
+        ],
+        "deliverables": [
+          {
+            "format": "tiktok_video",
+            "quantity": 1,
+            "share": 1.0,
+            "unit_eur": 4500.0,
+            "total_eur": 4500.0
+          }
+        ]
       },
       {
         "creator_id": 4,
@@ -285,7 +337,31 @@
         },
         "brand_fit": 8,
         "brand_fit_reason": "Vlad's gaming streams hold a young audience that already sees snack and drink brands.",
-        "bench_reason": null
+        "bench_reason": null,
+        "main_platform": "youtube",
+        "formats": [
+          {
+            "format": "youtube_integration",
+            "share": 1.0
+          },
+          {
+            "format": "youtube_dedicated",
+            "share": 2.0
+          },
+          {
+            "format": "youtube_short",
+            "share": 0.25
+          }
+        ],
+        "deliverables": [
+          {
+            "format": "youtube_integration",
+            "quantity": 1,
+            "share": 1.0,
+            "unit_eur": 16800.0,
+            "total_eur": 16800.0
+          }
+        ]
       },
       {
         "creator_id": 5,
@@ -353,7 +429,31 @@
         },
         "brand_fit": 7,
         "brand_fit_reason": "Ioana's fashion content suits a summer launch, though drinks are rare on her channel.",
-        "bench_reason": null
+        "bench_reason": null,
+        "main_platform": "instagram",
+        "formats": [
+          {
+            "format": "tiktok_video",
+            "share": 0.5
+          },
+          {
+            "format": "instagram_reel",
+            "share": 1.0
+          },
+          {
+            "format": "instagram_story_set",
+            "share": 0.25
+          }
+        ],
+        "deliverables": [
+          {
+            "format": "instagram_reel",
+            "quantity": 1,
+            "share": 1.0,
+            "unit_eur": 2400.0,
+            "total_eur": 2400.0
+          }
+        ]
       },
       {
         "creator_id": 10,
@@ -409,7 +509,31 @@
         },
         "brand_fit": 6,
         "brand_fit_reason": "Sorina's travel films could carry Pepsi, but her audience skews older than the brief.",
-        "bench_reason": "over_budget"
+        "bench_reason": "over_budget",
+        "main_platform": "youtube",
+        "formats": [
+          {
+            "format": "youtube_integration",
+            "share": 1.0
+          },
+          {
+            "format": "youtube_dedicated",
+            "share": 2.0
+          },
+          {
+            "format": "youtube_short",
+            "share": 0.25
+          }
+        ],
+        "deliverables": [
+          {
+            "format": "youtube_integration",
+            "quantity": 1,
+            "share": 1.0,
+            "unit_eur": 15000.0,
+            "total_eur": 15000.0
+          }
+        ]
       }
     ],
     "slots": [],
@@ -484,7 +608,35 @@
         },
         "brand_fit": 9,
         "brand_fit_reason": "Tudor's music and challenge videos reach the Gen Z fans Pepsi Max wants, in a playful tone.",
-        "bench_reason": null
+        "bench_reason": null,
+        "main_platform": "youtube",
+        "formats": [
+          {
+            "format": "youtube_integration",
+            "share": 1.0
+          },
+          {
+            "format": "youtube_dedicated",
+            "share": 2.0
+          },
+          {
+            "format": "youtube_short",
+            "share": 0.25
+          },
+          {
+            "format": "tiktok_video",
+            "share": 0.5
+          }
+        ],
+        "deliverables": [
+          {
+            "format": "youtube_integration",
+            "quantity": 1,
+            "share": 1.0,
+            "unit_eur": 8200.0,
+            "total_eur": 8200.0
+          }
+        ]
       },
       {
         "creator_id": 3,
@@ -575,7 +727,31 @@
         },
         "brand_fit": 8,
         "brand_fit_reason": "Mara's lifestyle vlogs feature drinks and summer outings, a natural home for Pepsi.",
-        "bench_reason": null
+        "bench_reason": null,
+        "main_platform": "tiktok",
+        "formats": [
+          {
+            "format": "tiktok_video",
+            "share": 1.0
+          },
+          {
+            "format": "instagram_reel",
+            "share": 0.5
+          },
+          {
+            "format": "instagram_story_set",
+            "share": 0.25
+          }
+        ],
+        "deliverables": [
+          {
+            "format": "tiktok_video",
+            "quantity": 1,
+            "share": 1.0,
+            "unit_eur": 4500.0,
+            "total_eur": 4500.0
+          }
+        ]
       },
       {
         "creator_id": 4,
@@ -669,7 +845,31 @@
         },
         "brand_fit": 8,
         "brand_fit_reason": "Vlad's gaming streams hold a young audience that already sees snack and drink brands.",
-        "bench_reason": null
+        "bench_reason": null,
+        "main_platform": "youtube",
+        "formats": [
+          {
+            "format": "youtube_integration",
+            "share": 1.0
+          },
+          {
+            "format": "youtube_dedicated",
+            "share": 2.0
+          },
+          {
+            "format": "youtube_short",
+            "share": 0.25
+          }
+        ],
+        "deliverables": [
+          {
+            "format": "youtube_integration",
+            "quantity": 1,
+            "share": 1.0,
+            "unit_eur": 16800.0,
+            "total_eur": 16800.0
+          }
+        ]
       },
       {
         "creator_id": 5,
@@ -737,7 +937,31 @@
         },
         "brand_fit": 7,
         "brand_fit_reason": "Ioana's fashion content suits a summer launch, though drinks are rare on her channel.",
-        "bench_reason": null
+        "bench_reason": null,
+        "main_platform": "instagram",
+        "formats": [
+          {
+            "format": "tiktok_video",
+            "share": 0.5
+          },
+          {
+            "format": "instagram_reel",
+            "share": 1.0
+          },
+          {
+            "format": "instagram_story_set",
+            "share": 0.25
+          }
+        ],
+        "deliverables": [
+          {
+            "format": "instagram_reel",
+            "quantity": 1,
+            "share": 1.0,
+            "unit_eur": 2400.0,
+            "total_eur": 2400.0
+          }
+        ]
       },
       {
         "creator_id": 10,
@@ -793,7 +1017,31 @@
         },
         "brand_fit": 6,
         "brand_fit_reason": "Sorina's travel films could carry Pepsi, but her audience skews older than the brief.",
-        "bench_reason": "over_budget"
+        "bench_reason": "over_budget",
+        "main_platform": "youtube",
+        "formats": [
+          {
+            "format": "youtube_integration",
+            "share": 1.0
+          },
+          {
+            "format": "youtube_dedicated",
+            "share": 2.0
+          },
+          {
+            "format": "youtube_short",
+            "share": 0.25
+          }
+        ],
+        "deliverables": [
+          {
+            "format": "youtube_integration",
+            "quantity": 1,
+            "share": 1.0,
+            "unit_eur": 15000.0,
+            "total_eur": 15000.0
+          }
+        ]
       }
     ],
     "slots": [
