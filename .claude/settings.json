@@ -1,4 +1,7 @@
 {
+  "enabledPlugins": {
+    "superpowers@anthropic-plugin-directory": true
+  },
   "permissions": {
     "allow": [
       "Bash(git *)",

@@ -53,22 +53,42 @@ Read the section for your task, not the whole file.
   and are exempt from the lane rule. Whoever changes a Pydantic response model runs
   `pnpm types` and commits the result in the same PR. CI fails if they are stale.
 
+## Issues and planning
+
+- Every issue MUST have an `## Acceptance criteria` section: checkboxes, each one testable
+  by a command, a test or a result you can see on real data. New issues use the template
+  in `.github/ISSUE_TEMPLATE/task.md`.
+- No work starts on an issue without acceptance criteria. If an issue has none, write them
+  into the issue (`gh issue edit`) and get the developer's OK before planning.
+- Every issue is planned in Claude Code plan mode before any code is written:
+  1. `superpowers:brainstorming` settles the approach against the acceptance criteria.
+     Its design goes in `docs/superpowers/specs/YYYY-MM-DD-<issue#>-<slug>-design.md`.
+  2. `superpowers:writing-plans` turns it into the implementation plan in
+     `docs/superpowers/plans/YYYY-MM-DD-<issue#>-<slug>.md`, with each step traced to the
+     acceptance criteria it satisfies.
+  3. The developer approves the plan when leaving plan mode. Only then does the build start.
+- The spec and the plan are committed in the issue's PR. If the work changes the plan,
+  update the plan file in the same PR.
+
 ## Task flow
 
 1. Pick an open issue assigned to your developer: `gh issue list --assignee "@me"`.
 2. Start from fresh `main`: `git switch main && git pull`, then
    `git switch -c be/<issue#>-slug` (backend) or `fe/<issue#>-slug` (frontend).
-3. Build it. Tick the issue's checklist items as they pass. Run `pnpm check`.
-4. `gh pr create` with "Closes #N" in the body.
-5. `gh pr checks --watch`. Only when all three checks (`backend`, `frontend`, `contract`)
+3. Check the acceptance criteria and plan the issue (see Issues and planning).
+4. Build it. Tick the issue's checklist and acceptance criteria as they pass. Run
+   `pnpm check`.
+5. `gh pr create` with "Closes #N" in the body and the acceptance criteria ticked in the
+   PR template.
+6. `gh pr checks --watch`. Only when all three checks (`backend`, `frontend`, `contract`)
    are green: `gh pr merge --squash`. If it says no checks are reported yet, wait a few
    seconds and run it again. If a check is red, fix it on the branch and push.
-6. Next task: go to step 2. If you cannot wait for CI, branch from the open branch, and
+7. Next task: go to step 2. If you cannot wait for CI, branch from the open branch, and
    once it has merged run `git rebase --onto origin/main <old-branch>`.
 
 The repository is private on GitHub Free, so GitHub enforces neither branch protection nor
 auto-merge. The rules below and the `pre-push` hook in `.githooks/` stand in for them. If
-the account moves to GitHub Pro, step 5 becomes `gh pr merge --auto --squash`
+the account moves to GitHub Pro, step 6 becomes `gh pr merge --auto --squash`
 (`docs/regenerate-scaffold.md`, section 4).
 
 ## Rules
