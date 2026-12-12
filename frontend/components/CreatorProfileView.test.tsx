@@ -1,0 +1,169 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { CreatorProfile } from "@/lib/creators";
+import type { Exposure } from "@/lib/exposure";
+
+const get = vi.fn();
+vi.mock("@/lib/api.server", () => ({ serverApi: { GET: (...args: unknown[]) => get(...args) } }));
+vi.mock("next/cache", () => ({ io: async () => {} }));
+const refresh = vi.fn();
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh }),
+  notFound: () => {
+    throw new Error("NEXT_NOT_FOUND");
+  },
+}));
+
+import { CreatorProfileView } from "./CreatorProfileView";
+
+function exposure(over: Partial<Exposure> & Pick<Exposure, "id" | "posted_at">): Exposure {
+  return {
+    creator_id: 12,
+    creator_name: "Anda Ionescu",
+    brand: "Coca-Cola",
+    category: "soft_drinks",
+    exposure_type: "paid_ad",
+    platform: "tiktok",
+    post_url: `https://www.tiktok.com/@anda/video/${over.id}`,
+    evidence_url: `https://www.tiktok.com/@anda/video/${over.id}`,
+    evidence_frame_url: "https://example.test/cover.jpg",
+    ...over,
+  };
+}
+
+const profile: CreatorProfile = {
+  creator: {
+    id: 12,
+    name: "Anda Ionescu",
+    entity_name: "Global Records",
+    is_roster: true,
+    handles: { youtube_handle: "@anda", tiktok_handle: "@anda.tt" },
+    median_views_10: 950000,
+    comments_to_views: 0.021,
+    index_status: "ready",
+    paid_exposures_count: 2,
+    active_cooldowns_count: 1,
+  },
+  metrics: {
+    median_views_10: 950000,
+    comments_to_views: 0.021,
+    posts_per_week: 3.5,
+    content_items_count: 48,
+  },
+  exposures: [
+    exposure({ id: 7, posted_at: "2026-11-02T18:00:00Z" }),
+    exposure({ id: 3, posted_at: "2026-08-01T18:00:00Z" }),
+    exposure({
+      id: 9,
+      posted_at: "2026-11-20T18:00:00Z",
+      brand: "Glovo",
+      exposure_type: "organic_visual",
+    }),
+  ],
+  cooldowns: [
+    {
+      creator_id: 12,
+      creator_name: "Anda Ionescu",
+      brand: "Coca-Cola",
+      category: "soft_drinks",
+      started_at: "2026-11-02",
+      ends_at: "2027-01-01",
+      days_left: 23,
+      exposure_id: 7,
+    },
+  ],
+};
+
+const ok = (data: unknown) => ({ data, response: { ok: true, status: 200 } });
+const view = (id: string) => CreatorProfileView({ params: Promise.resolve({ id }) });
+
+describe("CreatorProfileView", () => {
+  beforeEach(() => {
+    get.mockReset();
+    get.mockResolvedValue(ok(profile));
+  });
+
+  it("fetches the creator by id", async () => {
+    render(await view("12"));
+    expect(get).toHaveBeenCalledWith("/api/creators/{creator_id}", {
+      params: { path: { creator_id: 12 } },
+    });
+  });
+
+  it("shows the header and the metrics", async () => {
+    render(await view("12"));
+    expect(screen.getByRole("heading", { level: 1, name: "Anda Ionescu" })).toBeInTheDocument();
+    expect(screen.getByText("Global Records · Roster")).toBeInTheDocument();
+    const metrics = within(screen.getByRole("region", { name: "Metrics" }));
+    expect(metrics.getByText("950K")).toBeInTheDocument();
+    expect(metrics.getByText("2.1%")).toBeInTheDocument();
+    expect(metrics.getByText("3.5")).toBeInTheDocument();
+    expect(metrics.getByText("48")).toBeInTheDocument();
+  });
+
+  it("lists active cooldowns, and hides the section when there are none", async () => {
+    const { unmount } = render(await view("12"));
+    const cooldowns = within(screen.getByRole("region", { name: "Active cooldowns" }));
+    expect(cooldowns.getByText("Coca-Cola")).toBeInTheDocument();
+    expect(cooldowns.getByText(/23 days left/)).toBeInTheDocument();
+    unmount();
+    get.mockResolvedValueOnce(ok({ ...profile, cooldowns: [] }));
+    render(await view("12"));
+    expect(screen.queryByRole("region", { name: "Active cooldowns" })).toBeNull();
+  });
+
+  it("shows the exposure timeline newest first with ledger badges", async () => {
+    render(await view("12"));
+    const items = within(screen.getByRole("list", { name: "Exposure timeline" })).getAllByRole(
+      "listitem",
+    );
+    expect(items.map((li) => li.querySelector("time")?.getAttribute("datetime"))).toEqual([
+      "2026-11-20T18:00:00Z",
+      "2026-11-02T18:00:00Z",
+      "2026-08-01T18:00:00Z",
+    ]);
+    expect(within(items[0]).getByRole("button")).toHaveTextContent("Organic visual");
+    expect(within(items[1]).getByRole("button")).toHaveTextContent(
+      "Paid ad · cooldown, 23 days left",
+    );
+    expect(within(items[2]).getByRole("button")).toHaveTextContent("Paid ad · cooldown over");
+  });
+
+  it("opens the evidence of the paid post on its badge", async () => {
+    render(await view("12"));
+    await userEvent.click(screen.getByRole("button", { name: /cooldown, 23 days left/ }));
+    await screen.findByRole("dialog");
+    expect(screen.getByRole("link", { name: /Open original post/ })).toHaveAttribute(
+      "href",
+      "https://www.tiktok.com/@anda/video/7",
+    );
+  });
+
+  it("goes to not-found for an invalid id without calling the backend", async () => {
+    await expect(view("abc")).rejects.toThrow("NEXT_NOT_FOUND");
+    await expect(view("0")).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it("goes to not-found when the backend does not know the creator", async () => {
+    get.mockResolvedValueOnce({
+      error: { detail: "Creator not found" },
+      response: { ok: false, status: 404 },
+    });
+    await expect(view("99")).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+
+  it("shows an error, and no metrics, when the backend is unreachable", async () => {
+    get.mockRejectedValueOnce(new TypeError("fetch failed"));
+    render(await view("12"));
+    expect(screen.getByRole("alert")).toHaveTextContent("Can't reach the backend");
+    expect(screen.queryByRole("region", { name: "Metrics" })).toBeNull();
+  });
+
+  it("says so when the ledger is empty", async () => {
+    get.mockResolvedValueOnce(ok({ ...profile, exposures: [], cooldowns: [] }));
+    render(await view("12"));
+    expect(screen.getByText("No brand exposures in the ledger.")).toBeInTheDocument();
+  });
+});
