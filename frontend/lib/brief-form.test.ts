@@ -283,6 +283,19 @@ describe("formFromOffer", () => {
     const none = formFromOffer({ ...offer, competitors: [] });
     expect(runRequest(none).competitors).toEqual([]);
   });
+  it("keeps the offer's competitors while the brand is unchanged", () => {
+    const form = formFromOffer(offer);
+    expect(form.competitorsEdited).toBe(false);
+    expect(withBrand(form, "pepsi", CATALOG).competitors).toEqual(offer.competitors);
+  });
+  it("a new brand brings its own competitors, not the old brand's", () => {
+    const pepsi = formFromOffer({ ...offer, brand: "Pepsi", competitors: ["Coca-Cola"] });
+    const coke = withBrand(pepsi, "Coca-Cola", [...CATALOG, sponsor(5, "Coca-Cola", ["Pepsi", "Fanta"])]);
+    expect(coke.competitors).toEqual(["Pepsi", "Fanta"]);
+    expect(runRequest(coke).competitors).not.toContain("Coca-Cola");
+    // Back to the offer's brand: its saved competitors return.
+    expect(withBrand(coke, "Pepsi", CATALOG).competitors).toEqual(["Coca-Cola"]);
+  });
 });
 
 describe("canRun", () => {

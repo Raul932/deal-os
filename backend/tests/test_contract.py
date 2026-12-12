@@ -56,6 +56,8 @@ JSON_CASES: list[Case] = [
 # test_slots_api.py, test_vault_api.py, test_pitches_api.py and test_watchlist_api.py.
 # They still need the org.
 REAL_CASES: list[Case] = [
+    # The brief form's Category select: tested in test_categories_api.py.
+    Case("GET", "/api/categories", "/api/categories", 200, None),
     Case("GET", "/api/creators", "/api/creators", 200, None),
     Case("GET", "/api/creators/1", "/api/creators/{creator_id}", 200, None),
     # Adding a creator: tested in test_creators_api.py. A name alone has no handle → 422.
@@ -175,6 +177,16 @@ REAL_CASES: list[Case] = [
     # Reading and analyzing a production: tested in test_production_analyze.py. 404 on the
     # empty test database (the analysis answers 404 before its stream starts).
     Case("GET", "/api/productions/1", "/api/productions/{production_id}", 404, None),
+    Case("GET", "/api/productions", "/api/productions", 200, None),
+    Case(
+        "PATCH",
+        "/api/productions/1",
+        "/api/productions/{production_id}",
+        404,
+        None,
+        json={"title": "New title"},
+    ),
+    Case("DELETE", "/api/productions/1", "/api/productions/{production_id}", 404, None),
     Case(
         "POST",
         "/api/productions/1/analyze",
@@ -214,6 +226,27 @@ REAL_CASES: list[Case] = [
     # has no outside creators, so the run makes no LLM call and both answer empty lists.
     Case("GET", "/api/radar/future-stars", "/api/radar/future-stars", 200, None),
     Case("POST", "/api/radar/future-stars/run", "/api/radar/future-stars/run", 200, None),
+    # Future Stars discovery: tested in test_prospects.py and test_radar_api.py. Without keys
+    # the run only adds notes; prospect 999 is not in the empty test database → 404.
+    Case("POST", "/api/radar/future-stars/discover", "/api/radar/future-stars/discover", 200, None),
+    Case(
+        "GET", "/api/radar/future-stars/prospects", "/api/radar/future-stars/prospects", 200, None
+    ),
+    Case(
+        "POST",
+        "/api/radar/future-stars/prospects/999/shortlist",
+        "/api/radar/future-stars/prospects/{prospect_id}/shortlist",
+        404,
+        None,
+        json={},
+    ),
+    Case(
+        "POST",
+        "/api/radar/future-stars/prospects/999/dismiss",
+        "/api/radar/future-stars/prospects/{prospect_id}/dismiss",
+        404,
+        None,
+    ),
     # Pitches: tested in test_pitches_api.py. Offer 1 is not in the empty test database → 404.
     Case("POST", "/api/pitches", "/api/pitches", 404, None, json={"offer_id": 1}),
     # SSE: the Live URL Analyzer's run is tested in test_analyze_url_api.py.
@@ -287,9 +320,9 @@ def declared_operations() -> set[tuple[str, str]]:
     }
 
 
-def test_the_contract_has_49_operations_and_each_one_has_a_test() -> None:  # AC 1
+def test_the_contract_has_57_operations_and_each_one_has_a_test() -> None:  # AC 1
     covered = {(c.method, c.template) for c in JSON_CASES + REAL_CASES} | UNSCOPED
-    assert declared_operations() == covered and len(covered) == 49
+    assert declared_operations() == covered and len(covered) == 57
 
 
 def test_operation_ids_are_unique_function_names() -> None:  # Decision 9
@@ -300,7 +333,7 @@ def test_operation_ids_are_unique_function_names() -> None:  # Decision 9
 
 
 # Fixtures of files the app reads, not of responses it sends.
-IMPORT_SHAPES = {"ChromeDiscoveryRow"}
+IMPORT_SHAPES = {"ChromeDiscoveryRow", "ProductionAnalyzeEvent"}
 
 
 def test_every_response_model_is_in_the_openapi_document() -> None:  # AC 11

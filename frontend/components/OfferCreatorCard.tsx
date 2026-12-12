@@ -1,10 +1,11 @@
 import { cn } from "cn";
 import { formatViews } from "@/lib/creators";
 import { buildLines } from "@/lib/offer-build";
-import { isFeePriced, type CreatorEdit, type OfferCreator } from "@/lib/offer-state";
-import { cpmRange, feeRange, formatEur } from "@/lib/pricing";
+import type { CreatorEdit, OfferCreator } from "@/lib/offer-state";
+import { formatEur } from "@/lib/pricing";
 import { AudienceChips } from "./AudienceChips";
 import { CreatorAvatar } from "./CreatorAvatar";
+import { FeeEditor } from "./FeeEditor";
 import { ConceptList } from "./offer/ConceptList";
 import { MatchParts } from "./offer/MatchParts";
 import { PriceSlider } from "./PriceSlider";
@@ -21,7 +22,6 @@ export type OfferCreatorCardProps =
       onToggle(): void;
       onCpmChange(cpmEur: number): void;
       onCpmReset(): void;
-      /** A base-fee creator's slider (`isFeePriced`) moves the fee instead of the CPM. */
       onFeeChange(feeEur: number): void;
       onFeeReset(): void;
     }
@@ -29,7 +29,7 @@ export type OfferCreatorCardProps =
 
 /**
  * One creator in an offer: badges with their evidence, the in-voice concepts, and on Tier 1 the
- * match parts, the include switch and the CPM or fee slider.
+ * match parts, the include switch and the CPM or fee editor.
  */
 export function OfferCreatorCard(props: OfferCreatorCardProps) {
   const { creator, priceCents, variant } = props;
@@ -98,52 +98,40 @@ export function OfferCreatorCard(props: OfferCreatorCardProps) {
             </span>
             <IncludeSwitch name={creator.name} checked={included} onToggle={props.onToggle} />
           </div>
-          <EditablePrice {...props} />
+          {props.edit.feeEur !== null ? (
+            props.edit.feeEur !== creator.price_build?.base_eur ? (
+              <p className="text-sm text-muted-foreground">Price edited with the fee</p>
+            ) : (
+              <PriceBuildUp creator={creator} />
+            )
+          ) : props.edit.cpmEur !== creator.cpm_eur ? (
+            <p className="text-sm text-muted-foreground">Price edited with the slider</p>
+          ) : (
+            <PriceBuildUp creator={creator} />
+          )}
+          {props.overBudgetAtRun && (
+            <p className="text-sm text-muted-foreground">Over budget at the offer&apos;s run</p>
+          )}
+          {props.edit.feeEur !== null && creator.price_build ? (
+            <FeeEditor
+              label={`Base fee for ${creator.name}`}
+              valueEur={props.edit.feeEur}
+              runFeeEur={creator.price_build.base_eur}
+              onChange={props.onFeeChange}
+              onReset={props.onFeeReset}
+            />
+          ) : (
+            <PriceSlider
+              label={`CPM for ${creator.name}`}
+              valueEur={props.edit.cpmEur}
+              offerCpmEur={creator.cpm_eur}
+              onChange={props.onCpmChange}
+              onReset={props.onCpmReset}
+            />
+          )}
         </div>
       )}
     </article>
-  );
-}
-
-/** The build-up, or a note once the slider moved it; then the CPM or fee slider. */
-function EditablePrice(props: Extract<OfferCreatorCardProps, { variant: "editable" }>) {
-  const { creator, edit } = props;
-  const runFee = isFeePriced(creator) ? (creator.price_build?.base_eur ?? null) : null;
-  const fee = runFee === null ? null : { run: runFee, value: edit.feeEur ?? runFee };
-  const edited = fee ? fee.value !== fee.run : edit.cpmEur !== creator.cpm_eur;
-
-  return (
-    <>
-      {edited ? (
-        <p className="text-sm text-muted-foreground">Price edited with the slider</p>
-      ) : (
-        <PriceBuildUp creator={creator} />
-      )}
-      {props.overBudgetAtRun && (
-        <p className="text-sm text-muted-foreground">Over budget at the offer&apos;s run</p>
-      )}
-      {fee ? (
-        <PriceSlider
-          label={`Fee for ${creator.name}`}
-          unit="Fee"
-          valueEur={fee.value}
-          offerValueEur={fee.run}
-          range={feeRange(fee.run)}
-          onChange={props.onFeeChange}
-          onReset={props.onFeeReset}
-        />
-      ) : (
-        <PriceSlider
-          label={`CPM for ${creator.name}`}
-          unit="CPM"
-          valueEur={edit.cpmEur}
-          offerValueEur={creator.cpm_eur}
-          range={cpmRange(creator.cpm_eur)}
-          onChange={props.onCpmChange}
-          onReset={props.onCpmReset}
-        />
-      )}
-    </>
   );
 }
 

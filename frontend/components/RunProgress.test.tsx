@@ -68,4 +68,16 @@ describe("RunProgress", () => {
     const { container } = render(<RunProgress steps={[]} />);
     expect(container).toBeEmptyDOMElement();
   });
+
+  it("greys the steps not started yet, after the started ones, with the given labels", () => {
+    render(
+      <RunProgress steps={steps} waiting={["save_slots"]} label={(step) => step.toUpperCase()} />,
+    );
+    const items = within(screen.getByRole("list", { name: "Run progress" })).getAllByRole("listitem");
+    expect(items.map((li) => li.textContent)).toEqual([
+      expect.stringContaining("PARSE_BRIEF"),
+      expect.stringContaining("EXPAND_COMPETITORS"),
+      "SAVE_SLOTSWaiting",
+    ]);
+  });
 });

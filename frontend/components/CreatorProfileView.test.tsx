@@ -93,11 +93,33 @@ const profile: CreatorProfile = {
 
 const ok = (data: unknown) => ({ data, response: { ok: true, status: 200 } });
 const view = (id: string) => CreatorProfileView({ params: Promise.resolve({ id }) });
+const ENTITIES = [{ id: 1, name: "Global Records", kind: "label" }];
+
+/** The profile for the creator path, the agencies for `/api/entities`. */
+function serve(p: CreatorProfile) {
+  get.mockImplementation(async (path: string) => ok(path === "/api/entities" ? ENTITIES : p));
+}
 
 describe("CreatorProfileView", () => {
   beforeEach(() => {
     get.mockReset();
-    get.mockResolvedValue(ok(profile));
+    serve(profile);
+  });
+
+  it("puts Edit details in the header, with the agencies loaded", async () => {
+    render(await view("12"));
+    expect(get).toHaveBeenCalledWith("/api/entities");
+    const header = screen.getByRole("heading", { level: 1 }).closest("header") as HTMLElement;
+    expect(within(header).getByRole("button", { name: "Edit details" })).toBeInTheDocument();
+  });
+
+  it("still shows the profile when the agencies fail to load", async () => {
+    get.mockImplementation(async (path: string) =>
+      path === "/api/entities" ? Promise.reject(new TypeError("fetch failed")) : ok(profile),
+    );
+    render(await view("12"));
+    expect(screen.getByRole("heading", { level: 1, name: "Anda Ionescu" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit details" })).toBeInTheDocument();
   });
 
   it("fetches the creator by id", async () => {
@@ -210,14 +232,14 @@ describe("CreatorProfileView", () => {
       language_mix: { ro: 1 },
       confidence: 0.5,
     };
-    get.mockResolvedValue(ok({ ...profile, estimated_audience: estimate }));
+    serve({ ...profile, estimated_audience: estimate });
     const { unmount } = render(await view("12"));
     const section = within(screen.getByRole("region", { name: "Audience" }));
     expect(section.getByText("Estimated · Medium confidence")).toBeInTheDocument();
     unmount();
 
     const verified = { ...estimate, source: "verified" as const, verified_via: "oauth" as const, confidence: null };
-    get.mockResolvedValue(ok({ ...profile, estimated_audience: estimate, verified_audience: verified }));
+    serve({ ...profile, estimated_audience: estimate, verified_audience: verified });
     render(await view("12"));
     expect(screen.getByRole("region", { name: "Audience" })).toHaveTextContent("Verified audience");
   });

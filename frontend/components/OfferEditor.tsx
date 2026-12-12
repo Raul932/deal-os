@@ -2,7 +2,8 @@
 
 import { RotateCcw } from "lucide-react";
 import Link from "next/link";
-import { useReducer, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useReducer, useRef, useState } from "react";
 
 import { ErrorNote } from "@/components/BriefIntake";
 import { buttonVariants } from "@/components/ui/button";
@@ -42,6 +43,16 @@ function saveErrorMessage(error: unknown): string {
     const body = error.body;
     const detail = body && typeof body === "object" && "detail" in body ? (body as { detail: unknown }).detail : null;
     if (typeof detail === "string") return `Not saved: ${detail}`;
+    // FastAPI's own validation: a list of { loc, msg }. Say each reason.
+    if (Array.isArray(detail)) {
+      const reasons = detail.flatMap((item: unknown) => {
+        if (!item || typeof item !== "object" || typeof (item as { msg?: unknown }).msg !== "string") return [];
+        const { loc, msg } = item as { loc?: unknown; msg: string };
+        const field = Array.isArray(loc) && loc.length > 0 ? String(loc[loc.length - 1]) : null;
+        return [field ? `${field}: ${msg}` : msg];
+      });
+      if (reasons.length > 0) return `Not saved: ${reasons.join("; ")}`;
+    }
   }
   return `Not saved. ${loadErrorMessage(error)}`;
 }
@@ -52,61 +63,129 @@ function saveErrorMessage(error: unknown): string {
  * plus the Vault slots and owned events the backend picked.
  */
 export function OfferEditor({ offer: loaded }: { offer: Offer }) {
+  const router = useRouter();
   const [offer, setOffer] = useState(loaded);
+  const [seen, setSeen] = useState(loaded);
   const [state, dispatch] = useReducer(offerReducer(offer), offer, initialState);
   const [tier, setTier] = useState<Tier>(1);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [status, setStatus] = useState<OfferStatus>(offer.status);
+  const [pendingStatus, setPendingStatus] = useState<OfferStatus | null>(null);
   const [statusBusy, setStatusBusy] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
+  // Refs, not state: a double click must not start a second request before the re-render.
+  const savingRef = useRef(false);
+  const statusRef = useRef(false);
+  const saveAbort = useRef<AbortController | null>(null);
+  const statusAbort = useRef<AbortController | null>(null);
 
   const { editable, blocked } = splitCreators(offer);
   const inOffer = editable.filter((c) => state.creators[c.creator_id]?.included);
   const bench = editable.filter((c) => state.creators[c.creator_id]?.included === false);
   const { slots, internal_assets: events } = offer.tier2;
   const unsaved = unsavedCount(offer, state);
+  const status = pendingStatus ?? offer.status;
+
+  // A new offer from the server (router.refresh, or coming back to a page kept alive in
+  // Activity) replaces the page, but never over unsaved edits or a request in flight.
+  if (loaded !== seen && unsaved === 0 && !saving && !statusBusy) {
+    setSeen(loaded);
+    setOffer(loaded);
+    dispatch({ type: "load", offer: loaded });
+  }
+
+  // Leaving the page, or hiding it in Activity, stops any request and drops its stale result.
+  useEffect(
+    () => () => {
+      saveAbort.current?.abort();
+      statusAbort.current?.abort();
+      saveAbort.current = null;
+      statusAbort.current = null;
+      savingRef.current = false;
+      statusRef.current = false;
+      setSaving(false);
+      setStatusBusy(false);
+      setPendingStatus(null);
+      setSaveError(null);
+      setStatusError(null);
+    },
+    [],
+  );
+
+  // Reloading or closing the tab with unsaved edits asks first.
+  useEffect(() => {
+    if (unsaved === 0) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsaved]);
 
   async function save() {
-    if (saving) return;
+    if (savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     setSaveError(null);
+    // What is sent is what the screen showed now; later edits stay unsaved.
+    const sent = state;
+    const controller = new AbortController();
+    saveAbort.current = controller;
     try {
       const next = await unwrap(
         api.PATCH("/api/offers/{offer_id}", {
           params: { path: { offer_id: offer.id } },
-          body: { edits: editsBody(offer, state) },
+          body: { edits: editsBody(offer, sent) },
+          signal: controller.signal,
         }),
       );
+      if (controller.signal.aborted) return;
       setOffer(next);
-      // The reducer of the next render holds the saved offer: back to its last save.
-      dispatch({ type: "resetAll" });
+      dispatch({ type: "saved", sent, offer: next });
+      router.refresh();
     } catch (error) {
+      if (controller.signal.aborted) return;
       // The edits stay on screen, still unsaved.
       setSaveError(saveErrorMessage(error));
     } finally {
-      setSaving(false);
+      if (!controller.signal.aborted) {
+        savingRef.current = false;
+        setSaving(false);
+      }
     }
   }
 
   async function changeStatus(next: OfferStatus) {
-    const before = status;
-    if (next === before) return;
-    setStatus(next);
+    if (next === status || statusRef.current) return;
+    statusRef.current = true;
+    setPendingStatus(next);
     setStatusBusy(true);
     setStatusError(null);
+    const controller = new AbortController();
+    statusAbort.current = controller;
     try {
       const saved = await unwrap(
-        api.PATCH("/api/offers/{offer_id}", { params: { path: { offer_id: offer.id } }, body: { status: next } }),
+        api.PATCH("/api/offers/{offer_id}", {
+          params: { path: { offer_id: offer.id } },
+          body: { status: next },
+          signal: controller.signal,
+        }),
       );
+      if (controller.signal.aborted) return;
       // Only the status and the activity: unsaved creator edits stay as they are.
       setOffer((current) => ({ ...current, status: saved.status, events: saved.events, updated_at: saved.updated_at }));
-      setStatus(saved.status);
+      setPendingStatus(null);
+      router.refresh();
     } catch (error) {
-      setStatus(before);
+      if (controller.signal.aborted) return;
+      setPendingStatus(null);
       setStatusError(`Status not changed. ${loadErrorMessage(error)}`);
     } finally {
-      setStatusBusy(false);
+      if (!controller.signal.aborted) {
+        statusRef.current = false;
+        setStatusBusy(false);
+      }
     }
   }
 

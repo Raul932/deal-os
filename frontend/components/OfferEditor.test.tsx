@@ -5,6 +5,8 @@ import fixture from "../../contracts/mocks/offer.json";
 import type { Offer } from "@/lib/offer-state";
 
 const patch = vi.fn();
+const refresh = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
   api: { PATCH: (...args: unknown[]) => patch(...args) },
@@ -25,6 +27,7 @@ const switchFor = (name: string) => screen.getByRole("switch", { name: `Include 
 afterEach(() => {
   vi.restoreAllMocks();
   patch.mockReset();
+  refresh.mockReset();
 });
 
 describe("OfferEditor: layout", () => {
@@ -157,6 +160,7 @@ describe("OfferEditor: saving", () => {
     expect(patch).toHaveBeenCalledWith("/api/offers/{offer_id}", {
       params: { path: { offer_id: 1 } },
       body: { edits },
+      signal: expect.any(AbortSignal),
     });
     expect(total().getByText("€25,000.00")).toBeInTheDocument();
     expect(region(/Bench/).getByText("Mara Stan (mock)")).toBeInTheDocument();
@@ -183,6 +187,7 @@ describe("OfferEditor: saving", () => {
     expect(patch).toHaveBeenCalledWith("/api/offers/{offer_id}", {
       params: { path: { offer_id: 1 } },
       body: { status: "won" },
+      signal: expect.any(AbortSignal),
     });
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Status" })).toHaveValue("won"));
     expect(within(screen.getByRole("region", { name: "Activity" })).getAllByRole("listitem")[0]).toHaveTextContent(
@@ -240,5 +245,122 @@ describe("OfferEditor: tiers", () => {
     await userEvent.click(screen.getByRole("radio", { name: "Tier 2" }));
     expect(screen.getByText("No Vault slots or owned events fit this brief's Tier 2 budget")).toBeInTheDocument();
     expect(total().getByText("€31,900.00")).toBeInTheDocument();
+  });
+});
+
+describe("OfferEditor: base-fee creators", () => {
+  it("shows a fee editor, not the CPM slider, and saves fee_eur", async () => {
+    const edits = { "5": { included: false }, "10": { included: true, fee_eur: 5000 } };
+    patch.mockResolvedValue(ok({ ...saved, edits }));
+    render(<OfferEditor offer={saved} />);
+    expect(screen.queryByRole("slider", { name: "CPM for Sorina Vlad (mock)" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Add Sorina Vlad (mock) to the offer" }));
+    expect(screen.queryByRole("slider", { name: "CPM for Sorina Vlad (mock)" })).toBeNull();
+    const fee = screen.getByRole("spinbutton", { name: "Base fee for Sorina Vlad (mock)" });
+    fireEvent.change(fee, { target: { value: "5000" } });
+    // 5000 × 1.5 replaces Sorina's 15000: 29500 + 7500.
+    expect(total().getByText("€37,000.00")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(total().getByText("All changes saved")).toBeInTheDocument());
+    expect(patch.mock.calls[0]?.[1].body).toEqual({ edits });
+  });
+
+  it("a saved fee shows on load and total equals the backend's, and survives another save", async () => {
+    const edits = { "5": { included: false }, "10": { included: true, fee_eur: 5000 } };
+    const withFee: Offer = { ...saved, edits };
+    patch.mockResolvedValue(ok(withFee));
+    render(<OfferEditor offer={withFee} />);
+    expect(total().getByText("€37,000.00")).toBeInTheDocument();
+    expect(screen.getByRole("spinbutton", { name: "Base fee for Sorina Vlad (mock)" })).toHaveValue(5000);
+    await userEvent.click(switchFor("Mara Stan (mock)"));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(patch).toHaveBeenCalled());
+    expect(patch.mock.calls[0]?.[1].body.edits["10"]).toEqual({ included: true, fee_eur: 5000 });
+  });
+});
+
+describe("OfferEditor: robustness", () => {
+  it("edits made while a save is in flight stay unsaved", async () => {
+    let resolve: (v: unknown) => void = () => {};
+    patch.mockReturnValue(new Promise((r) => (resolve = r)));
+    render(<OfferEditor offer={saved} />);
+    await userEvent.click(switchFor("Mara Stan (mock)"));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(switchFor("Tudor Pavel (mock)"));
+    resolve(ok({ ...saved, edits: { "5": { included: false }, "3": { included: false } } }));
+    await waitFor(() => expect(total().getByText("1 unsaved change")).toBeInTheDocument());
+    expect(region(/Bench/).getByText("Tudor Pavel (mock)")).toBeInTheDocument();
+    expect(refresh).toHaveBeenCalled();
+  });
+
+  it("a double click on Save sends one request", async () => {
+    patch.mockReturnValue(new Promise(() => {}));
+    render(<OfferEditor offer={saved} />);
+    await userEvent.click(switchFor("Mara Stan (mock)"));
+    const button = screen.getByRole("button", { name: "Save" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(patch).toHaveBeenCalledTimes(1);
+  });
+
+  it("refreshes the router after a status change", async () => {
+    patch.mockResolvedValue(ok({ ...runOffer, status: "won" }));
+    render(<OfferEditor offer={runOffer} />);
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Status" }), "won");
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+  });
+
+  it("rebuilds from a new offer when nothing is unsaved, and keeps unsaved edits otherwise", async () => {
+    const { rerender } = render(<OfferEditor offer={saved} />);
+    const next: Offer = { ...saved, edits: {}, status: "won" };
+    rerender(<OfferEditor offer={next} />);
+    expect(total().getByText("€31,900.00")).toBeInTheDocument();
+    await userEvent.click(switchFor("Mara Stan (mock)"));
+    rerender(<OfferEditor offer={saved} />);
+    expect(total().getByText("1 unsaved change")).toBeInTheDocument();
+    expect(total().getByText("€27,400.00")).toBeInTheDocument();
+  });
+
+  it("aborts a save in flight when the page goes away", async () => {
+    patch.mockReturnValue(new Promise(() => {}));
+    const { unmount } = render(<OfferEditor offer={saved} />);
+    await userEvent.click(switchFor("Mara Stan (mock)"));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    const signal = patch.mock.calls[0]?.[1].signal as AbortSignal;
+    expect(signal.aborted).toBe(false);
+    unmount();
+    expect(signal.aborted).toBe(true);
+  });
+
+  it("warns before leaving with unsaved edits, and not otherwise", async () => {
+    render(<OfferEditor offer={saved} />);
+    const leave = () => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(leave()).toBe(false);
+    await userEvent.click(switchFor("Mara Stan (mock)"));
+    expect(leave()).toBe(true);
+    await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(leave()).toBe(false);
+  });
+
+  it("shows the reasons of a validation 422", async () => {
+    patch.mockResolvedValue({
+      error: {
+        detail: [
+          { loc: ["body", "edits", "2", "cpm_eur"], msg: "Input should be less than or equal to 1000", type: "x" },
+          { loc: ["body", "edits", "3", "fee_eur"], msg: "Input should be greater than 0", type: "x" },
+        ],
+      },
+      response: new Response(null, { status: 422 }),
+    });
+    render(<OfferEditor offer={saved} />);
+    await userEvent.click(switchFor("Mara Stan (mock)"));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Not saved: cpm_eur: Input should be less than or equal to 1000; fee_eur: Input should be greater than 0",
+    );
   });
 });

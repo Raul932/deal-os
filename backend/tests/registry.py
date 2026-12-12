@@ -21,7 +21,9 @@ from app.models.schemas import (
     ProductionAnalysis,
     ProductionAnalyzeEvent,
     ProductionCreated,
+    ProductionSummary,
     ProofReport,
+    Prospect,
     PublishResult,
     RunEvent,
     ScanCounts,
@@ -52,6 +54,7 @@ FIXTURES: dict[str, tuple[type[BaseModel], bool]] = {
     "production_created": (ProductionCreated, False),
     "events_production_analyze": (ProductionAnalyzeEvent, True),
     "production_analysis": (ProductionAnalysis, False),
+    "productions": (ProductionSummary, True),
     "publish_result": (PublishResult, False),
     "slot": (Slot, False),
     "slot_preview": (SlotPreview, False),
@@ -67,4 +70,5 @@ FIXTURES: dict[str, tuple[type[BaseModel], bool]] = {
     "watch_candidates": (WatchCandidate, True),
     "chrome_discovery": (ChromeDiscoveryRow, True),
     "future_stars": (FutureStars, False),
+    "star_prospects": (Prospect, True),
 }

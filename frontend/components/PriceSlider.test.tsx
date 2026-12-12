@@ -1,7 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { cpmRange, feeRange } from "@/lib/pricing";
 import { PriceSlider } from "./PriceSlider";
 
 function setup(valueEur: number, offerCpmEur = 10) {
@@ -10,27 +9,8 @@ function setup(valueEur: number, offerCpmEur = 10) {
   render(
     <PriceSlider
       label="CPM for Tudor Pavel"
-      unit="CPM"
       valueEur={valueEur}
-      offerValueEur={offerCpmEur}
-      range={cpmRange(offerCpmEur)}
-      onChange={onChange}
-      onReset={onReset}
-    />,
-  );
-  return { onChange, onReset };
-}
-
-function setupFee(valueEur: number, offerFeeEur = 4000) {
-  const onChange = vi.fn();
-  const onReset = vi.fn();
-  render(
-    <PriceSlider
-      label="Fee for Majii"
-      unit="Fee"
-      valueEur={valueEur}
-      offerValueEur={offerFeeEur}
-      range={feeRange(offerFeeEur)}
+      offerCpmEur={offerCpmEur}
       onChange={onChange}
       onReset={onReset}
     />,
@@ -71,25 +51,5 @@ describe("PriceSlider", () => {
     expect(screen.getByText("€12.25 CPM")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Reset CPM" })).toBeNull();
     expect(onChange).not.toHaveBeenCalled();
-  });
-});
-
-describe("PriceSlider as a fee", () => {
-  it("moves the fee on a €100 grid from 50% to 200%", () => {
-    setupFee(4000);
-    const slider = screen.getByRole("slider", { name: "Fee for Majii" });
-    expect(slider).toHaveAttribute("min", "2000");
-    expect(slider).toHaveAttribute("max", "8000");
-    expect(slider).toHaveAttribute("step", "100");
-    expect(screen.getByText("Fee €4,000.00")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Reset fee" })).toBeNull();
-  });
-
-  it("reports the fee and resets it", async () => {
-    const { onChange, onReset } = setupFee(5000);
-    fireEvent.change(screen.getByRole("slider"), { target: { value: "5100" } });
-    expect(onChange).toHaveBeenCalledWith(5100);
-    await userEvent.click(screen.getByRole("button", { name: "Reset fee" }));
-    expect(onReset).toHaveBeenCalledOnce();
   });
 });
