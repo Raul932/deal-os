@@ -33,6 +33,7 @@ from app.models.schemas import (
     Exposure,
     Finding,
     InternalAsset,
+    InVoiceConcept,
     Offer,
     OfferCreator,
     OfferTier,
@@ -50,6 +51,7 @@ from app.services.audience import (
     creator_audience,
     under18_share,
 )
+from app.services.concepts import generate_concepts
 from app.services.creators import (
     DEFAULT_COOLDOWN_DAYS,
     EXPOSURE_SELECT,
@@ -698,6 +700,7 @@ def assemble_offer(
     audience_exclusions: Sequence[PricedAudienceExclusion] = (),
     *,
     tier2: Tier2Pick,
+    concepts: Mapping[int, Sequence[InVoiceConcept]] | None = None,
 ) -> Offer:
     """The offer before it is saved (id 0, no share token). Tier 1 holds the picked creators
     then the ones over budget, each in rank order; `excluded` holds the hard-blocked ones, the
@@ -705,7 +708,8 @@ def assemble_offer(
     is the sum of the included prices, to the cent. Tier 2 holds Tier 1's creators plus the
     picked slots and owned events, at `tier2`'s total. The offer lists the user's competitor
     chips if sent, else the catalog's competitors: `asking.competitors` also holds every
-    spelling of each."""
+    spelling of each. Included Tier 1 creators carry their `concepts`; every other creator has
+    none."""
     ids = [
         *(p.candidate.creator_id for p in (*tier1.picked, *tier1.over_budget, *tier1.blocked)),
         *(x.excluded.creator_id for x in exclusions),
@@ -734,7 +738,7 @@ def assemble_offer(
             cpm_eur=p.cpm_eur,
             price_eur=p.price_eur,
             included=included,
-            concepts=[],
+            concepts=list((concepts or {}).get(c.creator_id, [])) if included else [],
         )
 
     def from_exclusion(x: PricedExclusion) -> OfferCreator:
@@ -826,6 +830,7 @@ STEPS = (
     "audit_exposures",
     "query_vault",
     "select_tiers",
+    "generate_concepts",
     "compute_pricing",
     "assemble_offer",
     "save_offer",
@@ -841,6 +846,7 @@ class InboundState(TypedDict):
     today: date
     media_base: str
     llm: ModelClient
+    strong: ModelClient
     brief: ParsedBrief
     expansion: CompetitorExpansion | None
     suggested: bool
@@ -851,6 +857,9 @@ class InboundState(TypedDict):
     events: OwnedEvents
     tier1: Tier1Pick
     tier2: Tier2Pick
+    concepts: dict[int, list[InVoiceConcept]]
+    concept_notes: list[str]
+    concepts_without_profile: int
     exclusions: list[PricedExclusion]
     audience_exclusions: list[PricedAudienceExclusion]
     offer: Offer
@@ -1065,6 +1074,38 @@ def _select_detail(state: InboundState, update: Update) -> str:
     )
 
 
+def _concepts_node(state: InboundState) -> Update:
+    """Concepts for the included Tier 1 creators, beside pricing. Never fails the run: a
+    creator whose call fails gets none and a note."""
+    brief = state["brief"]
+    picked = [(p.candidate.creator_id, p.candidate.name) for p in state["tier1"].picked]
+    with closing(connect()) as conn:
+        concepts, notes = generate_concepts(
+            conn, picked, brief.brand or "", brief, client=state["strong"]
+        )
+    return {
+        "concepts": concepts,
+        "concept_notes": notes,
+        "concepts_without_profile": sum(1 for cid, _ in picked if cid not in concepts),
+    }
+
+
+def _concepts_detail(state: InboundState, update: Update) -> str:
+    concepts: dict[int, list[InVoiceConcept]] = update["concepts"]
+    total = sum(len(c) for c in concepts.values())
+    detail = f"{total} concepts for {len(state['tier1'].picked)} Tier 1 creators"
+    without: int = update["concepts_without_profile"]
+    if without:
+        detail += f" · {without} without a voice profile"
+    by_reason: dict[str, list[str]] = {}
+    for note in update["concept_notes"]:
+        name, _, reason = note.partition(": ")
+        by_reason.setdefault(reason, []).append(name)
+    for reason, names in by_reason.items():
+        detail += f" · concepts unavailable: {reason} ({', '.join(names)})"
+    return detail
+
+
 def _price_node(state: InboundState) -> Update:
     with closing(connect()) as conn:
         exclusions = price_excluded(
@@ -1100,6 +1141,7 @@ def _assemble_node(state: InboundState) -> Update:
             chips=state["request"].competitors,
             audience_exclusions=state["audience_exclusions"],
             tier2=state["tier2"],
+            concepts=state["concepts"],
         )
     return {"offer": offer}
 
@@ -1125,7 +1167,8 @@ def _save_detail(state: InboundState, update: Update) -> str:
 
 def build_inbound_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
     """parse_brief → expand_competitors → {match_creators, audit_exposures, query_vault} →
-    select_tiers → compute_pricing → assemble_offer → save_offer. No checkpointer."""
+    select_tiers → {generate_concepts, compute_pricing} → assemble_offer → save_offer.
+    No checkpointer."""
     graph = StateGraph(InboundState)
     nodes = [
         step("parse_brief", _parse_node, _parse_detail),
@@ -1134,6 +1177,7 @@ def build_inbound_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
         step("audit_exposures", _audit_node, _audit_detail),
         step("query_vault", _vault_node, _vault_detail),
         step("select_tiers", _select_node, _select_detail),
+        step("generate_concepts", _concepts_node, _concepts_detail),
         step("compute_pricing", _price_node, _price_detail),
         step("assemble_offer", _assemble_node, _assemble_detail),
         step("save_offer", _save_node, _save_detail, result_id=lambda u: u["offer_id"]),
@@ -1146,18 +1190,26 @@ def build_inbound_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
     graph.add_edge("expand_competitors", "audit_exposures")
     graph.add_edge("expand_competitors", "query_vault")
     graph.add_edge(["match_creators", "audit_exposures", "query_vault"], "select_tiers")
+    graph.add_edge("select_tiers", "generate_concepts")
     graph.add_edge("select_tiers", "compute_pricing")
-    graph.add_edge("compute_pricing", "assemble_offer")
+    graph.add_edge(["generate_concepts", "compute_pricing"], "assemble_offer")
     graph.add_edge("assemble_offer", "save_offer")
     graph.add_edge("save_offer", END)
     return graph.compile()  # pyright: ignore[reportUnknownMemberType]
 
 
 def run_inbound(
-    org_id: int, request: BriefRunRequest, today: date, media_base: str, llm: ModelClient
+    org_id: int,
+    request: BriefRunRequest,
+    today: date,
+    media_base: str,
+    llm: ModelClient,
+    *,
+    strong: ModelClient,
 ) -> AsyncIterator[RunEvent]:
     """The run's events, one running/done pair per step; the last carries the offer id. `llm`
-    suggests competitors for a brand outside the catalog."""
+    (fast tier) suggests competitors for a brand outside the catalog and rates tone fit;
+    `strong` writes the in-voice concepts."""
     cancelled = threading.Event()
     state: dict[str, Any] = {
         "cancelled": cancelled,
@@ -1166,5 +1218,6 @@ def run_inbound(
         "today": today,
         "media_base": media_base,
         "llm": llm,
+        "strong": strong,
     }
     return stream_events(build_inbound_graph(), state, cancelled)

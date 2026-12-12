@@ -43,10 +43,14 @@ from app.models.schemas import (
 )
 from app.services import internal_assets
 from app.services.audience import store_estimate
-from app.services.llm import LlmError, ModelClient
+from app.services.llm import LlmConfigError, LlmError, ModelClient
 from app.services.offers import get_offer
 from app.services.orgs import add_creator, add_sponsor
 from app.services.pricing import creator_price, offer_total, tier2_cap
+from app.services.voice import load_snippets
+from tests.test_concepts import ConceptClient
+from tests.test_concepts import snippets as concept_snippets
+from tests.test_concepts import store as store_snippets
 from tests.test_inbound import Unreachable, add_exposure, add_post, owned_event, vault_slot
 from tests.test_sponsors_api import BRAUN, ScriptedClient
 from tests.test_vault import add_production, add_slot
@@ -381,7 +385,8 @@ def collect(
 ) -> list[RunEvent]:
     async def run() -> list[RunEvent]:
         client = llm or Unreachable()
-        return [e async for e in run_inbound(org_id, request, TODAY, MEDIA, client)]
+        strong = Unreachable()  # no creator has a voice profile: no concept call
+        return [e async for e in run_inbound(org_id, request, TODAY, MEDIA, client, strong=strong)]
 
     return asyncio.run(run())
 
@@ -619,6 +624,7 @@ def test_run_has_query_vault_step(conn: sqlite3.Connection, org: Organization) -
         "audit_exposures",
         "query_vault",
         "select_tiers",
+        "generate_concepts",
         "compute_pricing",
         "assemble_offer",
         "save_offer",
@@ -794,3 +800,93 @@ def test_run_without_tone_model_still_scores(conn: sqlite3.Connection, org: Orga
     assert _match_detail_of(events).endswith("· tone fit unavailable")
     offer = saved_offer(conn, org, events)
     assert all(c.score_parts.tone_fit is None for c in offer.tier1.creators)
+
+
+# --- generate_concepts (#56) -----------------------------------------------------------------
+
+
+def seed_profiles(conn: sqlite3.Connection, *creator_ids: int) -> None:
+    for cid in creator_ids:
+        store_snippets(conn, concept_snippets(cid))
+
+
+def collect_with(
+    org_id: int, request: BriefRunRequest, strong: ModelClient, llm: ModelClient | None = None
+) -> list[RunEvent]:
+    async def run() -> list[RunEvent]:
+        fast = llm or Unreachable()
+        return [e async for e in run_inbound(org_id, request, TODAY, MEDIA, fast, strong=strong)]
+
+    return asyncio.run(run())
+
+
+def _detail_of(events: list[RunEvent], name: str) -> str:
+    done = [e for e in events if (e.step, e.status) == (name, "done")]
+    assert done and done[0].detail, name
+    return done[0].detail
+
+
+def test_offer_has_three_concepts_per_tier1_creator(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    ids = seed_run(conn, org)
+    seed_profiles(conn, ids["Alpha"], ids["Bravo"])
+    strong = ConceptClient()
+
+    events = collect_with(org.id, run_request(), strong)
+
+    offer = saved_offer(conn, org, events)
+    included = [c for c in offer.tier1.creators if c.included]
+    assert {c.creator_id for c in included} == {ids["Alpha"], ids["Bravo"]}
+    for c in included:
+        stored = {s.id for s in load_snippets(conn, c.creator_id)}
+        assert len(c.concepts) == 3
+        assert all(k.quoted_snippet_id in stored for k in c.concepts)
+    assert all(c.concepts == [] for c in offer.tier1.creators if not c.included)
+    assert len(strong.calls) == 2
+    assert _detail_of(events, "generate_concepts") == "6 concepts for 2 Tier 1 creators"
+
+
+def test_generate_concepts_step_streams(conn: sqlite3.Connection, org: Organization) -> None:
+    seed_run(conn, org)
+    events = collect_with(org.id, run_request(), ConceptClient())
+    steps = list(dict.fromkeys(e.step for e in events))
+    assert set(steps) == set(STEPS)
+    mine = [e.status for e in events if e.step == "generate_concepts"]
+    assert mine == ["running", "done"]
+    position = {(e.step, e.status): i for i, e in enumerate(events)}
+    assert position["select_tiers", "done"] < position["generate_concepts", "running"]
+    assert position["generate_concepts", "done"] < position["assemble_offer", "running"]
+
+
+def test_run_saves_offer_when_strong_llm_fails(conn: sqlite3.Connection, org: Organization) -> None:
+    ids = seed_run(conn, org)
+    seed_profiles(conn, ids["Alpha"], ids["Bravo"])
+
+    def no_key(_: str) -> None:
+        raise LlmConfigError("ANTHROPIC_API_KEY is not set")
+
+    events = collect_with(org.id, run_request(), ConceptClient(before=no_key))
+
+    offer = saved_offer(conn, org, events)
+    assert all(c.concepts == [] for c in offer.tier1.creators)
+    detail = _detail_of(events, "generate_concepts")
+    assert "concepts unavailable: ANTHROPIC_API_KEY is not set (Alpha, Bravo)" in detail
+
+
+def test_creator_without_profile_gets_no_concepts(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    ids = seed_run(conn, org)
+    seed_profiles(conn, ids["Alpha"])
+    strong = ConceptClient()
+
+    events = collect_with(org.id, run_request(), strong)
+
+    by_id = {c.creator_id: c for c in saved_offer(conn, org, events).tier1.creators}
+    assert len(by_id[ids["Alpha"]].concepts) == 3
+    assert by_id[ids["Bravo"]].concepts == []
+    assert len(strong.calls) == 1
+    assert _detail_of(events, "generate_concepts") == (
+        "3 concepts for 2 Tier 1 creators · 1 without a voice profile"
+    )
