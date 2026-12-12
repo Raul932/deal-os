@@ -259,3 +259,39 @@ describe("VaultSlotPanel", () => {
     expect(get).not.toHaveBeenCalled();
   });
 });
+
+describe("Start an offer with it (#142)", () => {
+  const foodSlot = byId(8);
+
+  it("links to the Deal Room with the chosen brand and the slot's category", async () => {
+    render(<VaultSlotPanel slot={foodSlot} brands={["Bolt Food", "Tazz"]} />);
+    const start = screen.getByRole("link", { name: "Start an offer with it" });
+    expect(start).toHaveAttribute("href", "/deal-room?brand=Bolt%20Food&category=food_delivery");
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Brand for the offer" }), "Tazz");
+    expect(start).toHaveAttribute("href", "/deal-room?brand=Tazz&category=food_delivery");
+  });
+
+  it("is a link on a reserved slot too", () => {
+    render(<VaultSlotPanel slot={reserved} brands={["Jacobs"]} />);
+    expect(screen.getByRole("link", { name: "Start an offer with it" })).toHaveAttribute(
+      "href",
+      "/deal-room?brand=Jacobs&category=coffee",
+    );
+  });
+
+  it("is disabled on a sold slot", () => {
+    render(<VaultSlotPanel slot={sold} brands={["Orange"]} />);
+    expect(screen.queryByRole("link", { name: "Start an offer with it" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start an offer with it" })).toBeDisabled();
+    expect(screen.getByRole("combobox", { name: "Brand for the offer" })).toBeDisabled();
+  });
+
+  it("opens the category alone when the slot has no brand to offer", () => {
+    render(<VaultSlotPanel slot={reserved} />);
+    expect(screen.queryByRole("combobox", { name: "Brand for the offer" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Start an offer with it" })).toHaveAttribute(
+      "href",
+      "/deal-room?category=coffee",
+    );
+  });
+});

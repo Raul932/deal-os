@@ -9,7 +9,7 @@ import { StatusPill } from "@/components/deals/StatusPill";
 import { EvidenceButton } from "@/components/EvidenceButton";
 import { PreviewPanel } from "@/components/PreviewPanel";
 import { BeforeAfter } from "@/components/production/BeforeAfter";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
   DialogClose,
@@ -26,7 +26,7 @@ import { formatEurWhole, LEVEL_LABEL } from "@/lib/production";
 import { actionErrorMessage } from "@/lib/setup";
 import { parsePriceInput } from "@/lib/slot-review";
 import { cn } from "@/lib/utils";
-import { PRICE_BOUNDS, PRODUCTION_TYPE_LABEL, dealsHeading, refusedPriceMessage, slotState, type DealRef, type VaultSlot } from "@/lib/vault";
+import { PRICE_BOUNDS, PRODUCTION_TYPE_LABEL, dealRoomHref, dealsHeading, refusedPriceMessage, slotState, type DealRef, type VaultSlot } from "@/lib/vault";
 import { SafetyFlag, StatePill } from "./VaultSlots";
 
 const MAX_PRICE_EUR = 1_000_000;
@@ -76,6 +76,45 @@ function DealLine({
         </Button>
       )}
     </li>
+  );
+}
+
+/**
+ * "Start an offer with it" (#142): the Deal Room brief for the brand picked here (the slot's
+ * brands, as the concept preview lists them) and the slot's category. A sold slot is closed:
+ * the button stays, disabled.
+ */
+function StartOffer({ category, brands, sold }: { category: string; brands: readonly string[]; sold: boolean }) {
+  const [picked, setPicked] = useState("");
+  // A refresh can bring a new brand list: a choice no longer in it falls back to the first.
+  const brand = brands.includes(picked) ? picked : (brands[0] ?? "");
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2">
+      {brands.length > 0 && (
+        <select
+          aria-label="Brand for the offer"
+          value={brand}
+          disabled={sold}
+          onChange={(e) => setPicked(e.target.value)}
+          className="h-9 min-w-0 max-w-full rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+        >
+          {brands.map((b) => (
+            <option key={b} value={b}>
+              {b}
+            </option>
+          ))}
+        </select>
+      )}
+      {sold ? (
+        <Button type="button" disabled className="min-h-9 px-3">
+          Start an offer with it
+        </Button>
+      ) : (
+        <Link href={dealRoomHref(brand, category)} className={buttonVariants({ className: "min-h-9 px-3" })}>
+          Start an offer with it
+        </Link>
+      )}
+    </div>
   );
 }
 
@@ -381,6 +420,7 @@ export function VaultSlotPanel({
             {state === "sold" ? "A sold slot is closed." : "Release it first to change its price or take it out."}
           </p>
         )}
+        <StartOffer category={slot.category} brands={brands} sold={state === "sold"} />
         <Link href={`/script-to-sponsors/${slot.production_id}`} className={cn(textLink, "mt-2 min-h-9")}>
           Open in Script-to-Sponsors
         </Link>

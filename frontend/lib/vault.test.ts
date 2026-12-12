@@ -14,6 +14,7 @@ import {
   isFiltered,
   narrowsPlacements,
   parseLayout,
+  dealRoomHref,
   previewBrands,
   productionsOf,
   showsAsset,
@@ -189,6 +190,16 @@ describe("own assets", () => {
     expect(assetDealsLine(3)).toBe("In 3 deals");
     expect(assetCount("owned_event", 1)).toBe("1 event");
     expect(assetCount("music_sync", 2)).toBe("2 tracks");
+  });
+});
+
+describe("dealRoomHref", () => {
+  it("puts the brand and category in the Deal Room's search params, spaces as %20", () => {
+    expect(dealRoomHref("Bolt Food", "food_delivery")).toBe("/deal-room?brand=Bolt%20Food&category=food_delivery");
+  });
+  it("encodes what a URL would break on and leaves out a blank brand", () => {
+    expect(dealRoomHref("H&M ", "fashion")).toBe("/deal-room?brand=H%26M&category=fashion");
+    expect(dealRoomHref("  ", "fashion")).toBe("/deal-room?category=fashion");
   });
 });
 

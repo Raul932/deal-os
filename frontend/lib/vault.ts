@@ -290,6 +290,18 @@ export function isPriceRefusal(err: ApiError): boolean {
 export type Sponsor = components["schemas"]["Sponsor"];
 
 /**
+ * The Deal Room with a new brief for `brand` in `category` (#142): "Start an offer with it".
+ * Spaces encode as `%20`, which `URLSearchParams` would write as `+`.
+ */
+export function dealRoomHref(brand: string, category: string): string {
+  const query = [["brand", brand.trim()], ["category", category.trim()]]
+    .filter(([, value]) => value)
+    .map(([name, value]) => `${name}=${encodeURIComponent(value)}`)
+    .join("&");
+  return query ? `/deal-room?${query}` : "/deal-room";
+}
+
+/**
  * The brands a slot's concept preview offers, in order: its suggested brands, then the catalog
  * sponsors of its category. Each brand once (compared with `brandKey`), and never a brand blocked
  * on the slot: the backend refuses its preview.

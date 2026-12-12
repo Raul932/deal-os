@@ -9,6 +9,7 @@ import {
   findSponsor,
   formFromOffer,
   formFromParse,
+  formFromVault,
   MAX_PDF_BYTES,
   missingToRun,
   parseBody,
@@ -144,6 +145,34 @@ describe("withBrand", () => {
     expect(form.brief.brand).toBe("Red Bull");
     expect(form.competitors).toEqual(["X"]);
     expect(form.competitorsEdited).toBe(true);
+  });
+});
+
+describe("formFromVault", () => {
+  it("opens a new brief with a brand outside the catalog and the slot's category", () => {
+    const form = formFromVault("Bolt Food", "food_delivery", CATALOG);
+    expect(form.brief.brand).toBe("Bolt Food");
+    expect(form.brief.category).toBe("food_delivery");
+    expect(form.brief.budget_eur).toBeNull();
+    expect(form.competitorSource).toBe("not-in-catalog");
+    expect(missingToRun(form, [...CATEGORIES, "food_delivery"])).toBeNull();
+  });
+  it("brings a catalog brand's competitors and catalog category", () => {
+    const form = formFromVault("Red Bull", "soft_drinks", CATALOG);
+    expect(form.competitors).toEqual(["Monster"]);
+    expect(form.brief.category).toBe("energy_drinks");
+    expect(form.competitorsEdited).toBe(false);
+  });
+  it("keeps the slot's category when the catalog could not be read", () => {
+    const form = formFromVault("Pepsi", "soft_drinks", null);
+    expect(form.brief.category).toBe("soft_drinks");
+    expect(form.competitorSource).toBe("catalog-unavailable");
+    expect(runRequest(form).competitors).toBeNull();
+  });
+  it("with no brand is the category alone", () => {
+    const form = formFromVault("", "food_delivery", CATALOG);
+    expect(form.brief.brand).toBeNull();
+    expect(missingToRun(form)).toBe("Add a brand to run.");
   });
 });
 

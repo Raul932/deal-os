@@ -1,12 +1,27 @@
 import { Clapperboard } from "lucide-react";
-import type { Slot } from "@/lib/offer-state";
+import type { OfferSlotState, Slot } from "@/lib/offer-state";
 import { brandKey } from "@/lib/brief-form";
 import { formatEur, toCents } from "@/lib/pricing";
+import { cn } from "@/lib/utils";
 
-/** A published Vault slot in Tier 2: where it sits, how deep the integration goes, its price. */
-export function Tier2SlotCard({ slot, brand }: { slot: Slot; brand: string }) {
+/**
+ * The slot states another deal or the Vault caused, as a badge (#142). A slot this deal holds
+ * or bought, or a free one, gets none.
+ */
+const STATE_BADGE: Partial<Record<OfferSlotState, { text: string; tone: string }>> = {
+  sold_elsewhere: { text: "Sold to another deal", tone: "border-severity-hard/50 bg-severity-hard/10" },
+  held_elsewhere: { text: "Also held by another deal", tone: "border-severity-soft/50 bg-severity-soft/10" },
+  gone: { text: "No longer in the Vault", tone: "border-border bg-muted text-muted-foreground" },
+};
+
+/**
+ * A Vault slot in Tier 2: where it sits, how deep the integration goes, its price, and a badge
+ * when another deal holds or bought it or it has left the Vault.
+ */
+export function Tier2SlotCard({ slot, brand, state }: { slot: Slot; brand: string; state?: OfferSlotState }) {
   // The Vault keeps every brand's previews for a slot: show only the offer brand's.
   const preview = slot.previews.find((p) => brandKey(p.brand) === brandKey(brand));
+  const badge = state ? STATE_BADGE[state] : undefined;
   return (
     <article
       aria-label={`${slot.production_title}, scene ${slot.scene_number}`}
@@ -34,6 +49,11 @@ export function Tier2SlotCard({ slot, brand }: { slot: Slot; brand: string }) {
         )}
       </div>
       <div className="flex flex-1 flex-col gap-3 p-5">
+        {badge && (
+          <p className={cn("self-start rounded-full border px-2.5 py-0.5 text-xs font-medium", badge.tone)}>
+            {badge.text}
+          </p>
+        )}
         <div className="flex items-baseline justify-between gap-2">
           <p className="truncate font-semibold">{slot.production_title}</p>
           <span className="shrink-0 text-sm text-muted-foreground">{slot.production_type}</span>
