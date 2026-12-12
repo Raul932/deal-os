@@ -45,6 +45,7 @@ jobs:
       - run: pnpm --dir frontend install --frozen-lockfile
       - run: pnpm --dir frontend lint
       - run: pnpm --dir frontend typecheck
+      - run: pnpm --dir frontend test
       - run: pnpm --dir frontend build
 
   contract:
