@@ -1,9 +1,12 @@
 """Market Radar. Stub until the radar graph lands."""
 
-from fastapi import APIRouter
+from collections.abc import AsyncIterator
 
-from app.api.mocks import mock, mock_list
-from app.models.schemas import Campaign, Cooldown, Opportunity, ScanCounts
+from fastapi import APIRouter
+from fastapi.sse import EventSourceResponse
+
+from app.api.mocks import mock, mock_events, mock_list
+from app.models.schemas import Campaign, Cooldown, Opportunity, RunEvent, ScanCounts
 
 router = APIRouter(tags=["radar"])
 
@@ -26,3 +29,10 @@ def list_opportunities() -> list[Opportunity]:
 @router.get("/radar/cooldowns", response_model=list[Cooldown])
 def list_cooldowns() -> list[Cooldown]:
     return mock_list("cooldowns", Cooldown)
+
+
+@router.post("/radar/opportunities/{opportunity_id}/build", response_class=EventSourceResponse)
+async def build_counter_campaign(opportunity_id: int) -> AsyncIterator[RunEvent]:
+    """SSE: builds the counter-campaign offer; the last event carries its ID in `result_id`."""
+    async for event in mock_events("events_radar_build", RunEvent):
+        yield event

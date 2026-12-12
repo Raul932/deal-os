@@ -8,8 +8,10 @@ from fastapi.testclient import TestClient
 from pydantic import TypeAdapter
 
 from app.config import MOCKS_DIR
+from app.main import app
 from app.models.schemas import Organization
 from tests.registry import FIXTURES
+from tests.test_sse import SSE_CASES
 
 
 @dataclass(frozen=True)
@@ -176,3 +178,44 @@ def test_scoped_route_rejects_missing_and_unknown_org(
 def test_parse_brief_needs_text_or_file(client: TestClient, org_headers: dict[str, str]) -> None:
     r = client.post("/api/briefs/parse", headers=org_headers)
     assert r.status_code == 400 and r.json()["detail"] == "Send text or a file"
+
+
+UNSCOPED = {
+    ("GET", "/api/orgs"),
+    ("POST", "/api/orgs"),
+    ("GET", "/api/connect/youtube/start"),
+    ("GET", "/api/connect/youtube/callback"),
+}
+
+
+def declared_operations() -> set[tuple[str, str]]:
+    """Every operation under /api, read from the OpenAPI document: FastAPI 0.168 keeps
+    included routers nested, so `app.routes` does not list their routes flat."""
+    paths: dict[str, dict[str, Any]] = app.openapi()["paths"]
+    return {
+        (method.upper(), path)
+        for path, operations in paths.items()
+        if path.startswith("/api")
+        for method in operations
+    }
+
+
+def test_the_contract_has_37_operations_and_each_one_has_a_test() -> None:  # AC 1
+    covered = (
+        {(c.method, c.template) for c in JSON_CASES}
+        | {("POST", template) for _, template, _, _ in SSE_CASES}
+        | UNSCOPED
+    )
+    assert declared_operations() == covered and len(covered) == 37
+
+
+def test_operation_ids_are_unique_function_names() -> None:  # Decision 9
+    paths: dict[str, dict[str, Any]] = app.openapi()["paths"]
+    ids = [op["operationId"] for path in paths.values() for op in path.values()]
+    assert len(ids) == len(set(ids))
+    assert {"get_offer", "run_brief", "list_organizations"} <= set(ids)
+
+
+def test_every_response_model_is_in_the_openapi_document() -> None:  # AC 11
+    names = set(app.openapi()["components"]["schemas"])
+    assert {model.__name__ for model, _ in FIXTURES.values()} <= names

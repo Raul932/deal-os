@@ -7,7 +7,9 @@
 from fastapi import APIRouter, Depends
 
 from app.api import (
+    analyze_url,
     briefs,
+    connect,
     creators,
     entities,
     offers,
@@ -27,6 +29,7 @@ for module in (
     entities,
     sponsors,
     creators,
+    analyze_url,
     briefs,
     offers,
     productions,
@@ -40,4 +43,5 @@ for module in (
 
 api_router = APIRouter(prefix="/api")
 api_router.include_router(orgs.router)
+api_router.include_router(connect.router)
 api_router.include_router(scoped)
