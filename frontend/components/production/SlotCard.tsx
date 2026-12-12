@@ -1,23 +1,9 @@
 import { Ban, Heart } from "lucide-react";
 import { EvidenceButton } from "@/components/EvidenceButton";
 import { toCents } from "@/lib/pricing";
-import { formatEurWhole, type Slot } from "@/lib/production";
+import { formatEurWhole, LEVEL_LABEL, type Slot } from "@/lib/production";
 import { BeforeAfter } from "./BeforeAfter";
-
-const LEVEL_LABEL: Record<NonNullable<Slot["integration_level"]>, string> = {
-  subtle: "Subtle",
-  prop: "Prop",
-  hero: "Hero",
-};
-
-const STATUS_LABEL: Record<Slot["status"], string> = {
-  draft: "Draft",
-  approved: "Approved",
-  rejected: "Rejected",
-  published: "Published",
-  reserved: "Reserved",
-  sold: "Sold",
-};
+import { SlotActions } from "./SlotActions";
 
 export const categoryLabel = (category: string) => category.replaceAll("_", " ");
 
@@ -26,7 +12,6 @@ export function SlotCard({ slot }: { slot: Slot }) {
   const facts = [
     slot.integration_level && LEVEL_LABEL[slot.integration_level],
     slot.character && `Character ${slot.character}`,
-    STATUS_LABEL[slot.status],
   ].filter(Boolean);
 
   return (
@@ -93,6 +78,9 @@ export function SlotCard({ slot }: { slot: Slot }) {
       ))}
 
       {slot.rewrite && <BeforeAfter rewrite={slot.rewrite} />}
+
+      {/* Keyed on the saved values: after a refresh the actions start again from the backend. */}
+      <SlotActions key={`${slot.status}-${slot.value_eur}`} slot={slot} />
     </article>
   );
 }
