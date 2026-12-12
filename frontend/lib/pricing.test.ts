@@ -71,3 +71,15 @@ describe("offerPriceCents", () => {
     expect(offerPriceCents(10, 1, 1)).toBe(1000);
   });
 });
+
+describe("offerPriceCents, the same cases as test_offer_price_matches_the_frontend", () => {
+  it.each([
+    [25000, 5.0, 0.9, 11_250_000],
+    [4000, 1.0, 1.0, 400_000],
+    [1250, 1.8, 0.9, 202_500],
+    [33.35, 1.5, 1.0, 5003], // 50.025 exactly: half-up once
+    [5000, 1.8, 0.9, 810_000], // a fee edit: fee × the run's multipliers
+  ])("%d × %d × %d is %d cents", (base, category, partner, cents) => {
+    expect(offerPriceCents(base, category, partner)).toBe(cents);
+  });
+});

@@ -74,6 +74,13 @@ describe("totals", () => {
     });
   });
 
+  it("shows the backend's saved total when nothing is unsaved, the mirror's once edited", () => {
+    const saved = { ...offer, current_total: 31_900.01 };
+    expect(totals(saved, initialState(saved)).totalCents).toBe(3_190_001);
+    const edited = run(saved, { type: "toggle", id: MARA });
+    expect(totals(saved, edited).totalCents).toBe(2_740_000);
+  });
+
   it("toggle off and on restores the backend total to the cent", () => {
     const off = run(offer, { type: "toggle", id: MARA });
     expect(totals(offer, off).totalCents).toBe(2_740_000);

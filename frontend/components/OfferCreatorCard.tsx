@@ -6,6 +6,8 @@ import { formatEur } from "@/lib/pricing";
 import { AudienceChips } from "./AudienceChips";
 import { CreatorAvatar } from "./CreatorAvatar";
 import { FeeEditor } from "./FeeEditor";
+import { ConceptList } from "./offer/ConceptList";
+import { MatchParts } from "./offer/MatchParts";
 import { PriceSlider } from "./PriceSlider";
 import { SeverityBadge, SeverityPill } from "./SeverityBadge";
 
@@ -25,7 +27,10 @@ export type OfferCreatorCardProps =
     }
   | { variant: "blocked"; creator: OfferCreator; priceCents: number };
 
-/** One creator in an offer: badges with their evidence, and on Tier 1 the include switch and CPM. */
+/**
+ * One creator in an offer: badges with their evidence, the in-voice concepts, and on Tier 1 the
+ * match parts, the include switch and the CPM or fee editor.
+ */
 export function OfferCreatorCard(props: OfferCreatorCardProps) {
   const { creator, priceCents, variant } = props;
   const blocked = variant === "blocked";
@@ -57,6 +62,8 @@ export function OfferCreatorCard(props: OfferCreatorCardProps) {
         )}
       </header>
 
+      {!blocked && <MatchParts parts={creator.score_parts} />}
+
       <p className="text-sm text-muted-foreground">
         <span className="font-semibold text-foreground tabular-nums">
           {formatViews(creator.median_views_10)}
@@ -67,6 +74,8 @@ export function OfferCreatorCard(props: OfferCreatorCardProps) {
       <AudienceChips audience={creator.audience} />
 
       <Findings creator={creator} />
+
+      <ConceptList name={creator.name} concepts={creator.concepts} />
 
       {blocked ? (
         <div className="flex flex-col gap-2 border-t border-border pt-4">

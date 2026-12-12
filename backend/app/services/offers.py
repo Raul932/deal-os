@@ -98,7 +98,9 @@ def save_offer(conn: sqlite3.Connection, org_id: int, offer: Offer) -> Offer:
             "archived_at": None,
         }
     )
-    return saved.model_copy(update={"events": [built_event(saved)]})
+    return saved.model_copy(
+        update={"events": [built_event(saved)], "current_total": current_total(saved)}
+    )
 
 
 def find_radar_offer(
@@ -152,7 +154,9 @@ def get_offer(conn: sqlite3.Connection, org_id: int, offer_id: int) -> Offer | N
             (offer_id,),
         )
     ]
-    return offer.model_copy(update={"events": [built_event(offer), *stored]})
+    return offer.model_copy(
+        update={"events": [built_event(offer), *stored], "current_total": current_total(offer)}
+    )
 
 
 # --- Saved edits ----------------------------------------------------------------------------

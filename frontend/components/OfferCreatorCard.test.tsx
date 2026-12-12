@@ -133,6 +133,50 @@ describe("OfferCreatorCard", () => {
     expect(screen.queryByRole("list", { name: "Audience" })).toBeNull();
   });
 
+  describe("match parts", () => {
+    it("shows each part out of 100, and no data where there is none", () => {
+      editable({ ...TUDOR, score_parts: { audience_fit: 0.79, engagement_momentum: 0.33 } });
+      const parts = within(screen.getByRole("list", { name: "Match parts" }));
+      expect(parts.getByRole("meter", { name: "Audience match" })).toHaveAttribute("aria-valuenow", "79");
+      expect(parts.getByRole("meter", { name: "Momentum match" })).toHaveAttribute("aria-valuenow", "33");
+      expect(parts.getByText("79")).toBeInTheDocument();
+      expect(parts.getByText("33")).toBeInTheDocument();
+      expect(parts.getAllByText("no data")).toHaveLength(2);
+      expect(parts.getAllByRole("meter")).toHaveLength(2);
+    });
+  });
+
+  describe("concepts", () => {
+    const concept = (n: number) => ({
+      title: `Concept ${n}`,
+      hook: `Hook ${n}`,
+      format: `Short ${n}`,
+      beats: [`Beat ${n}a`, `Beat ${n}b`],
+      quoted_snippet_id: `snippet-${n}`,
+    });
+
+    it("folds the concepts under a summary in the creator's voice", async () => {
+      editable({ ...TUDOR, name: "Costi Max", concepts: [concept(1), concept(2), concept(3)] });
+      const summary = screen.getByText("3 concepts in Costi's voice");
+      const details = summary.closest("details")!;
+      expect(details).not.toHaveAttribute("open");
+      await userEvent.click(summary);
+      expect(details).toHaveAttribute("open");
+      for (const n of [1, 2, 3]) {
+        expect(within(details).getByText(`Concept ${n}`)).toBeInTheDocument();
+        expect(within(details).getByText(`Hook ${n}`)).toBeInTheDocument();
+        expect(within(details).getByText(`Short ${n}`)).toBeInTheDocument();
+        expect(within(details).getByText(`Beat ${n}a`)).toBeInTheDocument();
+        expect(within(details).getByText(`Beat ${n}b`)).toBeInTheDocument();
+      }
+    });
+
+    it("shows nothing without concepts", () => {
+      editable({ ...TUDOR, concepts: [] });
+      expect(screen.getByRole("article").querySelector("details")).toBeNull();
+    });
+  });
+
   describe("price build-up", () => {
     const build = () => screen.queryByRole("list", { name: "How the price is built" });
 

@@ -1648,6 +1648,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Current Total */
+            current_total?: number | null;
             /**
              * Edits
              * @default {}

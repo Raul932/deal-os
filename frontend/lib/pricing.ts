@@ -5,6 +5,10 @@
  * Money is integer cents here. The backend rounds `Decimal(repr(x))` half-up; `String(x)` is the
  * same shortest round-trip text as Python's `repr(x)`, so rounding that text gives the same cents.
  * Never `Math.round(x * 100) / 100`: on floats it gives 1.00 for 1.005.
+ *
+ * `offerPriceCents` mirrors `offer_price` for the fee editor's preview only: the saved total comes
+ * from the backend (`Offer.current_total`). The other pricing rules (`category_factor`,
+ * `partner_factor`, …) are not mirrored.
  */
 
 /** `"4.9e-7"` → `"0.00000049"`; plain text is returned as is. */

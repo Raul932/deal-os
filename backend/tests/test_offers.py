@@ -338,6 +338,16 @@ def test_list_row_has_counts_and_total(conn: sqlite3.Connection, org: Organizati
     assert (row.included_count, row.blocked_count) == (1, 1)
 
 
+def test_the_offer_carries_its_saved_total(conn: sqlite3.Connection, org: Organization) -> None:
+    saved = save_offer(conn, org.id, sample_offer())
+    offer = get_offer(conn, org.id, saved.id)
+    assert offer is not None and offer.current_total == 2500.0
+    off = update_offer(
+        conn, org.id, saved.id, OfferPatch(edits={2: CreatorEdit(included=True)}), NOW
+    )
+    assert off is not None and off.current_total == current_total(off) == 4500.0
+
+
 def test_archive_hides_every_run_of_the_brief(conn: sqlite3.Connection, org: Organization) -> None:
     older = save_offer(conn, org.id, sample_offer())
     newer = save_offer(conn, org.id, sample_offer())

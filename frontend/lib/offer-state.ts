@@ -226,7 +226,10 @@ export function tier2ExtrasCents(offer: Offer): number {
   ]);
 }
 
-/** The edited creators' total; on Tier 2 plus its slots and events, as the backend sums them. */
+/**
+ * The edited creators' total; on Tier 2 plus its slots and events, as the backend sums them.
+ * Tier 1 with no unsaved edit shows the backend's `current_total`.
+ */
 export function totals(offer: Offer, state: OfferState, tier: Tier = 1): Totals {
   let totalCents = tier === 2 ? tier2ExtrasCents(offer) : 0;
   let includedCount = 0;
@@ -236,6 +239,10 @@ export function totals(offer: Offer, state: OfferState, tier: Tier = 1): Totals 
       totalCents += priceCents(offer, state, id);
       includedCount += 1;
     }
+  }
+  // With nothing unsaved, Tier 1 shows the backend's saved total, not the mirror's.
+  if (tier === 1 && offer.current_total != null && unsavedCount(offer, state) === 0) {
+    totalCents = toCents(offer.current_total);
   }
   const budget = offer.parsed_brief.budget_eur;
   const budgetCents = budget === null || budget === undefined ? null : toCents(budget);
