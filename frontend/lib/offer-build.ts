@@ -1,11 +1,13 @@
 /**
  * How an offer creator's price was built, as lines for the card: the base, the category
- * multiplier and where it comes from, the partner discount, and the deliverables beyond the
- * default package (#131). Display only: the figures are the backend's `price_build`, and the
- * package total is the card's price.
+ * multiplier and where it comes from, the partner discount, the deliverables beyond the default
+ * package and one line per deal term set (#131). Display only: the figures are the backend's
+ * `price_build`, the package total is the card's price before the terms, and the term factors
+ * are the backend's `term_options`.
  */
 import { categoryLabel } from "./creator-pricing";
 import { formatViews } from "./creators";
+import type { TermLine } from "./deal-terms";
 import { packageLines, packageWhy, runPackage, samePackage, type Quantities } from "./deliverables";
 import type { OfferCreator } from "./offer-state";
 import { formatEur, toCents } from "./pricing";
@@ -22,13 +24,19 @@ export interface PackageOnScreen {
   totalCents: number;
 }
 
+/** One line per set deal term (#131): "× 1.3 exclusivity, 3 months", why "deal term". */
+export function termBuildLines(terms: readonly TermLine[]): BuildLine[] {
+  return terms.map((t) => ({ what: `× ${t.factor} ${t.label.toLowerCase()}`, why: "deal term", own: false }));
+}
+
 /**
- * `[]` for an offer saved before the build-up existed. With `pkg` not the run's package, a last
- * line "× 1.25 deliverables = €4,375.00", the sum of the shares times their quantities.
+ * With `pkg` not the run's package, a line "× 1.25 deliverables = €4,375.00", the sum of the
+ * shares times their quantities; then one line per set term in `terms`. An offer saved before
+ * the build-up existed shows the term lines only.
  */
-export function buildLines(c: OfferCreator, pkg?: PackageOnScreen): BuildLine[] {
+export function buildLines(c: OfferCreator, pkg?: PackageOnScreen, terms: readonly TermLine[] = []): BuildLine[] {
   const build = c.price_build;
-  if (!build) return [];
+  if (!build) return termBuildLines(terms);
   const lines: BuildLine[] = [];
 
   if (build.mode === "premium" || build.base_cpm_eur == null) {
@@ -70,5 +78,6 @@ export function buildLines(c: OfferCreator, pkg?: PackageOnScreen): BuildLine[] 
       own: false,
     });
   }
+  lines.push(...termBuildLines(terms));
   return lines;
 }
