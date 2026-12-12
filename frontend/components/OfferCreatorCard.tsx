@@ -32,11 +32,11 @@ export function OfferCreatorCard(props: OfferCreatorCardProps) {
       data-included={included}
       className={cn(
         "flex flex-col gap-4 rounded-xl border bg-card p-5 transition-colors",
-        included ? "border-border" : "border-border/60",
+        included ? "border-border" : "border-dashed border-muted-foreground/50",
         blocked && "border-severity-hard/30",
       )}
     >
-      <header className={cn("flex items-center gap-3", !included && "opacity-75")}>
+      <header className="flex items-center gap-3">
         <CreatorAvatar name={creator.name} src={creator.avatar_url ?? null} size="md" />
         <div className="min-w-0">
           <p className="truncate font-semibold">{creator.name}</p>
@@ -142,9 +142,9 @@ function IncludeSwitch({
       </span>
       <span
         aria-hidden
-        className="relative h-7 w-12 rounded-full bg-muted transition-colors group-aria-checked:bg-primary"
+        className="relative h-7 w-12 rounded-full border-2 border-muted-foreground transition-colors motion-reduce:transition-none group-aria-checked:border-primary group-aria-checked:bg-primary"
       >
-        <span className="absolute top-0.5 left-0.5 size-6 rounded-full bg-background shadow transition-transform group-aria-checked:translate-x-5" />
+        <span className="absolute top-0.5 left-0.5 size-5 rounded-full bg-muted-foreground transition-transform motion-reduce:transition-none group-aria-checked:translate-x-5 group-aria-checked:bg-background" />
       </span>
     </button>
   );

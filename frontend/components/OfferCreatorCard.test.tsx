@@ -72,6 +72,13 @@ describe("OfferCreatorCard", () => {
     expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "false");
   });
 
+  it("a left-out card keeps its text at full contrast", () => {
+    editable(TUDOR, { included: false });
+    const card = screen.getByRole("article", { name: TUDOR.name });
+    expect(card.querySelector('[class*="opacity-"]')).toBeNull();
+    expect(card.className).toContain("border-dashed");
+  });
+
   it("the blocked variant has no toggle or slider", async () => {
     render(<OfferCreatorCard variant="blocked" creator={ANDA} priceCents={950_000} />);
     expect(screen.queryByRole("switch")).toBeNull();
