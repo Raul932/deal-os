@@ -1,13 +1,13 @@
-"""Inbound briefs. Parsing is real; the run is a stub until #11."""
+"""Inbound briefs: parse a pasted brief, then run the inbound graph on the edited one."""
 
 from collections.abc import AsyncIterator
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.sse import EventSourceResponse
 
+from app.api import creators as creators_api
 from app.api.deps import CurrentOrg, Db, fast_llm
-from app.api.mocks import mock_events
 from app.graphs import inbound
 from app.models.schemas import BriefRunRequest, ParsedBrief, RunEvent
 from app.services.cache import CacheMissError
@@ -42,7 +42,11 @@ def parse_brief(
 
 
 @router.post("/briefs/run", response_class=EventSourceResponse)
-async def run_brief(body: BriefRunRequest) -> AsyncIterator[RunEvent]:
+async def run_brief(
+    body: BriefRunRequest, org: CurrentOrg, request: Request
+) -> AsyncIterator[RunEvent]:
     """SSE: one `RunEvent` per step; the last one carries the offer ID in `result_id`."""
-    async for event in mock_events("events_brief_run", RunEvent):
+    # Each graph step sends `running` then `done`; an `error` event ends the stream.
+    events = inbound.run_inbound(org.id, body, creators_api.today(), str(request.base_url))
+    async for event in events:
         yield event

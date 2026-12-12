@@ -11,7 +11,6 @@ from app.models.schemas import Organization, UrlAnalysis
 PARSED_BRIEF = json.loads((MOCKS_DIR / "parsed_brief.json").read_text(encoding="utf-8"))
 
 SSE_CASES: list[tuple[str, str, str, dict[str, Any]]] = [
-    ("/api/briefs/run", "/api/briefs/run", "events_brief_run", {"json": {"brief": PARSED_BRIEF}}),
     (
         "/api/productions/1/analyze",
         "/api/productions/{production_id}/analyze",

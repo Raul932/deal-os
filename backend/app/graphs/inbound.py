@@ -1,16 +1,39 @@
 """Inbound Deal Room nodes: a pasted brief becomes a `ParsedBrief`, the brand's competitors
 come from the org's catalog, every candidate's ledger is audited for the brand, creators are
-ranked and Tier 1 is picked within budget. Plain functions for now; #11 wires them into
-LangGraph."""
+ranked and Tier 1 is picked within budget, then the offer is assembled and saved. The
+functions stay plain; `build_inbound_graph` wires them into LangGraph as streamed steps."""
 
 import re
 import sqlite3
-from collections.abc import Mapping, Sequence
+import threading
+from collections.abc import AsyncIterator, Collection, Mapping, Sequence
+from contextlib import closing
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from typing import Any, TypedDict
+
+from langgraph.graph import END, START, StateGraph  # pyright: ignore[reportMissingTypeStubs]
+from langgraph.graph.state import (  # pyright: ignore[reportMissingTypeStubs]
+    CompiledStateGraph,
+)
 
 from app.config import PricingConfig, load_pricing
-from app.models.schemas import CompetitorExpansion, Finding, ParsedBrief, ScoreParts, Severity
+from app.graphs.events import Update, step, stream_events
+from app.models.db import connect
+from app.models.schemas import (
+    BriefRunRequest,
+    CompetitorExpansion,
+    Exposure,
+    Finding,
+    Offer,
+    OfferCreator,
+    OfferTier,
+    ParsedBrief,
+    RunEvent,
+    ScoreParts,
+    Severity,
+)
+from app.services import offers
 from app.services.creators import (
     DEFAULT_COOLDOWN_DAYS,
     EXPOSURE_SELECT,
@@ -235,20 +258,31 @@ def recent_posts_per_week(conn: sqlite3.Connection, creator_id: int, today: date
 
 
 def match_creators(
-    conn: sqlite3.Connection, org_id: int, exclusions: Sequence[str], today: date
+    conn: sqlite3.Connection,
+    org_id: int,
+    exclusions: Sequence[str],
+    today: date,
+    indexed_ids: Collection[int] | None = None,
 ) -> MatchResult:
     """The org's indexed creators ranked on engagement momentum (first version of the match
     score). A creator with a ledger exposure in an excluded category within 180 days is not a
     candidate, except for a `safety_risk` below the Hard Block confidence: that one stays a
     candidate and the audit rates it a Soft Warning.
-    Ties are broken by name, then id, so the ranking is deterministic."""
+    Ties are broken by name, then id, so the ranking is deterministic.
+    With `indexed_ids`, only those creators count as indexed: the run passes the same snapshot
+    to the audit, so a creator indexed mid-run is never a candidate without an audit."""
     rows = conn.execute(
         "SELECT id, name, median_views_10, comments_to_views, default_cpm_eur FROM creators"
         " WHERE org_id = ? ORDER BY name COLLATE NOCASE, id",
         (org_id,),
     ).fetchall()
-    not_indexed = [r["name"] for r in rows if r["median_views_10"] is None]
-    indexed = [r for r in rows if r["median_views_10"] is not None]
+    snapshot = None if indexed_ids is None else set(indexed_ids)
+
+    def is_indexed(r: sqlite3.Row) -> bool:
+        return r["median_views_10"] is not None and (snapshot is None or r["id"] in snapshot)
+
+    not_indexed = [r["name"] for r in rows if not is_indexed(r)]
+    indexed = [r for r in rows if is_indexed(r)]
 
     indexed_ids = {r["id"] for r in indexed}
     hits: dict[int, ExcludedCreator] = {}
@@ -341,3 +375,427 @@ def select_tier1(
         else:
             pick.over_budget.append(priced)
     return pick
+
+
+# --- The run beyond #10: check the brief, price its exclusions, assemble the offer -------
+
+
+def check_brief(conn: sqlite3.Connection, org_id: int, brief: ParsedBrief) -> ParsedBrief:
+    """The run's first step. The brief arrives parsed and edited, so nothing is parsed here:
+    it needs a brand and a euro budget, a catalog brand takes the catalog's spelling and
+    category, and the countries are upper-cased."""
+    if not brief.brand:
+        raise ValueError("The brief needs a brand")
+    if brief.budget_eur is None:
+        raise ValueError("The brief needs a budget in euros")
+    sponsor = find_sponsor(conn, org_id, brief.brand)
+    brand, category = (
+        (sponsor.brand, sponsor.category) if sponsor else (brief.brand, brief.category)
+    )
+    return brief.model_copy(
+        update={
+            "brand": brand,
+            "category": category,
+            "target_countries": [c.strip().upper() for c in brief.target_countries],
+        }
+    )
+
+
+@dataclass(frozen=True)
+class PricedExclusion:
+    excluded: ExcludedCreator
+    exposure: Exposure  # the ledger row that hit the brief's exclusion
+    median_views_10: int
+    cpm_eur: float
+    price_eur: float
+
+
+def price_excluded(
+    conn: sqlite3.Connection,
+    org_id: int,
+    excluded: Sequence[ExcludedCreator],
+    media_base: str,
+    cfg: PricingConfig | None = None,
+) -> list[PricedExclusion]:
+    """The creators the brief's exclusions rule out, priced like any candidate so the offer
+    shows what they would cost. A creator or exposure outside the org is dropped."""
+    if not excluded:
+        return []
+    exposure_ids = [e.exposure_id for e in excluded]
+    marks = ", ".join("?" for _ in exposure_ids)
+    exposures = {
+        row["id"]: exposure_from_row(row, media_base)
+        for row in conn.execute(
+            EXPOSURE_SELECT + f" WHERE c.org_id = ? AND b.id IN ({marks})",
+            (org_id, *exposure_ids),
+        ).fetchall()
+    }
+    creator_ids = [e.creator_id for e in excluded]
+    marks = ", ".join("?" for _ in creator_ids)
+    metrics = {
+        row["id"]: row
+        for row in conn.execute(
+            "SELECT id, median_views_10, default_cpm_eur FROM creators"
+            f" WHERE org_id = ? AND id IN ({marks}) AND median_views_10 IS NOT NULL",
+            (org_id, *creator_ids),
+        ).fetchall()
+    }
+    cfg = cfg or load_pricing()
+    priced: list[PricedExclusion] = []
+    for e in excluded:
+        exposure, row = exposures.get(e.exposure_id), metrics.get(e.creator_id)
+        if exposure is None or row is None:
+            continue
+        views: int = row["median_views_10"]
+        cpm = creator_cpm(views, row["default_cpm_eur"], cfg)
+        priced.append(PricedExclusion(e, exposure, views, cpm, creator_price(views, cpm)))
+    return priced
+
+
+def _profiles(
+    conn: sqlite3.Connection, org_id: int, creator_ids: Sequence[int]
+) -> dict[int, tuple[str | None, str | None]]:
+    """creator id → (avatar_url, entity_name), inside the org."""
+    if not creator_ids:
+        return {}
+    marks = ", ".join("?" for _ in creator_ids)
+    rows = conn.execute(
+        "SELECT c.id, c.avatar_url, e.name AS entity_name"
+        " FROM creators c LEFT JOIN entities e ON e.id = c.entity_id"
+        f" WHERE c.org_id = ? AND c.id IN ({marks})",
+        (org_id, *creator_ids),
+    ).fetchall()
+    return {r["id"]: (r["avatar_url"], r["entity_name"]) for r in rows}
+
+
+def assemble_offer(
+    conn: sqlite3.Connection,
+    org_id: int,
+    brief: ParsedBrief,
+    expansion: CompetitorExpansion | None,
+    asking: AskingBrand,
+    tier1: Tier1Pick,
+    audits: Mapping[int, CreatorAudit],
+    exclusions: Sequence[PricedExclusion],
+    today: date,
+    now: datetime,
+    chips: Sequence[str] | None = None,
+) -> Offer:
+    """The offer before it is saved (id 0, no share token). Tier 1 holds the picked creators
+    then the ones over budget, each in rank order; `excluded` holds the hard-blocked ones then
+    the brief's exclusion hits. Tier 1's total is the sum of the included prices, to the cent.
+    Tier 2 stays empty until #18. The offer lists the user's competitor chips if sent, else
+    the catalog's competitors: `asking.competitors` also holds every spelling of each."""
+    ids = [
+        *(p.candidate.creator_id for p in (*tier1.picked, *tier1.over_budget, *tier1.blocked)),
+        *(x.excluded.creator_id for x in exclusions),
+    ]
+    profiles = _profiles(conn, org_id, ids)
+
+    def from_pick(p: PricedCandidate, included: bool) -> OfferCreator:
+        c = p.candidate
+        avatar, entity = profiles.get(c.creator_id, (None, None))
+        return OfferCreator(
+            creator_id=c.creator_id,
+            name=c.name,
+            avatar_url=avatar,
+            entity_name=entity,
+            match_score=c.match_score,
+            score_parts=c.score_parts,
+            severity=p.audit.severity,
+            findings=p.audit.findings,
+            median_views_10=c.median_views_10,
+            cpm_eur=p.cpm_eur,
+            price_eur=p.price_eur,
+            included=included,
+            concepts=[],
+        )
+
+    def from_exclusion(x: PricedExclusion) -> OfferCreator:
+        e, exposure = x.excluded, x.exposure
+        hit = Finding(
+            severity="hard_block",
+            reason=f"The brief excludes '{e.exclusion}': {exposure.brand} ({exposure.category})"
+            f" post {age_days(exposure.posted_at, today)} days ago",
+            exposure=exposure,
+        )
+        audit = audits.get(e.creator_id)
+        avatar, entity = profiles.get(e.creator_id, (None, None))
+        return OfferCreator(
+            creator_id=e.creator_id,
+            name=e.name,
+            avatar_url=avatar,
+            entity_name=entity,
+            match_score=0.0,
+            score_parts=ScoreParts(),
+            severity="hard_block",
+            findings=[hit, *(audit.findings if audit else [])],
+            median_views_10=x.median_views_10,
+            cpm_eur=x.cpm_eur,
+            price_eur=x.price_eur,
+            included=False,
+            concepts=[],
+        )
+
+    creators = [
+        *(from_pick(p, True) for p in tier1.picked),
+        *(from_pick(p, False) for p in tier1.over_budget),
+    ]
+    total = offer_total(c.price_eur for c in creators if c.included)
+    return Offer(
+        id=0,
+        source="brief",
+        brand=asking.brand,
+        category=brief.category or (expansion.category if expansion else None) or "uncategorized",
+        created_at=now,
+        parsed_brief=brief,
+        competitors=list(
+            chips if chips is not None else (expansion.competitors if expansion else [])
+        ),
+        cooldown_days=asking.cooldown_days,
+        tier1=OfferTier(creators=creators, slots=[], internal_assets=[], total_eur=total),
+        tier2=OfferTier(creators=[], slots=[], internal_assets=[], total_eur=0),
+        excluded=[
+            *(from_pick(p, False) for p in tier1.blocked),
+            *(from_exclusion(x) for x in exclusions),
+        ],
+        share_token="",
+    )
+
+
+# --- The graph ---------------------------------------------------------------------------
+
+STEPS = (
+    "parse_brief",
+    "expand_competitors",
+    "match_creators",
+    "audit_exposures",
+    "select_tiers",
+    "compute_pricing",
+    "assemble_offer",
+    "save_offer",
+)
+
+
+class InboundState(TypedDict):
+    """The run's state. The run starts with the first four keys; each step adds its own."""
+
+    org_id: int
+    request: BriefRunRequest
+    today: date
+    media_base: str
+    brief: ParsedBrief
+    expansion: CompetitorExpansion | None
+    asking: AskingBrand
+    match: MatchResult
+    audits: dict[int, CreatorAudit]
+    tier1: Tier1Pick
+    exclusions: list[PricedExclusion]
+    offer: Offer
+    offer_id: int
+    indexed_ids: list[int]
+    cancelled: threading.Event
+
+
+def _budget(brief: ParsedBrief) -> float:
+    if brief.budget_eur is None:
+        raise ValueError("The brief needs a budget in euros")
+    return brief.budget_eur
+
+
+def _eur(amount: float) -> str:
+    return f"€{amount:,.2f}"
+
+
+# Each node opens its own connection: the parallel branches run in different threads.
+
+
+def _parse_node(state: InboundState) -> Update:
+    with closing(connect()) as conn:
+        return {"brief": check_brief(conn, state["org_id"], state["request"].brief)}
+
+
+def _parse_detail(state: InboundState, update: Update) -> str:
+    brief: ParsedBrief = update["brief"]
+    exclusions = ", ".join(brief.exclusions) or "none"
+    category = brief.category or "no category"
+    return f"{brief.brand} · {category} · budget {_eur(_budget(brief))} · exclusions: {exclusions}"
+
+
+def _expand_node(state: InboundState) -> Update:
+    brief = state["brief"]
+    with closing(connect()) as conn:
+        indexed_ids = [
+            r["id"]
+            for r in conn.execute(
+                "SELECT id FROM creators WHERE org_id = ? AND median_views_10 IS NOT NULL"
+                " ORDER BY id",
+                (state["org_id"],),
+            ).fetchall()
+        ]
+        expansion = expand_competitors(conn, state["org_id"], brief.brand)
+        asking = asking_brand(conn, state["org_id"], brief, expansion, state["request"].competitors)
+    return {"expansion": expansion, "asking": asking, "indexed_ids": indexed_ids}
+
+
+def _expand_detail(state: InboundState, update: Update) -> str:
+    asking: AskingBrand = update["asking"]
+    expansion: CompetitorExpansion | None = update["expansion"]
+    chips = state["request"].competitors
+    listed = chips if chips is not None else (expansion.competitors if expansion else [])
+    source = "your chips" if chips is not None else "the catalog"
+    if not listed:
+        return f"No competitors for {asking.brand} in {source}"
+    return (
+        f"{len(listed)} competitors from {source}: {', '.join(listed)}"
+        f" · {asking.cooldown_days}-day cooldown"
+    )
+
+
+def _match_node(state: InboundState) -> Update:
+    with closing(connect()) as conn:
+        return {
+            "match": match_creators(
+                conn,
+                state["org_id"],
+                state["brief"].exclusions,
+                state["today"],
+                state["indexed_ids"],
+            )
+        }
+
+
+def _match_detail(state: InboundState, update: Update) -> str:
+    match: MatchResult = update["match"]
+    return (
+        f"{len(match.candidates)} candidates · {len(match.excluded)} excluded by the brief"
+        f" · {len(match.not_indexed)} not indexed"
+    )
+
+
+def _audit_node(state: InboundState) -> Update:
+    """Every indexed creator of the org, from the snapshot `expand_competitors` took: it runs
+    beside match, so it cannot wait for the candidate list."""
+    with closing(connect()) as conn:
+        audits = audit_exposures(
+            conn,
+            state["org_id"],
+            state["indexed_ids"],
+            state["asking"],
+            state["today"],
+            state["media_base"],
+        )
+    return {"audits": audits}
+
+
+def _audit_detail(state: InboundState, update: Update) -> str:
+    audits: dict[int, CreatorAudit] = update["audits"]
+    hard = sum(a.severity == "hard_block" for a in audits.values())
+    soft = sum(a.severity == "soft_warning" for a in audits.values())
+    return f"{len(audits)} ledgers audited · {hard} hard blocks · {soft} soft warnings"
+
+
+def _select_node(state: InboundState) -> Update:
+    tier1 = select_tier1(state["match"].candidates, state["audits"], _budget(state["brief"]))
+    return {"tier1": tier1}
+
+
+def _select_detail(state: InboundState, update: Update) -> str:
+    tier1: Tier1Pick = update["tier1"]
+    return (
+        f"{len(tier1.picked)} in Tier 1 · {len(tier1.over_budget)} over budget"
+        f" · {len(tier1.blocked)} hard-blocked"
+    )
+
+
+def _price_node(state: InboundState) -> Update:
+    with closing(connect()) as conn:
+        exclusions = price_excluded(
+            conn, state["org_id"], state["match"].excluded, state["media_base"]
+        )
+    return {"exclusions": exclusions}
+
+
+def _price_detail(state: InboundState, update: Update) -> str:
+    total = state["tier1"].total_eur
+    return f"Tier 1 {_eur(total)} of {_eur(_budget(state['brief']))}"
+
+
+def _assemble_node(state: InboundState) -> Update:
+    with closing(connect()) as conn:
+        offer = assemble_offer(
+            conn,
+            state["org_id"],
+            state["brief"],
+            state["expansion"],
+            state["asking"],
+            state["tier1"],
+            state["audits"],
+            state["exclusions"],
+            state["today"],
+            datetime.now(UTC),
+            chips=state["request"].competitors,
+        )
+    return {"offer": offer}
+
+
+def _assemble_detail(state: InboundState, update: Update) -> str:
+    offer: Offer = update["offer"]
+    return (
+        f"{len(offer.tier1.creators)} creators in Tier 1 · {len(offer.excluded)} excluded"
+        f" · total {_eur(offer.tier1.total_eur)}"
+    )
+
+
+def _save_node(state: InboundState) -> Update:
+    if state["cancelled"].is_set():
+        raise RuntimeError("The run ended before the offer was saved")
+    with closing(connect()) as conn:
+        return {"offer_id": offers.save_offer(conn, state["org_id"], state["offer"]).id}
+
+
+def _save_detail(state: InboundState, update: Update) -> str:
+    return f"Offer {update['offer_id']} saved"
+
+
+def build_inbound_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
+    """parse_brief → expand_competitors → {match_creators, audit_exposures} → select_tiers →
+    compute_pricing → assemble_offer → save_offer. No checkpointer."""
+    graph = StateGraph(InboundState)
+    nodes = [
+        step("parse_brief", _parse_node, _parse_detail),
+        step("expand_competitors", _expand_node, _expand_detail),
+        step("match_creators", _match_node, _match_detail),
+        step("audit_exposures", _audit_node, _audit_detail),
+        step("select_tiers", _select_node, _select_detail),
+        step("compute_pricing", _price_node, _price_detail),
+        step("assemble_offer", _assemble_node, _assemble_detail),
+        step("save_offer", _save_node, _save_detail, result_id=lambda u: u["offer_id"]),
+    ]
+    for name, node in zip(STEPS, nodes, strict=True):
+        graph.add_node(name, node)  # pyright: ignore[reportUnknownMemberType]
+    graph.add_edge(START, "parse_brief")
+    graph.add_edge("parse_brief", "expand_competitors")
+    graph.add_edge("expand_competitors", "match_creators")
+    graph.add_edge("expand_competitors", "audit_exposures")
+    graph.add_edge(["match_creators", "audit_exposures"], "select_tiers")
+    graph.add_edge("select_tiers", "compute_pricing")
+    graph.add_edge("compute_pricing", "assemble_offer")
+    graph.add_edge("assemble_offer", "save_offer")
+    graph.add_edge("save_offer", END)
+    return graph.compile()  # pyright: ignore[reportUnknownMemberType]
+
+
+def run_inbound(
+    org_id: int, request: BriefRunRequest, today: date, media_base: str
+) -> AsyncIterator[RunEvent]:
+    """The run's events, one running/done pair per step; the last carries the offer id."""
+    cancelled = threading.Event()
+    state: dict[str, Any] = {
+        "cancelled": cancelled,
+        "org_id": org_id,
+        "request": request,
+        "today": today,
+        "media_base": media_base,
+    }
+    return stream_events(build_inbound_graph(), state, cancelled)

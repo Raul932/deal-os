@@ -11,7 +11,7 @@ from app.config import MOCKS_DIR
 from app.main import app
 from app.models.schemas import Organization
 from tests.registry import FIXTURES
-from tests.test_sse import SSE_CASES
+from tests.test_sse import PARSED_BRIEF, SSE_CASES
 
 
 @dataclass(frozen=True)
@@ -81,7 +81,6 @@ JSON_CASES: list[Case] = [
     Case("POST", "/api/creators", "/api/creators", 201, "creator", json={"name": "New One"}),
     Case("POST", "/api/creators/import", "/api/creators/import", 200, "import_counts", files=CSV),
     Case("POST", "/api/creators/1/reindex", "/api/creators/{creator_id}/reindex", 200, "creator"),
-    Case("GET", "/api/offers/1", "/api/offers/{offer_id}", 200, "offer"),
     Case(
         "POST",
         "/api/productions",
@@ -130,7 +129,8 @@ JSON_CASES: list[Case] = [
     ),
 ]
 
-# Real routes: their behaviour is tested in test_creators_api.py. They still need the org.
+# Real routes: their behaviour is tested in test_creators_api.py, test_briefs_api.py,
+# test_offers.py and test_briefs_run.py. They still need the org.
 REAL_CASES: list[Case] = [
     Case("GET", "/api/creators", "/api/creators", 200, None),
     Case("GET", "/api/creators/1", "/api/creators/{creator_id}", 200, None),
@@ -142,6 +142,10 @@ REAL_CASES: list[Case] = [
         None,
         data={"text": "Buget: 40.000 EUR"},
     ),
+    # 404 on the empty test database: saved offers are tested in test_offers.py.
+    Case("GET", "/api/offers/1", "/api/offers/{offer_id}", 404, None),
+    # SSE: the run's events are tested in test_briefs_run.py.
+    Case("POST", "/api/briefs/run", "/api/briefs/run", 200, None, json={"brief": PARSED_BRIEF}),
 ]
 
 
