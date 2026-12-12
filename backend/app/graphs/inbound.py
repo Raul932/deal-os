@@ -28,6 +28,7 @@ from app.models.schemas import (
     CompetitorExpansion,
     Exposure,
     Finding,
+    InternalAsset,
     Offer,
     OfferCreator,
     OfferTier,
@@ -35,6 +36,7 @@ from app.models.schemas import (
     RunEvent,
     ScoreParts,
     Severity,
+    Slot,
 )
 from app.services import offers
 from app.services.audience import (
@@ -54,7 +56,7 @@ from app.services.creators import (
 )
 from app.services.llm import ModelClient, call_llm
 from app.services.orgs import catalog_categories, find_sponsor, fold, suggest_sponsor
-from app.services.pricing import creator_cpm, creator_price, offer_total
+from app.services.pricing import creator_cpm, creator_price, offer_total, tier2_cap
 from app.services.severity import (
     SAFETY_HARD_CONFIDENCE,
     SAFETY_WINDOW_DAYS,
@@ -493,6 +495,41 @@ def select_tier1(
     return pick
 
 
+@dataclass
+class Tier2Pick:
+    slots: list[Slot]
+    internal_assets: list[InternalAsset]
+    total_eur: float  # offer_total of Tier 1's total and every picked price
+    cap_eur: float
+
+
+def select_tier2(
+    tier1_total: float,
+    slots: Sequence[Slot],
+    events: Sequence[InternalAsset],
+    budget_eur: float,
+    cfg: PricingConfig | None = None,
+) -> Tier2Pick:
+    """Tier 1 plus the group's own inventory, greedy: Vault slots in the given order, then
+    owned events. An item is added while the total stays within tier2_budget_multiplier ×
+    budget; one that does not fit is skipped and the walk goes on."""
+    cap = tier2_cap(budget_eur, cfg)
+    pick = Tier2Pick([], [], offer_total([tier1_total]), cap)
+    prices = [tier1_total]
+
+    def fits(price: float) -> bool:
+        total = offer_total([*prices, price])
+        if total > cap:
+            return False
+        prices.append(price)
+        pick.total_eur = total
+        return True
+
+    pick.slots = [s for s in slots if fits(s.value_eur)]
+    pick.internal_assets = [e for e in events if fits(e.price_eur)]
+    return pick
+
+
 # --- The run beyond #10: check the brief, price its exclusions, assemble the offer -------
 
 
@@ -647,13 +684,16 @@ def assemble_offer(
     now: datetime,
     chips: Sequence[str] | None = None,
     audience_exclusions: Sequence[PricedAudienceExclusion] = (),
+    *,
+    tier2: Tier2Pick,
 ) -> Offer:
     """The offer before it is saved (id 0, no share token). Tier 1 holds the picked creators
     then the ones over budget, each in rank order; `excluded` holds the hard-blocked ones, the
     brief's exclusion hits, then the creators over the brief's under-18 limit. Tier 1's total
-    is the sum of the included prices, to the cent. Tier 2 stays empty until #18. The offer
-    lists the user's competitor chips if sent, else the catalog's competitors:
-    `asking.competitors` also holds every spelling of each."""
+    is the sum of the included prices, to the cent. Tier 2 holds Tier 1's creators plus the
+    picked slots and owned events, at `tier2`'s total. The offer lists the user's competitor
+    chips if sent, else the catalog's competitors: `asking.competitors` also holds every
+    spelling of each."""
     ids = [
         *(p.candidate.creator_id for p in (*tier1.picked, *tier1.over_budget, *tier1.blocked)),
         *(x.excluded.creator_id for x in exclusions),
@@ -750,7 +790,12 @@ def assemble_offer(
         ),
         cooldown_days=asking.cooldown_days,
         tier1=OfferTier(creators=creators, slots=[], internal_assets=[], total_eur=total),
-        tier2=OfferTier(creators=[], slots=[], internal_assets=[], total_eur=0),
+        tier2=OfferTier(
+            creators=creators,
+            slots=tier2.slots,
+            internal_assets=tier2.internal_assets,
+            total_eur=tier2.total_eur,
+        ),
         excluded=[
             *(from_pick(p, False) for p in tier1.blocked),
             *(from_exclusion(x) for x in exclusions),
@@ -960,6 +1005,7 @@ def _assemble_node(state: InboundState) -> Update:
             datetime.now(UTC),
             chips=state["request"].competitors,
             audience_exclusions=state["audience_exclusions"],
+            tier2=select_tier2(state["tier1"].total_eur, [], [], _budget(state["brief"])),
         )
     return {"offer": offer}
 

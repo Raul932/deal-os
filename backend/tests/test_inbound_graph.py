@@ -16,6 +16,8 @@ from app.graphs.inbound import (
     Candidate,
     CreatorAudit,
     ExcludedCreator,
+    Tier1Pick,
+    Tier2Pick,
     asking_brand,
     assemble_offer,
     audit_exposures,
@@ -23,6 +25,7 @@ from app.graphs.inbound import (
     price_excluded,
     run_inbound,
     select_tier1,
+    select_tier2,
 )
 from app.models.schemas import (
     Audience,
@@ -40,8 +43,8 @@ from app.services.audience import store_estimate
 from app.services.llm import LlmError, ModelClient
 from app.services.offers import get_offer
 from app.services.orgs import add_creator, add_sponsor
-from app.services.pricing import creator_price, offer_total
-from tests.test_inbound import Unreachable, add_exposure, add_post
+from app.services.pricing import creator_price, offer_total, tier2_cap
+from tests.test_inbound import Unreachable, add_exposure, add_post, owned_event, vault_slot
 from tests.test_sponsors_api import BRAUN, ScriptedClient
 
 TODAY = date(2026, 12, 12)
@@ -168,6 +171,13 @@ def test_price_excluded_is_org_scoped(conn: sqlite3.Connection, org: Organizatio
 # --- assemble_offer ----------------------------------------------------------------------
 
 
+def no_tier2(tier1: Tier1Pick, budget: float = 1000) -> Tier2Pick:
+    """Tier 2 with nothing added: Tier 1's total, no slots or events."""
+    return Tier2Pick(
+        slots=[], internal_assets=[], total_eur=tier1.total_eur, cap_eur=tier2_cap(budget)
+    )
+
+
 def test_assemble_places_every_creator(conn: sqlite3.Connection, org: Organization) -> None:
     alpha = priced_creator(conn, org.id, "Alpha", 100_000, 10.0)  # €1,000
     bravo = priced_creator(conn, org.id, "Bravo", 300_000, 10.0)  # €3,000: over budget
@@ -194,8 +204,9 @@ def test_assemble_places_every_creator(conn: sqlite3.Connection, org: Organizati
     )
 
     offer = assemble_offer(
-        conn, org.id, brief, EXPANSION, asking, tier1, audits, exclusions, TODAY, NOW
-    )
+        conn, org.id, brief, EXPANSION, asking, tier1, audits, exclusions, TODAY, NOW,
+        tier2=no_tier2(tier1),
+    )  # fmt: skip
 
     assert [(c.name, c.included) for c in offer.tier1.creators] == [
         ("Alpha", True),
@@ -213,7 +224,9 @@ def test_assemble_places_every_creator(conn: sqlite3.Connection, org: Organizati
     assert hit.reason == "The brief excludes 'alcohol': Ursus (beer) post 10 days ago"
     assert hit.exposure is not None and hit.exposure.id == beer
     assert offer.excluded[1].price_eur == 2500.0
-    assert offer.tier2 == OfferTier(creators=[], slots=[], internal_assets=[], total_eur=0)
+    assert offer.tier2 == OfferTier(
+        creators=offer.tier1.creators, slots=[], internal_assets=[], total_eur=1500.0
+    )
     assert offer.tier1.total_eur == 1500.0
     assert (offer.id, offer.share_token, offer.source) == (0, "", "brief")
     assert (offer.brand, offer.category, offer.competitors) == (
@@ -241,7 +254,10 @@ def test_totals_recompute_to_the_cent(conn: sqlite3.Connection, org: Organizatio
     tier1 = select_tier1(candidates, audits, 1300)
 
     asking = asking_brand(conn, org.id, brief, EXPANSION)
-    offer = assemble_offer(conn, org.id, brief, EXPANSION, asking, tier1, audits, [], TODAY, NOW)
+    offer = assemble_offer(
+        conn, org.id, brief, EXPANSION, asking, tier1, audits, [], TODAY, NOW,
+        tier2=no_tier2(tier1),
+    )  # fmt: skip
 
     for c in offer.tier1.creators:
         assert creator_price(c.median_views_10, c.cpm_eur) == c.price_eur
@@ -265,6 +281,7 @@ def test_offer_category_fallback(conn: sqlite3.Connection, org: Organization) ->
         [],
         TODAY,
         NOW,
+        tier2=no_tier2(empty),
     )
     assert offer.category == "uncategorized"
     assert offer.competitors == [] and offer.cooldown_days == 60
@@ -273,7 +290,7 @@ def test_offer_category_fallback(conn: sqlite3.Connection, org: Organization) ->
     from_expansion = assemble_offer(
         conn, org.id, parsed(category=None), EXPANSION,
         asking_brand(conn, org.id, parsed(), EXPANSION, ["Wolt"]), empty, {}, [], TODAY, NOW,
-        chips=["Wolt"],
+        chips=["Wolt"], tier2=no_tier2(empty),
     )  # fmt: skip
     assert from_expansion.category == "soft_drinks"
     assert from_expansion.competitors == ["Wolt"]
@@ -297,10 +314,38 @@ def test_offer_lists_competitors_not_their_spellings(
     brief = parsed()
     asking = asking_brand(conn, org.id, brief, EXPANSION)
     assert "Coke" in asking.competitors  # severity matches every spelling
+    empty = select_tier1([], {}, 1000)
     offer = assemble_offer(
-        conn, org.id, brief, EXPANSION, asking, select_tier1([], {}, 1000), {}, [], TODAY, NOW
+        conn, org.id, brief, EXPANSION, asking, empty, {}, [], TODAY, NOW, tier2=no_tier2(empty)
     )
     assert offer.competitors == ["Coca-Cola"]
+
+
+def test_assemble_offer_fills_tier2(conn: sqlite3.Connection, org: Organization) -> None:
+    alpha = priced_creator(conn, org.id, "Alpha", 100_000, 10.0)  # €1,000
+    bravo = priced_creator(conn, org.id, "Bravo", 300_000, 10.0)  # €3,000: over budget
+    brief = parsed(budget_eur=2000)
+    asking = asking_brand(conn, org.id, brief, EXPANSION)
+    audits = audit_exposures(conn, org.id, [alpha, bravo], asking, TODAY, MEDIA)
+    candidates = [
+        _candidate(alpha, "Alpha", 100_000, 10.0, 0.9),
+        _candidate(bravo, "Bravo", 300_000, 10.0, 0.7),
+    ]
+    tier1 = select_tier1(candidates, audits, 2000)
+    tier2 = select_tier2(
+        tier1.total_eur, [vault_slot(7, 1500.25)], [owned_event("fest", 999.5)], 2000
+    )
+
+    offer = assemble_offer(
+        conn, org.id, brief, EXPANSION, asking, tier1, audits, [], TODAY, NOW, tier2=tier2
+    )
+
+    assert offer.tier2.creators == offer.tier1.creators
+    assert [s.id for s in offer.tier2.slots] == [7]
+    assert [a.id for a in offer.tier2.internal_assets] == ["fest"]
+    assert offer.tier2.total_eur == offer_total([offer.tier1.total_eur, 1500.25, 999.5]) == 3499.75
+    assert offer.tier1.slots == [] and offer.tier1.internal_assets == []
+    assert offer.tier1.total_eur == 1000.0
 
 
 # --- The graph and its event stream (Task 4) ---------------------------------------------
