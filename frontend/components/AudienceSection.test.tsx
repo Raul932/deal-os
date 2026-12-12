@@ -36,6 +36,13 @@ describe("AudienceSection", () => {
     expect(region).not.toHaveTextContent("Sentiment");
   });
 
+  it("lists the top five countries, then the rest folded into Other", () => {
+    const spread = { RO: 0.14, RU: 0.14, MX: 0.06, TR: 0.05, IR: 0.05, FR: 0.05, IN: 0.04, OTHER: 0.47 };
+    render(<AudienceSection audience={{ ...estimate, country_shares: spread }} />);
+    const rows = within(screen.getByRole("list", { name: "Countries" })).getAllByRole("listitem");
+    expect(rows.map((row) => row.textContent)).toEqual(["RO14%", "RU14%", "MX6%", "FR5%", "IR5%", "Other56%"]);
+  });
+
   it("says when there is no audience data", () => {
     render(<AudienceSection audience={null} />);
     expect(screen.getByRole("region", { name: "Audience" })).toHaveTextContent("No audience data yet");

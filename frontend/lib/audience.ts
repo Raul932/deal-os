@@ -18,9 +18,36 @@ export function bandLabel(band: string): string {
   return band.replace("-", "–");
 }
 
-/** Largest share first; equal shares by key, so the order never flickers. */
+/** The estimate's leftover bucket (`OTHER` country, `other` language): never a top pick. */
+function isOther(key: string): boolean {
+  return key.toLowerCase() === "other";
+}
+
+/** `"OTHER"` → `"Other"`; any other key as it is. */
+export function shareLabel(key: string): string {
+  return isOther(key) ? "Other" : key;
+}
+
+/**
+ * Largest share first; equal shares by key, so the order never flickers. The leftover bucket
+ * goes last however large it is: it is a remainder, not a place.
+ */
 export function sortedShares(shares: Record<string, number> | null | undefined): [string, number][] {
-  return Object.entries(shares ?? {}).sort(([ka, a], [kb, b]) => b - a || ka.localeCompare(kb));
+  return Object.entries(shares ?? {}).sort(
+    ([ka, a], [kb, b]) => Number(isOther(ka)) - Number(isOther(kb)) || b - a || ka.localeCompare(kb),
+  );
+}
+
+/** The `count` largest named shares, then everything else summed into one `OTHER` row. */
+export function topShares(
+  shares: Record<string, number> | null | undefined,
+  count: number,
+): [string, number][] {
+  const named = sortedShares(shares).filter(([key]) => !isOther(key));
+  const rest = Object.entries(shares ?? {})
+    .filter(([key]) => !named.slice(0, count).some(([kept]) => kept === key))
+    .reduce((sum, [, share]) => sum + share, 0);
+  return rest > 0 ? [...named.slice(0, count), ["OTHER", rest]] : named.slice(0, count);
 }
 
 /** Up to two chips: the top age band, then the top country. */
@@ -29,7 +56,7 @@ export function audienceChips(audience: Audience): string[] {
   const [band] = sortedShares(audience.age_band_shares);
   if (band) chips.push(`${bandLabel(band[0])} · ${formatShare(band[1])}`);
   const [country] = sortedShares(audience.country_shares);
-  if (country) chips.push(`${country[0]} ${formatShare(country[1])}`);
+  if (country && !isOther(country[0])) chips.push(`${country[0]} ${formatShare(country[1])}`);
   return chips;
 }
 

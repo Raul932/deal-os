@@ -6,6 +6,7 @@ import {
   bandLabel,
   confidenceLevel,
   formatShare,
+  shareLabel,
   sentimentLabel,
   sortedShares,
   sourceLabel,
@@ -42,6 +43,23 @@ describe("sortedShares", () => {
     expect(sortedShares(null)).toEqual([]);
     expect(sortedShares(undefined)).toEqual([]);
   });
+
+  it("puts the leftover other bucket last, however large", () => {
+    expect(sortedShares({ OTHER: 0.44, RO: 0.14, RU: 0.14 })).toEqual([
+      ["RO", 0.14],
+      ["RU", 0.14],
+      ["OTHER", 0.44],
+    ]);
+    expect(sortedShares({ other: 0.5, en: 0.38, ro: 0.12 }).map(([k]) => k)).toEqual(["en", "ro", "other"]);
+  });
+});
+
+describe("shareLabel", () => {
+  it("names the leftover bucket Other and keeps every other key", () => {
+    expect(shareLabel("OTHER")).toBe("Other");
+    expect(shareLabel("other")).toBe("Other");
+    expect(shareLabel("RO")).toBe("RO");
+  });
 });
 
 describe("audienceChips", () => {
@@ -54,6 +72,12 @@ describe("audienceChips", () => {
       "RO 100%",
     ]);
     expect(audienceChips({ ...estimate, age_band_shares: {}, country_shares: {} })).toEqual([]);
+  });
+
+  it("never makes a chip of the leftover country bucket", () => {
+    const spread = { ...estimate, country_shares: { OTHER: 0.44, RO: 0.14, RU: 0.13 } };
+    expect(audienceChips(spread)).toEqual(["18–24 · 48%", "RO 14%"]);
+    expect(audienceChips({ ...estimate, age_band_shares: {}, country_shares: { OTHER: 1 } })).toEqual([]);
   });
 });
 

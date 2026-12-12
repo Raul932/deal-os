@@ -2,8 +2,10 @@ import {
   AGE_BANDS,
   bandLabel,
   formatShare,
+  shareLabel,
   sentimentLabel,
   sortedShares,
+  topShares,
   type Audience,
 } from "@/lib/audience";
 import { AudienceSourceBadge } from "./AudienceChips";
@@ -43,7 +45,7 @@ export function AudienceSection({ audience }: { audience: Audience | null }) {
                 })}
               </ul>
             </div>
-            <ShareList label="Countries" shares={sortedShares(audience.country_shares).slice(0, TOP_COUNTRIES)} />
+            <ShareList label="Countries" shares={topShares(audience.country_shares, TOP_COUNTRIES)} />
             <ShareList label="Languages" shares={sortedShares(audience.language_mix)} />
           </div>
           {sentiment && (
@@ -70,7 +72,7 @@ function ShareList({ label, shares }: { label: string; shares: [string, number][
         ) : (
           shares.map(([key, share]) => (
             <li key={key} className="flex justify-between gap-3">
-              <span>{key}</span>
+              <span>{shareLabel(key)}</span>
               <span className="tabular-nums">{formatShare(share)}</span>
             </li>
           ))
