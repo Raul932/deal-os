@@ -49,4 +49,22 @@ describe("ScanButton", () => {
     expect(button()).toBeEnabled();
     expect(refresh).not.toHaveBeenCalled();
   });
+
+  it("unmounting aborts the scan and does not refresh", async () => {
+    let signal: AbortSignal | undefined;
+    let finish: (v: unknown) => void = () => {};
+    post.mockImplementation((_path: string, init?: { signal?: AbortSignal }) => {
+      signal = init?.signal;
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    });
+    const { unmount } = render(<ScanButton />);
+    await userEvent.click(button());
+    unmount();
+    expect(signal?.aborted).toBe(true);
+    finish({ data: counts, response: new Response(null, { status: 200 }) });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(refresh).not.toHaveBeenCalled();
+  });
 });

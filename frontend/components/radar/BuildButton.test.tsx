@@ -14,6 +14,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 
 import { RunError } from "@/lib/sse";
 import { BuildButton } from "./BuildButton";
+import { BuildLockProvider } from "./BuildLock";
 
 afterEach(() => vi.clearAllMocks());
 
@@ -70,5 +71,31 @@ describe("BuildButton", () => {
     unmount();
     expect(signal?.aborted).toBe(true);
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("disables the other cards' Build buttons while one build runs", async () => {
+    streamRun.mockReturnValue(new Promise(() => {}));
+    render(
+      <BuildLockProvider>
+        <BuildButton opportunityId={3} brand="Glovo" />
+        <BuildButton opportunityId={4} brand="Tazz" />
+      </BuildLockProvider>,
+    );
+    await userEvent.click(button());
+    expect(screen.getByRole("button", { name: /counter-campaign for Tazz/ })).toBeDisabled();
+    expect(streamRun).toHaveBeenCalledTimes(1);
+  });
+
+  it("frees the other cards when a build fails", async () => {
+    streamRun.mockRejectedValue(new RunError("Inbound graph failed."));
+    render(
+      <BuildLockProvider>
+        <BuildButton opportunityId={3} brand="Glovo" />
+        <BuildButton opportunityId={4} brand="Tazz" />
+      </BuildLockProvider>,
+    );
+    await userEvent.click(button());
+    await screen.findByRole("alert");
+    expect(screen.getByRole("button", { name: /counter-campaign for Tazz/ })).toBeEnabled();
   });
 });

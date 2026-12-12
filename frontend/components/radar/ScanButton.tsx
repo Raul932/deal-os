@@ -2,7 +2,7 @@
 
 import { RefreshCw } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { api, unwrap } from "@/lib/api";
 import { briefErrorMessage } from "@/lib/brief-form";
@@ -17,21 +17,42 @@ export function ScanButton() {
   const [summary, setSummary] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const abortRef = useRef<AbortController | null>(null);
+
+  // Leaving the page (or hiding it in Activity) stops the scan and drops its stale result.
+  useEffect(
+    () => () => {
+      abortRef.current?.abort();
+      abortRef.current = null;
+      scanningRef.current = false;
+      setScanning(false);
+      setSummary(null);
+      setError(null);
+    },
+    [],
+  );
+
   async function scan() {
     if (scanningRef.current) return;
     scanningRef.current = true;
     setScanning(true);
     setSummary(null);
     setError(null);
+    const controller = new AbortController();
+    abortRef.current = controller;
     try {
-      const counts = await unwrap(api.POST("/api/radar/scan"));
+      const counts = await unwrap(api.POST("/api/radar/scan", { signal: controller.signal }));
+      if (controller.signal.aborted) return;
       setSummary(scanSummary(counts));
       router.refresh();
     } catch (e) {
+      if (controller.signal.aborted) return;
       setError(briefErrorMessage(e));
     } finally {
-      scanningRef.current = false;
-      setScanning(false);
+      if (!controller.signal.aborted) {
+        scanningRef.current = false;
+        setScanning(false);
+      }
     }
   }
 

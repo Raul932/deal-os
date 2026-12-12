@@ -8,6 +8,7 @@ import { RunProgress } from "@/components/RunProgress";
 import { Button } from "@/components/ui/button";
 import { briefErrorMessage } from "@/lib/brief-form";
 import { streamRun, upsertStep, type RunEvent } from "@/lib/sse";
+import { useBuildLock } from "./BuildLock";
 
 /** Builds a Deal Room offer for the competitor, shows the run, then opens the offer. */
 export function BuildButton({ opportunityId, brand }: { opportunityId: number; brand: string }) {
@@ -18,20 +19,24 @@ export function BuildButton({ opportunityId, brand }: { opportunityId: number; b
   const runningRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
   const router = useRouter();
+  // One build at a time across the whole feed: other cards' buttons wait for this one.
+  const lock = useBuildLock();
+  const { acquire, release } = lock;
 
   // Leaving the page stops the stream and frees the button for when the user comes back.
   useEffect(
     () => () => {
       abortRef.current?.abort();
+      if (runningRef.current) release();
       runningRef.current = false;
       setRunning(false);
       setSteps([]);
     },
-    [],
+    [release],
   );
 
   async function build() {
-    if (runningRef.current) return;
+    if (runningRef.current || !acquire()) return;
     runningRef.current = true;
     const controller = new AbortController();
     abortRef.current = controller;
@@ -57,6 +62,7 @@ export function BuildButton({ opportunityId, brand }: { opportunityId: number; b
       );
       setError(message);
       runningRef.current = false;
+      release();
       setRunning(false);
     }
   }
@@ -66,7 +72,7 @@ export function BuildButton({ opportunityId, brand }: { opportunityId: number; b
       <Button
         type="button"
         className="min-h-11 w-fit gap-2 px-4"
-        disabled={running}
+        disabled={running || lock.busy}
         onClick={build}
         aria-label={`Build counter-campaign for ${brand}`}
       >
