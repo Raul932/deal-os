@@ -28,6 +28,7 @@ PreviewVariant = Literal["subtle", "hero"]
 DetectionKind = Literal["logo", "product", "text", "risk"]
 Shares = dict[str, float]  # label → share between 0 and 1
 FitScore = Annotated[int, Field(ge=1, le=10)]
+PricingMode = Literal["cpm", "premium"]
 AgeBand = Literal["13-17", "18-24", "25-34", "35+"]
 
 
@@ -153,6 +154,17 @@ class CreatorSummary(BaseModel):
     index_error: str | None = None
     paid_exposures_count: int
     active_cooldowns_count: int
+    is_premium: bool = False
+    base_fee_eur: float | None = None
+    refused_categories: list[str] = []
+
+
+class CreatorUpdate(BaseModel):
+    """A creator's premium pricing terms. A field left `None` keeps the stored value."""
+
+    is_premium: bool | None = None
+    base_fee_eur: float | None = Field(default=None, gt=0, le=1_000_000, allow_inf_nan=False)
+    refused_categories: list[str] | None = None
 
 
 class CreatorCreate(BaseModel):
@@ -291,6 +303,15 @@ class InVoiceConcept(BaseModel):
     quoted_snippet_id: str
 
 
+class PremiumPrice(BaseModel):
+    """How a premium creator's price was built: base fee × category factor × partner factor."""
+
+    base_fee_eur: float
+    category: str | None
+    category_factor: float
+    partner_factor: float
+
+
 class OfferCreator(BaseModel):
     creator_id: int
     name: str
@@ -306,6 +327,8 @@ class OfferCreator(BaseModel):
     price_eur: float
     included: bool
     concepts: list[InVoiceConcept]
+    pricing_mode: PricingMode = "cpm"
+    premium: PremiumPrice | None = None
 
 
 class InternalAsset(BaseModel):

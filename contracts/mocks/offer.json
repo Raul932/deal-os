@@ -297,6 +297,55 @@
             "quoted_snippet_id": "snippet-5-1"
           }
         ]
+      },
+      {
+        "creator_id": 10,
+        "name": "Sorina Vlad (mock)",
+        "avatar_url": null,
+        "entity_name": "Global Records",
+        "match_score": 0.68,
+        "score_parts": {
+          "audience_fit": 0.7,
+          "engagement_momentum": 0.72,
+          "category_affinity": 0.6,
+          "tone_fit": 0.66
+        },
+        "severity": "clean",
+        "findings": [],
+        "audience": {
+          "source": "estimated",
+          "age_band_shares": {
+            "13-17": 0.12,
+            "18-24": 0.48,
+            "25-34": 0.28,
+            "35+": 0.12
+          },
+          "country_shares": {
+            "RO": 0.82,
+            "MD": 0.07,
+            "IT": 0.06,
+            "ES": 0.05
+          },
+          "language_mix": {
+            "ro": 0.93,
+            "en": 0.07
+          },
+          "gender_shares": null,
+          "sentiment": 0.64,
+          "confidence": 0.7
+        },
+        "median_views_10": 100000,
+        "cpm_eur": 150.0,
+        "price_eur": 15000.0,
+        "included": false,
+        "concepts": [],
+        "pricing_mode": "premium",
+        "premium": {
+          "base_fee_eur": 15000.0,
+          "category": "soft_drinks",
+          "category_factor": 1.0,
+          "partner_factor": 1.0
+        }
       }
     ],
     "slots": [],
@@ -569,6 +618,55 @@
             "quoted_snippet_id": "snippet-5-1"
           }
         ]
+      },
+      {
+        "creator_id": 10,
+        "name": "Sorina Vlad (mock)",
+        "avatar_url": null,
+        "entity_name": "Global Records",
+        "match_score": 0.68,
+        "score_parts": {
+          "audience_fit": 0.7,
+          "engagement_momentum": 0.72,
+          "category_affinity": 0.6,
+          "tone_fit": 0.66
+        },
+        "severity": "clean",
+        "findings": [],
+        "audience": {
+          "source": "estimated",
+          "age_band_shares": {
+            "13-17": 0.12,
+            "18-24": 0.48,
+            "25-34": 0.28,
+            "35+": 0.12
+          },
+          "country_shares": {
+            "RO": 0.82,
+            "MD": 0.07,
+            "IT": 0.06,
+            "ES": 0.05
+          },
+          "language_mix": {
+            "ro": 0.93,
+            "en": 0.07
+          },
+          "gender_shares": null,
+          "sentiment": 0.64,
+          "confidence": 0.7
+        },
+        "median_views_10": 100000,
+        "cpm_eur": 150.0,
+        "price_eur": 15000.0,
+        "included": false,
+        "concepts": [],
+        "pricing_mode": "premium",
+        "premium": {
+          "base_fee_eur": 15000.0,
+          "category": "soft_drinks",
+          "category_factor": 1.0,
+          "partner_factor": 1.0
+        }
       }
     ],
     "slots": [
@@ -726,6 +824,61 @@
       "price_eur": 9500.0,
       "included": false,
       "concepts": []
+    },
+    {
+      "creator_id": 11,
+      "name": "Cristi Pop (mock)",
+      "avatar_url": null,
+      "entity_name": "Global Records",
+      "match_score": 0.7,
+      "score_parts": {
+        "audience_fit": 0.74,
+        "engagement_momentum": 0.7,
+        "category_affinity": 0.65,
+        "tone_fit": 0.7
+      },
+      "severity": "hard_block",
+      "findings": [
+        {
+          "severity": "hard_block",
+          "reason": "Cristi Pop (mock) does not work with soft_drinks brands (premium refusal)",
+          "exposure": null
+        }
+      ],
+      "audience": {
+        "source": "estimated",
+        "age_band_shares": {
+          "13-17": 0.12,
+          "18-24": 0.48,
+          "25-34": 0.28,
+          "35+": 0.12
+        },
+        "country_shares": {
+          "RO": 0.82,
+          "MD": 0.07,
+          "IT": 0.06,
+          "ES": 0.05
+        },
+        "language_mix": {
+          "ro": 0.93,
+          "en": 0.07
+        },
+        "gender_shares": null,
+        "sentiment": 0.64,
+        "confidence": 0.7
+      },
+      "median_views_10": 200000,
+      "cpm_eur": 100.0,
+      "price_eur": 20000.0,
+      "included": false,
+      "concepts": [],
+      "pricing_mode": "premium",
+      "premium": {
+        "base_fee_eur": 20000.0,
+        "category": "soft_drinks",
+        "category_factor": 1.0,
+        "partner_factor": 1.0
+      }
     }
   ],
   "share_token": "mock-share-token-1",

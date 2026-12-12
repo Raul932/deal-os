@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from typing import Any, cast
 
@@ -24,6 +25,7 @@ def test_pricing_yaml_has_the_fourteen_keys() -> None:
         "opportunity_decay_days",
         "budget_tier_weight",
         "counter_budget_steps",
+        "brand_factor",
         "future_stars",
     }
 
@@ -73,6 +75,28 @@ def test_shared_root_ignores_git_dir_without_checkout(monkeypatch: pytest.Monkey
         assert config.shared_root() == config.REPO_ROOT
     finally:
         config.shared_root.cache_clear()
+
+
+def _pricing_with(**brand_factor: Any) -> dict[str, Any]:
+    raw = cast(dict[str, Any], yaml.safe_load(PRICING_PATH.read_text(encoding="utf-8")))
+    raw["brand_factor"] = {**raw["brand_factor"], **brand_factor}
+    return raw
+
+
+@pytest.mark.parametrize("bad", [0, -1.0, 10.5, float("inf"), float("nan")])
+def test_brand_factor_values_must_be_finite_and_bounded(bad: float, tmp_path: Path) -> None:
+    for patch in ({"default": bad}, {"ecosystem_partner": bad}, {"by_category": {"beer": bad}}):
+        path = tmp_path / "pricing.yaml"
+        path.write_text(json.dumps(_pricing_with(**patch)), encoding="utf-8")
+        with pytest.raises(ValueError):
+            load_pricing(path)
+
+
+def test_brand_factor_category_must_exist_in_categories_yaml(tmp_path: Path) -> None:
+    path = tmp_path / "pricing.yaml"
+    path.write_text(json.dumps(_pricing_with(by_category={"energy-drinks": 1.15})), "utf-8")
+    with pytest.raises(ValueError, match="energy-drinks"):
+        load_pricing(path)
 
 
 def test_future_stars_config() -> None:

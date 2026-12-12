@@ -4,7 +4,11 @@ backend is the single source of rounded euro figures and the frontend shows them
 The one exception is `frontend/lib/pricing.ts`, the tested mirror of `creator_price`, `cents`
 and `offer_total` for the live slider preview (it rounds with its own half-up `toCents`, since
 float `Math.round(x * 100) / 100` gives 1.00 for 1.005). A change here must update
-`frontend/lib/pricing.ts` and `frontend/lib/pricing.test.ts` too."""
+`frontend/lib/pricing.ts` and `frontend/lib/pricing.test.ts` too.
+
+The premium functions (`category_factor`, `partner_factor`, `brand_factor`, `premium_price`,
+`effective_cpm`) are not mirrored in `frontend/lib/pricing.ts`: the frontend never reprices a
+premium creator, it shows the price and build-up the backend sent."""
 
 import math
 from collections.abc import Iterable
@@ -40,6 +44,46 @@ def creator_cpm(
 
 def creator_price(median_views_10: int, cpm_eur: float) -> float:
     return cents(median_views_10 / 1000 * cpm_eur)
+
+
+def category_factor(category: str | None, cfg: PricingConfig | None = None) -> float:
+    """The brand category's factor, else `brand_factor.default` (also for no category)."""
+    factors = (cfg or load_pricing()).brand_factor
+    if category is None:
+        return factors.default
+    return factors.by_category.get(category, factors.default)
+
+
+def partner_factor(is_partner: bool, cfg: PricingConfig | None = None) -> float:
+    """`brand_factor.ecosystem_partner` for an ecosystem partner brand, else 1.0."""
+    return (cfg or load_pricing()).brand_factor.ecosystem_partner if is_partner else 1.0
+
+
+def brand_factor(category: str | None, is_partner: bool, cfg: PricingConfig | None = None) -> float:
+    """The category factor × the partner factor, unrounded."""
+    cfg = cfg or load_pricing()
+    return category_factor(category, cfg) * partner_factor(is_partner, cfg)
+
+
+def premium_price(
+    base_fee_eur: float, category: str | None, is_partner: bool, cfg: PricingConfig | None = None
+) -> float:
+    """A premium creator's price: base fee × category factor × partner factor, multiplied in
+    exact decimals and rounded to cents half-up."""
+    cfg = cfg or load_pricing()
+    exact = (
+        Decimal(repr(base_fee_eur))
+        * Decimal(repr(category_factor(category, cfg)))
+        * Decimal(repr(partner_factor(is_partner, cfg)))
+    )
+    return float(exact.quantize(Decimal("0.01"), ROUND_HALF_UP))
+
+
+def effective_cpm(price_eur: float, median_views_10: int) -> float:
+    """The CPM a price works out to over the creator's median views, in cents. 0.0 without views."""
+    if median_views_10 <= 0:
+        return 0.0
+    return cents(price_eur / median_views_10 * 1000)
 
 
 def cast_reach_factor(cast_median_views: int | None, cfg: PricingConfig | None = None) -> float:

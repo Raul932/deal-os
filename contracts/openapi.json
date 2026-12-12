@@ -936,6 +936,17 @@
             ],
             "title": "Avatar Url"
           },
+          "base_fee_eur": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Fee Eur"
+          },
           "comments_to_views": {
             "anyOf": [
               {
@@ -1008,6 +1019,11 @@
             "title": "Index Status",
             "type": "string"
           },
+          "is_premium": {
+            "default": false,
+            "title": "Is Premium",
+            "type": "boolean"
+          },
           "is_roster": {
             "title": "Is Roster",
             "type": "boolean"
@@ -1030,6 +1046,14 @@
           "paid_exposures_count": {
             "title": "Paid Exposures Count",
             "type": "integer"
+          },
+          "refused_categories": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Refused Categories",
+            "type": "array"
           }
         },
         "required": [
@@ -1042,6 +1066,51 @@
           "active_cooldowns_count"
         ],
         "title": "CreatorSummary",
+        "type": "object"
+      },
+      "CreatorUpdate": {
+        "description": "A creator's premium pricing terms. A field left `None` keeps the stored value.",
+        "properties": {
+          "base_fee_eur": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1000000.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Fee Eur"
+          },
+          "is_premium": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Premium"
+          },
+          "refused_categories": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refused Categories"
+          }
+        },
+        "title": "CreatorUpdate",
         "type": "object"
       },
       "Entity": {
@@ -1840,9 +1909,28 @@
             "title": "Name",
             "type": "string"
           },
+          "premium": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PremiumPrice"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "price_eur": {
             "title": "Price Eur",
             "type": "number"
+          },
+          "pricing_mode": {
+            "default": "cpm",
+            "enum": [
+              "cpm",
+              "premium"
+            ],
+            "title": "Pricing Mode",
+            "type": "string"
           },
           "score_parts": {
             "$ref": "#/components/schemas/ScoreParts"
@@ -2210,6 +2298,42 @@
           }
         },
         "title": "PitchRequest",
+        "type": "object"
+      },
+      "PremiumPrice": {
+        "description": "How a premium creator's price was built: base fee \u00d7 category factor \u00d7 partner factor.",
+        "properties": {
+          "base_fee_eur": {
+            "title": "Base Fee Eur",
+            "type": "number"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "category_factor": {
+            "title": "Category Factor",
+            "type": "number"
+          },
+          "partner_factor": {
+            "title": "Partner Factor",
+            "type": "number"
+          }
+        },
+        "required": [
+          "base_fee_eur",
+          "category",
+          "category_factor",
+          "partner_factor"
+        ],
+        "title": "PremiumPrice",
         "type": "object"
       },
       "PreviewRequest": {
@@ -4197,6 +4321,73 @@
           }
         },
         "summary": "Get Creator",
+        "tags": [
+          "creators"
+        ]
+      },
+      "patch": {
+        "description": "Sets a creator's premium terms: the flag, the base fee and the refused categories.",
+        "operationId": "update_creator",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "creator_id",
+            "required": true,
+            "schema": {
+              "title": "Creator Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatorUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatorSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Creator",
         "tags": [
           "creators"
         ]

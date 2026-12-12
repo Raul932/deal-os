@@ -3,10 +3,12 @@
 
 import json
 import sqlite3
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta, tzinfo
 
 from pydantic import ValidationError
 
+from app.config import load_categories
 from app.models.schemas import (
     Audience,
     AudienceSource,
@@ -14,9 +16,32 @@ from app.models.schemas import (
     CreatorMetrics,
     CreatorProfile,
     CreatorSummary,
+    CreatorUpdate,
     Exposure,
     Handles,
 )
+
+
+@dataclass(frozen=True)
+class PremiumTerms:
+    """A premium creator's pricing terms: their base fee and the categories they refuse."""
+
+    base_fee_eur: float
+    refused_categories: tuple[str, ...]
+
+
+def _refused(row: sqlite3.Row) -> list[str]:
+    return [str(c) for c in json.loads(row["refused_categories_json"] or "[]")]
+
+
+def premium_terms(row: sqlite3.Row) -> PremiumTerms | None:
+    """The creator's premium terms, or None unless they are premium with a base fee above 0
+    (a premium flag without a fee prices by CPM, never at €0)."""
+    fee = row["base_fee_eur"]
+    if not row["is_premium"] or fee is None or fee <= 0:
+        return None
+    return PremiumTerms(float(fee), tuple(_refused(row)))
+
 
 DEFAULT_COOLDOWN_DAYS = 60
 RECENT_POSTS = 10
@@ -126,7 +151,39 @@ def creator_summary(conn: sqlite3.Connection, creator_id: int, today: date) -> C
         index_error=row["index_error"],
         paid_exposures_count=row["paid_exposures_count"],
         active_cooldowns_count=len(active_cooldowns(conn, row["org_id"], creator_id, today)),
+        is_premium=bool(row["is_premium"]),
+        base_fee_eur=row["base_fee_eur"],
+        refused_categories=_refused(row),
     )
+
+
+def update_creator_pricing(
+    conn: sqlite3.Connection, org_id: int, creator_id: int, body: CreatorUpdate, today: date
+) -> CreatorSummary | None:
+    """Sets the creator's premium terms; a field left None keeps the stored value. None for a
+    creator outside the organization. Raises ValueError for a premium creator with no base fee
+    above 0, or a refused category that is not a shared category."""
+    row = conn.execute(
+        "SELECT * FROM creators WHERE id = ? AND org_id = ?", (creator_id, org_id)
+    ).fetchone()
+    if row is None:
+        return None
+    is_premium = bool(row["is_premium"]) if body.is_premium is None else body.is_premium
+    fee = row["base_fee_eur"] if body.base_fee_eur is None else body.base_fee_eur
+    if is_premium and (fee is None or fee <= 0):
+        raise ValueError("A premium creator needs a base fee above 0")
+    refused = _refused(row) if body.refused_categories is None else body.refused_categories
+    known = load_categories()
+    for name in refused:
+        if name not in known:
+            raise ValueError(f"Unknown category: {name}")
+    conn.execute(
+        "UPDATE creators SET is_premium = ?, base_fee_eur = ?, refused_categories_json = ?"
+        " WHERE id = ?",
+        (int(is_premium), fee, json.dumps(list(dict.fromkeys(refused))), creator_id),
+    )
+    conn.commit()
+    return creator_summary(conn, creator_id, today)
 
 
 def list_creator_summaries(
