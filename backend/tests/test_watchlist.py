@@ -198,6 +198,7 @@ def test_catalog_brand_is_named_as_in_the_catalog(
         "Paramount Pictures",
         "PlayStation",
         "Florin Salam - Topic",
+        "Blink Studio",
         "eMAG",  # a catalog brand's own channel
     ],
 )
