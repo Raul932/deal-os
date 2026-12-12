@@ -613,7 +613,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Vault */
+        /**
+         * List Vault
+         * @description The organization's published, reserved and sold slots; `status` lists only that status
+         *     instead (any status). `category` matches case- and accent-insensitively.
+         */
         get: operations["list_vault"];
         put?: never;
         post?: never;

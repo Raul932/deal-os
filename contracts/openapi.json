@@ -5433,6 +5433,7 @@
     },
     "/api/vault": {
       "get": {
+        "description": "The organization's published, reserved and sold slots; `status` lists only that status\ninstead (any status). `category` matches case- and accent-insensitively.",
         "operationId": "list_vault",
         "parameters": [
           {
