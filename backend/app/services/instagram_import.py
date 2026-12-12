@@ -14,6 +14,26 @@ def _clean(handle: str) -> str:
     return handle.strip().lstrip("@").lower()
 
 
+def profiles_path() -> Path:
+    """Follower counts the Chrome session read on each profile (#114):
+    `[{"handle", "followers", "capturedAt"}]`."""
+    return data_dir() / "imports" / "chrome" / "profiles" / "instagram.json"
+
+
+def profile_followers(handle: str, warnings: list[str] | None = None) -> int | None:
+    """The handle's follower count from the profiles file; `None` without a file or a row."""
+    path = profiles_path()
+    if not path.is_file():
+        return None
+    key = _clean(handle)
+    for item in as_list(read_json(path, warnings)):
+        if isinstance(item, dict) and _clean(as_str(item.get("handle")) or "") == key:
+            followers = as_int(item.get("followers"))
+            if followers is not None and followers >= 0:
+                return followers
+    return None
+
+
 def _folder() -> Path:
     return data_dir() / "imports" / "apify" / "instagram"
 

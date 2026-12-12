@@ -12,6 +12,7 @@ from app.services.pricing import (
     creator_price,
     creator_tier,
     effective_cpm,
+    estimated_post_views,
     internal_asset_price,
     offer_total,
     partner_factor,
@@ -148,3 +149,12 @@ def test_effective_cpm() -> None:
     assert effective_cpm(15000, 100_000) == 150.0
     assert effective_cpm(15000, 55_750) == 269.06
     assert effective_cpm(100, 0) == 0.0
+
+
+def test_estimated_post_views_from_followers() -> None:  # #114
+    cfg = load_pricing()
+    assert cfg.instagram_reach_rate == {"post": 0.10, "story": 0.05}
+    assert estimated_post_views(12_000, is_story=False) == 1_200
+    assert estimated_post_views(12_000, is_story=True) == 600
+    assert estimated_post_views(0, is_story=False) == 0
+    assert estimated_post_views(15, is_story=True) == 1  # rounded half up

@@ -1046,6 +1046,8 @@ export interface components {
             last_seen: string;
             /** Total Views */
             total_views: number;
+            /** Views Estimated */
+            views_estimated?: boolean | null;
         };
         /** CampaignCreator */
         CampaignCreator: {

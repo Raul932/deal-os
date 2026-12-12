@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS creators (
     is_premium INTEGER NOT NULL DEFAULT 0,
     base_fee_eur REAL,
     refused_categories_json TEXT NOT NULL DEFAULT '[]',
+    instagram_followers INTEGER,
     UNIQUE (org_id, name)
 );
 
@@ -210,7 +211,8 @@ CREATE TABLE IF NOT EXISTS campaigns (
     key_messages_json TEXT NOT NULL DEFAULT '[]',
     exposure_ids_json TEXT NOT NULL DEFAULT '[]',
     creators_json TEXT NOT NULL DEFAULT '[]',
-    is_current INTEGER NOT NULL DEFAULT 1
+    is_current INTEGER NOT NULL DEFAULT 1,
+    views_estimated INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS brand_contacts (
@@ -342,6 +344,8 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("creators", "refused_categories_json", "TEXT NOT NULL DEFAULT '[]'"),
     ("content_items", "is_story", "INTEGER NOT NULL DEFAULT 0"),
     ("opportunities", "kind", "TEXT NOT NULL DEFAULT 'competitor'"),
+    ("creators", "instagram_followers", "INTEGER"),
+    ("campaigns", "views_estimated", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 # Created after `_ensure_columns`, because they may index an added column.

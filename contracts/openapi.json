@@ -590,6 +590,17 @@
           "total_views": {
             "title": "Total Views",
             "type": "integer"
+          },
+          "views_estimated": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Views Estimated"
           }
         },
         "required": [

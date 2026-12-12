@@ -585,6 +585,7 @@ class Campaign(BaseModel):
     total_views: int
     est_spend_eur: float
     est_spend_is_estimate: bool = True
+    views_estimated: bool | None = None  # Instagram views from followers × reach rate (#114)
     angle_summary: str
     key_messages: list[str]
     evidence: list[Exposure]

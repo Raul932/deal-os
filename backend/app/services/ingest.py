@@ -175,6 +175,15 @@ def ingest_creator(
         report.instagram = upsert_content_items(
             conn, creator_id, fetch_instagram_posts(creator, report.warnings)
         )
+        if creator["instagram_handle"]:
+            followers = instagram_import.profile_followers(
+                creator["instagram_handle"], report.warnings
+            )
+            if followers is not None:
+                conn.execute(
+                    "UPDATE creators SET instagram_followers = ? WHERE id = ?",
+                    (followers, creator_id),
+                )
     except Exception as error:  # noqa: BLE001
         errors.append(str(error) or type(error).__name__)
     story_handles: tuple[tuple[story_import.StoryPlatform, str | None], ...] = (

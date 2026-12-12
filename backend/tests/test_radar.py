@@ -1,4 +1,5 @@
 import sqlite3
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -629,3 +630,63 @@ def test_rescan_keeps_same_brand_id(conn: sqlite3.Connection, org: Organization)
     save_scan(conn, org.id, drafts, score_opportunities(conn, org.id, drafts, [], TODAY, CFG))
     second = {o.kind: o.id for o in list_opportunities(conn, org.id) if o.kind == "same_brand"}
     assert first == second and len(first) == 1
+
+
+# --- Instagram reach estimate (#114) ----------------------------------------------------
+
+
+def instagram_paid(
+    conn: sqlite3.Connection, creator_id: int, days_ago: int, views: int | None, story: bool
+) -> int:
+    exposure = paid(conn, creator_id, days_ago, views)
+    conn.execute(
+        "UPDATE content_items SET platform = 'instagram', is_story = ? WHERE id ="
+        " (SELECT content_item_id FROM brand_exposures WHERE id = ?)",
+        (int(story), exposure),
+    )
+    conn.commit()
+    return exposure
+
+
+def test_instagram_post_without_views_uses_follower_estimate(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    gina = creator(conn, org, "Gina", None)
+    conn.execute("UPDATE creators SET instagram_followers = 1000000 WHERE id = ?", (gina,))
+    conn.commit()
+    instagram_paid(conn, gina, 3, None, story=False)
+    instagram_paid(conn, gina, 2, None, story=True)
+    [p1, p2] = sorted(load_paid_posts(conn, org.id), key=lambda p: p.day)
+    assert (p1.views, p1.views_estimated) == (100_000, True)
+    assert (p2.views, p2.views_estimated) == (50_000, True)
+    draft = describe_campaign(conn, org.id, only_cluster(conn, org), CFG)
+    assert draft.total_views == 150_000 and draft.views_estimated
+    assert draft.est_spend_eur > 0
+
+
+def test_real_views_and_unknown_followers_are_not_estimated(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    gina = creator(conn, org, "Gina", None)
+    conn.execute("UPDATE creators SET instagram_followers = 1000000 WHERE id = ?", (gina,))
+    ana = creator(conn, org, "Ana", None)
+    conn.commit()
+    instagram_paid(conn, gina, 3, 42_000, story=False)
+    instagram_paid(conn, ana, 2, None, story=False)
+    by_creator = {p.creator_id: p for p in load_paid_posts(conn, org.id)}
+    assert (by_creator[gina].views, by_creator[gina].views_estimated) == (42_000, False)
+    assert (by_creator[ana].views, by_creator[ana].views_estimated) == (0, False)
+    assert not describe_campaign(conn, org.id, only_cluster(conn, org), CFG).views_estimated
+
+
+def test_same_brand_why_now_on_one_day(conn: sqlite3.Connection, org: Organization) -> None:
+    wolt_catalog(conn, org)
+    one_day = replace(draft(), first_seen=TODAY, last_seen=TODAY)
+    opps = score_opportunities(conn, org.id, [one_day], [], TODAY, CFG)
+    same = next(o for o in opps if o.kind == "same_brand")
+    assert (
+        same.why_now
+        == "Wolt paid Ana, Bogdan for paid posts on 2026-12-12; offer them our roster next."
+    )
+    rival = next(o for o in opps if o.kind == "competitor")
+    assert "ran paid posts with 2 creators on 2026-12-12;" in rival.why_now

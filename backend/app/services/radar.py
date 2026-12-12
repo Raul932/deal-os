@@ -37,6 +37,7 @@ class CampaignDraft:
     exposure_ids: list[int]  # sorted
     angle_summary: str = ""
     key_messages: list[str] = field(default_factory=list[str])
+    views_estimated: bool = False  # total_views include follower-based estimates (#114)
 
 
 @dataclass(frozen=True)
@@ -103,14 +104,15 @@ def save_scan(
                 json.dumps(draft.key_messages),
                 json.dumps(draft.exposure_ids),
                 _CREATORS.dump_json(draft.creators).decode(),
+                int(draft.views_estimated),
             )
             found = _match_existing(existing, draft, set(ids))
             if found is None:
                 cur = conn.execute(
                     "INSERT INTO campaigns (brand, category, creator_ids_json, first_seen,"
                     " last_seen, total_views, est_spend_eur, angle_summary, key_messages_json,"
-                    " exposure_ids_json, creators_json, org_id, is_current)"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+                    " exposure_ids_json, creators_json, views_estimated, org_id, is_current)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
                     (*values, org_id),
                 )
                 assert cur.lastrowid is not None
@@ -120,7 +122,8 @@ def save_scan(
                     "UPDATE campaigns SET brand = ?, category = ?, creator_ids_json = ?,"
                     " first_seen = ?, last_seen = ?, total_views = ?, est_spend_eur = ?,"
                     " angle_summary = ?, key_messages_json = ?, exposure_ids_json = ?,"
-                    " creators_json = ?, is_current = 1 WHERE id = ? AND org_id = ?",
+                    " creators_json = ?, views_estimated = ?, is_current = 1"
+                    " WHERE id = ? AND org_id = ?",
                     (*values, found, org_id),
                 )
             ids.append(found)
@@ -201,6 +204,7 @@ def _campaign_from_row(
         total_views=row["total_views"] or 0,
         est_spend_eur=row["est_spend_eur"] or 0.0,
         est_spend_is_estimate=True,
+        views_estimated=bool(row["views_estimated"]),
         angle_summary=row["angle_summary"] or "",
         key_messages=json.loads(row["key_messages_json"]),
         evidence=campaign_evidence(conn, org_id, exposure_ids, media_base),

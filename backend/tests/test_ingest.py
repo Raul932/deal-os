@@ -12,6 +12,7 @@ from app.services import cache, ingest
 from app.services.content import IngestedPost
 from app.services.ingest import ingest_creator, select_creators
 from app.services.instagram_import import import_path as instagram_import_path
+from app.services.instagram_import import profiles_path
 from app.services.orgs import add_creator, create_org
 from app.services.tiktok_apify import import_path
 from app.services.youtube import YouTubeClient
@@ -428,3 +429,28 @@ def test_ingest_stores_instagram_stories_with_screenshots(  # #114
         "SELECT external_id, is_story FROM content_items WHERE creator_id = ?", (row["id"],)
     ).fetchall()
     assert [tuple(r) for r in stored] == [("story-1", 1)]
+
+
+def test_instagram_followers_from_profiles_file(  # #114
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    row = _row(conn, org, instagram_handle="@GinaPistol")
+    path = profiles_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(
+            [
+                {"handle": "@ginapistol", "followers": 1_200_000, "capturedAt": "2026-12-12"},
+                {"handle": "other", "followers": 5},
+            ]
+        ),
+        encoding="utf-8",
+    )
+    ingest_creator(conn, row, None, None)
+    assert _status(conn, row["id"])["instagram_followers"] == 1_200_000
+
+
+def test_instagram_followers_unknown_stay_null(conn: sqlite3.Connection, org: Organization) -> None:
+    row = _row(conn, org, instagram_handle="@nobody")
+    ingest_creator(conn, row, None, None)
+    assert _status(conn, row["id"])["instagram_followers"] is None

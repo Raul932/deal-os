@@ -49,6 +49,7 @@ from app.services.pricing import (
     counter_budget,
     creator_cpm,
     creator_price,
+    estimated_post_views,
     offer_total,
     premium_price,
 )
@@ -76,6 +77,7 @@ class PaidPost:
     day: date
     views: int
     is_roster: bool = False  # the creator is ours; a roster-only cluster is never a campaign
+    views_estimated: bool = False  # Instagram views from followers × reach rate (#114)
 
 
 @dataclass(frozen=True)
@@ -96,12 +98,26 @@ class Cluster:
         return self.posts[-1].day
 
 
-def load_paid_posts(conn: sqlite3.Connection, org_id: int) -> list[PaidPost]:
+def _post_views(row: sqlite3.Row, cfg: PricingConfig | None) -> tuple[int, bool]:
+    """The post's views, and whether they are an estimate: an Instagram item without views
+    gets followers × reach rate when the creator's follower count is known (#114)."""
+    if row["views"]:
+        return row["views"], False
+    followers = row["instagram_followers"]
+    if row["platform"] == "instagram" and followers:
+        return estimated_post_views(followers, bool(row["is_story"]), cfg), True
+    return 0, False
+
+
+def load_paid_posts(
+    conn: sqlite3.Connection, org_id: int, cfg: PricingConfig | None = None
+) -> list[PaidPost]:
     """Every `paid_ad` post of the org's creators (roster and watchlist), one per post and
     brand. Ledger rows without a content item are left out: a campaign is made of posts."""
     rows = conn.execute(
         "SELECT b.id, b.content_item_id, b.creator_id, b.brand, b.category, b.posted_at,"
-        " ci.views, c.is_roster FROM brand_exposures b"
+        " ci.views, ci.platform, ci.is_story, c.is_roster, c.instagram_followers"
+        " FROM brand_exposures b"
         " JOIN creators c ON c.id = b.creator_id"
         " JOIN content_items ci ON ci.id = b.content_item_id"
         " WHERE c.org_id = ? AND b.exposure_type = 'paid_ad'"
@@ -114,6 +130,7 @@ def load_paid_posts(conn: sqlite3.Connection, org_id: int) -> list[PaidPost]:
     posts: list[PaidPost] = []
     for (item, brand), group in grouped.items():
         first = group[0]
+        views, estimated = _post_views(first, cfg)
         posts.append(
             PaidPost(
                 content_item_id=item,
@@ -122,8 +139,9 @@ def load_paid_posts(conn: sqlite3.Connection, org_id: int) -> list[PaidPost]:
                 brand=brand,
                 category=first["category"],
                 day=local_day(first["posted_at"]),
-                views=first["views"] or 0,
+                views=views,
                 is_roster=bool(first["is_roster"]),
+                views_estimated=estimated,
             )
         )
     return posts
@@ -236,6 +254,7 @@ def describe_campaign(
         total_views=sum(p.views for p in cluster.posts),
         est_spend_eur=spend,
         exposure_ids=sorted(i for p in cluster.posts for i in p.exposure_ids),
+        views_estimated=any(p.views_estimated for p in cluster.posts),
     )
 
 
@@ -347,11 +366,17 @@ def opportunity_score(
     return round(campaign_views / max_views * cfg.budget_tier_weight[budget_tier] * decay, 4)
 
 
+def _days(draft: CampaignDraft) -> str:
+    if draft.first_seen == draft.last_seen:
+        return f"on {draft.first_seen}"
+    return f"from {draft.first_seen} to {draft.last_seen}"
+
+
 def _why_now(draft: CampaignDraft, brand: str, active: bool, cfg: PricingConfig) -> str:
     seen = (
         f"{draft.brand} ran paid posts with {len(draft.creators)}"
         f" creator{'' if len(draft.creators) == 1 else 's'}"
-        f" from {draft.first_seen} to {draft.last_seen}; "
+        f" {_days(draft)}; "
     )
     if active:
         return seen + f"{brand} is also running paid posts"
@@ -360,10 +385,7 @@ def _why_now(draft: CampaignDraft, brand: str, active: bool, cfg: PricingConfig)
 
 def _same_brand_why_now(draft: CampaignDraft) -> str:
     names = ", ".join(c.name for c in draft.creators)
-    return (
-        f"{draft.brand} paid {names} for paid posts from {draft.first_seen} to"
-        f" {draft.last_seen}; offer them our roster next."
-    )
+    return f"{draft.brand} paid {names} for paid posts {_days(draft)}; offer them our roster next."
 
 
 def recent_paid_brands(
@@ -481,7 +503,7 @@ def _in_window(paid: Sequence[PaidPost], today: date, cfg: PricingConfig) -> lis
 
 def _cluster_node(state: RadarState) -> Update:
     with closing(connect()) as conn:
-        paid = load_paid_posts(conn, state["org_id"])
+        paid = load_paid_posts(conn, state["org_id"], state["cfg"])
     return {"paid": paid, "clusters": cluster_campaigns(paid, state["today"], state["cfg"])}
 
 
