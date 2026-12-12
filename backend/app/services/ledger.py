@@ -133,12 +133,12 @@ def detect_text_post(
     brands: Sequence[Brand],
     disclosures: Sequence[DisclosureTerm],
     http: httpx2.Client | None,
-    owner: str | None = None,
+    owner: str | Sequence[str | None] | None = None,
 ) -> TextPostResult:
     """Layer 1 for one stored post: detect, find the evidence image (an imported screenshot, or
     the TikTok cover), upsert, prune. A disclosed Instagram post that names no catalog brand is
     stored for the account it tags, with `in_catalog` false. `owner` is the creator's own
-    Instagram handle, never taken as the partner. A post with detections and no date writes
+    handle, or every own handle across platforms, never taken as the partner. A post with detections and no date writes
     nothing. Does not commit."""
     hashtags = cast(list[str], json.loads(post["hashtags_json"] or "[]"))
     text = post_text(post["title"], post["caption"], hashtags)
@@ -196,7 +196,8 @@ def detect_creator(
     """Runs Layer 1 over every stored post of one creator of the org and updates the ledger.
     Raises `ValueError` when the creator is not in the org."""
     creator = conn.execute(
-        "SELECT id, name, instagram_handle FROM creators WHERE id = ? AND org_id = ?",
+        "SELECT id, name, instagram_handle, tiktok_handle, youtube_handle FROM creators"
+        " WHERE id = ? AND org_id = ?",
         (creator_id, org_id),
     ).fetchone()
     if creator is None:
@@ -206,6 +207,11 @@ def detect_creator(
     if disclosures is None:
         disclosures = load_disclosure_terms()
 
+    own_handles = (
+        creator["instagram_handle"],
+        creator["tiktok_handle"],
+        creator["youtube_handle"],
+    )
     report = DetectReport(creator=creator["name"])
     posts = conn.execute(
         "SELECT * FROM content_items WHERE creator_id = ? ORDER BY posted_at DESC, id",
@@ -213,9 +219,7 @@ def detect_creator(
     ).fetchall()
     for post in posts:
         report.scanned += 1
-        result = detect_text_post(
-            conn, creator_id, post, brands, disclosures, http, creator["instagram_handle"]
-        )
+        result = detect_text_post(conn, creator_id, post, brands, disclosures, http, own_handles)
         if not result.found and post["is_sponsored"]:
             report.brand_unknown.append(post["url"])
         if result.undated:

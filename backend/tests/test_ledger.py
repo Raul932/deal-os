@@ -714,3 +714,28 @@ def test_story_exposure_has_screenshot_and_flag(
     assert row["evidence_frame_path"] == "media/frames/instagram-story-777.png"
     [exposure] = list_exposures(conn, org.id, creator_id, "http://test/")
     assert exposure.is_story is True
+
+
+def test_tiktok_story_tagging_the_creators_own_tiktok_is_not_a_brand(
+    conn: sqlite3.Connection, org: Organization
+) -> None:  # review I5
+    seed_sponsors(conn, org.id)
+    creator, _ = add_creator(
+        conn,
+        org.id,
+        CreatorCreate(name="Gina", tiktok_handle="@gina.tt", instagram_handle="ginapistol"),
+    )
+    story = IngestedPost(
+        platform="tiktok",
+        external_id="tt-story-1",
+        url="https://www.tiktok.com/@gina.tt/video/1",
+        caption="Paid partnership @gina.tt #ad",
+        posted_at="2026-12-11T18:20:00+02:00",
+        views=None,
+        comments_count=None,
+        is_sponsored=True,
+        is_story=True,
+    )
+    upsert_content_items(conn, creator.id, [story])
+    detect_creator(conn, org.id, creator.id, http=transport()[0])
+    assert _rows(conn) == []
