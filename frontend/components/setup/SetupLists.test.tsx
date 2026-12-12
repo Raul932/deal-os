@@ -109,23 +109,34 @@ describe("SponsorList", () => {
 });
 
 describe("SetupCreatorList", () => {
-  it("lists creators as roster or watchlist, read-only", async () => {
-    get.mockResolvedValue(
-      ok([
-        { id: 1, name: "Ana", is_roster: true, handles: {}, index_status: "ready", paid_exposures_count: 0, active_cooldowns_count: 0 },
-        { id: 2, name: "Bogdan", is_roster: false, handles: {}, index_status: "ready", paid_exposures_count: 0, active_cooldowns_count: 0 },
-      ]),
+  it("reads the creators and the own brands and lists the creators", async () => {
+    get.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === "/api/creators"
+          ? ok([
+              { id: 1, name: "Ana", is_roster: true, handles: {}, index_status: "ready", paid_exposures_count: 0, active_cooldowns_count: 0 },
+              { id: 2, name: "Bogdan", is_roster: false, handles: {}, index_status: "ready", paid_exposures_count: 0, active_cooldowns_count: 0 },
+            ])
+          : ok(entities),
+      ),
     );
     render(await SetupCreatorList());
     expect(get).toHaveBeenCalledWith("/api/creators");
+    expect(get).toHaveBeenCalledWith("/api/entities");
     expect(screen.getByText("Ana").closest("li")).toHaveTextContent("Roster");
     expect(screen.getByText("Bogdan").closest("li")).toHaveTextContent("Watchlist");
-    expect(screen.queryByRole("button", { name: /Delete/ })).toBeNull();
+    expect(screen.getByRole("option", { name: "Global Records" })).toBeInTheDocument();
   });
 
   it("says when there are none", async () => {
     get.mockResolvedValue(ok([]));
     render(await SetupCreatorList());
-    expect(screen.getByText("No creators yet. Adding creators comes next.")).toBeInTheDocument();
+    expect(screen.getByText("No creators yet. Add one above or import a CSV.")).toBeInTheDocument();
+  });
+
+  it("shows a load error", async () => {
+    get.mockResolvedValue(fail(500));
+    render(await SetupCreatorList());
+    expect(screen.getByRole("alert")).toBeInTheDocument();
   });
 });
