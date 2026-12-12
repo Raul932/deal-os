@@ -1,0 +1,156 @@
+[
+  {
+    "id": 1,
+    "name": "Anda Ionescu (mock)",
+    "entity_id": 1,
+    "entity_name": "Global Records",
+    "is_roster": true,
+    "handles": {
+      "youtube_channel_id": "UCmockanda",
+      "youtube_handle": "@anda.mock",
+      "tiktok_handle": "@anda.mock",
+      "instagram_handle": "@anda.mock"
+    },
+    "avatar_url": null,
+    "median_views_10": 950000,
+    "comments_to_views": 0.021,
+    "default_cpm_eur": 10,
+    "audience_source": "estimated",
+    "index_status": "ready",
+    "index_error": null,
+    "paid_exposures_count": 1,
+    "active_cooldowns_count": 1
+  },
+  {
+    "id": 2,
+    "name": "Tudor Pavel (mock)",
+    "entity_id": 1,
+    "entity_name": "Global Records",
+    "is_roster": true,
+    "handles": {
+      "youtube_channel_id": "UCmocktudor",
+      "youtube_handle": "@tudor.mock",
+      "tiktok_handle": "@tudor.mock",
+      "instagram_handle": "@tudor.mock"
+    },
+    "avatar_url": null,
+    "median_views_10": 820000,
+    "comments_to_views": 0.018,
+    "default_cpm_eur": 10,
+    "audience_source": "estimated",
+    "index_status": "ready",
+    "index_error": null,
+    "paid_exposures_count": 0,
+    "active_cooldowns_count": 0
+  },
+  {
+    "id": 3,
+    "name": "Mara Stan (mock)",
+    "entity_id": 2,
+    "entity_name": "Selly Media Network",
+    "is_roster": true,
+    "handles": {
+      "youtube_channel_id": "UCmockmara",
+      "youtube_handle": "@mara.mock",
+      "tiktok_handle": "@mara.mock",
+      "instagram_handle": "@mara.mock"
+    },
+    "avatar_url": null,
+    "median_views_10": 450000,
+    "comments_to_views": 0.026,
+    "default_cpm_eur": 10,
+    "audience_source": "estimated",
+    "index_status": "ready",
+    "index_error": null,
+    "paid_exposures_count": 1,
+    "active_cooldowns_count": 1
+  },
+  {
+    "id": 4,
+    "name": "Vlad Dobre (mock)",
+    "entity_id": 2,
+    "entity_name": "Selly Media Network",
+    "is_roster": true,
+    "handles": {
+      "youtube_channel_id": "UCmockvlad",
+      "youtube_handle": "@vlad.mock",
+      "tiktok_handle": "@vlad.mock",
+      "instagram_handle": "@vlad.mock"
+    },
+    "avatar_url": null,
+    "median_views_10": 1200000,
+    "comments_to_views": 0.015,
+    "default_cpm_eur": 14,
+    "audience_source": "verified",
+    "index_status": "ready",
+    "index_error": null,
+    "paid_exposures_count": 1,
+    "active_cooldowns_count": 0
+  },
+  {
+    "id": 5,
+    "name": "Ioana Radu (mock)",
+    "entity_id": 1,
+    "entity_name": "Global Records",
+    "is_roster": true,
+    "handles": {
+      "youtube_channel_id": "UCmockioana",
+      "youtube_handle": "@ioana.mock",
+      "tiktok_handle": "@ioana.mock",
+      "instagram_handle": "@ioana.mock"
+    },
+    "avatar_url": null,
+    "median_views_10": 300000,
+    "comments_to_views": 0.031,
+    "default_cpm_eur": 8,
+    "audience_source": "estimated",
+    "index_status": "ready",
+    "index_error": null,
+    "paid_exposures_count": 0,
+    "active_cooldowns_count": 0
+  },
+  {
+    "id": 6,
+    "name": "Radu Marin (mock)",
+    "entity_id": null,
+    "entity_name": null,
+    "is_roster": false,
+    "handles": {
+      "youtube_channel_id": "UCmockradu",
+      "youtube_handle": "@radu.mock",
+      "tiktok_handle": "@radu.mock",
+      "instagram_handle": "@radu.mock"
+    },
+    "avatar_url": null,
+    "median_views_10": null,
+    "comments_to_views": null,
+    "default_cpm_eur": null,
+    "audience_source": null,
+    "index_status": "indexing",
+    "index_error": null,
+    "paid_exposures_count": 0,
+    "active_cooldowns_count": 0
+  },
+  {
+    "id": 7,
+    "name": "Elena Voicu (mock)",
+    "entity_id": null,
+    "entity_name": null,
+    "is_roster": false,
+    "handles": {
+      "youtube_channel_id": "UCmockelena",
+      "youtube_handle": "@elena.mock",
+      "tiktok_handle": "@elena.mock",
+      "instagram_handle": "@elena.mock"
+    },
+    "avatar_url": null,
+    "median_views_10": null,
+    "comments_to_views": null,
+    "default_cpm_eur": null,
+    "audience_source": null,
+    "index_status": "failed",
+    "index_error": "YouTube channel not found: @elena.mock",
+    "paid_exposures_count": 0,
+    "active_cooldowns_count": 0
+  }
+]

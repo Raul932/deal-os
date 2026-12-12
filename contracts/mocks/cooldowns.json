@@ -1,0 +1,22 @@
+[
+  {
+    "creator_id": 1,
+    "creator_name": "Anda Ionescu (mock)",
+    "brand": "Coca-Cola",
+    "category": "soft_drinks",
+    "started_at": "2026-11-02",
+    "ends_at": "2027-01-01",
+    "days_left": 20,
+    "exposure_id": 1
+  },
+  {
+    "creator_id": 3,
+    "creator_name": "Mara Stan (mock)",
+    "brand": "Red Bull",
+    "category": "energy_drinks",
+    "started_at": "2026-11-20",
+    "ends_at": "2027-01-19",
+    "days_left": 38,
+    "exposure_id": 2
+  }
+]

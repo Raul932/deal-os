@@ -1,0 +1,140 @@
+[
+  {
+    "step": "fetch_metadata",
+    "status": "running",
+    "detail": "Running fetch metadata",
+    "result_id": null,
+    "result": null
+  },
+  {
+    "step": "fetch_metadata",
+    "status": "done",
+    "detail": "Finished fetch metadata",
+    "result_id": null,
+    "result": null
+  },
+  {
+    "step": "fetch_transcript",
+    "status": "running",
+    "detail": "Running fetch transcript",
+    "result_id": null,
+    "result": null
+  },
+  {
+    "step": "fetch_transcript",
+    "status": "done",
+    "detail": "Finished fetch transcript",
+    "result_id": null,
+    "result": null
+  },
+  {
+    "step": "detect_audio_mentions",
+    "status": "running",
+    "detail": "Running detect audio mentions",
+    "result_id": null,
+    "result": null
+  },
+  {
+    "step": "detect_audio_mentions",
+    "status": "done",
+    "detail": "Finished detect audio mentions",
+    "result_id": null,
+    "result": null
+  },
+  {
+    "step": "build_contact_sheet",
+    "status": "running",
+    "detail": "Running build contact sheet",
+    "result_id": null,
+    "result": null
+  },
+  {
+    "step": "build_contact_sheet",
+    "status": "done",
+    "detail": "Finished build contact sheet",
+    "result_id": null,
+    "result": null
+  },
+  {
+    "step": "detect_visual_brands",
+    "status": "running",
+    "detail": "Running detect visual brands",
+    "result_id": null,
+    "result": null
+  },
+  {
+    "step": "detect_visual_brands",
+    "status": "done",
+    "detail": "Finished detect visual brands",
+    "result_id": null,
+    "result": null
+  },
+  {
+    "step": "save_exposures",
+    "status": "running",
+    "detail": "Running save exposures",
+    "result_id": null,
+    "result": null
+  },
+  {
+    "step": "save_exposures",
+    "status": "done",
+    "detail": "Finished save exposures",
+    "result_id": 1,
+    "result": {
+      "id": 1,
+      "url": "https://example.com/mock/video/1",
+      "platform": "youtube",
+      "title": "Vlog la mare (mock)",
+      "transcript": [
+        {
+          "start_sec": 0,
+          "text": "Salut, azi suntem la mare!"
+        },
+        {
+          "start_sec": 42,
+          "text": "Videoclipul e susținut de Red Bull."
+        }
+      ],
+      "contact_sheet_url": "https://placehold.co/1280x720?text=contact+sheet",
+      "audio_mentions": [
+        {
+          "brand": "Red Bull",
+          "is_sponsored": true,
+          "quote": "Videoclipul e susținut de Red Bull.",
+          "timestamp_sec": 42,
+          "confidence": 0.93
+        }
+      ],
+      "visual_detections": [
+        {
+          "brand": "Red Bull",
+          "tile_index": 4,
+          "kind": "product",
+          "description": "Red Bull can on the table",
+          "confidence": 0.88
+        }
+      ],
+      "exposures": [
+        {
+          "id": 2,
+          "creator_id": 3,
+          "creator_name": "Mara Stan (mock)",
+          "content_item_id": 102,
+          "brand": "Red Bull",
+          "category": "energy_drinks",
+          "exposure_type": "paid_ad",
+          "platform": "youtube",
+          "post_url": "https://example.com/mock/youtube/post/2",
+          "external_id": "mock-2",
+          "posted_at": "2026-11-20T16:30:00Z",
+          "timestamp_sec": 42,
+          "evidence_url": "https://example.com/mock/youtube/post/2",
+          "evidence_frame_url": "https://placehold.co/640x360?text=Red+Bull+frame",
+          "matched_text": "Videoclip sponsorizat de Red Bull",
+          "confidence": 0.92
+        }
+      ]
+    }
+  }
+]

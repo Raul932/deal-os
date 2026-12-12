@@ -1,0 +1,98 @@
+[
+  {
+    "step": "split_scenes",
+    "status": "running",
+    "detail": "Running split scenes",
+    "result_id": null
+  },
+  {
+    "step": "split_scenes",
+    "status": "done",
+    "detail": "Finished split scenes",
+    "result_id": null
+  },
+  {
+    "step": "detect_opportunities",
+    "status": "running",
+    "detail": "Running detect opportunities",
+    "result_id": null
+  },
+  {
+    "step": "detect_opportunities",
+    "status": "done",
+    "detail": "Finished detect opportunities",
+    "result_id": null
+  },
+  {
+    "step": "price_slots",
+    "status": "running",
+    "detail": "Running price slots",
+    "result_id": null
+  },
+  {
+    "step": "price_slots",
+    "status": "done",
+    "detail": "Finished price slots",
+    "result_id": null
+  },
+  {
+    "step": "cast_conflict_check",
+    "status": "running",
+    "detail": "Running cast conflict check",
+    "result_id": null
+  },
+  {
+    "step": "cast_conflict_check",
+    "status": "done",
+    "detail": "Finished cast conflict check",
+    "result_id": null
+  },
+  {
+    "step": "sponsor_match",
+    "status": "running",
+    "detail": "Running sponsor match",
+    "result_id": null
+  },
+  {
+    "step": "sponsor_match",
+    "status": "done",
+    "detail": "Finished sponsor match",
+    "result_id": null
+  },
+  {
+    "step": "generate_rewrites",
+    "status": "running",
+    "detail": "Running generate rewrites",
+    "result_id": null
+  },
+  {
+    "step": "generate_rewrites",
+    "status": "done",
+    "detail": "Finished generate rewrites",
+    "result_id": null
+  },
+  {
+    "step": "internal_slots",
+    "status": "running",
+    "detail": "Running internal slots",
+    "result_id": null
+  },
+  {
+    "step": "internal_slots",
+    "status": "done",
+    "detail": "Finished internal slots",
+    "result_id": null
+  },
+  {
+    "step": "save_slots",
+    "status": "running",
+    "detail": "Running save slots",
+    "result_id": null
+  },
+  {
+    "step": "save_slots",
+    "status": "done",
+    "detail": "Finished save slots",
+    "result_id": 1
+  }
+]
