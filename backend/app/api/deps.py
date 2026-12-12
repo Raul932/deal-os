@@ -53,6 +53,11 @@ def fast_llm() -> ModelClient:
     return client_for("fast")
 
 
+def strong_llm() -> ModelClient:
+    """The strong-tier client. Never raises: a missing key surfaces when it is used."""
+    return client_for("strong")
+
+
 def csv_text(file: UploadFile) -> str:
     """An uploaded CSV as text, a leading BOM dropped. 422 if it is not UTF-8."""
     try:

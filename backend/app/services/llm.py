@@ -3,13 +3,16 @@ that matches a Pydantic schema, validate it, retry once with the validation erro
 only a validated answer. The API key is added at send time, so it never reaches the cache key,
 a cache file or an error message."""
 
+import copy
 import os
 from collections.abc import Mapping
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Protocol, TypeVar, cast
 
+import anthropic
 import httpx2
+from anthropic.types.beta import BetaOutputConfigParam
 from pydantic import BaseModel, ValidationError
 
 from app.config import load_env
@@ -21,6 +24,8 @@ M = TypeVar("M", bound=BaseModel)
 PROMPTS_DIR = Path(__file__).resolve().parents[1] / "prompts"
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta"
 DEFAULT_FAST_MODEL = "gemini-3.8-flash"
+DEFAULT_STRONG_MODEL = "claude-opus-5-5"
+CLAUDE_FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 
 class LlmError(RuntimeError):
@@ -96,6 +101,80 @@ class GeminiClient:
         return text
 
 
+def strict_schema(schema: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    """A deep copy of `schema` with `additionalProperties: false` on every object node, as
+    Claude's structured output requires."""
+    strict = copy.deepcopy(schema)
+
+    def mark(node: JsonValue) -> None:
+        if isinstance(node, dict):
+            if node.get("type") == "object":
+                node["additionalProperties"] = False
+            for value in node.values():
+                mark(value)
+        elif isinstance(node, list):
+            for value in node:
+                mark(value)
+
+    mark(strict)
+    return strict
+
+
+class ClaudeClient:
+    """Claude Messages API through the `anthropic` SDK, with structured JSON output. Never
+    sends `temperature`: the strong model rejects it."""
+
+    def __init__(
+        self, model_id: str, api_key: str | None, sdk: anthropic.Anthropic | None = None
+    ) -> None:
+        self._model = model_id
+        self._key = api_key
+        self._sdk = sdk
+
+    @property
+    def model_id(self) -> str:
+        return self._model
+
+    def generate(self, system: str, user: str, schema: dict[str, JsonValue]) -> str:
+        if not self._key:
+            raise LlmConfigError("ANTHROPIC_API_KEY is not set")
+        sdk = self._sdk or _claude_sdk(self._key)
+        output: BetaOutputConfigParam = {
+            "effort": "medium",
+            "format": {"type": "json_schema", "schema": dict(strict_schema(schema))},
+        }
+        try:
+            message = sdk.beta.messages.create(
+                model=self._model,
+                max_tokens=16000,
+                system=system,
+                messages=[{"role": "user", "content": user}],
+                output_config=output,
+                betas=[CLAUDE_FALLBACK_BETA],
+                fallbacks="default",
+            )
+        except anthropic.AuthenticationError:
+            raise LlmConfigError("ANTHROPIC_API_KEY was rejected") from None
+        except anthropic.RateLimitError:
+            raise LlmError("Claude rate limit: try again in a minute") from None
+        except anthropic.APIStatusError as error:
+            raise LlmError(f"Claude returned {error.status_code}") from None
+        except anthropic.APIConnectionError as error:
+            raise LlmError(f"Claude request failed: {type(error).__name__}") from None
+        if message.stop_reason == "refusal":
+            raise LlmError("Claude refused the request")
+        text = "".join(block.text for block in message.content if block.type == "text")
+        if not text:
+            raise LlmError("Claude returned no answer")
+        return text
+
+
+@lru_cache(maxsize=4)
+def _claude_sdk(api_key: str) -> anthropic.Anthropic:
+    """One SDK client (and connection pool) per key in the process."""
+    return anthropic.Anthropic(api_key=api_key)
+
+
 @lru_cache(maxsize=1)
 def _shared_http() -> httpx2.Client:
     """One connection pool for every Gemini client in the process."""
@@ -104,9 +183,10 @@ def _shared_http() -> httpx2.Client:
 
 def client_for(tier: Tier) -> ModelClient:
     """The client for a tier. A missing key surfaces at `generate`, not here."""
-    if tier == "strong":
-        raise LlmError("strong tier: no client yet")
     load_env()
+    if tier == "strong":
+        model = os.environ.get("CLAUDE_STRONG_MODEL") or DEFAULT_STRONG_MODEL
+        return ClaudeClient(model, os.environ.get("ANTHROPIC_API_KEY") or None)
     model = os.environ.get("GEMINI_FAST_MODEL") or DEFAULT_FAST_MODEL
     return GeminiClient(model, os.environ.get("GEMINI_API_KEY") or None, _shared_http())
 
