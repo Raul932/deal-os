@@ -1,16 +1,21 @@
 import pytest
 
-from app.config import load_pricing
+from app.config import load_categories, load_pricing
 from app.services.pricing import (
+    brand_factor,
     budget_recovery_totals,
     cast_reach_factor,
+    category_factor,
     cents,
     counter_budget,
     creator_cpm,
     creator_price,
     creator_tier,
+    effective_cpm,
     internal_asset_price,
     offer_total,
+    partner_factor,
+    premium_price,
     slot_price,
     tier2_cap,
 )
@@ -109,3 +114,37 @@ def test_counter_budget_steps_come_from_config() -> None:
     cfg = load_pricing().model_copy(update={"counter_budget_steps": [1000.0, 3000.0]})
     assert counter_budget(2000, cfg) == 3000
     assert counter_budget(7000, cfg) == 9000
+
+
+def test_premium_price_hand_calculations() -> None:
+    assert premium_price(15000, "betting", False) == 27000.00
+    assert premium_price(15000, "energy_drinks", False) == 17250.00
+    assert premium_price(15000, "soft_drinks", True) == 13500.00  # 15000 × 1.0 × 0.9
+    assert premium_price(15000, "coffee", False) == 15000.00  # no factor: default
+    assert premium_price(15000, None, False) == 15000.00
+
+
+def test_brand_factor_combines_category_and_partner() -> None:
+    assert category_factor("beer") == 1.4
+    assert partner_factor(False) == 1.0
+    assert brand_factor("betting", True) == pytest.approx(1.62)
+
+
+def test_premium_price_multiplies_in_decimals() -> None:
+    cfg = load_pricing()
+    cfg = cfg.model_copy(
+        update={
+            "brand_factor": cfg.brand_factor.model_copy(update={"by_category": {"beer": 1.005}})
+        }
+    )
+    assert premium_price(1, "beer", False, cfg) == 1.01  # float math gives 1.00
+
+
+def test_brand_factor_categories_are_shared_categories() -> None:
+    assert set(load_pricing().brand_factor.by_category) <= set(load_categories())
+
+
+def test_effective_cpm() -> None:
+    assert effective_cpm(15000, 100_000) == 150.0
+    assert effective_cpm(15000, 55_750) == 269.06
+    assert effective_cpm(100, 0) == 0.0

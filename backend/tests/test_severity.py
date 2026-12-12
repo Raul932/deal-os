@@ -188,3 +188,10 @@ def test_every_layer3_risk_can_trigger_a_block_or_warning() -> None:
 def test_unrelated_exclusion_does_not_match_a_layer3_risk() -> None:
     assert matching_exclusion("dangerous_driving", ["alcohol", "tobacco"]) is None
     assert matching_exclusion("other", ["driving", "explicit_language"]) is None
+
+
+def test_out_of_catalog_exposure_never_raises_a_severity() -> None:  # I1
+    e = exp("paid_ad", "Coca-Cola", "soft_drinks", 5).model_copy(update={"in_catalog": False})
+    assert sev(e) is None
+    own = exp("paid_ad", "Pepsi", "soft_drinks", 5).model_copy(update={"in_catalog": False})
+    assert sev(own) is None

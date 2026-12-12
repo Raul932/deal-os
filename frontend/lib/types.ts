@@ -167,7 +167,11 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Update Creator
+         * @description Sets a creator's premium terms: the flag, the base fee and the refused categories.
+         */
+        patch: operations["update_creator"];
         trace?: never;
     };
     "/api/creators/{creator_id}/reindex": {
@@ -445,6 +449,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/radar/future-stars": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Future Stars
+         * @description The org's last Future Stars run; empty lists and `ran_at: null` before the first.
+         */
+        get: operations["get_future_stars"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/radar/future-stars/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Future Stars
+         * @description Ranks the org's outside creators by momentum, rates each for brand safety with evidence
+         *     and replaces the stored run. A `no` creator is never in `recommended`. 503 without an LLM
+         *     key or on a demo-mode cache miss, 502 on another LLM error.
+         */
+        post: operations["run_future_stars"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/radar/opportunities": {
         parameters: {
             query?: never;
@@ -666,6 +712,32 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AdReason
+         * @description One brand-safety reason, with its evidence: a post URL and a quote or ledger row.
+         */
+        AdReason: {
+            /** Brand */
+            brand?: string | null;
+            /** Exposure Id */
+            exposure_id?: number | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "safety_risk" | "restricted_paid" | "content_flag" | "not_checked" | "paid_brand";
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "no" | "caution" | "favour";
+            /** Post Url */
+            post_url?: string | null;
+            /** Quote */
+            quote?: string | null;
+            /** Text */
+            text: string;
+        };
         /**
          * AnalyzeUrlEvent
          * @description A `RunEvent`; the final event of `/api/analyze-url` also carries the result.
@@ -961,6 +1033,8 @@ export interface components {
             audience_source?: ("verified" | "estimated") | null;
             /** Avatar Url */
             avatar_url?: string | null;
+            /** Base Fee Eur */
+            base_fee_eur?: number | null;
             /** Comments To Views */
             comments_to_views?: number | null;
             /** Default Cpm Eur */
@@ -979,6 +1053,11 @@ export interface components {
              * @enum {string}
              */
             index_status: "pending" | "indexing" | "ready" | "failed";
+            /**
+             * Is Premium
+             * @default false
+             */
+            is_premium: boolean;
             /** Is Roster */
             is_roster: boolean;
             /** Median Views 10 */
@@ -987,6 +1066,23 @@ export interface components {
             name: string;
             /** Paid Exposures Count */
             paid_exposures_count: number;
+            /**
+             * Refused Categories
+             * @default []
+             */
+            refused_categories: string[];
+        };
+        /**
+         * CreatorUpdate
+         * @description A creator's premium pricing terms. A field left `None` keeps the stored value.
+         */
+        CreatorUpdate: {
+            /** Base Fee Eur */
+            base_fee_eur?: number | null;
+            /** Is Premium */
+            is_premium?: boolean | null;
+            /** Refused Categories */
+            refused_categories?: string[] | null;
         };
         /** Entity */
         Entity: {
@@ -1037,6 +1133,8 @@ export interface components {
             external_id?: string | null;
             /** Id */
             id: number;
+            /** In Catalog */
+            in_catalog?: boolean | null;
             /** Matched Text */
             matched_text?: string | null;
             /**
@@ -1064,6 +1162,53 @@ export interface components {
              * @enum {string}
              */
             severity: "hard_block" | "soft_warning" | "clean" | "prior_partner";
+        };
+        /** FutureStar */
+        FutureStar: {
+            creator: components["schemas"]["CreatorSummary"];
+            /**
+             * In Favour
+             * @default []
+             */
+            in_favour: components["schemas"]["AdReason"][];
+            /** Model Checked */
+            model_checked: boolean;
+            momentum: components["schemas"]["Momentum"];
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "youtube" | "tiktok" | "instagram";
+            /**
+             * Rating
+             * @enum {string}
+             */
+            rating: "yes" | "caution" | "no";
+            /**
+             * Reasons
+             * @default []
+             */
+            reasons: components["schemas"]["AdReason"][];
+        };
+        /** FutureStars */
+        FutureStars: {
+            /**
+             * Not Enough Data
+             * @default []
+             */
+            not_enough_data: components["schemas"]["NotEnoughData"][];
+            /**
+             * Not Recommended
+             * @default []
+             */
+            not_recommended: components["schemas"]["FutureStar"][];
+            /** Ran At */
+            ran_at?: string | null;
+            /**
+             * Recommended
+             * @default []
+             */
+            recommended: components["schemas"]["FutureStar"][];
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1135,6 +1280,43 @@ export interface components {
             /** Timestamp Sec */
             timestamp_sec?: number | null;
         };
+        /**
+         * Momentum
+         * @description Deterministic: medians of the newest posts against the five before them.
+         */
+        Momentum: {
+            /** Comments To Views */
+            comments_to_views?: number | null;
+            /** Growth Pct */
+            growth_pct: number;
+            /** Newest Median Views */
+            newest_median_views: number;
+            /** Posts Per Week */
+            posts_per_week?: number | null;
+            /** Previous Median Views */
+            previous_median_views: number;
+            /** Score */
+            score: number;
+            /**
+             * Unknown
+             * @default []
+             */
+            unknown: ("cadence" | "engagement")[];
+        };
+        /** NotEnoughData */
+        NotEnoughData: {
+            creator: components["schemas"]["CreatorSummary"];
+            /** Needed */
+            needed: number;
+            /** Posts Count */
+            posts_count: number;
+            /**
+             * Reason
+             * @default too_few_posts
+             * @enum {string}
+             */
+            reason: "too_few_posts" | "no_baseline_views";
+        };
         /** Offer */
         Offer: {
             /** Brand */
@@ -1190,8 +1372,15 @@ export interface components {
             median_views_10: number;
             /** Name */
             name: string;
+            premium?: components["schemas"]["PremiumPrice"] | null;
             /** Price Eur */
             price_eur: number;
+            /**
+             * Pricing Mode
+             * @default cpm
+             * @enum {string}
+             */
+            pricing_mode: "cpm" | "premium";
             score_parts: components["schemas"]["ScoreParts"];
             /**
              * Severity
@@ -1305,6 +1494,20 @@ export interface components {
             offer_id?: number | null;
             /** Production Id */
             production_id?: number | null;
+        };
+        /**
+         * PremiumPrice
+         * @description How a premium creator's price was built: base fee × category factor × partner factor.
+         */
+        PremiumPrice: {
+            /** Base Fee Eur */
+            base_fee_eur: number;
+            /** Category */
+            category: string | null;
+            /** Category Factor */
+            category_factor: number;
+            /** Partner Factor */
+            partner_factor: number;
         };
         /** PreviewRequest */
         PreviewRequest: {
@@ -2074,6 +2277,43 @@ export interface operations {
             };
         };
     };
+    update_creator: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path: {
+                creator_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatorUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatorSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     reindex_creator: {
         parameters: {
             query?: never;
@@ -2576,6 +2816,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Cooldown"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_future_stars: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FutureStars"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_future_stars: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FutureStars"];
                 };
             };
             /** @description Validation Error */

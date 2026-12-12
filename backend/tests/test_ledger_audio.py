@@ -9,6 +9,7 @@ from chromadb import Collection
 
 from app.models.schemas import Organization
 from app.services.cache import JsonValue
+from app.services.content import IngestedPost
 from app.services.ledger import (
     AUDIO_DETECTOR,
     AudioDeps,
@@ -330,3 +331,35 @@ def test_whisper_error_is_counted(
     )
     report = detect_audio_creator(conn, org.id, selly, audio, demo=frozenset({"selly"}))
     assert report.errors == 1
+
+
+def _youtube(video_id: str, day: int, sponsored: bool = False) -> IngestedPost:
+    return IngestedPost(
+        platform="youtube",
+        external_id=video_id,
+        url=f"https://www.youtube.com/watch?v={video_id}",
+        title="Vlog",
+        posted_at=f"2026-10-{day:02d}T10:00:00+00:00",
+        views=1,
+        comments_count=1,
+        is_sponsored=sponsored,
+    )
+
+
+def test_layer_2_covers_the_newest_ten_and_the_paid_flagged(  # S2
+    conn: sqlite3.Connection, org: Organization, tmp_path: Path
+) -> None:
+    seed_sponsors(conn, org.id)
+    videos = [_youtube(f"v{day:02d}", day, sponsored=day == 1) for day in range(1, 31)]
+    creator_id = make_creator_with_posts(conn, org.id, videos)
+    captions = Captions({})
+    report = detect_audio_creator(
+        conn,
+        org.id,
+        creator_id,
+        deps(tmp_path, captions, FakeClient([])),
+        demo=frozenset(),
+    )
+    expected = {f"v{day:02d}" for day in range(21, 31)} | {"v01"}
+    assert set(captions.calls) == expected
+    assert report.videos == 11

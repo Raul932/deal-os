@@ -37,7 +37,13 @@ BRAND_TERMS_PATH = SEED_DIR / "brand_terms.csv"
 DISCLOSURE_TERMS_PATH = SEED_DIR / "disclosure_terms.csv"
 
 CONFIDENCE: dict[str, float] = {"platform": 0.95, "strong": 0.9, "weak": 0.6}
-PLATFORM_SIGNAL = "TikTok paid partnership"
+# The platform's own paid label, named in the evidence snippet.
+PLATFORM_SIGNALS: dict[str, str] = {
+    "tiktok": "TikTok paid partnership",
+    "instagram": "Instagram paid partnership",
+    "youtube": "YouTube paid promotion",
+}
+PLATFORM_SIGNAL = PLATFORM_SIGNALS["tiktok"]
 
 
 @dataclass(frozen=True)
@@ -264,10 +270,11 @@ def detect_post(
     is_sponsored: bool,
     brands: Sequence[Brand],
     disclosures: Sequence[DisclosureTerm],
+    platform: str = "tiktok",
 ) -> list[Detection]:
     """One detection per brand that is named together with a paid signal (Design 5): a
-    strong term anywhere (0.9), the TikTok paid flag (0.95), or a weak term on the brand's
-    line (0.6). The highest signal wins. A brand with no signal gives nothing."""
+    strong term anywhere (0.9), the platform's paid flag (0.95), or a weak term on the
+    brand's line (0.6). The highest signal wins. A brand with no signal gives nothing."""
     categories = {b.name: b.category for b in brands}
     found = find_disclosures(text, disclosures)
     strong = [d for d in found if d.term.strength == "strong"]
@@ -276,7 +283,8 @@ def detect_post(
     for hit in find_brand_hits(text, brands):
         signals: list[tuple[float, str]] = []
         if is_sponsored:
-            signals.append((CONFIDENCE["platform"], PLATFORM_SIGNAL))
+            signal = PLATFORM_SIGNALS.get(platform, f"{platform} paid label")
+            signals.append((CONFIDENCE["platform"], signal))
         if strong:
             signals.append((CONFIDENCE["strong"], text[strong[0].start : strong[0].end]))
         same_line = [w for w in weak if _line(text, w.start) == _line(text, hit.start)]
@@ -294,6 +302,51 @@ def detect_post(
         Detection(brand, categories[brand], conf, snippet(text, hit.start, hit.end, signal))
         for brand, (conf, hit, signal) in ordered
     ]
+
+
+UNKNOWN_CATEGORY = "uncategorized"
+_COAUTHOR_LINE = re.compile(r"^Co-authors:(.*)$", re.MULTILINE)
+_MENTION = re.compile(r"(?<![\w.@])@([A-Za-z0-9_](?:[A-Za-z0-9._]{0,28}[A-Za-z0-9_])?)")
+
+
+def tagged_account(text: str, owner: str | None = None) -> str | None:
+    """The account a post tags as its partner: the first co-author, else the first @mention
+    (the creator's own handle left out). Without the `@`, as written."""
+    own = (owner or "").strip().lstrip("@").lower()
+    lines = [m.group(1) for m in _COAUTHOR_LINE.finditer(text)]
+    for source in (*lines, text):
+        for m in _MENTION.finditer(source):
+            if m.group(1).lower() != own:
+                return m.group(1)
+    return None
+
+
+def detect_unknown_brand(
+    text: str,
+    is_sponsored: bool,
+    disclosures: Sequence[DisclosureTerm],
+    platform: str,
+    owner: str | None = None,
+) -> Detection | None:
+    """For a disclosed Instagram post that names no catalog brand: the account it tags, as a
+    brand outside the catalog (#93). Disclosed means the platform's paid label or a strong
+    disclosure term. `None` when the post is not disclosed or tags nobody."""
+    if platform != "instagram":
+        return None
+    strong = [d for d in find_disclosures(text, disclosures) if d.term.strength == "strong"]
+    if not is_sponsored and not strong:
+        return None
+    account = tagged_account(text, owner)
+    if account is None:
+        return None
+    if is_sponsored:
+        confidence, signal = CONFIDENCE["platform"], PLATFORM_SIGNALS[platform]
+        at = text.find(f"@{account}")
+        start, end = (at, at + len(account) + 1) if at >= 0 else (0, 0)
+    else:
+        confidence, signal = CONFIDENCE["strong"], text[strong[0].start : strong[0].end]
+        start, end = strong[0].start, strong[0].end
+    return Detection(account, UNKNOWN_CATEGORY, confidence, snippet(text, start, end, signal))
 
 
 # --- Layer 2: audio ----------------------------------------------------------------------

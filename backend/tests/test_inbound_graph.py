@@ -5,6 +5,7 @@ import asyncio
 import sqlite3
 import threading
 import time
+from collections.abc import Sequence
 from contextlib import closing
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -12,11 +13,13 @@ from typing import Any
 
 import pytest
 
+from app.config import load_pricing
 from app.graphs import events as events_module
 from app.graphs import inbound
 from app.graphs.events import Update, stream_events
 from app.graphs.inbound import (
     STEPS,
+    BrandPricing,
     Candidate,
     CreatorAudit,
     ExcludedCreator,
@@ -26,8 +29,10 @@ from app.graphs.inbound import (
     asking_brand,
     assemble_offer,
     audit_exposures,
+    brand_pricing,
     build_inbound_graph,
     check_brief,
+    price_creator,
     price_excluded,
     run_inbound,
     select_tier1,
@@ -44,21 +49,30 @@ from app.models.schemas import (
     OfferTier,
     Organization,
     ParsedBrief,
+    PremiumPrice,
     RunEvent,
     ScoreParts,
     SponsorCreate,
 )
 from app.services import internal_assets
 from app.services.audience import store_estimate
+from app.services.creators import PremiumTerms
 from app.services.llm import LlmConfigError, LlmError, ModelClient
 from app.services.offers import get_offer
 from app.services.orgs import add_creator, add_sponsor
-from app.services.pricing import creator_price, offer_total, tier2_cap
+from app.services.pricing import creator_price, effective_cpm, offer_total, premium_price, tier2_cap
 from app.services.voice import load_snippets
 from tests.test_concepts import ConceptClient
 from tests.test_concepts import snippets as concept_snippets
 from tests.test_concepts import store as store_snippets
-from tests.test_inbound import Unreachable, add_exposure, add_post, owned_event, vault_slot
+from tests.test_inbound import (
+    Unreachable,
+    add_exposure,
+    add_post,
+    make_premium,
+    owned_event,
+    vault_slot,
+)
 from tests.test_sponsors_api import BRAUN, ScriptedClient
 from tests.test_vault import add_production, add_slot
 
@@ -988,6 +1002,133 @@ def test_audience_excluded_rival_listed_once(conn: sqlite3.Connection, org: Orga
     assert len(alphas) == 1
     assert alphas[0].severity == "hard_block"
     assert FORCED in [f.reason for f in alphas[0].findings]
+
+
+# --- premium price (#89) -----------------------------------------------------------------
+
+
+def _sponsor(conn: sqlite3.Connection, org: Organization, brand: str, category: str,
+             partner: bool = False, variants: Sequence[str] = ()) -> None:  # fmt: skip
+    add_sponsor(
+        conn,
+        org.id,
+        SponsorCreate(
+            brand=brand,
+            category=category,
+            is_ecosystem_partner=partner,
+            name_variants=list(variants),
+        ),
+    )
+
+
+def test_select_tier1_prices_premium_with_the_brand() -> None:
+    premium = Candidate(
+        creator_id=1, name="Alpha", median_views_10=100_000, default_cpm_eur=None,
+        match_score=0.9, score_parts=ScoreParts(), premium=PremiumTerms(15000, ()),
+    )  # fmt: skip
+    plain = Candidate(
+        creator_id=2, name="Bravo", median_views_10=50_000, default_cpm_eur=10.0,
+        match_score=0.8, score_parts=ScoreParts(),
+    )  # fmt: skip
+    audits = {c.creator_id: CreatorAudit(c.creator_id, "clean", []) for c in (premium, plain)}
+    pick = select_tier1([premium, plain], audits, 100_000, brand=BrandPricing("betting", False))
+
+    alpha, bravo = pick.picked
+    assert alpha.price_eur == 27000.0
+    assert alpha.premium == PremiumPrice(
+        base_fee_eur=15000, category="betting", category_factor=1.8, partner_factor=1.0
+    )
+    assert alpha.cpm_eur == effective_cpm(27000.0, 100_000)
+    assert bravo.price_eur == creator_price(50_000, 10.0)
+    assert bravo.premium is None
+
+
+def test_premium_price_without_category_is_the_base_fee() -> None:  # Review Focus 2
+    price = price_creator(100_000, None, PremiumTerms(15000, ()), BrandPricing(None, False),
+                          load_pricing())  # fmt: skip
+    assert price.price_eur == 15000.0
+    assert price.premium is not None and price.premium.category_factor == 1.0
+
+
+def test_brand_pricing_partner_by_any_spelling(
+    conn: sqlite3.Connection, org: Organization
+) -> None:  # Review Focus 3
+    _sponsor(conn, org, "Coca-Cola", "soft_drinks", partner=True, variants=["Coca Cola"])
+    assert brand_pricing(conn, org.id, "coca cola", "soft_drinks").is_partner is True
+    assert brand_pricing(conn, org.id, "Unknown Brand", "soft_drinks").is_partner is False
+    assert brand_pricing(conn, org.id, None, None).is_partner is False
+
+
+def test_price_excluded_prices_a_premium_creator(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    ids = seed_run(conn, org)
+    make_premium(conn, ids["Selly"], 20000)
+    exposure_id = conn.execute(
+        "SELECT id FROM brand_exposures WHERE creator_id = ?", (ids["Selly"],)
+    ).fetchone()["id"]
+    excluded = [ExcludedCreator(ids["Selly"], "Selly", "soft drinks", exposure_id)]
+    brand = BrandPricing("energy_drinks", False)
+    (priced,) = price_excluded(conn, org.id, excluded, MEDIA, brand=brand)
+    assert priced.price_eur == premium_price(20000, "energy_drinks", False) == 23000.0
+    assert priced.premium is not None
+
+
+def _prices(offer: Offer) -> dict[str, float]:
+    return {c.name: c.price_eur for c in (*offer.tier1.creators, *offer.excluded)}
+
+
+def test_two_briefs_same_roster(conn: sqlite3.Connection, org: Organization) -> None:  # AC 2, 5
+    ids = seed_run(conn, org)
+    make_premium(conn, ids["Alpha"], 15000)
+    _sponsor(conn, org, "Betano", "betting")
+    _sponsor(conn, org, "Coca-Cola", "soft_drinks", partner=True)
+
+    offers: list[Offer] = []
+    for brand, category in (("Betano", "betting"), ("Coca-Cola", "soft_drinks")):
+        events = collect(
+            org.id, run_request(brand=brand, category=category, budget_eur=100000, exclusions=[])
+        )
+        offer = get_offer(conn, org.id, events[-1].result_id or 0)
+        assert offer is not None
+        offers.append(offer)
+        included = [c.price_eur for c in offer.tier1.creators if c.included]
+        assert offer.tier1.total_eur == offer_total(included)
+
+    betano, coca = offers
+    a, b = _prices(betano), _prices(coca)
+    assert set(a) == set(b)
+    for name in a:
+        if name != "Alpha":
+            assert a[name] == b[name], name
+    assert (a["Alpha"], b["Alpha"]) == (27000.0, 13500.0)
+    alpha = next(c for c in coca.tier1.creators if c.name == "Alpha")
+    assert alpha.pricing_mode == "premium"
+    assert alpha.premium is not None and alpha.premium.partner_factor == 0.9
+
+
+def test_run_refused_premium_is_excluded_with_the_reason(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    ids = seed_run(conn, org)
+    make_premium(conn, ids["Alpha"], 15000, ["betting"])
+    _sponsor(conn, org, "Betano", "betting")
+    events = collect(
+        org.id,
+        run_request(brand="Betano", category="betting", budget_eur=100000, exclusions=[]),
+    )
+    offer = get_offer(conn, org.id, events[-1].result_id or 0)
+    assert offer is not None
+
+    (alpha,) = [c for c in offer.excluded if c.creator_id == ids["Alpha"]]
+    assert alpha.severity == "hard_block"
+    assert alpha.findings[0].reason == "Alpha does not work with betting brands (premium refusal)"
+    assert alpha.price_eur == 27000.0
+    assert alpha.pricing_mode == "premium"
+    for tier in (offer.tier1, offer.tier2):
+        assert ids["Alpha"] not in [c.creator_id for c in tier.creators]
+    included = [c.price_eur for c in offer.tier1.creators if c.included]
+    assert offer.tier1.total_eur == offer_total(included)
 
 
 def test_run_saves_offer_when_a_concepts_call_is_late(

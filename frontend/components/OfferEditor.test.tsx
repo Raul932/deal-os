@@ -27,7 +27,7 @@ describe("OfferEditor", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Pepsi");
     expect(screen.getByText(/Competitors: Coca-Cola/)).toBeInTheDocument();
     expect(screen.getByText(/cooldown 60 days/)).toBeInTheDocument();
-    expect(screen.getAllByRole("switch")).toHaveLength(4);
+    expect(screen.getAllByRole("switch")).toHaveLength(5);
     const blocked = screen.getByRole("region", { name: /Blocked and excluded/ });
     expect(within(blocked).getByText("Anda Ionescu (mock)")).toBeInTheDocument();
     expect(within(blocked).queryByRole("switch")).toBeNull();

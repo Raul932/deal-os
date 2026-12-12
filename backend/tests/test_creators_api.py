@@ -14,7 +14,7 @@ from app.models.schemas import Audience, CreatorCreate, EntityCreate, Organizati
 from app.services import indexing, ingest, ledger
 from app.services.audience import store_estimate
 from app.services.content import IngestedPost, upsert_content_items
-from app.services.creators import local_day
+from app.services.creators import PremiumTerms, local_day, premium_terms
 from app.services.indexing import IndexDeps, claim, release
 from app.services.ledger import detect_creator
 from app.services.orgs import add_creator, add_entity, create_org
@@ -317,7 +317,7 @@ def test_post_then_get_shows_ready(  # AC 2
     def one_post(*args: object, **kwargs: object) -> list[IngestedPost]:
         return [tiktok_post()]
 
-    monkeypatch.setattr(ledger, "download_cover", no_cover)
+    monkeypatch.setattr(ledger, "evidence_image", no_cover)
     monkeypatch.setattr(ingest, "latest_posts", one_post)
     body = {"name": "Ana", "youtube_handle": "@ana", "tiktok_handle": "@ana"}
     r = client.post("/api/creators", json=body, headers=_h(org))
@@ -336,7 +336,7 @@ def offline_tiktok(monkeypatch: pytest.MonkeyPatch) -> None:
     def one_post(*args: object, **kwargs: object) -> list[IngestedPost]:
         return [tiktok_post()]
 
-    monkeypatch.setattr(ledger, "download_cover", no_cover)
+    monkeypatch.setattr(ledger, "evidence_image", no_cover)
     monkeypatch.setattr(ingest, "latest_posts", one_post)
 
 
@@ -527,3 +527,94 @@ def test_paid_count_counts_video_and_brand_once(
     _today(monkeypatch, PAID_DAY + timedelta(days=10))
     [selly, _] = client.get("/api/creators", headers=_h(world.org_a)).json()
     assert selly["paid_exposures_count"] == 1
+
+
+def test_patch_sets_premium_fields(client: TestClient, world: World) -> None:
+    body = {"is_premium": True, "base_fee_eur": 15000, "refused_categories": ["betting"]}
+    r = client.patch(f"/api/creators/{world.selly}", json=body, headers=_h(world.org_a))
+    assert r.status_code == 200
+    got = r.json()
+    assert (got["is_premium"], got["base_fee_eur"], got["refused_categories"]) == (
+        True,
+        15000.0,
+        ["betting"],
+    )
+    listed = {c["id"]: c for c in client.get("/api/creators", headers=_h(world.org_a)).json()}
+    selly = listed[world.selly]
+    assert (selly["is_premium"], selly["base_fee_eur"], selly["refused_categories"]) == (
+        True,
+        15000.0,
+        ["betting"],
+    )
+
+
+def test_patch_premium_without_fee_is_422(client: TestClient, world: World) -> None:
+    r = client.patch(
+        f"/api/creators/{world.selly}", json={"is_premium": True}, headers=_h(world.org_a)
+    )
+    assert r.status_code == 422
+    assert r.json()["detail"] == "A premium creator needs a base fee above 0"
+
+
+def test_patch_zero_fee_is_422(client: TestClient, world: World) -> None:
+    body = {"is_premium": True, "base_fee_eur": 0}
+    r = client.patch(f"/api/creators/{world.selly}", json=body, headers=_h(world.org_a))
+    assert r.status_code == 422
+
+
+def test_patch_unknown_refused_category_is_422(client: TestClient, world: World) -> None:
+    body = {"refused_categories": ["casino"]}
+    r = client.patch(f"/api/creators/{world.selly}", json=body, headers=_h(world.org_a))
+    assert r.status_code == 422
+    assert r.json()["detail"] == "Unknown category: casino"
+
+
+def test_patch_null_fields_keep_stored_values(client: TestClient, world: World) -> None:
+    url = f"/api/creators/{world.selly}"
+    body = {
+        "is_premium": True,
+        "base_fee_eur": 15000,
+        "refused_categories": ["betting", "beer", "betting"],
+    }
+    assert client.patch(url, json=body, headers=_h(world.org_a)).json()["refused_categories"] == [
+        "betting",
+        "beer",
+    ]
+    r = client.patch(url, json={"is_premium": False}, headers=_h(world.org_a))
+    assert r.status_code == 200
+    got = r.json()
+    assert (got["is_premium"], got["base_fee_eur"], got["refused_categories"]) == (
+        False,
+        15000.0,
+        ["betting", "beer"],
+    )
+
+
+def test_patch_other_orgs_creator_is_404(client: TestClient, world: World) -> None:
+    body = {"is_premium": False}
+    r = client.patch(f"/api/creators/{world.other}", json=body, headers=_h(world.org_a))
+    assert r.status_code == 404
+    assert r.json()["detail"] == "Creator not found"
+
+
+def test_premium_flag_without_fee_has_no_terms(  # Review Focus 1
+    conn: sqlite3.Connection, world: World
+) -> None:
+    conn.execute(
+        "UPDATE creators SET is_premium = 1, base_fee_eur = NULL WHERE id = ?", (world.selly,)
+    )
+    row = conn.execute("SELECT * FROM creators WHERE id = ?", (world.selly,)).fetchone()
+    assert premium_terms(row) is None
+    conn.execute("UPDATE creators SET base_fee_eur = 15000 WHERE id = ?", (world.selly,))
+    row = conn.execute("SELECT * FROM creators WHERE id = ?", (world.selly,)).fetchone()
+    assert premium_terms(row) == PremiumTerms(15000.0, ())
+
+
+@pytest.mark.parametrize("fee", ["Infinity", "-Infinity", "NaN", "-5", "0", "1e12"])
+def test_patch_non_finite_or_absurd_fee_is_422(client: TestClient, world: World, fee: str) -> None:
+    r = client.patch(
+        f"/api/creators/{world.selly}",
+        content=f'{{"is_premium": true, "base_fee_eur": {fee}}}',
+        headers={**_h(world.org_a), "Content-Type": "application/json"},
+    )
+    assert r.status_code == 422

@@ -40,6 +40,8 @@ function row(
     index_status,
     paid_exposures_count: 0,
     active_cooldowns_count: 0,
+    is_premium: false,
+    refused_categories: [],
     ...extra,
   };
 }

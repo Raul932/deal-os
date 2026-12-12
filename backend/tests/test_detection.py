@@ -10,6 +10,7 @@ from app.models.schemas import DetectionKind, Organization
 from app.services.contact_sheet import frame_times
 from app.services.detection import (
     PLATFORM_SIGNAL,
+    PLATFORM_SIGNALS,
     Brand,
     BrandTerm,
     Detection,
@@ -21,6 +22,7 @@ from app.services.detection import (
     VisualOverride,
     VisualResult,
     detect_post,
+    detect_unknown_brand,
     find_disclosures,
     fold,
     load_brand_terms,
@@ -82,6 +84,14 @@ def test_brand_and_is_sponsored_is_paid() -> None:
     [d] = _detect("Noul meu favorit @lidlromania", is_sponsored=True)
     assert (d.brand, d.confidence) == ("Lidl", 0.95)
     assert d.matched_text.endswith(f"[{PLATFORM_SIGNAL}]")
+
+
+def test_signal_names_platform() -> None:
+    [d] = detect_post("Comandă pe Glovo", True, BRANDS, DISCLOSURES, platform="instagram")
+    assert d.matched_text.endswith("[Instagram paid partnership]")
+    [y] = detect_post("Comandă pe Glovo", True, BRANDS, DISCLOSURES, platform="youtube")
+    assert y.matched_text.endswith("[YouTube paid promotion]")
+    assert PLATFORM_SIGNALS["tiktok"] == PLATFORM_SIGNAL == "TikTok paid partnership"
 
 
 def test_weak_term_needs_brand_on_same_line() -> None:
@@ -243,9 +253,9 @@ def test_visual_never_paid_ad(conn: sqlite3.Connection, org: Organization) -> No
 def test_visual_unknown_brand_reported_not_stored(
     conn: sqlite3.Connection, org: Organization
 ) -> None:
-    result = visual([seen("Nike"), seen("Nike", tile=2)], seeded_brands(conn, org.id))
+    result = visual([seen("Zorbex"), seen("Zorbex", tile=2)], seeded_brands(conn, org.id))
     assert result.exposures == []
-    assert result.unknown == ["Nike"]
+    assert result.unknown == ["Zorbex"]
 
 
 def test_visual_low_confidence_dropped(conn: sqlite3.Connection, org: Organization) -> None:
@@ -348,7 +358,7 @@ def test_resolve_brand_variant_and_hit(conn: sqlite3.Connection, org: Organizati
     exact = resolve_brand("PEPSI", brands)
     assert exact is not None and exact.name == "Pepsi"
     assert resolve_brand("Coca-Cola vs Pepsi", brands) is None
-    assert resolve_brand("Nike", brands) is None
+    assert resolve_brand("Zorbex", brands) is None
     assert resolve_brand("", brands) is None
 
 
@@ -364,6 +374,46 @@ def test_visual_finding_rejects_tile_9_and_confidence_above_1() -> None:
 def test_prompt_loads() -> None:
     text = load_prompt("contact_sheet_vision")
     assert "tile" in text
+
+
+def _brands_hit(
+    conn: sqlite3.Connection, org: Organization, text: str, sponsored: bool
+) -> list[str]:
+    brands = seeded_brands(conn, org.id)
+    return [d.brand for d in detect_post(text, sponsored, brands, load_disclosure_terms())]
+
+
+def test_big_mac_is_not_mac_cosmetics(conn: sqlite3.Connection, org: Organization) -> None:  # I4
+    for text in ("Noul BIG MAC la McDonald's #ad", "Big Mac la McDonald's #ad", "Un MAC #ad"):
+        assert "MAC Cosmetics" not in _brands_hit(conn, org, text, True), text
+    assert _brands_hit(conn, org, "Noul BIG MAC la McDonald's #ad", True) == ["McDonald's"]
+
+
+def test_mac_cosmetics_still_found_by_name_and_handle(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    assert _brands_hit(conn, org, "Machiaj cu MAC Cosmetics #ad", False) == ["MAC Cosmetics"]
+    assert _brands_hit(conn, org, "Machiaj @maccosmetics #ad", False) == ["MAC Cosmetics"]
+
+
+def test_unknown_brand_is_the_tagged_account() -> None:  # I1
+    terms = load_disclosure_terms()
+    found = detect_unknown_brand("Salut\nCo-authors: @somebrandro", True, terms, "instagram")
+    assert found is not None
+    assert (found.brand, found.category) == ("somebrandro", "uncategorized")
+    assert found.confidence == 0.95
+    mention = detect_unknown_brand("Cu @altbrand #ad", False, terms, "instagram")
+    assert mention is not None and mention.brand == "altbrand"
+    # the creator's own handle is not the partner
+    own = detect_unknown_brand("Cu @selly si @altbrand #ad", False, terms, "instagram", "@Selly")
+    assert own is not None and own.brand == "altbrand"
+
+
+def test_unknown_brand_needs_a_paid_signal_and_a_tag() -> None:
+    terms = load_disclosure_terms()
+    assert detect_unknown_brand("Cu @altbrand", False, terms, "instagram") is None
+    assert detect_unknown_brand("Cu mine #ad", False, terms, "instagram") is None
+    assert detect_unknown_brand("Cu @altbrand #ad", True, terms, "tiktok") is None
 
 
 def test_shown_visual_applies_overrides_and_the_confidence_floor() -> None:
