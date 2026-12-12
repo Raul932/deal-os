@@ -23,7 +23,7 @@ from langgraph.graph.state import (  # pyright: ignore[reportMissingTypeStubs]
 )
 from pydantic import model_validator
 
-from app.config import PricingConfig
+from app.config import SCORE_PART_KEYS, PricingConfig, ScorePartKey
 from app.graphs import inbound
 from app.graphs.events import StepFailed, Update, step, stream_events
 from app.models.db import connect
@@ -38,8 +38,10 @@ from app.models.schemas import (
     ParsedBrief,
     RunEvent,
     ScanCounts,
+    ScorePart,
 )
 from app.services.audience import combined_target, creator_audience
+from app.services.brand_contacts import best_contact
 from app.services.cache import CacheMissError, JsonValue, cached
 from app.services.creator_pricing import BrandPricing, org_pricing, price_creator
 from app.services.creators import NO_TERMS, CreatorTerms, creator_terms, local_day
@@ -267,6 +269,7 @@ def describe_campaign(
         est_spend_eur=spend,
         exposure_ids=sorted(i for p in cluster.posts for i in p.exposure_ids),
         views_estimated=any(p.views_estimated for p in cluster.posts),
+        post_count=len(cluster.posts),
     )
 
 
@@ -363,19 +366,81 @@ def summarize_campaign(source: str, brand: str, client: ModelClient) -> Campaign
     return CampaignSummary(angle=answer.angle, key_messages=answer.key_messages)
 
 
-def opportunity_score(
-    campaign_views: int,
-    max_views: int,
-    budget_tier: BudgetTier,
+SCORE_PART_LABEL: dict[ScorePartKey, str] = {
+    "recency": "Recency",
+    "paid_posts": "Paid posts",
+    "creators": "Creators",
+    "views": "Views",
+    "budget_tier": "Budget tier",
+    "contact": "Contact found",
+}
+
+
+def _part_values(
+    post_count: int,
+    creator_count: int,
+    total_views: int | None,
     days_since_last_post: int,
+    budget_tier: BudgetTier,
+    has_contact: bool,
     cfg: PricingConfig,
-) -> float:
-    """campaign views / max views × budget-tier weight × e^(−days since the last post / decay
-    days), to 4 decimals. 0 when no campaign of the scan has views."""
-    if max_views == 0:
-        return 0.0
-    decay = math.exp(-days_since_last_post / cfg.opportunity_decay_days)
-    return round(campaign_views / max_views * cfg.budget_tier_weight[budget_tier] * decay, 4)
+) -> dict[ScorePartKey, float]:
+    s = cfg.opportunity_score
+    views = (
+        min(math.log10(1 + total_views) / math.log10(1 + s.views_reference), 1.0)
+        if total_views
+        else 0.0
+    )
+    return {
+        "recency": math.exp(-max(days_since_last_post, 0) / cfg.opportunity_decay_days),
+        "paid_posts": min(post_count / s.paid_posts_cap, 1.0),
+        "creators": min(creator_count / s.creators_cap, 1.0),
+        "views": views,
+        "budget_tier": cfg.budget_tier_weight[budget_tier],
+        "contact": 1.0 if has_contact else 0.0,
+    }
+
+
+def score_parts(
+    *,
+    post_count: int,
+    creator_count: int,
+    total_views: int | None,
+    views_estimated: bool,
+    days_since_last_post: int,
+    budget_tier: BudgetTier,
+    has_contact: bool,
+    cfg: PricingConfig,
+) -> list[ScorePart]:
+    """The six parts of an opportunity's score (#158), in `SCORE_PART_KEYS` order. Each value is
+    0..1 and its points are weight × value; unknown views give the views part 0, never a zero
+    score."""
+    values = _part_values(
+        post_count,
+        creator_count,
+        total_views,
+        days_since_last_post,
+        budget_tier,
+        has_contact,
+        cfg,
+    )
+    weights = cfg.opportunity_score.weights
+    return [
+        ScorePart(
+            key=key,
+            label=SCORE_PART_LABEL[key],
+            value=round(values[key], 4),
+            points=round(weights[key] * values[key], 4),
+            estimated=key == "views" and views_estimated and bool(total_views),
+        )
+        for key in SCORE_PART_KEYS
+    ]
+
+
+def opportunity_score(parts: Sequence[ScorePart], cfg: PricingConfig) -> float:
+    """Σ weight × part value, to 4 decimals (#158). Weights come from `pricing.yaml`."""
+    weights = cfg.opportunity_score.weights
+    return round(sum(weights[p.key] * p.value for p in parts), 4)
 
 
 def _days(draft: CampaignDraft) -> str:
@@ -433,14 +498,27 @@ def score_opportunities(
     campaign brand outside the catalog gives no competitors. A competitor outside the catalog
     gets the campaign's category and tier `mid`. Active: a paid post of the competitor within
     `opportunity_active_days`."""
-    max_views = max((d.total_views or 0 for d in drafts), default=0)
     recent = {
         fold(p.brand) for p in paid if 0 <= (today - p.day).days <= cfg.opportunity_active_days
     } | recent_paid_brands(conn, org_id, today, cfg)
     found: list[OpportunityDraft] = []
+
+    def parts_for(draft: CampaignDraft, brand: str, tier: BudgetTier) -> list[ScorePart]:
+        return score_parts(
+            post_count=draft.post_count,
+            creator_count=len(draft.creators),
+            total_views=draft.total_views,
+            views_estimated=draft.views_estimated,
+            days_since_last_post=(today - draft.last_seen).days,
+            budget_tier=tier,
+            has_contact=best_contact(conn, org_id, brand) is not None,
+            cfg=cfg,
+        )
+
     for index, draft in enumerate(drafts):
         sponsor = find_sponsor(conn, org_id, draft.brand)
         own_tier: BudgetTier = sponsor.budget_tier if sponsor else "mid"
+        own_parts = parts_for(draft, draft.brand, own_tier)
         found.append(
             OpportunityDraft(
                 campaign_index=index,
@@ -448,9 +526,8 @@ def score_opportunities(
                 category=draft.category,
                 is_active=True,
                 budget_tier=own_tier,
-                score=opportunity_score(
-                    draft.total_views or 0, max_views, own_tier, (today - draft.last_seen).days, cfg
-                ),
+                score=opportunity_score(own_parts, cfg),
+                score_parts=own_parts,
                 why_now=_same_brand_why_now(draft),
                 est_budget_eur=draft.est_spend_eur,
                 campaign_brand_is_partner=False,
@@ -473,7 +550,7 @@ def score_opportunities(
             tier: BudgetTier = rival.budget_tier if rival else "mid"
             names = (rival.brand, *rival.name_variants) if rival else (brand,)
             active = any(fold(n) in recent for n in names)
-            days = (today - draft.last_seen).days
+            rival_parts = parts_for(draft, brand, tier)
             found.append(
                 OpportunityDraft(
                     campaign_index=index,
@@ -481,7 +558,8 @@ def score_opportunities(
                     category=category,
                     is_active=active,
                     budget_tier=tier,
-                    score=opportunity_score(draft.total_views or 0, max_views, tier, days, cfg),
+                    score=opportunity_score(rival_parts, cfg),
+                    score_parts=rival_parts,
                     why_now=_why_now(draft, brand, active, cfg),
                     est_budget_eur=draft.est_spend_eur,
                     campaign_brand_is_partner=sponsor.is_ecosystem_partner,

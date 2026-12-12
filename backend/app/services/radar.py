@@ -16,6 +16,7 @@ from app.models.schemas import (
     Exposure,
     Opportunity,
     OpportunityKind,
+    ScorePart,
 )
 from app.services.brand_contacts import best_contact
 from app.services.creators import EXPOSURE_SELECT, exposure_from_row
@@ -38,6 +39,7 @@ class CampaignDraft:
     angle_summary: str = ""
     key_messages: list[str] = field(default_factory=list[str])
     views_estimated: bool = False  # total_views include follower-based estimates (#114)
+    post_count: int = 0  # paid posts in the cluster (#158)
 
 
 @dataclass(frozen=True)
@@ -54,6 +56,7 @@ class OpportunityDraft:
     est_budget_eur: float | None  # the campaign's spend; None when unknown
     campaign_brand_is_partner: bool
     kind: OpportunityKind = "competitor"  # same_brand: pitch the campaign brand itself (#114)
+    score_parts: list[ScorePart] = field(default_factory=list[ScorePart])  # #158
 
 
 def _match_existing(

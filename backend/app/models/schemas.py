@@ -10,7 +10,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from app.config import MAX_BRAND_FACTOR
+from app.config import MAX_BRAND_FACTOR, ScorePartKey
 
 IndexStatus = Literal["pending", "indexing", "ready", "failed"]
 Platform = Literal["youtube", "tiktok", "instagram"]
@@ -1052,6 +1052,16 @@ class RadarLead(BaseModel):
     last_seen: date
     evidence: list[LeadEvidence]  # oldest first
     contact: BrandContact | None = None
+
+
+class ScorePart(BaseModel):
+    """One part of an opportunity's score (#158): `value` 0..1, `points` = weight × value."""
+
+    key: ScorePartKey
+    label: str
+    value: float
+    points: float
+    estimated: bool = False  # only on `views`, when the campaign's views are estimated
 
 
 class Opportunity(BaseModel):

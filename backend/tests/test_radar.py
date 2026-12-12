@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from app.config import load_pricing
+from app.config import SCORE_PART_KEYS, PricingConfig, load_pricing
 from app.graphs.radar import (
     Cluster,
     PaidPost,
@@ -14,15 +14,19 @@ from app.graphs.radar import (
     load_paid_posts,
     opportunity_score,
     score_opportunities,
+    score_parts,
     summarize_campaign,
     summary_source,
 )
 from app.models.schemas import (
+    BudgetTier,
     CampaignCreator,
     CampaignSummary,
     Organization,
+    ScorePart,
     SponsorCreate,
 )
+from app.services.brand_contacts import import_contacts
 from app.services.creator_pricing import BrandPricing, price_creator
 from app.services.creators import CreatorTerms
 from app.services.orgs import add_sponsor, create_org
@@ -323,9 +327,10 @@ def test_summary_allows_at_most_three_key_messages(conn: sqlite3.Connection) -> 
 
 def draft(
     brand: str = "Wolt",
-    views: int = 1_000_000,
+    views: int | None = 1_000_000,
     last_days_ago: int = 3,
     category: str = "food_delivery",
+    post_count: int = 2,
 ) -> CampaignDraft:
     last = TODAY - timedelta(days=last_days_ago)
     return CampaignDraft(
@@ -340,6 +345,7 @@ def draft(
         total_views=views,
         est_spend_eur=2600.0,
         exposure_ids=[1, 2],
+        post_count=post_count,
     )
 
 
@@ -368,10 +374,95 @@ def rivals(opps: list[OpportunityDraft]) -> list[OpportunityDraft]:
     return [o for o in opps if o.kind == "competitor"]
 
 
-def test_score_matches_hand_calculation() -> None:
-    # 1.5M / 2M × 0.75 (mid) × e^(−7/14) = 0.75 × 0.75 × 0.60653 = 0.341173…
-    assert opportunity_score(1_500_000, 2_000_000, "mid", 7, CFG) == 0.3412
-    assert opportunity_score(2_000_000, 2_000_000, "high", 0, CFG) == 1.0
+def parts(
+    *,
+    posts: int = 1,
+    creators: int = 1,
+    views: int | None = None,
+    estimated: bool = False,
+    days: int = 0,
+    tier: BudgetTier = "mid",
+    contact: bool = False,
+    cfg: PricingConfig = CFG,
+) -> list[ScorePart]:
+    return score_parts(
+        post_count=posts,
+        creator_count=creators,
+        total_views=views,
+        views_estimated=estimated,
+        days_since_last_post=days,
+        budget_tier=tier,
+        has_contact=contact,
+        cfg=cfg,
+    )
+
+
+def part(found: list[ScorePart], key: str) -> ScorePart:
+    return next(p for p in found if p.key == key)
+
+
+def test_score_one_post_unknown_views() -> None:  # #158
+    # recency 0.25 + posts 0.2 × 1/5 + creators 0.15 × 1/3 + tier 0.15 × 0.75 = 0.4525
+    found = parts()
+    assert [p.key for p in found] == list(SCORE_PART_KEYS)
+    assert opportunity_score(found, CFG) == 0.4525
+    views = part(found, "views")
+    assert (views.points, views.estimated) == (0.0, False)
+
+
+def test_score_full_marks() -> None:  # #158
+    found = parts(posts=5, creators=3, views=500_000, tier="high", contact=True)
+    assert opportunity_score(found, CFG) == 1.0
+
+
+def test_score_parts_values() -> None:  # #158
+    assert part(parts(views=50_000), "views").value == 0.8245
+    assert part(parts(posts=10), "paid_posts").value == 1.0
+    assert part(parts(days=14), "recency").value == 0.3679
+    assert part(parts(days=-2), "recency").value == 1.0  # a post dated after today
+
+
+def test_score_weights_come_from_config() -> None:  # #158
+    weights = dict.fromkeys(SCORE_PART_KEYS, 0.0) | {"recency": 0.9999, "paid_posts": 0.0001}
+    score_cfg = CFG.opportunity_score.model_copy(update={"weights": weights})
+    cfg = CFG.model_copy(update={"opportunity_score": score_cfg})
+    assert opportunity_score(parts(cfg=cfg), cfg) == 0.9999
+
+
+def test_estimated_views_part_is_marked() -> None:  # #158
+    assert part(parts(views=10_000, estimated=True), "views").estimated
+
+
+def test_contact_part_counts_a_usable_contact(
+    conn: sqlite3.Connection, org: Organization
+) -> None:  # #158
+    wolt_catalog(conn, org)
+    import_contacts(
+        conn,
+        org.id,
+        [
+            {
+                "brand": "Glovo",
+                "handles": ["glovoro"],
+                "value": "presa@glovo.ro",
+                "kind": "generic",
+                "sourceUrl": "https://glovo.ro/presa",
+                "foundAt": "2026-12-12",
+            }
+        ],
+        [],
+    )
+    opps = {o.brand: o for o in score_opportunities(conn, org.id, [draft()], [], TODAY, CFG)}
+    assert part(opps["Glovo"].score_parts, "contact").value == 1.0
+    assert part(opps["Bolt Food"].score_parts, "contact").value == 0.0
+
+
+def test_campaign_with_unknown_views_scores_above_zero(
+    conn: sqlite3.Connection, org: Organization
+) -> None:  # #158 AC2
+    wolt_catalog(conn, org)
+    opps = score_opportunities(conn, org.id, [draft(views=None, post_count=1)], [], TODAY, CFG)
+    assert opps and all(o.score > 0 for o in opps)
 
 
 def test_one_opportunity_per_competitor(conn: sqlite3.Connection, org: Organization) -> None:
@@ -428,19 +519,14 @@ def test_opportunities_sorted_by_score(conn: sqlite3.Connection, org: Organizati
     add_sponsor(
         conn, org.id, SponsorCreate(brand="eMAG", category="ecommerce", competitors=["Altex"])
     )
-    drafts = [draft("eMAG", views=500_000, category="ecommerce"), draft(views=2_000_000)]
+    drafts = [draft("eMAG", views=5_000, category="ecommerce"), draft(views=2_000_000)]
     opps = score_opportunities(conn, org.id, drafts, [], TODAY, CFG)
     assert [o.campaign_index for o in opps][:3] == [1, 1, 1]
     scores = [o.score for o in opps]
     assert scores == sorted(scores, reverse=True)
     glovo = next(o for o in opps if o.brand == "Glovo")
-    assert glovo.score == opportunity_score(2_000_000, 2_000_000, "high", 3, CFG)
-
-
-def test_zero_max_views_scores_zero(conn: sqlite3.Connection, org: Organization) -> None:
-    wolt_catalog(conn, org)
-    opps = score_opportunities(conn, org.id, [draft(views=0)], [], TODAY, CFG)
-    assert opps and all(o.score == 0.0 for o in opps)
+    assert len(glovo.score_parts) == 6
+    assert glovo.score == opportunity_score(glovo.score_parts, CFG)
 
 
 def test_why_now_has_code_numbers(conn: sqlite3.Connection, org: Organization) -> None:
@@ -593,7 +679,9 @@ def test_same_brand_score_uses_the_campaign(conn: sqlite3.Connection, org: Organ
     drafts = [draft(views=500_000), draft("Notino", views=2_000_000, category="beauty")]
     opps = score_opportunities(conn, org.id, drafts, [], TODAY, CFG)
     wolt = next(o for o in opps if o.kind == "same_brand" and o.brand == "Wolt")
-    assert wolt.score == opportunity_score(500_000, 2_000_000, "high", 3, CFG)
+    assert wolt.score == opportunity_score(
+        parts(posts=2, creators=2, views=500_000, days=3, tier="high"), CFG
+    )
     assert wolt.est_budget_eur == 2600.0
 
 
