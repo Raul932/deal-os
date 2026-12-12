@@ -1,13 +1,22 @@
 "use client";
 
+import { Loader2 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "cn";
+import { useProductionRuns } from "@/lib/production-runs";
 import { WORKSPACES, activeWorkspace } from "@/lib/workspaces";
 
-/** The workspace nav with the current route highlighted. */
+/** The workspace nav with the current route highlighted, and a spinner on Script-to-Sponsors
+ * while a script of the organization analyzes. */
 export function Sidebar() {
-  return <SidebarNav current={activeWorkspace(usePathname())} />;
+  const { analyzing } = useProductionRuns();
+  return (
+    <SidebarNav
+      current={activeWorkspace(usePathname())}
+      busyHref={analyzing ? "/script-to-sponsors" : null}
+    />
+  );
 }
 
 /**
@@ -15,7 +24,14 @@ export function Sidebar() {
  * `<SidebarNav current={null} />` as the Suspense fallback, because on a dynamic route such
  * as /creators/[id] the pathname is runtime data.
  */
-export function SidebarNav({ current }: { current: string | null }) {
+export function SidebarNav({
+  current,
+  busyHref = null,
+}: {
+  current: string | null;
+  /** The workspace that shows a spinner: a run is going there. */
+  busyHref?: string | null;
+}) {
   return (
     <nav
       aria-label="Workspaces"
@@ -43,6 +59,13 @@ export function SidebarNav({ current }: { current: string | null }) {
               className={cn("size-4", isCurrent && "text-sidebar-primary")}
             />
             {label}
+            {href === busyHref && (
+              <Loader2
+                role="img"
+                aria-label="A script is being analyzed"
+                className="ml-auto size-4 animate-spin text-muted-foreground motion-reduce:animate-none"
+              />
+            )}
           </Link>
         );
       })}

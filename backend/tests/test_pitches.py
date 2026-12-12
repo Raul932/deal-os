@@ -7,7 +7,14 @@ from pathlib import Path
 
 import pytest
 
-from app.models.schemas import Campaign, CampaignCreator, Exposure, Offer, Opportunity
+from app.models.schemas import (
+    Campaign,
+    CampaignCreator,
+    CreatorEdit,
+    Exposure,
+    Offer,
+    Opportunity,
+)
 from app.services.llm import LlmValidationError
 from app.services.pitches import (
     PitchDraft,
@@ -284,3 +291,13 @@ def test_pitch_uses_the_prompt_and_facts() -> None:
     assert "Never" in system and "{key}" in system
     assert "estimated" in system and "tier1_total_eur" not in system
     assert json.loads(user) == {"facts": src.facts}
+
+
+def test_offer_facts_use_the_saved_edits() -> None:
+    offer = sample_offer().model_copy(update={"edits": {1: CreatorEdit(included=False)}})
+    facts = offer_source(offer, "Test Org", None).facts
+    assert facts["creators"] == ""
+    assert facts["creator_count"] == "0"
+    assert facts["tier1_total_eur"] == "0 €"
+    bullets = offer_source(offer, "Test Org", None).evidence_bullets
+    assert bullets == []

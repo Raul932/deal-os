@@ -663,6 +663,38 @@ def _split(value: str) -> list[str]:
     return [part.strip() for part in value.split(";") if part.strip()]
 
 
+def _handle_key(value: str | None) -> str | None:
+    text = (value or "").strip().lstrip("@").strip().casefold()
+    return text or None
+
+
+def _creator_by_handle(
+    conn: sqlite3.Connection,
+    org_id: int,
+    youtube: str | None,
+    tiktok: str | None,
+    instagram: str | None,
+) -> str | None:
+    """The name of the org's creator with the same YouTube, TikTok or Instagram handle (`@`
+    and case ignored), so a creator renamed in the app is not imported a second time."""
+    wanted = {
+        "youtube_handle": _handle_key(youtube),
+        "tiktok_handle": _handle_key(tiktok),
+        "instagram_handle": _handle_key(instagram),
+    }
+    wanted = {column: key for column, key in wanted.items() if key}
+    if not wanted:
+        return None
+    for row in conn.execute(
+        "SELECT name, youtube_handle, tiktok_handle, instagram_handle FROM creators"
+        " WHERE org_id = ? ORDER BY id",
+        (org_id,),
+    ):
+        if any(_handle_key(row[column]) == key for column, key in wanted.items()):
+            return str(row["name"])
+    return None
+
+
 def import_creator_rows(
     conn: sqlite3.Connection, org_id: int, text: str, *, force_watchlist: bool = False
 ) -> tuple[ImportCounts, list[int]]:
@@ -682,23 +714,32 @@ def import_creator_rows(
         if row.get("agency"):
             entity, _ = add_entity(conn, org_id, EntityCreate(name=row["agency"], kind="agency"))
             entity_id = entity.id
+        youtube_handle = normalize_handle(row.get("youtube_handle"), "youtube")
+        tiktok_handle = normalize_handle(row.get("tiktok_handle"), "tiktok")
+        instagram_handle = _blank_to_none(row.get("instagram_handle"))
+        # An existing creator is found by handle first, then by name: a creator renamed in
+        # the app keeps its name and is updated, not duplicated.
+        name = (
+            _creator_by_handle(conn, org_id, youtube_handle, tiktok_handle, instagram_handle)
+            or row["name"]
+        )
         is_roster = row.get("is_roster", "").lower() not in FALSE_WORDS and not force_watchlist
         if (
             force_watchlist
             and conn.execute(
                 "SELECT 1 FROM creators WHERE org_id = ? AND name = ? AND is_roster = 1",
-                (org_id, row["name"]),
+                (org_id, name),
             ).fetchone()
         ):
             is_roster = True  # a watchlist import never demotes a roster creator
         data = CreatorCreate(
-            name=row["name"],
+            name=name,
             is_roster=is_roster,
             entity_id=entity_id,
             youtube_channel_id=_blank_to_none(row.get("youtube_channel_id")),
-            youtube_handle=normalize_handle(row.get("youtube_handle"), "youtube"),
-            tiktok_handle=normalize_handle(row.get("tiktok_handle"), "tiktok"),
-            instagram_handle=_blank_to_none(row.get("instagram_handle")),
+            youtube_handle=youtube_handle,
+            tiktok_handle=tiktok_handle,
+            instagram_handle=instagram_handle,
             notes=_blank_to_none(row.get("notes")),
         )
         creator, created = add_creator(conn, org_id, data)

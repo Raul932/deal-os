@@ -258,7 +258,9 @@ def test_budget_recovery(conn: sqlite3.Connection, org: Organization) -> None:
     assert recovery.covered_eur == 20000.0
     assert recovery.approved_slots == 2
     assert recovery.percent == 20.0
-    assert budget_recovery(0, slots).percent == 0.0
+    no_budget = budget_recovery(None, slots)  # #116: the budget is optional
+    assert (no_budget.budget_eur, no_budget.percent) == (None, None)
+    assert (no_budget.covered_eur, no_budget.approved_slots) == (20000.0, 2)
 
 
 def test_publish_runs_after_a_concurrent_review_commits(

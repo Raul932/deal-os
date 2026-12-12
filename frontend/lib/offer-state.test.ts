@@ -7,7 +7,6 @@ import {
   differsFromRun,
   editsBody,
   initialState,
-  isFeePriced,
   offerReducer,
   priceCents,
   runState,
@@ -32,6 +31,10 @@ const ANDA = 1; // hard-blocked, in `excluded`
 
 function withBudget(budget: number | null): Offer {
   return { ...offer, parsed_brief: { ...offer.parsed_brief, budget_eur: budget } };
+}
+
+function reduce(state: OfferState, action: Parameters<ReturnType<typeof offerReducer>>[1]): OfferState {
+  return offerReducer(offer)(state, action);
 }
 
 function run(o: Offer, ...actions: Parameters<ReturnType<typeof offerReducer>>[1][]): OfferState {
@@ -69,6 +72,13 @@ describe("totals", () => {
       budgetCents: 4_000_000,
       remainingCents: 810_000,
     });
+  });
+
+  it("shows the backend's saved total when nothing is unsaved, the mirror's once edited", () => {
+    const saved = { ...offer, current_total: 31_900.01 };
+    expect(totals(saved, initialState(saved)).totalCents).toBe(3_190_001);
+    const edited = run(saved, { type: "toggle", id: MARA });
+    expect(totals(saved, edited).totalCents).toBe(2_740_000);
   });
 
   it("toggle off and on restores the backend total to the cent", () => {
@@ -203,69 +213,50 @@ describe("saved edits", () => {
   });
 });
 
-describe("fee edits", () => {
-  /** Tudor as a base-fee creator: €4,000 × 1.8 (category) × 0.9 (partner) = €6,480.00. */
-  function feeOffer(edits: Offer["edits"] = {}): Offer {
-    const creators = offer.tier1.creators.map((c) =>
-      c.creator_id === TUDOR
-        ? {
-            ...c,
-            pricing_mode: "premium" as const,
-            price_eur: 6480,
-            price_build: {
-              mode: "premium" as const,
-              base_eur: 4000,
-              category: "betting",
-              category_factor: 1.8,
-              factor_source: "org" as const,
-              partner_factor: 0.9,
-            },
-          }
-        : c,
-    );
-    return { ...offer, tier1: { ...offer.tier1, creators }, edits };
-  }
-
-  it("a base-fee creator is fee-priced and starts at the run's fee", () => {
-    const o = feeOffer();
-    const tudor = splitCreators(o).editable.find((c) => c.creator_id === TUDOR) as OfferCreator;
-    expect(isFeePriced(tudor)).toBe(true);
-    expect(initialState(o).creators[TUDOR]?.feeEur).toBe(4000);
-    expect(initialState(o).creators[MARA]?.feeEur).toBeNull();
-    expect(priceCents(o, initialState(o), TUDOR)).toBe(648_000);
+describe("base-fee (premium) creators", () => {
+  it("start at the run's base fee; a CPM creator has no fee", () => {
+    const state = initialState(offer);
+    expect(state.creators[SORINA]?.feeEur).toBe(10_000);
+    expect(state.creators[TUDOR]?.feeEur).toBeNull();
   });
 
-  it("reprices as fee × the run's multipliers and saves fee_eur", () => {
-    const o = feeOffer();
-    const edited = run(o, { type: "setFee", id: TUDOR, feeEur: 5000 });
-    expect(priceCents(o, edited, TUDOR)).toBe(810_000);
-    expect(editsBody(o, edited)).toEqual({ [TUDOR]: { included: true, fee_eur: 5000 } });
-    expect(unsavedCount(o, edited)).toBe(1);
-
-    const reset = offerReducer(o)(edited, { type: "resetFee", id: TUDOR });
-    expect(reset.creators[TUDOR]?.feeEur).toBe(4000);
-    expect(editsBody(o, reset)).toEqual({});
+  it("a fee edit reprices through the offer_price mirror and is sent as fee_eur, never cpm_eur", () => {
+    const edited = run(offer, { type: "setFee", id: SORINA, feeEur: 5000 }, { type: "toggle", id: SORINA });
+    expect(priceCents(offer, edited, SORINA)).toBe(750_000); // 5000 × 1.5
+    expect(editsBody(offer, edited)).toEqual({ [SORINA]: { included: true, fee_eur: 5000 } });
+    expect(run(offer, { type: "setCpm", id: SORINA, cpmEur: 3 }).creators[SORINA]?.cpmEur).toBe(3);
+    expect(editsBody(offer, run(offer, { type: "setCpm", id: SORINA, cpmEur: 3 }))).toEqual({});
+    expect(reduce(edited, { type: "resetFee", id: SORINA }).creators[SORINA]?.feeEur).toBe(10_000);
   });
 
-  it("a CPM creator ignores setFee", () => {
-    const o = feeOffer();
+  it("a saved fee_eur is loaded, priced, and kept in the next save", () => {
+    const o: Offer = { ...offer, edits: { [SORINA]: { included: true, fee_eur: 5000 } } };
     const state = initialState(o);
-    expect(offerReducer(o)(state, { type: "setFee", id: MARA, feeEur: 5000 })).toBe(state);
-  });
-
-  it("an offer saved before price build-ups stays on CPM even when premium", () => {
-    const creator = { ...(offer.tier1.creators[0] as OfferCreator), pricing_mode: "premium" as const };
-    delete creator.price_build;
-    expect(isFeePriced(creator)).toBe(false);
-  });
-
-  it("starts at a saved fee, at the same price the backend saved", () => {
-    const o = feeOffer({ [TUDOR]: { included: true, fee_eur: 5000 } });
-    const state = initialState(o);
-    expect(state.creators[TUDOR]?.feeEur).toBe(5000);
-    expect(priceCents(o, state, TUDOR)).toBe(810_000);
+    expect(state.creators[SORINA]?.feeEur).toBe(5000);
+    expect(priceCents(o, state, SORINA)).toBe(750_000);
     expect(unsavedCount(o, state)).toBe(0);
-    expect(editsBody(o, state)).toEqual({ [TUDOR]: { included: true, fee_eur: 5000 } });
+    const next = offerReducer(o)(state, { type: "toggle", id: MARA });
+    expect(editsBody(o, next)).toEqual({
+      [SORINA]: { included: true, fee_eur: 5000 },
+      [MARA]: { included: false },
+    });
+    expect(totals(o, state).totalCents).toBe(3_190_000 + 750_000);
+  });
+
+  it("an unchanged fee sends no fee_eur", () => {
+    expect(editsBody(offer, run(offer, { type: "toggle", id: SORINA }))).toEqual({ [SORINA]: { included: true } });
+  });
+});
+
+describe("the saved action", () => {
+  it("resets what was sent and keeps what changed while the save was in flight", () => {
+    const sent = run(offer, { type: "toggle", id: MARA });
+    const during = offerReducer(offer)(sent, { type: "toggle", id: TUDOR });
+    const savedOffer: Offer = { ...offer, edits: { [MARA]: { included: false } } };
+    const after = offerReducer(offer)(during, { type: "saved", sent, offer: savedOffer });
+    expect(after.creators[MARA]?.included).toBe(false);
+    expect(after.creators[TUDOR]?.included).toBe(false);
+    expect(unsavedCount(savedOffer, after)).toBe(1);
   });
 });
 
