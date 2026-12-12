@@ -12,13 +12,23 @@ from fastapi.sse import EventSourceResponse
 
 from app.api import creators as creators_api
 from app.api.deps import CurrentOrg, Db, fast_llm, llm_http_errors
+from app.config import load_pricing
 from app.graphs import radar
-from app.models.schemas import Campaign, Cooldown, FutureStars, Opportunity, RunEvent, ScanCounts
+from app.models.schemas import (
+    Campaign,
+    Cooldown,
+    FutureStars,
+    Opportunity,
+    RadarLead,
+    RunEvent,
+    ScanCounts,
+)
 from app.services import future_stars
 from app.services import radar as radar_store
 from app.services.creators import expiring_cooldowns
 from app.services.future_stars import load_future_stars
 from app.services.llm import ModelClient
+from app.services.radar_leads import list_leads
 
 router = APIRouter(tags=["radar"])
 
@@ -39,6 +49,13 @@ def list_campaigns(org: CurrentOrg, conn: Db, request: Request) -> list[Campaign
 @router.get("/radar/opportunities", response_model=list[Opportunity])
 def list_opportunities(org: CurrentOrg, conn: Db) -> list[Opportunity]:
     return radar_store.list_opportunities(conn, org.id)
+
+
+@router.get("/radar/leads", response_model=list[RadarLead])
+def list_radar_leads(org: CurrentOrg, conn: Db, request: Request) -> list[RadarLead]:
+    """Unconfirmed leads: watchlist creators' suspected ads with no paid label, per brand,
+    newest first (#114). Read only: they never reach the audit, Build or a pitch."""
+    return list_leads(conn, org.id, creators_api.today(), str(request.base_url), load_pricing())
 
 
 @router.get("/radar/cooldowns", response_model=list[Cooldown])

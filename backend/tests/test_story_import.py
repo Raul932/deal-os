@@ -85,3 +85,22 @@ def test_tiktok_story() -> None:
     write_screenshot("tiktok", "3512345678901234567")
     [post] = latest_stories("tiktok", "andragogan")
     assert (post.platform, post.is_story) == ("tiktok", True)
+
+
+def test_suspected_story_keeps_ad_fields() -> None:  # #114
+    story: dict[str, JsonValue] = {
+        **STORY,
+        "paidPartnershipLabel": False,
+        "partnerBrand": None,
+        "mentions": ["tasihomestudio"],
+        "adDecision": "suspected",
+        "adReason": "Link sticker, brand tagged",
+    }
+    write_stories("instagram", "alinaceusan", [story])
+    write_screenshot("instagram", "3512345678901234567")
+    [post] = latest_stories("instagram", "alinaceusan")
+    assert (post.ad_decision, post.ad_reason, post.ad_brand) == (
+        "suspected",
+        "Link sticker, brand tagged",
+        "tasihomestudio",
+    )

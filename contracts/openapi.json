@@ -1738,6 +1738,80 @@
         "title": "InternalAsset",
         "type": "object"
       },
+      "LeadEvidence": {
+        "description": "One suspected ad behind an unconfirmed lead: no paid label, so never in the ledger.",
+        "properties": {
+          "content_item_id": {
+            "title": "Content Item Id",
+            "type": "integer"
+          },
+          "creator_id": {
+            "title": "Creator Id",
+            "type": "integer"
+          },
+          "creator_name": {
+            "title": "Creator Name",
+            "type": "string"
+          },
+          "is_story": {
+            "title": "Is Story",
+            "type": "boolean"
+          },
+          "platform": {
+            "enum": [
+              "youtube",
+              "tiktok",
+              "instagram"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "posted_at": {
+            "format": "date-time",
+            "title": "Posted At",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "screenshot_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Screenshot Url"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content_item_id",
+          "creator_id",
+          "creator_name",
+          "platform",
+          "is_story",
+          "url",
+          "posted_at",
+          "reason",
+          "screenshot_url"
+        ],
+        "title": "LeadEvidence",
+        "type": "object"
+      },
       "MessageCheck": {
         "properties": {
           "found": {
@@ -2768,6 +2842,70 @@
           "published_slot_ids"
         ],
         "title": "PublishResult",
+        "type": "object"
+      },
+      "RadarLead": {
+        "description": "A brand that watchlist creators seem to promote without a paid label (#114). Read only:\nnever a campaign, never in the conflict audit, Build or a pitch.",
+        "properties": {
+          "brand": {
+            "title": "Brand",
+            "type": "string"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "contact": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BrandContact"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "creators": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Creators",
+            "type": "array"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/LeadEvidence"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "first_seen": {
+            "format": "date",
+            "title": "First Seen",
+            "type": "string"
+          },
+          "last_seen": {
+            "format": "date",
+            "title": "Last Seen",
+            "type": "string"
+          }
+        },
+        "required": [
+          "brand",
+          "category",
+          "creators",
+          "first_seen",
+          "last_seen",
+          "evidence"
+        ],
+        "title": "RadarLead",
         "type": "object"
       },
       "RunEvent": {
@@ -5739,6 +5877,60 @@
           }
         },
         "summary": "Run Future Stars",
+        "tags": [
+          "radar"
+        ]
+      }
+    },
+    "/api/radar/leads": {
+      "get": {
+        "description": "Unconfirmed leads: watchlist creators' suspected ads with no paid label, per brand,\nnewest first (#114). Read only: they never reach the audit, Build or a pitch.",
+        "operationId": "list_radar_leads",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RadarLead"
+                  },
+                  "title": "Response List Radar Leads",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Radar Leads",
         "tags": [
           "radar"
         ]

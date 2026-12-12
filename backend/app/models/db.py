@@ -113,6 +113,9 @@ CREATE TABLE IF NOT EXISTS content_items (
     is_sponsored INTEGER NOT NULL DEFAULT 0,
     hashtags_json TEXT NOT NULL DEFAULT '[]',
     is_story INTEGER NOT NULL DEFAULT 0,
+    ad_decision TEXT,
+    ad_reason TEXT,
+    ad_brand TEXT,
     UNIQUE (creator_id, platform, external_id)
 );
 
@@ -346,6 +349,9 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("opportunities", "kind", "TEXT NOT NULL DEFAULT 'competitor'"),
     ("creators", "instagram_followers", "INTEGER"),
     ("campaigns", "views_estimated", "INTEGER NOT NULL DEFAULT 0"),
+    ("content_items", "ad_decision", "TEXT"),
+    ("content_items", "ad_reason", "TEXT"),
+    ("content_items", "ad_brand", "TEXT"),
 )
 
 # Created after `_ensure_columns`, because they may index an added column.

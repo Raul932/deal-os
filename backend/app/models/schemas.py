@@ -613,6 +613,33 @@ class ContactStatusUpdate(BaseModel):
     status: ContactStatus
 
 
+class LeadEvidence(BaseModel):
+    """One suspected ad behind an unconfirmed lead: no paid label, so never in the ledger."""
+
+    content_item_id: int
+    creator_id: int
+    creator_name: str
+    platform: Platform
+    is_story: bool
+    url: str
+    posted_at: datetime
+    reason: str | None  # why the Chrome session suspected an ad
+    screenshot_url: str | None  # the saved story screenshot, when there is one
+
+
+class RadarLead(BaseModel):
+    """A brand that watchlist creators seem to promote without a paid label (#114). Read only:
+    never a campaign, never in the conflict audit, Build or a pitch."""
+
+    brand: str  # the catalog name, else the handle as `@handle`
+    category: str | None
+    creators: list[str]
+    first_seen: date
+    last_seen: date
+    evidence: list[LeadEvidence]  # oldest first
+    contact: BrandContact | None = None
+
+
 class Opportunity(BaseModel):
     id: int
     campaign_id: int

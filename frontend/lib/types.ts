@@ -508,6 +508,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/radar/leads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Radar Leads
+         * @description Unconfirmed leads: watchlist creators' suspected ads with no paid label, per brand,
+         *     newest first (#114). Read only: they never reach the audit, Build or a pitch.
+         */
+        get: operations["list_radar_leads"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/radar/opportunities": {
         parameters: {
             query?: never;
@@ -1418,6 +1439,36 @@ export interface components {
             /** Price Eur */
             price_eur: number;
         };
+        /**
+         * LeadEvidence
+         * @description One suspected ad behind an unconfirmed lead: no paid label, so never in the ledger.
+         */
+        LeadEvidence: {
+            /** Content Item Id */
+            content_item_id: number;
+            /** Creator Id */
+            creator_id: number;
+            /** Creator Name */
+            creator_name: string;
+            /** Is Story */
+            is_story: boolean;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "youtube" | "tiktok" | "instagram";
+            /**
+             * Posted At
+             * Format: date-time
+             */
+            posted_at: string;
+            /** Reason */
+            reason: string | null;
+            /** Screenshot Url */
+            screenshot_url: string | null;
+            /** Url */
+            url: string;
+        };
         /** MessageCheck */
         MessageCheck: {
             /** Found */
@@ -1766,6 +1817,32 @@ export interface components {
         PublishResult: {
             /** Published Slot Ids */
             published_slot_ids: number[];
+        };
+        /**
+         * RadarLead
+         * @description A brand that watchlist creators seem to promote without a paid label (#114). Read only:
+         *     never a campaign, never in the conflict audit, Build or a pitch.
+         */
+        RadarLead: {
+            /** Brand */
+            brand: string;
+            /** Category */
+            category: string | null;
+            contact?: components["schemas"]["BrandContact"] | null;
+            /** Creators */
+            creators: string[];
+            /** Evidence */
+            evidence: components["schemas"]["LeadEvidence"][];
+            /**
+             * First Seen
+             * Format: date
+             */
+            first_seen: string;
+            /**
+             * Last Seen
+             * Format: date
+             */
+            last_seen: string;
         };
         /** RunEvent */
         RunEvent: {
@@ -3136,6 +3213,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FutureStars"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_radar_leads: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RadarLead"][];
                 };
             };
             /** @description Validation Error */

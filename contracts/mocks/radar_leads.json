@@ -1,0 +1,64 @@
+[
+  {
+    "brand": "@homedeco.mock",
+    "category": null,
+    "creators": ["Alina (mock)"],
+    "first_seen": "2026-12-11",
+    "last_seen": "2026-12-11",
+    "evidence": [
+      {
+        "content_item_id": 501,
+        "creator_id": 37,
+        "creator_name": "Alina (mock)",
+        "platform": "instagram",
+        "is_story": true,
+        "url": "https://example.com/stories/alina/4050044854653750152/",
+        "posted_at": "2026-12-11T21:02:57Z",
+        "reason": "@homedeco.mock tagged; invites followers to shop on the brand's site; no label or term",
+        "screenshot_url": "/media/frames/instagram-story-4050044854653750152.png"
+      },
+      {
+        "content_item_id": 502,
+        "creator_id": 37,
+        "creator_name": "Alina (mock)",
+        "platform": "instagram",
+        "is_story": true,
+        "url": "https://example.com/stories/alina/4050059014481564829/",
+        "posted_at": "2026-12-11T21:31:10Z",
+        "reason": "Up to 80% off Christmas deco at @homedeco.mock; no label or term",
+        "screenshot_url": "/media/frames/instagram-story-4050059014481564829.png"
+      }
+    ],
+    "contact": null
+  },
+  {
+    "brand": "Fashion Brand (mock)",
+    "category": "fashion",
+    "creators": ["Bianca (mock)"],
+    "first_seen": "2026-12-08",
+    "last_seen": "2026-12-08",
+    "evidence": [
+      {
+        "content_item_id": 503,
+        "creator_id": 35,
+        "creator_name": "Bianca (mock)",
+        "platform": "instagram",
+        "is_story": false,
+        "url": "https://example.com/p/DgxYz12AbCd/",
+        "posted_at": "2026-12-08T17:40:00Z",
+        "reason": "@fashionbrand.mock tagged with a 30% discount; no label or term",
+        "screenshot_url": null
+      }
+    ],
+    "contact": {
+      "id": 31,
+      "brand": "Fashion Brand (mock)",
+      "handles": ["fashionbrand.mock"],
+      "value": "hello@example.com",
+      "kind": "generic",
+      "source_url": "https://example.com/contact",
+      "found_at": "2026-12-12",
+      "status": "unverified"
+    }
+  }
+]

@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from pydantic import BaseModel
 
 from app.models.schemas import Platform
+from app.services.ad_decision import AdDecision
 
 # Posts kept per creator and platform. Metrics still use the newest 10 (METRICS_SQL).
 POSTS_KEPT = 50
@@ -28,18 +29,23 @@ class IngestedPost(BaseModel):
     cover_image_url: str | None = None
     is_sponsored: bool = False
     is_story: bool = False  # an Instagram or TikTok story, from the Chrome export (#114)
+    ad_decision: AdDecision | None = None  # the Chrome session's ad call, never Layer 1's
+    ad_reason: str | None = None
+    ad_brand: str | None = None  # brand handle guess for an unconfirmed lead
 
 
 UPSERT_SQL = """
 INSERT INTO content_items (creator_id, platform, external_id, url, title, caption,
-    hashtags_json, posted_at, views, comments_count, cover_image_url, is_sponsored, is_story)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    hashtags_json, posted_at, views, comments_count, cover_image_url, is_sponsored, is_story,
+    ad_decision, ad_reason, ad_brand)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (creator_id, platform, external_id) DO UPDATE SET
     url = excluded.url, title = excluded.title, caption = excluded.caption,
     hashtags_json = excluded.hashtags_json, posted_at = excluded.posted_at,
     views = excluded.views, comments_count = excluded.comments_count,
     cover_image_url = excluded.cover_image_url, is_sponsored = excluded.is_sponsored,
-    is_story = excluded.is_story
+    is_story = excluded.is_story, ad_decision = excluded.ad_decision,
+    ad_reason = excluded.ad_reason, ad_brand = excluded.ad_brand
 """
 
 # Median and comments-to-views over the 10 most recent posts with views, all platforms
@@ -79,6 +85,9 @@ def upsert_content_items(
                 p.cover_image_url,
                 int(p.is_sponsored),
                 int(p.is_story),
+                p.ad_decision,
+                p.ad_reason,
+                p.ad_brand,
             )
             for p in posts
         ],

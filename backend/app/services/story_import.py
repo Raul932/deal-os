@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Literal
 
 from app.config import data_dir
+from app.services.ad_decision import ad_fields, story_brand
 from app.services.cache import JsonValue, as_list, as_str
 from app.services.content import IngestedPost
 from app.services.import_files import path_under, read_json, safe_name
@@ -60,6 +61,7 @@ def _story(
         if warnings is not None:
             warnings.append(f"{platform} story {story_id}: no screenshot, skipped")
         return None
+    decision, reason = ad_fields(item)
     return IngestedPost(
         platform=platform,
         external_id=external_id(story_id),
@@ -70,6 +72,9 @@ def _story(
         comments_count=None,
         is_sponsored=item.get("paidPartnershipLabel") is True,
         is_story=True,
+        ad_decision=decision,
+        ad_reason=reason,
+        ad_brand=story_brand(item),
     )
 
 
