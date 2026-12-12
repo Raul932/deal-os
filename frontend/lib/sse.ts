@@ -10,8 +10,8 @@
  * The run succeeds at the first event with a `result_id` (the offer, analysis, ... ID).
  * It fails on an event with status "error", or on a named `event: error` message.
  */
-import { API_BASE_URL, ApiError, BackendUnreachableError, orgHeaders } from "./api";
-import type { components } from "./types";
+import { api, ApiError, BackendUnreachableError } from "./api";
+import type { components, paths } from "./types";
 
 /** One progress update from a pipeline step, as the backend defines it. */
 export type RunEvent = components["schemas"]["RunEvent"];
@@ -85,21 +85,48 @@ export async function* readSse(
     const last = dispatch();
     if (last) yield last;
   } finally {
+    // After an early exit (the consumer stopped, or an error) this closes the connection.
+    await reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }
 }
 
-export interface StreamRunOptions {
-  /** JSON request body. */
-  body?: unknown;
+/** POST paths whose 200 response is a `text/event-stream`. */
+export type SsePath = {
+  [P in keyof paths]: paths[P] extends {
+    post: { responses: { 200: { content: { "text/event-stream": unknown } } } };
+  }
+    ? P
+    : never;
+}[keyof paths];
+
+/** The JSON request body the generated types define for an SSE path. */
+export type SseBody<P extends SsePath> = paths[P] extends {
+  post: { requestBody: { content: { "application/json": infer B } } };
+}
+  ? B
+  : never;
+
+/** The path parameters the generated types define for an SSE path. */
+export type SsePathParams<P extends SsePath> = paths[P] extends {
+  post: { parameters: { path: infer Q } };
+}
+  ? Q
+  : never;
+
+export type StreamRunOptions<P extends SsePath> = {
   /** Called for every progress event, in order. */
   onEvent?: (event: RunEvent) => void;
   /** Cancels the run, for example when the page unmounts. */
   signal?: AbortSignal;
-}
+  /** Replaces the global `fetch`, for tests. */
+  fetch?: (request: Request) => Promise<Response>;
+} & ([SseBody<P>] extends [never] ? { body?: undefined } : { body: SseBody<P> }) &
+  ([SsePathParams<P>] extends [never] ? { params?: undefined } : { params: { path: SsePathParams<P> } });
 
 /**
- * POST to an SSE endpoint, report every event through `onEvent`, and resolve with the
+ * POST to an SSE endpoint through the typed `api` client (so `X-Org-Id` comes from
+ * `orgMiddleware`), report every event through `onEvent`, and resolve with the
  * `result_id` of the event that carries one.
  *
  *   const offerId = await streamRun("/api/briefs/run", {
@@ -107,31 +134,37 @@ export interface StreamRunOptions {
  *     onEvent: (e) => setSteps((steps) => upsertStep(steps, e)),
  *   });
  */
-export async function streamRun(
-  path: string,
-  { body, onEvent, signal }: StreamRunOptions = {},
+export async function streamRun<P extends SsePath>(
+  path: P,
+  options: StreamRunOptions<P>,
 ): Promise<number> {
-  let response: Response;
+  const { body, params, onEvent, signal, fetch: fetchOverride } = options;
+  let result: { data?: unknown; error?: unknown; response: Response };
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
-      method: "POST",
-      headers: {
-        Accept: "text/event-stream",
-        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-        ...orgHeaders(),
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
+    // openapi-fetch cannot infer its options from a generic path; the types above carry them.
+    const post = api.POST as unknown as (
+      path: string,
+      init: Record<string, unknown>,
+    ) => Promise<{ data?: unknown; error?: unknown; response: Response }>;
+    result = await post(path, {
+      body,
+      params,
+      parseAs: "stream",
+      headers: { Accept: "text/event-stream" },
       signal,
+      fetch: fetchOverride ?? ((request: Request) => globalThis.fetch(request)),
     });
   } catch (error) {
     if (error instanceof TypeError) throw new BackendUnreachableError(error);
     throw error;
   }
 
-  if (!response.ok) throw new ApiError(response.status, parseJsonOr(await response.text()));
-  if (!response.body) throw new RunError("The run returned no event stream.");
+  const { response } = result;
+  if (!response.ok) throw new ApiError(response.status, result.error);
+  const stream = result.data as ReadableStream<Uint8Array> | null | undefined;
+  if (!stream) throw new RunError("The run returned no event stream.");
 
-  for await (const message of readSse(response.body)) {
+  for await (const message of readSse(stream)) {
     let payload: unknown;
     try {
       payload = JSON.parse(message.data);
@@ -145,14 +178,6 @@ export async function streamRun(
     if (event.result_id != null) return event.result_id;
   }
   throw new RunError("The run ended before sending a result.");
-}
-
-function parseJsonOr(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return text;
-  }
 }
 
 function errorDetail(payload: unknown): string {
