@@ -13,11 +13,14 @@ from app.services.pricing import (
     creator_cpm,
     creator_price,
     creator_tier,
+    deliverable_unit,
     effective_cpm,
     estimated_post_views,
+    format_share,
     internal_asset_price,
     offer_price,
     offer_total,
+    package_total,
     partner_factor,
     premium_price,
     slot_price,
@@ -205,3 +208,26 @@ def test_category_part_sources() -> None:
     assert category_part("betting", {}, cfg) == (1.8, "org")
     assert category_part("soft_drinks", {"betting": 5.0}, cfg) == (1.0, "default")
     assert category_part(None, {"betting": 5.0}, cfg) == (1.0, "default")
+
+
+# Deliverables (#131): the same cases as packageTotalCents in frontend/lib/pricing.test.ts
+
+
+def test_default_package_costs_the_creator_price() -> None:
+    assert package_total(3500.0, [(1.0, 1)]) == 3500.0
+
+
+def test_one_more_deliverable_at_a_quarter() -> None:
+    assert package_total(3500.0, [(1.0, 1), (0.25, 1)]) == 4375.0
+
+
+def test_units_round_before_they_multiply() -> None:
+    assert deliverable_unit(333.33, 0.25) == 83.33
+    assert package_total(333.33, [(1.0, 1), (0.25, 3)]) == 583.32
+
+
+def test_main_format_is_full_price_for_its_platform() -> None:
+    assert format_share("tiktok_video", "tiktok") == 1.0
+    assert format_share("tiktok_video", "youtube") == 0.5
+    assert format_share("youtube_integration", None) == 1.0
+    assert format_share("youtube_short", "youtube") == 0.25

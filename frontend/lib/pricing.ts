@@ -7,8 +7,9 @@
  * Never `Math.round(x * 100) / 100`: on floats it gives 1.00 for 1.005.
  *
  * `offerPriceCents` mirrors `offer_price` for the fee editor's preview only: the saved total comes
- * from the backend (`Offer.current_total`). The other pricing rules (`category_factor`,
- * `partner_factor`, …) are not mirrored.
+ * from the backend (`Offer.current_total`). `packageTotalCents` mirrors `package_total` (with
+ * `deliverable_unit`), so a changed deliverable quantity reprices the card at once (#131). The
+ * other pricing rules (`category_factor`, `partner_factor`, `format_share`, …) are not mirrored.
  */
 
 /** `"4.9e-7"` → `"0.00000049"`; plain text is returned as is. */
@@ -59,6 +60,21 @@ export function offerPriceCents(baseEur: number, categoryFactor: number, partner
   const divisor = ten ** BigInt(scale - 2);
   const cents = digits / divisor;
   return Number((digits % divisor) * BigInt(2) >= divisor ? cents + BigInt(1) : cents);
+}
+
+/** One deliverable line of a creator's package: the format's share of the price and how many. */
+export interface PackageLine {
+  share: number;
+  quantity: number;
+}
+
+/**
+ * `package_total` (#131): Σ quantity × the line's unit, each unit `offer_price(price, share, 1)`
+ * rounded to cents first, so the sum is an exact integer of cents. The default package
+ * `[{ share: 1, quantity: 1 }]` costs the creator's price.
+ */
+export function packageTotalCents(priceEur: number, lines: readonly PackageLine[]): number {
+  return lines.reduce((sum, line) => sum + offerPriceCents(priceEur, line.share, 1) * line.quantity, 0);
 }
 
 /** `offer_total` over prices the backend already rounded to cents: an exact integer sum. */

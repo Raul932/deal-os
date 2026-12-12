@@ -2,6 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import fixture from "../../contracts/mocks/offer.json";
+import { runPackage } from "@/lib/deliverables";
 import type { Offer, OfferCreator } from "@/lib/offer-state";
 import { OfferCreatorCard } from "./OfferCreatorCard";
 
@@ -26,23 +27,35 @@ const INNA: OfferCreator = {
   },
 };
 
-function editable(creator: OfferCreator, over: { included?: boolean; benchedAtRun?: boolean } = {}) {
+function editable(
+  creator: OfferCreator,
+  over: { included?: boolean; benchedAtRun?: boolean; deliverables?: Record<string, number>; priceCents?: number } = {},
+) {
   const onToggle = vi.fn();
+  const onQuantity = vi.fn();
+  const unitCents = Math.round(creator.price_eur * 100);
   render(
     <OfferCreatorCard
       variant="editable"
       creator={creator}
-      priceCents={Math.round(creator.price_eur * 100)}
-      edit={{ included: over.included ?? true, cpmEur: creator.cpm_eur, feeEur: null }}
+      priceCents={over.priceCents ?? unitCents}
+      unitPriceCents={unitCents}
+      edit={{
+        included: over.included ?? true,
+        cpmEur: creator.cpm_eur,
+        feeEur: null,
+        deliverables: over.deliverables ?? runPackage(creator),
+      }}
       benchedAtRun={over.benchedAtRun ?? false}
       onToggle={onToggle}
       onCpmChange={vi.fn()}
       onCpmReset={vi.fn()}
       onFeeChange={vi.fn()}
       onFeeReset={vi.fn()}
+      onQuantity={onQuantity}
     />,
   );
-  return { onToggle };
+  return { onToggle, onQuantity };
 }
 
 describe("OfferCreatorCard", () => {
@@ -117,7 +130,11 @@ describe("OfferCreatorCard", () => {
   it("a left-out card keeps its text at full contrast", () => {
     editable(TUDOR, { included: false });
     const card = screen.getByRole("article", { name: TUDOR.name });
-    expect(card.querySelector('[class*="opacity-"]')).toBeNull();
+    // Only a plain opacity class dims text: the disabled: variant on a − button does not.
+    const dimmed = [...card.querySelectorAll("*")].filter((el) =>
+      [...el.classList].some((c) => c.startsWith("opacity-")),
+    );
+    expect(dimmed).toEqual([]);
     expect(card.className).toContain("border-dashed");
   });
 
@@ -251,13 +268,15 @@ describe("OfferCreatorCard", () => {
           variant="editable"
           creator={INNA}
           priceCents={12_000_000}
-          edit={{ included: true, cpmEur: INNA.cpm_eur + 1, feeEur: null }}
+          unitPriceCents={12_000_000}
+          edit={{ included: true, cpmEur: INNA.cpm_eur + 1, feeEur: null, deliverables: runPackage(INNA) }}
           benchedAtRun={false}
           onToggle={vi.fn()}
           onCpmChange={vi.fn()}
           onCpmReset={vi.fn()}
           onFeeChange={vi.fn()}
           onFeeReset={vi.fn()}
+          onQuantity={vi.fn()}
         />,
       );
       expect(screen.getByText("Price edited with the slider")).toBeInTheDocument();
@@ -267,6 +286,31 @@ describe("OfferCreatorCard", () => {
     it("the blocked variant shows the build-up too", () => {
       render(<OfferCreatorCard variant="blocked" creator={INNA} priceCents={12_500_000} />);
       expect(within(build()!).getByText("INNA's own rule")).toBeInTheDocument();
+    });
+  });
+
+  describe("deliverables (#131)", () => {
+    it("shows the run's package in the editor", async () => {
+      const { onQuantity } = editable(TUDOR);
+      const group = within(screen.getByRole("group", { name: `Deliverables for ${TUDOR.name}` }));
+      expect(group.getByText("YouTube integration")).toBeInTheDocument();
+      expect(group.getByText("main format · full price")).toBeInTheDocument();
+      await userEvent.click(group.getByRole("button", { name: "One more YouTube integration" }));
+      expect(onQuantity).toHaveBeenCalledWith("youtube_integration", 2);
+    });
+
+    it("adds the deliverables line to the build-up when the package changed", () => {
+      editable(TUDOR, { deliverables: { youtube_integration: 1, youtube_short: 1 }, priceCents: 1_025_000 });
+      const build = screen.getByRole("list", { name: "How the price is built" });
+      expect(within(build).getByText("× 1.25 deliverables = €10,250.00")).toBeInTheDocument();
+      expect(within(build).getByText("1 integration + 1 Short")).toBeInTheDocument();
+    });
+
+    it("an offer saved before deliverables shows one standard package and no editor", () => {
+      editable({ ...TUDOR, formats: [], deliverables: [] });
+      expect(screen.getByText("1 × Standard package")).toBeInTheDocument();
+      expect(screen.queryByRole("group", { name: /Deliverables/ })).toBeNull();
+      expect(screen.queryByRole("combobox", { name: "Add a deliverable" })).toBeNull();
     });
   });
 });

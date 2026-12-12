@@ -14,6 +14,7 @@ import {
   splitCreators,
   tier2ExtrasCents,
   totals,
+  unitPriceCents,
   unsavedCount,
   type Offer,
   type OfferCreator,
@@ -288,5 +289,106 @@ describe("benchEffectCents", () => {
   it("is null when the brief states no budget", () => {
     const o = withBudget(null);
     expect(benchEffectCents(o, initialState(o), SORINA)).toBeNull();
+  });
+});
+
+describe("deliverables (#131)", () => {
+  /** Tudor at €3,500.00 (350K views × €10), the YouTube formats and the default package. */
+  const at3500: Offer = {
+    ...offer,
+    tier1: {
+      ...offer.tier1,
+      creators: offer.tier1.creators.map((c) =>
+        c.creator_id === TUDOR
+          ? {
+              ...c,
+              median_views_10: 350_000,
+              price_eur: 3500,
+              deliverables: c.deliverables.map((d) => ({ ...d, unit_eur: 3500, total_eur: 3500 })),
+            }
+          : c,
+      ),
+    },
+  };
+  const addShort = { type: "setQuantity", id: TUDOR, format: "youtube_short", quantity: 1 } as const;
+
+  it("starts at the run's package", () => {
+    expect(initialState(offer).creators[TUDOR]?.deliverables).toEqual({ youtube_integration: 1 });
+    expect(initialState(offer).creators[MARA]?.deliverables).toEqual({ tiktok_video: 1 });
+  });
+
+  it("one more Short adds a quarter of the price: €3,500.00 → €4,375.00", () => {
+    const state = run(at3500, addShort);
+    expect(state.creators[TUDOR]?.deliverables).toEqual({ youtube_integration: 1, youtube_short: 1 });
+    expect(unitPriceCents(at3500, state, TUDOR)).toBe(350_000);
+    expect(priceCents(at3500, state, TUDOR)).toBe(437_500);
+    expect(priceCents(at3500, initialState(at3500), TUDOR)).toBe(350_000);
+  });
+
+  it("reprices the total without a request, and counts as unsaved", () => {
+    const state = run(offer, addShort);
+    expect(priceCents(offer, state, TUDOR)).toBe(820_000 + 205_000);
+    expect(totals(offer, state).totalCents).toBe(3_190_000 + 205_000);
+    expect(unsavedCount(offer, state)).toBe(1);
+    expect(differsFromRun(offer, state)).toBe(true);
+  });
+
+  it("a deliverable rides on an edited CPM", () => {
+    const state = run(at3500, { type: "setCpm", id: TUDOR, cpmEur: 12 }, addShort);
+    expect(unitPriceCents(at3500, state, TUDOR)).toBe(420_000);
+    expect(priceCents(at3500, state, TUDOR)).toBe(525_000);
+  });
+
+  it("clamps to 10 and never empties the package", () => {
+    const many = run(at3500, { type: "setQuantity", id: TUDOR, format: "youtube_short", quantity: 25 });
+    expect(many.creators[TUDOR]?.deliverables.youtube_short).toBe(10);
+    const state = initialState(at3500);
+    const reduce = offerReducer(at3500);
+    expect(reduce(state, { type: "setQuantity", id: TUDOR, format: "youtube_integration", quantity: 0 })).toBe(state);
+    expect(reduce(state, { type: "setQuantity", id: TUDOR, format: "instagram_reel", quantity: 1 })).toBe(state);
+    const swapped = run(
+      at3500,
+      { type: "setQuantity", id: TUDOR, format: "youtube_dedicated", quantity: 1 },
+      { type: "setQuantity", id: TUDOR, format: "youtube_integration", quantity: 0 },
+    );
+    expect(swapped.creators[TUDOR]?.deliverables).toEqual({ youtube_dedicated: 1 });
+    expect(priceCents(at3500, swapped, TUDOR)).toBe(700_000); // a dedicated video at 2.0
+  });
+
+  it("editsBody omits the default package and sends a changed one", () => {
+    expect(editsBody(offer, run(offer, addShort))).toEqual({
+      [TUDOR]: { included: true, deliverables: { youtube_integration: 1, youtube_short: 1 } },
+    });
+    const back = run(offer, addShort, { type: "setQuantity", id: TUDOR, format: "youtube_short", quantity: 0 });
+    expect(editsBody(offer, back)).toEqual({});
+    expect(differsFromRun(offer, back)).toBe(false);
+  });
+
+  it("a saved package loads, is priced, and is not unsaved", () => {
+    const o: Offer = {
+      ...at3500,
+      edits: { [TUDOR]: { included: true, deliverables: { youtube_integration: 1, youtube_short: 1 } } },
+    };
+    const state = initialState(o);
+    expect(state.creators[TUDOR]?.deliverables).toEqual({ youtube_integration: 1, youtube_short: 1 });
+    expect(priceCents(o, state, TUDOR)).toBe(437_500);
+    expect(unsavedCount(o, state)).toBe(0);
+    expect(editsBody(o, state)).toEqual(o.edits);
+  });
+
+  it("an offer saved before deliverables keeps its price and cannot change its package", () => {
+    const old: Offer = {
+      ...offer,
+      tier1: {
+        ...offer.tier1,
+        creators: offer.tier1.creators.map((c) => ({ ...c, formats: [], deliverables: [] })),
+      },
+    };
+    const state = initialState(old);
+    expect(state.creators[TUDOR]?.deliverables).toEqual({});
+    expect(priceCents(old, state, TUDOR)).toBe(820_000);
+    expect(offerReducer(old)(state, addShort)).toBe(state);
+    expect(totals(old, state).totalCents).toBe(3_190_000);
+    expect(editsBody(old, state)).toEqual({});
   });
 });

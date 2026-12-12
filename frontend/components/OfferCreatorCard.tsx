@@ -1,12 +1,14 @@
 import { cn } from "cn";
 import { formatViews } from "@/lib/creators";
-import { buildLines } from "@/lib/offer-build";
+import { FORMAT_LABEL, type DeliverableFormat } from "@/lib/deliverables";
+import { buildLines, type PackageOnScreen } from "@/lib/offer-build";
 import { benchReasonLabel, type CreatorEdit, type OfferCreator } from "@/lib/offer-state";
 import { formatEur } from "@/lib/pricing";
 import { AudienceChips } from "./AudienceChips";
 import { CreatorAvatar } from "./CreatorAvatar";
 import { FeeEditor } from "./FeeEditor";
 import { ConceptList } from "./offer/ConceptList";
+import { DeliverablesEditor } from "./offer/DeliverablesEditor";
 import { MatchParts } from "./offer/MatchParts";
 import { PriceSlider } from "./PriceSlider";
 import { SeverityBadge, SeverityPill } from "./SeverityBadge";
@@ -16,6 +18,8 @@ export type OfferCreatorCardProps =
       variant: "editable";
       creator: OfferCreator;
       priceCents: number;
+      /** The creator price, one post in the main format; the deliverables are shares of it. */
+      unitPriceCents: number;
       edit: CreatorEdit;
       /** The run left this creator out: the card says why (`benchReasonLabel`). */
       benchedAtRun: boolean;
@@ -24,12 +28,14 @@ export type OfferCreatorCardProps =
       onCpmReset(): void;
       onFeeChange(feeEur: number): void;
       onFeeReset(): void;
+      onQuantity(format: DeliverableFormat, quantity: number): void;
     }
   | { variant: "blocked"; creator: OfferCreator; priceCents: number };
 
 /**
  * One creator in an offer: the model's brand fit and its reason, badges with their evidence, the
- * in-voice concepts, and on Tier 1 the match parts, the include switch and the CPM or fee editor.
+ * in-voice concepts, and on Tier 1 the match parts, the include switch, the deliverables and the
+ * CPM or fee editor.
  */
 export function OfferCreatorCard(props: OfferCreatorCardProps) {
   const { creator, priceCents, variant } = props;
@@ -108,14 +114,24 @@ export function OfferCreatorCard(props: OfferCreatorCardProps) {
             props.edit.feeEur !== creator.price_build?.base_eur ? (
               <p className="text-sm text-muted-foreground">Price edited with the fee</p>
             ) : (
-              <PriceBuildUp creator={creator} />
+              <PriceBuildUp creator={creator} pkg={{ quantities: props.edit.deliverables, totalCents: priceCents }} />
             )
           ) : props.edit.cpmEur !== creator.cpm_eur ? (
             <p className="text-sm text-muted-foreground">Price edited with the slider</p>
           ) : (
-            <PriceBuildUp creator={creator} />
+            <PriceBuildUp creator={creator} pkg={{ quantities: props.edit.deliverables, totalCents: priceCents }} />
           )}
           {props.benchedAtRun && <p className="text-sm text-muted-foreground">{benchReasonLabel(creator)}</p>}
+          {(creator.formats ?? []).length > 0 ? (
+            <DeliverablesEditor
+              creator={creator}
+              quantities={props.edit.deliverables}
+              priceEur={props.unitPriceCents / 100}
+              onQuantity={props.onQuantity}
+            />
+          ) : (
+            <p className="text-sm text-muted-foreground">1 × {FORMAT_LABEL.package}</p>
+          )}
           {props.edit.feeEur !== null && creator.price_build ? (
             <FeeEditor
               label={`Base fee for ${creator.name}`}
@@ -153,8 +169,8 @@ function BrandFit({ creator }: { creator: OfferCreator }) {
 }
 
 /** The lines of the backend's price build-up; nothing for an offer saved before it existed. */
-function PriceBuildUp({ creator }: { creator: OfferCreator }) {
-  const lines = buildLines(creator);
+function PriceBuildUp({ creator, pkg }: { creator: OfferCreator; pkg?: PackageOnScreen }) {
+  const lines = buildLines(creator, pkg);
   if (lines.length === 0) return null;
   return (
     <ul aria-label="How the price is built" className="flex flex-col gap-1 text-sm">

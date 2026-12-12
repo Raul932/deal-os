@@ -23,7 +23,7 @@ from langgraph.graph.state import (  # pyright: ignore[reportMissingTypeStubs]
 )
 from pydantic import BaseModel, create_model
 
-from app.config import PricingConfig, load_pricing
+from app.config import Platform, PricingConfig, load_pricing
 from app.graphs.events import RUN_TIMEOUT_S, Update, step, stream_events
 from app.models.db import connect
 from app.models.schemas import (
@@ -85,6 +85,12 @@ from app.services.llm import ModelClient, call_llm
 from app.services.match_score import UNKNOWN_FIT, match_score
 from app.services.orgs import catalog_categories, find_sponsor, fold, suggest_sponsor
 from app.services.own_assets import list_assets
+from app.services.platforms import (
+    creator_formats,
+    creator_platforms,
+    default_deliverables,
+    main_platform,
+)
 from app.services.pricing import (
     offer_total,
     tier2_cap,
@@ -885,20 +891,33 @@ def under18_reason(e: AudienceExclusion) -> str:
     )
 
 
+@dataclass(frozen=True)
+class _Profile:
+    avatar_url: str | None
+    entity_name: str | None
+    platforms: list[Platform]  # the platforms the creator has a handle for (#131)
+
+
+_NO_PROFILE = _Profile(None, None, [])
+
+
 def _profiles(
     conn: sqlite3.Connection, org_id: int, creator_ids: Sequence[int]
-) -> dict[int, tuple[str | None, str | None]]:
-    """creator id → (avatar_url, entity_name), inside the org."""
+) -> dict[int, _Profile]:
+    """creator id → avatar, entity name and the platforms with a handle, inside the org."""
     if not creator_ids:
         return {}
     marks = ", ".join("?" for _ in creator_ids)
     rows = conn.execute(
-        "SELECT c.id, c.avatar_url, e.name AS entity_name"
+        "SELECT c.id, c.avatar_url, e.name AS entity_name, c.youtube_channel_id,"
+        " c.youtube_handle, c.tiktok_handle, c.instagram_handle"
         " FROM creators c LEFT JOIN entities e ON e.id = c.entity_id"
         f" WHERE c.org_id = ? AND c.id IN ({marks})",
         (org_id, *creator_ids),
     ).fetchall()
-    return {r["id"]: (r["avatar_url"], r["entity_name"]) for r in rows}
+    return {
+        r["id"]: _Profile(r["avatar_url"], r["entity_name"], creator_platforms(r)) for r in rows
+    }
 
 
 def assemble_offer(
@@ -932,7 +951,9 @@ def assemble_offer(
     chips if sent, else the catalog's competitors: `asking.competitors` also holds every
     spelling of each. Included Tier 1 creators carry their `concepts`; every other creator has
     none. Every creator carries the model's brand fit and reason when it has one: a candidate
-    its own, any other creator the one in `brand_fits`."""
+    its own, any other creator the one in `brand_fits`. Every Tier 1 creator carries its main
+    platform, the formats it can deliver and the default package: 1 post in the main format,
+    at its price (#131)."""
     ids = [
         *(p.candidate.creator_id for p in (*tier1.picked, *tier1.benched, *tier1.blocked)),
         *(x.excluded.creator_id for x in exclusions),
@@ -947,9 +968,20 @@ def assemble_offer(
             return {}
         return {"brand_fit": found.fit, "brand_fit_reason": found.reason}
 
-    def from_pick(p: PricedCandidate, included: bool) -> OfferCreator:
+    pricing_cfg = load_pricing()
+
+    def package_of(p: PricedCandidate, profile: _Profile) -> dict[str, Any]:
+        """A Tier 1 creator's main platform, formats and default package (#131)."""
+        main = main_platform(conn, p.candidate.creator_id)
+        return {
+            "main_platform": main,
+            "formats": creator_formats(profile.platforms, main, pricing_cfg),
+            "deliverables": default_deliverables(main, p.price_eur, pricing_cfg),
+        }
+
+    def from_pick(p: PricedCandidate, included: bool, in_tier1: bool = True) -> OfferCreator:
         c = p.candidate
-        avatar, entity = profiles.get(c.creator_id, (None, None))
+        profile = profiles.get(c.creator_id, _NO_PROFILE)
         findings = sorted(
             [*p.audit.findings, *(Finding(severity="soft_warning", reason=n) for n in c.notes)],
             key=finding_order,
@@ -957,8 +989,8 @@ def assemble_offer(
         return OfferCreator(
             creator_id=c.creator_id,
             name=c.name,
-            avatar_url=avatar,
-            entity_name=entity,
+            avatar_url=profile.avatar_url,
+            entity_name=profile.entity_name,
             match_score=c.match_score,
             score_parts=c.score_parts,
             severity=creator_severity(findings),
@@ -973,6 +1005,7 @@ def assemble_offer(
             price_build=p.build,
             **fit_of(c.creator_id, c.brand_fit),
             bench_reason=p.bench_reason,
+            **(package_of(p, profile) if in_tier1 else {}),
         )
 
     def from_exclusion(x: PricedExclusion) -> OfferCreator:
@@ -984,12 +1017,12 @@ def assemble_offer(
             exposure=exposure,
         )
         audit = audits.get(e.creator_id)
-        avatar, entity = profiles.get(e.creator_id, (None, None))
+        profile = profiles.get(e.creator_id, _NO_PROFILE)
         return OfferCreator(
             creator_id=e.creator_id,
             name=e.name,
-            avatar_url=avatar,
-            entity_name=entity,
+            avatar_url=profile.avatar_url,
+            entity_name=profile.entity_name,
             match_score=0.0,
             score_parts=ScoreParts(),
             severity="hard_block",
@@ -1010,12 +1043,12 @@ def assemble_offer(
             severity="hard_block", reason=refusal_reason(r.name, r.category), exposure=None
         )
         audit = audits.get(r.creator_id)
-        avatar, entity = profiles.get(r.creator_id, (None, None))
+        profile = profiles.get(r.creator_id, _NO_PROFILE)
         return OfferCreator(
             creator_id=r.creator_id,
             name=r.name,
-            avatar_url=avatar,
-            entity_name=entity,
+            avatar_url=profile.avatar_url,
+            entity_name=profile.entity_name,
             match_score=0.0,
             score_parts=ScoreParts(),
             severity="hard_block",
@@ -1035,12 +1068,12 @@ def assemble_offer(
         e = x.excluded
         hit = Finding(severity="hard_block", reason=under18_reason(e), exposure=None)
         audit = audits.get(e.creator_id)
-        avatar, entity = profiles.get(e.creator_id, (None, None))
+        profile = profiles.get(e.creator_id, _NO_PROFILE)
         return OfferCreator(
             creator_id=e.creator_id,
             name=e.name,
-            avatar_url=avatar,
-            entity_name=entity,
+            avatar_url=profile.avatar_url,
+            entity_name=profile.entity_name,
             match_score=0.0,
             score_parts=ScoreParts(),
             severity="hard_block",
@@ -1080,7 +1113,7 @@ def assemble_offer(
             total_eur=tier2.total_eur,
         ),
         excluded=[
-            *(from_pick(p, False) for p in tier1.blocked),
+            *(from_pick(p, False, in_tier1=False) for p in tier1.blocked),
             *(from_exclusion(x) for x in exclusions),
             *(from_refusal(x) for x in refusals),
             *(from_audience(x) for x in audience_exclusions),

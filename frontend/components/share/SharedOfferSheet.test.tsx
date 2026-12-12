@@ -22,7 +22,7 @@ describe("SharedOfferSheet", () => {
     expect(screen.getByText("Soft drinks · January–February 2027 · RO, ages 13–17, 18–24")).toBeInTheDocument();
   });
 
-  it("lists one row per included creator with audience, concept and price", () => {
+  it("lists one row per included creator with audience, deliverables, concept and price", () => {
     render(<SharedOfferSheet offer={offer} />);
     const [tier1] = screen.getAllByRole("table");
     const rows = bodyRows(tier1 as HTMLElement);
@@ -32,8 +32,10 @@ describe("SharedOfferSheet", () => {
     expect(tudor).toHaveTextContent("Global Records");
     expect(tudor).toHaveTextContent("820K median views");
     expect(tudor).toHaveTextContent(/estimated/);
+    expect(tudor).toHaveTextContent("1 × YouTube integration");
     expect(tudor).toHaveTextContent("Tudor tries the zero-sugar challenge");
     expect(tudor).toHaveTextContent("€8,200.00");
+    expect(rows[1]).toHaveTextContent("1 × TikTok video");
     expect(rows[2]).toHaveTextContent(/verified/);
     expect(screen.queryByText("Ioana Radu (mock)")).not.toBeInTheDocument();
   });
@@ -59,7 +61,40 @@ describe("SharedOfferSheet", () => {
     const rows = bodyRows(screen.getAllByRole("table")[0] as HTMLElement);
     expect(rows[0]).toHaveTextContent(`${concept.format} · 2 more`);
     expect(rows[0]).not.toHaveTextContent("Second");
-    expect(rows[1]).toHaveTextContent("On request");
+    expect(rows[1]).toHaveTextContent("Concept on request");
+  });
+
+  it("heads the creator table Creator, Audience, Deliverables, Price", () => {
+    render(<SharedOfferSheet offer={offer} />);
+    const [tier1] = screen.getAllByRole("table");
+    expect(within(tier1 as HTMLElement).getAllByRole("columnheader").map((h) => h.textContent)).toEqual([
+      "Creator",
+      "Audience",
+      "Deliverables",
+      "Price",
+    ]);
+  });
+
+  it("lists an edited package with its quantities, and a standard package for an old offer", () => {
+    const [first, second, ...rest] = offer.creators;
+    const edited: SharedOffer = {
+      ...offer,
+      creators: [
+        {
+          ...first!,
+          deliverables: [
+            { format: "youtube_integration", quantity: 1 },
+            { format: "youtube_short", quantity: 2 },
+          ],
+        },
+        { ...second!, deliverables: [{ format: "package", quantity: 1 }] },
+        ...rest,
+      ],
+    };
+    render(<SharedOfferSheet offer={edited} />);
+    const rows = bodyRows(screen.getAllByRole("table")[0] as HTMLElement);
+    expect(rows[0]).toHaveTextContent("1 × YouTube integration, 2 × YouTube Short");
+    expect(rows[1]).toHaveTextContent("1 × Standard package");
   });
 
   it("shows Tier 2 only when there are slots or owned events", () => {

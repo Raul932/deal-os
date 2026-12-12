@@ -1,5 +1,6 @@
 import { categoryLabel } from "@/lib/creator-pricing";
 import { formatViews } from "@/lib/creators";
+import { packageLine } from "@/lib/deliverables";
 import { formatEur, toCents } from "@/lib/pricing";
 import {
   audienceLine,
@@ -19,7 +20,7 @@ const eur = (x: number) => formatEur(toCents(x));
 
 /**
  * The offer as the client reads it and prints it: the included creators with their audience,
- * first concept and price, the Tier 1 total, the Tier 2 extras when there are any, and the
+ * deliverables (the first concept under them) and price, the Tier 1 total, the Tier 2 extras when there are any, and the
  * brand-safety line. No scores, findings, bench or blocked creators: the backend sends none.
  */
 export function SharedOfferSheet({ offer, autoPrint = false }: { offer: SharedOffer; autoPrint?: boolean }) {
@@ -67,7 +68,7 @@ export function SharedOfferSheet({ offer, autoPrint = false }: { offer: SharedOf
                 Audience
               </th>
               <th scope="col" className={TH}>
-                Concept
+                Deliverables
               </th>
               <th scope="col" className={`${TH} text-right`}>
                 Price
@@ -100,13 +101,14 @@ export function SharedOfferSheet({ offer, autoPrint = false }: { offer: SharedOf
                       {audience ? <p className="text-xs text-muted-foreground">{audience}</p> : null}
                     </td>
                     <td className={TD}>
+                      <p>{packageLine(creator.deliverables ?? []) || "1 × Standard package"}</p>
                       {concept ? (
-                        <>
-                          <p>{concept.title}</p>
-                          {note ? <p className="text-xs text-muted-foreground">{note}</p> : null}
-                        </>
+                        <p className="text-xs text-muted-foreground">
+                          {concept.title}
+                          {note ? ` · ${note}` : null}
+                        </p>
                       ) : (
-                        <p className="text-muted-foreground">On request</p>
+                        <p className="text-xs text-muted-foreground">Concept on request</p>
                       )}
                     </td>
                     <td className={PRICE}>{eur(creator.price_eur)}</td>

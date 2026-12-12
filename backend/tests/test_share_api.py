@@ -14,7 +14,7 @@ from app.models.schemas import (
     SlotPreview,
 )
 from app.services.offers import save_offer, shared_offer
-from tests.test_offers import sample_offer
+from tests.test_offers import packaged_offer, sample_offer
 
 
 def _two_included() -> Offer:
@@ -127,3 +127,26 @@ def test_the_internal_signals_are_dropped_from_an_offer_that_has_them() -> None:
     text = shared_offer(offer, "Org").model_dump_json()
     for key in ("sentiment", "confidence", "verified_via", "quoted_snippet_id"):
         assert f'"{key}"' not in text, key
+
+
+def test_client_view_lists_the_deliverables(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    saved = save_offer(conn, org.id, packaged_offer())
+    before = client.get(f"/api/share/{saved.share_token}").json()
+    assert before["creators"][0]["deliverables"] == [
+        {"format": "youtube_integration", "quantity": 1}
+    ]
+    package = {"youtube_integration": 1, "youtube_short": 1}
+    body = {"edits": {"1": {"included": True, "deliverables": package}}}
+    patch = client.patch(f"/api/offers/{saved.id}", headers=org_headers, json=body)
+    assert patch.status_code == 200, patch.text
+    after = client.get(f"/api/share/{saved.share_token}").json()
+    alpha = after["creators"][0]
+    assert alpha["deliverables"] == [
+        {"format": "youtube_integration", "quantity": 1},
+        {"format": "youtube_short", "quantity": 1},
+    ]
+    assert alpha["price_eur"] == 4375.0
+    [row] = client.get("/api/offers", headers=org_headers).json()
+    assert after["tier1_total_eur"] == row["total_eur"] == patch.json()["current_total"] == 7875.0

@@ -19,6 +19,7 @@ import {
   priceCents,
   splitCreators,
   totals,
+  unitPriceCents,
   unsavedCount,
   type Offer,
   type Tier,
@@ -59,7 +60,7 @@ function saveErrorMessage(error: unknown): string {
 }
 
 /**
- * The deal page. Toggles, Add and CPMs reprice on the client; Save sends the edits to the
+ * The deal page. Toggles, Add, CPMs, fees and deliverable quantities reprice on the client; Save sends the edits to the
  * backend, which reprices them with `pricing.py`. Tier 2 shows the same creators (same edits)
  * plus the Vault slots, owned events and catalog tracks the backend picked.
  */
@@ -247,6 +248,7 @@ export function OfferEditor({ offer: loaded }: { offer: Offer }) {
                       variant="editable"
                       creator={c}
                       priceCents={priceCents(offer, state, id)}
+                      unitPriceCents={unitPriceCents(offer, state, id)}
                       edit={edit}
                       benchedAtRun={!c.included}
                       onToggle={() => dispatch({ type: "toggle", id })}
@@ -254,6 +256,7 @@ export function OfferEditor({ offer: loaded }: { offer: Offer }) {
                       onCpmReset={() => dispatch({ type: "resetCpm", id })}
                       onFeeChange={(feeEur) => dispatch({ type: "setFee", id, feeEur })}
                       onFeeReset={() => dispatch({ type: "resetFee", id })}
+                      onQuantity={(format, quantity) => dispatch({ type: "setQuantity", id, format, quantity })}
                     />
                   );
                 })}

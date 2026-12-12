@@ -1,4 +1,12 @@
-import { creatorPriceCents, offerPriceCents, offerTotalCents, toCents } from "./pricing";
+import {
+  packageLines,
+  positive,
+  runPackage,
+  samePackage,
+  withQuantity,
+  type Quantities,
+} from "./deliverables";
+import { creatorPriceCents, offerPriceCents, offerTotalCents, packageTotalCents, toCents } from "./pricing";
 import type { components } from "./types";
 
 export type Offer = components["schemas"]["Offer"];
@@ -19,6 +27,11 @@ export interface CreatorEdit {
   cpmEur: number;
   /** A base-fee (premium) creator's fee; null for a CPM creator. These are priced by fee, not CPM. */
   feeEur: number | null;
+  /**
+   * Quantities by format (#131), formats at 0 left out. `{}` for a creator of an offer saved
+   * before deliverables: one standard package that cannot change.
+   */
+  deliverables: Quantities;
 }
 
 /** Keyed by `creator_id`; holds the editable (non-blocked) Tier 1 creators only. */
@@ -32,6 +45,8 @@ export type OfferAction =
   | { type: "resetCpm"; id: number }
   | { type: "setFee"; id: number; feeEur: number }
   | { type: "resetFee"; id: number }
+  /** One format's quantity, clamped 0–10; ignored when it would empty the package (#131). */
+  | { type: "setQuantity"; id: number; format: string; quantity: number }
   /** A new offer came in with nothing unsaved: start from it. */
   | { type: "load"; offer: Offer }
   /**
@@ -111,7 +126,12 @@ function baseFee(c: OfferCreator): number | null {
 export function runState(offer: Offer): OfferState {
   const creators: Record<number, CreatorEdit> = {};
   for (const c of splitCreators(offer).editable) {
-    creators[c.creator_id] = { included: c.included, cpmEur: c.cpm_eur, feeEur: baseFee(c) };
+    creators[c.creator_id] = {
+      included: c.included,
+      cpmEur: c.cpm_eur,
+      feeEur: baseFee(c),
+      deliverables: runPackage(c),
+    };
   }
   return { creators };
 }
@@ -126,13 +146,18 @@ export function initialState(offer: Offer): OfferState {
       // A saved cpm_eur is only ever on a CPM creator, a saved fee_eur only on a premium one.
       cpmEur: isPremium(c) ? c.cpm_eur : (saved?.cpm_eur ?? c.cpm_eur),
       feeEur: baseFee(c) === null ? null : (saved?.fee_eur ?? baseFee(c)),
+      // A saved package is only ever one that differs from the run's.
+      deliverables: saved?.deliverables ? positive(saved.deliverables) : runPackage(c),
     };
   }
   return { creators };
 }
 
 const sameEdit = (a: CreatorEdit | undefined, b: CreatorEdit | undefined) =>
-  a?.included === b?.included && a?.cpmEur === b?.cpmEur && a?.feeEur === b?.feeEur;
+  a?.included === b?.included &&
+  a?.cpmEur === b?.cpmEur &&
+  a?.feeEur === b?.feeEur &&
+  samePackage(a?.deliverables, b?.deliverables);
 
 /** How many creators differ from the last save. */
 export function unsavedCount(offer: Offer, state: OfferState): number {
@@ -141,25 +166,27 @@ export function unsavedCount(offer: Offer, state: OfferState): number {
     .length;
 }
 
-/** The body of a save: only the creators that differ from the run, keyed by creator id. */
+/**
+ * The body of a save: only the creators that differ from the run, keyed by creator id. A
+ * package is sent only when it differs from the run's.
+ */
 export function editsBody(offer: Offer, state: OfferState): SavedEdits {
   const body: SavedEdits = {};
   for (const c of splitCreators(offer).editable) {
     const edit = state.creators[c.creator_id];
     if (!edit) continue;
+    const entry: SavedEdits[string] = { included: edit.included };
     const base = baseFee(c);
     if (base !== null) {
       // A base-fee creator: fee_eur only, never cpm_eur (the backend refuses it).
-      if (edit.included === c.included && edit.feeEur === base) continue;
-      body[String(c.creator_id)] =
-        edit.feeEur === null || edit.feeEur === base
-          ? { included: edit.included }
-          : { included: edit.included, fee_eur: edit.feeEur };
-      continue;
+      if (edit.feeEur !== null && edit.feeEur !== base) entry.fee_eur = edit.feeEur;
+    } else if (edit.cpmEur !== c.cpm_eur) {
+      entry.cpm_eur = edit.cpmEur;
     }
-    if (edit.included === c.included && edit.cpmEur === c.cpm_eur) continue;
-    body[String(c.creator_id)] =
-      edit.cpmEur === c.cpm_eur ? { included: edit.included } : { included: edit.included, cpm_eur: edit.cpmEur };
+    if (!samePackage(edit.deliverables, runPackage(c))) entry.deliverables = positive(edit.deliverables);
+    const changed = entry.fee_eur != null || entry.cpm_eur != null || entry.deliverables != null;
+    if (edit.included === c.included && !changed) continue;
+    body[String(c.creator_id)] = entry;
   }
   return body;
 }
@@ -211,13 +238,22 @@ export function offerReducer(offer: Offer) {
         if (edit.cpmEur === source.cpm_eur) return state;
         next = { ...edit, cpmEur: source.cpm_eur };
         break;
+      case "setQuantity": {
+        const deliverables = withQuantity(source, edit.deliverables, action.format, action.quantity);
+        if (deliverables === null) return state;
+        next = { ...edit, deliverables };
+        break;
+      }
     }
     return { creators: { ...state.creators, [action.id]: next } };
   };
 }
 
-/** The backend's price at the offer CPM, else the same formula on the edited CPM. */
-export function priceCents(offer: Offer, state: OfferState, id: number): number {
+/**
+ * The creator price, one post in the main format: the backend's price at the offer CPM or fee,
+ * else the same formula on the edited CPM or fee.
+ */
+export function unitPriceCents(offer: Offer, state: OfferState, id: number): number {
   const source = original(offer, id) ?? offer.excluded.find((c) => c.creator_id === id);
   if (!source) return 0;
   const edit = state.creators[id];
@@ -232,6 +268,17 @@ export function priceCents(offer: Offer, state: OfferState, id: number): number 
   return cpm === source.cpm_eur
     ? toCents(source.price_eur)
     : creatorPriceCents(source.median_views_10, cpm);
+}
+
+/**
+ * What the creator costs in the offer, like the backend's `current_price`: the creator price,
+ * then `packageTotalCents` over the package. The run's package costs the creator price.
+ */
+export function priceCents(offer: Offer, state: OfferState, id: number): number {
+  const source = original(offer, id) ?? offer.excluded.find((c) => c.creator_id === id);
+  if (!source) return 0;
+  const quantities = state.creators[id]?.deliverables ?? runPackage(source);
+  return packageTotalCents(unitPriceCents(offer, state, id) / 100, packageLines(source, quantities));
 }
 
 /** Tier 2's Vault slots and owned events, at the prices the backend set. Never edited. */

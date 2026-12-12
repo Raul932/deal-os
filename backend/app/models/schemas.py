@@ -10,10 +10,9 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from app.config import MAX_BRAND_FACTOR
+from app.config import MAX_BRAND_FACTOR, DeliverableFormat, Platform, load_pricing
 
 IndexStatus = Literal["pending", "indexing", "ready", "failed"]
-Platform = Literal["youtube", "tiktok", "instagram"]
 ExposureType = Literal["paid_ad", "organic_visual", "audio_mention", "safety_risk"]
 Severity = Literal["hard_block", "soft_warning", "clean", "prior_partner"]
 IntegrationLevel = Literal["subtle", "prop", "hero"]
@@ -444,6 +443,29 @@ class PriceBuild(BaseModel):
 BenchReason = Literal["over_budget", "weak_fit", "not_needed"]
 
 
+class FormatOption(BaseModel):
+    """A format the creator can deliver and its share of the creator's price (1.0 for the main
+    format of their main platform)."""
+
+    # Required in the generated type: the frontend takes its bound from here.
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+    format: DeliverableFormat
+    share: float
+    # The most of this format one package may hold: `deliverables.max_quantity` in pricing.yaml.
+    max_quantity: int = Field(default_factory=lambda: load_pricing().deliverables.max_quantity)
+
+
+class Deliverable(BaseModel):
+    """One line of a creator's package: quantity × unit, the unit the creator's price × share."""
+
+    format: DeliverableFormat
+    quantity: int
+    share: float
+    unit_eur: float
+    total_eur: float
+
+
 class OfferCreator(BaseModel):
     creator_id: int
     name: str
@@ -467,6 +489,11 @@ class OfferCreator(BaseModel):
     brand_fit_reason: str | None = None
     # Set on a creator the run benched; None on an included one and on an offer saved before.
     bench_reason: BenchReason | None = None
+    # Deliverables (#131), set on Tier 1 creators. Empty on an offer saved before them: such a
+    # creator shows "1 × Standard package" and offers no formats.
+    main_platform: Platform | None = None
+    formats: list[FormatOption] = []
+    deliverables: list[Deliverable] = []
 
 
 class InternalAsset(BaseModel):
@@ -512,6 +539,8 @@ class CreatorEdit(BaseModel):
     fee_eur: Annotated[float, Field(gt=0, le=1_000_000, allow_inf_nan=False)] | None = (
         None  # base-fee creators only
     )
+    # The creator's package (#131): quantity by format, each 0-10; None keeps the run's package.
+    deliverables: dict[DeliverableFormat, Annotated[int, Field(ge=0)]] | None = None
 
 
 class OfferEvent(BaseModel):
@@ -598,6 +627,13 @@ class SharedConcept(BaseModel):
     beats: list[str]
 
 
+class SharedDeliverable(BaseModel):
+    """One line of a creator's package as the client sees it: the format and how many (#131)."""
+
+    format: DeliverableFormat
+    quantity: int
+
+
 class SharedCreator(BaseModel):
     """A creator as the client sees it: no id, score, findings or price build."""
 
@@ -608,6 +644,8 @@ class SharedCreator(BaseModel):
     audience: SharedAudience | None
     concepts: list[SharedConcept]
     price_eur: float
+    # What the price buys, after the saved edits (#131); "1 × package" on an old offer.
+    deliverables: list[SharedDeliverable] = []
 
 
 class SharedSlot(BaseModel):
