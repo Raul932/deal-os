@@ -45,6 +45,12 @@ export function EvidenceViewer({ exposure, label, open, onOpenChange }: Evidence
           <ZoomableImage key={exposure.id} src={media.src} alt={media.alt} />
         )}
 
+        {exposure.is_story ? (
+          <p className="text-sm text-muted-foreground">
+            {`Story, captured ${formatPostedAt(exposure.posted_at)}; the original has expired.`}
+          </p>
+        ) : null}
+
         <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm">
           <dt className="text-muted-foreground">Brand</dt>
           <dd>{exposure.brand}</dd>

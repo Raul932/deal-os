@@ -239,6 +239,9 @@ class Exposure(BaseModel):
     # False: a brand named by a disclosed post that matches no catalog brand: never a severity.
     # Optional so older clients and mocks need no value (None counts as in the catalog).
     in_catalog: bool | None = None
+    # True: an Instagram or TikTok story; the evidence frame is the saved screenshot (#114).
+    # Optional like in_catalog, so older clients and fixtures need no value (None = not a story).
+    is_story: bool | None = None
 
 
 class AudienceEstimate(BaseModel):
@@ -966,7 +969,7 @@ class CampaignCreator(BaseModel):
     name: str
     avatar_url: str | None = None
     is_roster: bool
-    views: int
+    views: int | None  # None: unknown, not 0
 
 
 class CampaignSummary(BaseModel):
@@ -983,12 +986,64 @@ class Campaign(BaseModel):
     creators: list[CampaignCreator]
     first_seen: date
     last_seen: date
-    total_views: int
-    est_spend_eur: float
+    total_views: int | None  # None: no post has known views
+    est_spend_eur: float | None  # None: the spend is unknown, not €0
     est_spend_is_estimate: bool = True
+    views_estimated: bool | None = None  # Instagram views from followers × reach rate (#114)
     angle_summary: str
     key_messages: list[str]
     evidence: list[Exposure]
+
+
+ContactKind = Literal["generic", "person", "agency"]
+ContactStatus = Literal["unverified", "verified", "bounced", "opted_out"]
+OpportunityKind = Literal["same_brand", "competitor"]
+
+
+class BrandContact(BaseModel):
+    """One public business contact for a brand, scraped and unverified until a rep says so."""
+
+    id: int
+    brand: str
+    handles: list[str]  # the brand's Instagram/TikTok accounts, lower case, no `@`
+    value: str  # email, phone or contact-form URL
+    kind: ContactKind
+    source_url: str
+    found_at: date
+    status: ContactStatus
+
+
+class ContactStatusUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: ContactStatus
+
+
+class LeadEvidence(BaseModel):
+    """One suspected ad behind an unconfirmed lead: no paid label, so never in the ledger."""
+
+    content_item_id: int
+    creator_id: int
+    creator_name: str
+    platform: Platform
+    is_story: bool
+    url: str
+    posted_at: datetime
+    reason: str | None  # why the Chrome session suspected an ad
+    screenshot_url: str | None  # the saved story screenshot, when there is one
+
+
+class RadarLead(BaseModel):
+    """A brand that watchlist creators seem to promote without a paid label (#114). Read only:
+    never a campaign, never in the conflict audit, Build or a pitch."""
+
+    brand: str  # the catalog name, else the handle as `@handle`
+    category: str | None
+    creators: list[str]
+    first_seen: date
+    last_seen: date
+    evidence: list[LeadEvidence]  # oldest first
+    contact: BrandContact | None = None
 
 
 class Opportunity(BaseModel):
@@ -1002,7 +1057,11 @@ class Opportunity(BaseModel):
     budget_tier: BudgetTier
     score: float
     why_now: str
-    est_budget_eur: float
+    est_budget_eur: float | None  # the campaign's estimated spend; None when unknown
+    # same_brand: pitch the campaign brand itself; competitor: pitch a rival of it (#114).
+    kind: OpportunityKind = "competitor"
+    # The brand's best contact that is not opted out or bounced; None when there is none.
+    contact: BrandContact | None = None
 
 
 class PitchRequest(BaseModel):

@@ -8,16 +8,19 @@ from pathlib import Path
 import pytest
 
 from app.models.schemas import (
+    BrandContact,
     Campaign,
     CampaignCreator,
     CreatorEdit,
     Exposure,
     Offer,
     Opportunity,
+    PitchEmail,
 )
 from app.services.llm import LlmValidationError
 from app.services.pitches import (
     PitchDraft,
+    campaign_evidence_bullets,
     campaign_source,
     check_draft,
     fill,
@@ -26,6 +29,9 @@ from app.services.pitches import (
     fmt_int,
     generate_pitch,
     offer_source,
+    person_notice,
+    same_brand_source,
+    with_notice,
 )
 from tests.test_llm import FakeClient
 from tests.test_offers import sample_offer
@@ -195,7 +201,7 @@ def test_campaign_facts_and_numbers() -> None:
     assert src.facts["creators"] == "Ana, Bogdan"
     assert src.facts["creator_count"] == "2"
     assert src.facts["key_messages"] == "#adorpeWolt; Livrare rapidă"
-    assert src.facts["budget_eur"] == fmt_eur(opportunity.est_budget_eur)
+    assert src.facts["budget_eur"] == fmt_eur(opportunity.est_budget_eur or 0.0)
     assert "budget_eur" not in campaign_source(campaign, "Glovo", None, "Org").facts
     fake = FakeClient(
         [
@@ -291,6 +297,67 @@ def test_pitch_uses_the_prompt_and_facts() -> None:
     assert "Never" in system and "{key}" in system
     assert "estimated" in system and "tier1_total_eur" not in system
     assert json.loads(user) == {"facts": src.facts}
+
+
+# --- "Pitch this brand" and the named-person notice (#114) --------------------------------
+
+
+def contact(kind: str = "person", status: str = "unverified") -> BrandContact:
+    return BrandContact.model_validate(
+        {
+            "id": 1,
+            "brand": "Wolt",
+            "handles": [],
+            "value": "ana@wolt.com",
+            "kind": kind,
+            "source_url": "https://wolt.com/ro/press",
+            "found_at": "2026-12-12",
+            "status": status,
+        }
+    )
+
+
+def test_same_brand_source_has_no_competitor_facts() -> None:
+    campaign = sample_campaign()
+    own = sample_opportunity().model_copy(
+        update={"brand": "Wolt", "kind": "same_brand", "est_budget_eur": 12_400.0}
+    )
+    src = same_brand_source(campaign, own, "Org")
+    assert src.facts["pitch_kind"] == "same_brand"
+    assert src.facts["brand"] == "Wolt"
+    assert src.facts["creators"] == "Ana, Bogdan"
+    assert src.facts["angle"] == "Mâncare livrată noaptea"
+    assert src.facts["total_views"] == "700.000"
+    assert src.facts["budget_eur"] == fmt_eur(12_400.0)
+    assert "competitor_brand" not in src.facts
+    assert "estimated_competitor_spend_eur" not in src.facts
+    assert src.evidence_bullets == campaign_evidence_bullets(campaign)
+    no_views = campaign.model_copy(update={"total_views": 0})
+    assert "total_views" not in same_brand_source(no_views, None, "Org").facts
+    assert "budget_eur" not in same_brand_source(campaign, None, "Org").facts
+
+
+def test_person_notice_text() -> None:
+    assert person_notice(contact()) == (
+        "I found your address on https://wolt.com/ro/press. Reply 'stop' and I won't write again."
+    )
+
+
+def test_notice_for_a_named_person_even_when_verified() -> None:  # review S7
+    assert person_notice(contact(status="verified")) == person_notice(contact())
+
+
+def test_no_notice_for_generic_or_agency() -> None:
+    assert person_notice(None) is None
+    assert person_notice(contact(kind="generic")) is None
+    assert person_notice(contact(kind="agency")) is None
+
+
+def test_with_notice_appends_a_paragraph() -> None:
+    pitch = PitchEmail(subject="S", body="Salut.", evidence_bullets=[])
+    out = with_notice(pitch, contact())
+    assert out.body == "Salut.\n\n" + str(person_notice(contact()))
+    assert with_notice(pitch, contact(kind="generic")) == pitch
 
 
 def test_offer_facts_use_the_saved_edits() -> None:

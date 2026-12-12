@@ -283,13 +283,43 @@ def test_video_returns_post_and_channel() -> None:
     assert meta.channel_id == "UC1"
     (request,) = rec.requests
     assert request.url.path.endswith("/videos")
-    assert request.url.params["part"] == "snippet,statistics"
+    assert request.url.params["part"] == "snippet,statistics,paidProductPlacementDetails"
     assert request.url.params["id"] == "dQw4w9WgXcQ"
 
 
 def test_video_missing_returns_none() -> None:
     rec = Recorder(lambda _: httpx2.Response(200, json={"items": []}))
     assert YouTubeClient("KEY", rec.client()).video("dQw4w9WgXcQ") is None
+
+
+def _paid_videos(request: httpx2.Request) -> httpx2.Response:
+    """videos.list: `yes` declares paid placement, `no` declares none, `unset` omits it."""
+    details: dict[str, dict[str, dict[str, bool]]] = {
+        "yes": {"paidProductPlacementDetails": {"hasPaidProductPlacement": True}},
+        "no": {"paidProductPlacementDetails": {"hasPaidProductPlacement": False}},
+        "unset": {},
+    }
+    items = [
+        {"id": vid, "snippet": {"title": vid}, "statistics": {}, **details[vid]}
+        for vid in request.url.params["id"].split(",")
+    ]
+    return httpx2.Response(200, json={"items": items})
+
+
+def test_videos_read_the_paid_placement_flag() -> None:
+    rec = Recorder(_paid_videos)
+    posts = YouTubeClient("KEY", rec.client()).videos(["yes", "no", "unset"])
+    assert [p.is_sponsored for p in posts] == [True, False, False]
+    (request,) = rec.requests
+    assert "paidProductPlacementDetails" in request.url.params["part"].split(",")
+
+
+def test_video_reads_the_paid_placement_flag() -> None:
+    rec = Recorder(_paid_videos)
+    meta = YouTubeClient("KEY", rec.client()).video("yes")
+    assert meta is not None and meta.post.is_sponsored is True
+    (request,) = rec.requests
+    assert "paidProductPlacementDetails" in request.url.params["part"].split(",")
 
 
 # --- Future Stars: search and channel stats ------------------------------------------------
@@ -408,3 +438,21 @@ def test_channel_stats_chunks_of_fifty() -> None:
     YouTubeClient("KEY", rec.client()).channel_stats([f"UC{i:022d}" for i in range(51)], DAY)
     assert [len(r.url.params["id"].split(",")) for r in rec.requests] == [50, 1]
     assert YouTubeClient("KEY", rec.client()).channel_stats([], DAY) == {}
+
+
+def test_demo_mode_serves_videos_cached_before_the_paid_placement_part(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # review S6
+    old_request: dict[str, Any] = {
+        "endpoint": "videos",
+        "params": {"part": "snippet,statistics", "id": "vid00000000"},
+    }
+    body = _fixture("videos.json")
+    cache.cached("youtube", old_request, lambda: body)
+    monkeypatch.setenv("DEMO_MODE", "1")
+    rec = Recorder()
+    got = YouTubeClient("KEY", rec.client()).videos(["vid00000000"])
+    assert rec.requests == [] and [p.external_id for p in got] == ["vid00000000"]
+    assert got == YouTubeClient("KEY", rec.client()).videos(["vid00000000"])
+    with pytest.raises(cache.CacheMissError):
+        YouTubeClient("KEY", rec.client()).videos(["never-cached"])

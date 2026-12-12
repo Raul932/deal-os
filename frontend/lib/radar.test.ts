@@ -3,7 +3,12 @@ import rawCampaigns from "../../contracts/mocks/campaigns.json";
 import rawOpportunities from "../../contracts/mocks/opportunities.json";
 import {
   BUDGET_TIER_LABEL,
+  BUILD_LABEL,
+  CONTACT_STATUS_LABEL,
+  OPPORTUNITY_KIND_LABEL,
   formatDateRange,
+  formatCampaignViews,
+  LEAD_NOTICE,
   formatScore,
   groupOpportunities,
   partnerWarning,
@@ -17,17 +22,24 @@ const campaigns = rawCampaigns as Campaign[];
 const opportunities = rawOpportunities as Opportunity[];
 
 describe("groupOpportunities", () => {
-  it("nests each campaign's opportunities under it, best score first", () => {
+  it("nests each campaign's opportunities under it, the brand itself first, then competitors by score", () => {
     const { groups, orphans } = groupOpportunities(campaigns, opportunities);
     expect(groups.map((g) => g.campaign.brand)).toEqual(["Wolt", "Vodafone"]);
-    expect(groups[0]!.opportunities.map((o) => o.brand)).toEqual(["Glovo", "Bolt Food"]);
-    expect(groups[1]!.opportunities.map((o) => o.brand)).toEqual(["Orange", "Digi"]);
+    expect(groups[0]!.opportunities.map((o) => o.brand)).toEqual(["Wolt", "Glovo", "Bolt Food"]);
+    expect(groups[1]!.opportunities.map((o) => o.brand)).toEqual(["lidlromania", "Orange", "Digi"]);
     expect(orphans).toEqual([]);
   });
 
   it("sorts by score whatever order the backend sends", () => {
     const { groups } = groupOpportunities(campaigns, [...opportunities].reverse());
-    expect(groups[0]!.opportunities.map((o) => o.brand)).toEqual(["Glovo", "Bolt Food"]);
+    expect(groups[0]!.opportunities.map((o) => o.brand)).toEqual(["Wolt", "Glovo", "Bolt Food"]);
+  });
+
+  it("groupOpportunities puts same_brand first", () => {
+    const low = { ...opportunities[0]!, id: 60, brand: "Low", kind: "same_brand" as const, score: 0.01 };
+    const high = { ...opportunities[1]!, id: 61, brand: "High", kind: "competitor" as const, score: 0.99 };
+    const { groups } = groupOpportunities(campaigns, [high, low]);
+    expect(groups[0]!.opportunities.map((o) => o.brand)).toEqual(["Low", "High"]);
   });
 
   it("keeps an opportunity whose campaign is not in the list", () => {
@@ -56,10 +68,20 @@ describe("formatting", () => {
 
 describe("partnerWarning", () => {
   it("warns when the campaign brand is an ecosystem partner", () => {
-    const o = { ...opportunities[0]!, campaign_brand: "Acme", campaign_brand_is_partner: true };
+    const o = {
+      ...opportunities[0]!,
+      kind: "competitor" as const,
+      campaign_brand: "Acme",
+      campaign_brand_is_partner: true,
+    };
     expect(partnerWarning(o)).toBe(
       "Acme is an ecosystem partner: pitching a competitor against them puts the partnership at risk.",
     );
+  });
+
+  it("is null when pitching the partner brand itself", () => {
+    const own = { ...opportunities[0]!, kind: "same_brand" as const, campaign_brand_is_partner: true };
+    expect(partnerWarning(own)).toBeNull();
   });
 
   it("is null when the campaign brand is not a partner", () => {
@@ -85,5 +107,33 @@ describe("SPEND_FORMULA", () => {
   it("does not claim a CPM-only formula", () => {
     expect(SPEND_FORMULA).toContain("base fee");
     expect(SPEND_FORMULA).not.toContain("median views of their last 10 posts");
+  });
+});
+
+describe("labels", () => {
+  it("names the opportunity kind, its Build button and the contact status", () => {
+    expect(OPPORTUNITY_KIND_LABEL).toEqual({ same_brand: "This brand", competitor: "Competitor" });
+    expect(BUILD_LABEL).toEqual({ same_brand: "Build pitch", competitor: "Build counter-campaign" });
+    expect(CONTACT_STATUS_LABEL).toEqual({
+      unverified: "Unverified",
+      verified: "Verified",
+      bounced: "Bounced",
+      opted_out: "Opted out",
+    });
+  });
+});
+
+describe("formatCampaignViews", () => {
+  it("marks follower-based views as an estimate", () => {
+    const c = { ...campaigns[0]!, total_views: 150_000 };
+    expect(formatCampaignViews({ ...c, views_estimated: true })).toBe("~150K views (estimate)");
+    expect(formatCampaignViews({ ...c, views_estimated: false })).toBe("150K views");
+    expect(formatCampaignViews({ ...c, views_estimated: null })).toBe("150K views");
+  });
+});
+
+describe("LEAD_NOTICE", () => {
+  it("says a lead is not a confirmed ad", () => {
+    expect(LEAD_NOTICE).toBe("Not confirmed: no paid label");
   });
 });

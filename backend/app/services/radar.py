@@ -9,7 +9,15 @@ from datetime import date
 
 from pydantic import TypeAdapter
 
-from app.models.schemas import BudgetTier, Campaign, CampaignCreator, Exposure, Opportunity
+from app.models.schemas import (
+    BudgetTier,
+    Campaign,
+    CampaignCreator,
+    Exposure,
+    Opportunity,
+    OpportunityKind,
+)
+from app.services.brand_contacts import best_contact
 from app.services.creators import EXPOSURE_SELECT, exposure_from_row
 
 _CREATORS = TypeAdapter(list[CampaignCreator])
@@ -24,11 +32,12 @@ class CampaignDraft:
     creators: list[CampaignCreator]  # ordered by views desc, then name
     first_seen: date
     last_seen: date
-    total_views: int
-    est_spend_eur: float
+    total_views: int | None  # None: no post has known views
+    est_spend_eur: float | None  # None: the spend is unknown, never 0
     exposure_ids: list[int]  # sorted
     angle_summary: str = ""
     key_messages: list[str] = field(default_factory=list[str])
+    views_estimated: bool = False  # total_views include follower-based estimates (#114)
 
 
 @dataclass(frozen=True)
@@ -42,8 +51,9 @@ class OpportunityDraft:
     budget_tier: BudgetTier
     score: float
     why_now: str
-    est_budget_eur: float
+    est_budget_eur: float | None  # the campaign's spend; None when unknown
     campaign_brand_is_partner: bool
+    kind: OpportunityKind = "competitor"  # same_brand: pitch the campaign brand itself (#114)
 
 
 def _match_existing(
@@ -94,14 +104,15 @@ def save_scan(
                 json.dumps(draft.key_messages),
                 json.dumps(draft.exposure_ids),
                 _CREATORS.dump_json(draft.creators).decode(),
+                int(draft.views_estimated),
             )
             found = _match_existing(existing, draft, set(ids))
             if found is None:
                 cur = conn.execute(
                     "INSERT INTO campaigns (brand, category, creator_ids_json, first_seen,"
                     " last_seen, total_views, est_spend_eur, angle_summary, key_messages_json,"
-                    " exposure_ids_json, creators_json, org_id, is_current)"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+                    " exposure_ids_json, creators_json, views_estimated, org_id, is_current)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
                     (*values, org_id),
                 )
                 assert cur.lastrowid is not None
@@ -111,7 +122,8 @@ def save_scan(
                     "UPDATE campaigns SET brand = ?, category = ?, creator_ids_json = ?,"
                     " first_seen = ?, last_seen = ?, total_views = ?, est_spend_eur = ?,"
                     " angle_summary = ?, key_messages_json = ?, exposure_ids_json = ?,"
-                    " creators_json = ?, is_current = 1 WHERE id = ? AND org_id = ?",
+                    " creators_json = ?, views_estimated = ?, is_current = 1"
+                    " WHERE id = ? AND org_id = ?",
                     (*values, found, org_id),
                 )
             ids.append(found)
@@ -132,13 +144,14 @@ def save_scan(
             kept[campaign_id].add(o.brand)
             conn.execute(
                 "INSERT INTO opportunities (org_id, campaign_id, brand, category, is_active,"
-                " budget_tier, score, why_now, est_budget_eur, campaign_brand_is_partner)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                " budget_tier, score, why_now, est_budget_eur, campaign_brand_is_partner, kind)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                 " ON CONFLICT (campaign_id, brand) DO UPDATE SET category = excluded.category,"
                 " is_active = excluded.is_active, budget_tier = excluded.budget_tier,"
                 " score = excluded.score, why_now = excluded.why_now,"
                 " est_budget_eur = excluded.est_budget_eur,"
-                " campaign_brand_is_partner = excluded.campaign_brand_is_partner",
+                " campaign_brand_is_partner = excluded.campaign_brand_is_partner,"
+                " kind = excluded.kind",
                 (
                     org_id,
                     campaign_id,
@@ -148,8 +161,9 @@ def save_scan(
                     o.budget_tier,
                     o.score,
                     o.why_now,
-                    o.est_budget_eur,
+                    o.est_budget_eur or 0.0,  # unknown is read back from the campaign
                     int(o.campaign_brand_is_partner),
+                    o.kind,
                 ),
             )
         for campaign_id, brands in kept.items():
@@ -187,9 +201,10 @@ def _campaign_from_row(
         creators=campaign_creators(row),
         first_seen=row["first_seen"],
         last_seen=row["last_seen"],
-        total_views=row["total_views"] or 0,
-        est_spend_eur=row["est_spend_eur"] or 0.0,
+        total_views=row["total_views"],
+        est_spend_eur=row["est_spend_eur"],
         est_spend_is_estimate=True,
+        views_estimated=bool(row["views_estimated"]),
         angle_summary=row["angle_summary"] or "",
         key_messages=json.loads(row["key_messages_json"]),
         evidence=campaign_evidence(conn, org_id, exposure_ids, media_base),
@@ -223,13 +238,14 @@ def get_campaign(
 
 
 _OPPORTUNITY_SELECT = (
-    "SELECT o.*, c.brand AS campaign_brand FROM opportunities o"
+    "SELECT o.*, c.brand AS campaign_brand, c.est_spend_eur AS campaign_spend"
+    " FROM opportunities o"
     " JOIN campaigns c ON c.id = o.campaign_id"
     " WHERE o.org_id = ? AND c.org_id = ? AND c.is_current = 1"
 )
 
 
-def _opportunity_from_row(r: sqlite3.Row) -> Opportunity:
+def _opportunity_from_row(conn: sqlite3.Connection, r: sqlite3.Row) -> Opportunity:
     return Opportunity(
         id=r["id"],
         campaign_id=r["campaign_id"],
@@ -241,7 +257,9 @@ def _opportunity_from_row(r: sqlite3.Row) -> Opportunity:
         budget_tier=r["budget_tier"],
         score=r["score"],
         why_now=r["why_now"],
-        est_budget_eur=r["est_budget_eur"],
+        est_budget_eur=None if r["campaign_spend"] is None else r["est_budget_eur"],
+        kind=r["kind"],
+        contact=best_contact(conn, r["org_id"], r["brand"]),
     )
 
 
@@ -250,7 +268,7 @@ def list_opportunities(conn: sqlite3.Connection, org_id: int) -> list[Opportunit
     rows = conn.execute(
         _OPPORTUNITY_SELECT + " ORDER BY o.score DESC, o.id", (org_id, org_id)
     ).fetchall()
-    return [_opportunity_from_row(r) for r in rows]
+    return [_opportunity_from_row(conn, r) for r in rows]
 
 
 def campaign_opportunity(
@@ -264,7 +282,7 @@ def campaign_opportunity(
         sql += " AND o.brand = ?"
         params = (*params, brand)
     row = conn.execute(sql + " ORDER BY o.score DESC, o.id LIMIT 1", params).fetchone()
-    return _opportunity_from_row(row) if row else None
+    return _opportunity_from_row(conn, row) if row else None
 
 
 def get_opportunity(
@@ -274,7 +292,7 @@ def get_opportunity(
     row = conn.execute(
         _OPPORTUNITY_SELECT + " AND o.id = ?", (org_id, org_id, opportunity_id)
     ).fetchone()
-    return _opportunity_from_row(row) if row else None
+    return _opportunity_from_row(conn, row) if row else None
 
 
 def get_campaign_row(conn: sqlite3.Connection, org_id: int, campaign_id: int) -> sqlite3.Row | None:

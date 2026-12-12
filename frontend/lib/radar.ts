@@ -1,17 +1,41 @@
+import { formatViews } from "./creators";
 import type { components } from "./types";
 
 export type Campaign = components["schemas"]["Campaign"];
 export type Opportunity = components["schemas"]["Opportunity"];
+export type BrandContact = components["schemas"]["BrandContact"];
+export type ContactStatus = BrandContact["status"];
+export type RadarLead = components["schemas"]["RadarLead"];
+export type LeadEvidence = components["schemas"]["LeadEvidence"];
+
+export const PLATFORM_LABEL: Record<string, string> = {
+  youtube: "YouTube",
+  tiktok: "TikTok",
+  instagram: "Instagram",
+};
+
+/** What every unconfirmed lead says first: the ad is suspected, never proven (#114). */
+export const LEAD_NOTICE = "Not confirmed: no paid label";
+
+/** A campaign's views; follower-based Instagram estimates are marked as such (#114). */
+export function formatCampaignViews(c: Campaign): string {
+  if (c.total_views == null) return "Views unknown";
+  const views = `${formatViews(c.total_views)} views`;
+  return c.views_estimated ? `~${views} (estimate)` : views;
+}
 
 export interface CampaignGroup {
   campaign: Campaign;
   opportunities: Opportunity[];
 }
 
-const byScore = (a: Opportunity, b: Opportunity) => b.score - a.score;
+/** The campaign brand itself (`same_brand`) first, then the rest by best score. */
+const byScore = (a: Opportunity, b: Opportunity) =>
+  Number(b.kind === "same_brand") - Number(a.kind === "same_brand") || b.score - a.score;
 
 /**
- * Each campaign with the competitors to pitch against it, best score first. Opportunities
+ * Each campaign with its opportunities: the campaign brand itself first, then the
+ * competitors to pitch against it, best score first. Opportunities
  * whose campaign is not in the list are returned as `orphans`, so none is hidden.
  */
 export function groupOpportunities(
@@ -58,6 +82,34 @@ export const BUDGET_TIER_LABEL: Record<Opportunity["budget_tier"], string> = {
   high: "High budget",
 };
 
+export const OPPORTUNITY_KIND_LABEL: Record<Opportunity["kind"], string> = {
+  same_brand: "This brand",
+  competitor: "Competitor",
+};
+
+export const BUILD_LABEL: Record<Opportunity["kind"], string> = {
+  same_brand: "Build pitch",
+  competitor: "Build counter-campaign",
+};
+
+export const CONTACT_STATUS_LABEL: Record<ContactStatus, string> = {
+  unverified: "Unverified",
+  verified: "Verified",
+  bounced: "Bounced",
+  opted_out: "Opted out",
+};
+
+export const CONTACT_KIND_LABEL: Record<BrandContact["kind"], string> = {
+  generic: "Generic",
+  person: "Person",
+  agency: "Agency",
+};
+
+/** A bounced or opted-out contact is never shown or written to again. */
+export function isContactUsable(c: BrandContact | null | undefined): c is BrandContact {
+  return !!c && c.status !== "bounced" && c.status !== "opted_out";
+}
+
 export type ScanCounts = components["schemas"]["ScanCounts"];
 
 /**
@@ -69,7 +121,7 @@ export const SPEND_FORMULA =
 
 /** The warning for pitching a competitor of an ecosystem partner, or null. */
 export function partnerWarning(o: Opportunity): string | null {
-  if (!o.campaign_brand_is_partner) return null;
+  if (!o.campaign_brand_is_partner || o.kind === "same_brand") return null;
   return `${o.campaign_brand} is an ecosystem partner: pitching a competitor against them puts the partnership at risk.`;
 }
 
