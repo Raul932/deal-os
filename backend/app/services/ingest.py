@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 
 import httpx2
 
-from app.services import instagram_import
+from app.services import instagram_import, story_import
 from app.services.cache import CacheMissError
 from app.services.content import IngestedPost, refresh_creator_metrics, upsert_content_items
 from app.services.tiktok_apify import latest_posts
@@ -32,6 +32,7 @@ class IngestReport:
     error: str | None
     warnings: list[str] = field(default_factory=list[str])
     """Import files skipped as malformed or oversized: the creator is still ingested."""
+    stories: int = 0  # Instagram and TikTok stories from the Chrome export (#114)
 
 
 def select_creators(
@@ -176,6 +177,18 @@ def ingest_creator(
         )
     except Exception as error:  # noqa: BLE001
         errors.append(str(error) or type(error).__name__)
+    story_handles: tuple[tuple[story_import.StoryPlatform, str | None], ...] = (
+        ("instagram", creator["instagram_handle"]),
+        ("tiktok", creator["tiktok_handle"]),
+    )
+    for platform, handle in story_handles:
+        if not handle:
+            continue
+        try:
+            stories = story_import.latest_stories(platform, handle, report.warnings)
+            report.stories += upsert_content_items(conn, creator_id, stories)
+        except Exception as error:  # noqa: BLE001
+            errors.append(str(error) or type(error).__name__)
     try:
         report.median_views_10, report.comments_to_views = refresh_creator_metrics(conn, creator_id)
     except Exception as error:  # noqa: BLE001

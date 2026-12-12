@@ -27,17 +27,19 @@ class IngestedPost(BaseModel):
     comments_count: int | None
     cover_image_url: str | None = None
     is_sponsored: bool = False
+    is_story: bool = False  # an Instagram or TikTok story, from the Chrome export (#114)
 
 
 UPSERT_SQL = """
 INSERT INTO content_items (creator_id, platform, external_id, url, title, caption,
-    hashtags_json, posted_at, views, comments_count, cover_image_url, is_sponsored)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    hashtags_json, posted_at, views, comments_count, cover_image_url, is_sponsored, is_story)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (creator_id, platform, external_id) DO UPDATE SET
     url = excluded.url, title = excluded.title, caption = excluded.caption,
     hashtags_json = excluded.hashtags_json, posted_at = excluded.posted_at,
     views = excluded.views, comments_count = excluded.comments_count,
-    cover_image_url = excluded.cover_image_url, is_sponsored = excluded.is_sponsored
+    cover_image_url = excluded.cover_image_url, is_sponsored = excluded.is_sponsored,
+    is_story = excluded.is_story
 """
 
 # Median and comments-to-views over the 10 most recent posts with views, all platforms
@@ -76,6 +78,7 @@ def upsert_content_items(
                 p.comments_count,
                 p.cover_image_url,
                 int(p.is_sponsored),
+                int(p.is_story),
             )
             for p in posts
         ],

@@ -146,7 +146,12 @@ def detect_text_post(
     in_catalog = bool(found)
     if not found:
         unknown = detect_unknown_brand(
-            text, bool(post["is_sponsored"]), disclosures, post["platform"], owner
+            text,
+            bool(post["is_sponsored"]),
+            disclosures,
+            post["platform"],
+            owner,
+            is_story=bool(post["is_story"]),
         )
         found = [unknown] if unknown is not None else []
     if found and post["posted_at"] is None:

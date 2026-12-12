@@ -111,6 +111,7 @@ CREATE TABLE IF NOT EXISTS content_items (
     cover_image_url TEXT,
     is_sponsored INTEGER NOT NULL DEFAULT 0,
     hashtags_json TEXT NOT NULL DEFAULT '[]',
+    is_story INTEGER NOT NULL DEFAULT 0,
     UNIQUE (creator_id, platform, external_id)
 );
 
@@ -325,6 +326,7 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("creators", "is_premium", "INTEGER NOT NULL DEFAULT 0"),
     ("creators", "base_fee_eur", "REAL"),
     ("creators", "refused_categories_json", "TEXT NOT NULL DEFAULT '[]'"),
+    ("content_items", "is_story", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 # Created after `_ensure_columns`, because they may index an added column.

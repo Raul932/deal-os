@@ -327,11 +327,13 @@ def detect_unknown_brand(
     disclosures: Sequence[DisclosureTerm],
     platform: str,
     owner: str | None = None,
+    *,
+    is_story: bool = False,
 ) -> Detection | None:
-    """For a disclosed Instagram post that names no catalog brand: the account it tags, as a
-    brand outside the catalog (#93). Disclosed means the platform's paid label or a strong
-    disclosure term. `None` when the post is not disclosed or tags nobody."""
-    if platform != "instagram":
+    """For a disclosed Instagram post or TikTok story that names no catalog brand: the account
+    it tags, as a brand outside the catalog (#93, #114). Disclosed means the platform's paid
+    label or a strong disclosure term. `None` when the post is not disclosed or tags nobody."""
+    if platform != "instagram" and not (platform == "tiktok" and is_story):
         return None
     strong = [d for d in find_disclosures(text, disclosures) if d.term.strength == "strong"]
     if not is_sponsored and not strong:

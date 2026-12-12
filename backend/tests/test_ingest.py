@@ -373,3 +373,34 @@ def test_demo_mode_uses_the_cached_ten_upload_request(  # S1
     posts = ingest.fetch_youtube_posts(conn, row, YouTubeClient("KEY", offline.client()))
     assert len(posts) == 10
     assert offline.requests == []
+
+
+def test_ingest_stores_instagram_stories_with_screenshots(  # #114
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    from app.config import data_dir
+    from app.services.story_import import import_path as story_import_path
+
+    row = _row(conn, org, instagram_handle="@AndraGogan")
+    path = story_import_path("instagram", "andragogan")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    url = "https://www.instagram.com/stories/andragogan/{}/"
+    story: dict[str, str | bool] = {
+        "takenAt": "2026-12-11T18:20:00+02:00",
+        "paidPartnershipLabel": True,
+        "partnerBrand": "lidlromania",
+        "adDecision": "paid",
+        "adReason": "Paid partnership label",
+    }
+    items = [{**story, "storyId": sid, "url": url.format(sid)} for sid in ("1", "2")]
+    path.write_text(json.dumps(items), encoding="utf-8")
+    shot = data_dir() / "imports" / "chrome" / "instagram" / "screens" / "story-1.png"
+    shot.parent.mkdir(parents=True, exist_ok=True)
+    shot.write_bytes(b"\x89PNG")
+    report = ingest_creator(conn, row, None, None)
+    assert (report.stories, report.error) == (1, None)
+    assert any("story 2: no screenshot" in w for w in report.warnings)
+    stored = conn.execute(
+        "SELECT external_id, is_story FROM content_items WHERE creator_id = ?", (row["id"],)
+    ).fetchall()
+    assert [tuple(r) for r in stored] == [("story-1", 1)]
