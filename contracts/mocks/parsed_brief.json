@@ -19,5 +19,6 @@
   "exclusions": [
     "Creators with a paid soft-drink deal in the last 60 days"
   ],
-  "timeline": "January–February 2027"
+  "timeline": "January–February 2027",
+  "max_under18_share": null
 }

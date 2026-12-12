@@ -4,8 +4,11 @@ the background after the request that added it has answered.
 A run has two phases. The first platform (YouTube when the creator has it, else TikTok) makes
 the creator `ready`; a failure there makes it `failed` with the reason. TikTok follows as a
 second phase, so a slow Apify run never holds `ready` back; its failure only leaves a
-`TikTok: ...` note. A run never raises and never leaves the creator `indexing`."""
+`TikTok: ...` note. A `ready` creator with YouTube videos then gets its audience estimated
+from their comments (#17); a failure there is logged and the creator stays `ready`. A run
+never raises and never leaves the creator `indexing`."""
 
+import logging
 import sqlite3
 import threading
 from collections.abc import Sequence
@@ -14,10 +17,14 @@ from dataclasses import dataclass
 import httpx2
 
 from app.models.db import connect
+from app.services.audience import index_audience
 from app.services.content import IngestedPost, refresh_creator_metrics, upsert_content_items
 from app.services.ingest import fetch_tiktok_posts, fetch_youtube_posts, set_status
 from app.services.ledger import detect_creator
+from app.services.vectors import comments_collection
 from app.services.youtube import YouTubeClient
+
+log = logging.getLogger(__name__)
 
 RESTARTED = "Indexing stopped when the server restarted: press reindex"
 NO_HANDLE = "No YouTube or TikTok handle"
@@ -123,6 +130,7 @@ def index_creator(org_id: int, creator_id: int, deps: IndexDeps) -> None:
         ).fetchone()
         if creator is not None:
             _run(conn, org_id, creator, deps)
+            _estimate_audience(conn, creator_id, deps)
     except Exception as error:  # noqa: BLE001
         try:
             conn.rollback()
@@ -132,6 +140,31 @@ def index_creator(org_id: int, creator_id: int, deps: IndexDeps) -> None:
     finally:
         conn.close()
         release(creator_id)
+
+
+def _estimate_audience(conn: sqlite3.Connection, creator_id: int, deps: IndexDeps) -> None:
+    """The audience step for a `ready` creator with YouTube videos. Never raises and never
+    changes `index_status`: an audience failure is logged only."""
+    try:
+        creator = conn.execute(
+            "SELECT * FROM creators WHERE id = ? AND index_status = 'ready'", (creator_id,)
+        ).fetchone()
+        if creator is None or deps.youtube is None:
+            return
+        has_videos = conn.execute(
+            "SELECT 1 FROM content_items WHERE creator_id = ? AND platform = 'youtube' LIMIT 1",
+            (creator_id,),
+        ).fetchone()
+        if has_videos is None:
+            return
+        [report] = index_audience(
+            conn, [creator], deps.youtube, collection=comments_collection(), workers=1
+        )
+        if report.error:
+            log.warning("audience for creator %s failed: %s", creator_id, report.error)
+    except Exception:  # noqa: BLE001 - the creator stays ready
+        conn.rollback()
+        log.exception("audience for creator %s failed", creator_id)
 
 
 def index_creators(org_id: int, creator_ids: Sequence[int], deps: IndexDeps) -> None:

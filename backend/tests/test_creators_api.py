@@ -10,8 +10,9 @@ from fastapi.testclient import TestClient
 from app.api import creators as creators_api
 from app.api.deps import index_deps
 from app.main import app
-from app.models.schemas import CreatorCreate, EntityCreate, Organization
+from app.models.schemas import Audience, CreatorCreate, EntityCreate, Organization
 from app.services import indexing, ingest, ledger
+from app.services.audience import store_estimate
 from app.services.content import IngestedPost, upsert_content_items
 from app.services.creators import local_day
 from app.services.indexing import IndexDeps, claim, release
@@ -457,3 +458,22 @@ def test_import_bad_file_is_422(
     r = client.post("/api/creators/import", files=files, headers=_h(org))
     assert r.status_code == 422
     assert r.json()["detail"] == detail
+
+
+def test_profile_shows_estimated_audience(
+    client: TestClient, world: World, conn: sqlite3.Connection
+) -> None:
+    audience = Audience(
+        source="estimated",
+        age_band_shares={"13-17": 0.3, "18-24": 0.7},
+        country_shares={"RO": 1.0},
+        language_mix={"ro": 1.0},
+        sentiment=0.2,
+        confidence=0.6,
+    )
+    store_estimate(conn, world.selly, audience)
+    profile = client.get(f"/api/creators/{world.selly}", headers=_h(world.org_a)).json()
+    assert profile["estimated_audience"]["age_band_shares"] == {"13-17": 0.3, "18-24": 0.7}
+    assert profile["estimated_audience"]["source"] == "estimated"
+    assert profile["verified_audience"] is None
+    assert profile["creator"]["audience_source"] == "estimated"

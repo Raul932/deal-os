@@ -16,6 +16,7 @@ from app.graphs.inbound import (
     select_tier1,
 )
 from app.models.schemas import (
+    Audience,
     CompetitorExpansion,
     CreatorCreate,
     ExposureType,
@@ -26,6 +27,7 @@ from app.models.schemas import (
     Severity,
     SponsorCreate,
 )
+from app.services.audience import store_estimate
 from app.services.cache import JsonValue
 from app.services.creators import active_cooldowns
 from app.services.orgs import add_creator, add_sponsor, create_org, suggest_sponsor
@@ -431,13 +433,17 @@ def test_match_scores_engagement_and_activity(conn: sqlite3.Connection, org: Org
     _indexed(conn, org.id, "Alpha", 0.001, 5)  # 5 posts
     _indexed(conn, org.id, "Charlie", 0.002, 5)
     result = match_creators(conn, org.id, [], TODAY)
+    # No audience data: fit counts as 0.5, so score = (0.4 × 0.5 + 0.25 × momentum) / 0.65.
+    # Charlie 1.0 → 0.45 / 0.65 = 0.6923; Bravo 0.8 → 0.4 / 0.65 = 0.6154;
+    # Alpha 0.75 → 0.3875 / 0.65 = 0.5962.
     assert [(c.name, c.match_score) for c in result.candidates] == [
-        ("Charlie", 1.0),
-        ("Bravo", 0.8),
-        ("Alpha", 0.75),
+        ("Charlie", 0.6923),
+        ("Bravo", 0.6154),
+        ("Alpha", 0.5962),
     ]
-    for c in result.candidates:
-        assert c.score_parts == ScoreParts(engagement_momentum=c.match_score)
+    assert [c.score_parts for c in result.candidates] == [
+        ScoreParts(audience_fit=None, engagement_momentum=m) for m in (1.0, 0.8, 0.75)
+    ]
 
 
 def test_match_is_deterministic(conn: sqlite3.Connection, org: Organization) -> None:
@@ -460,7 +466,8 @@ def test_match_missing_metrics_count_as_zero(conn: sqlite3.Connection, org: Orga
     cid = _indexed(conn, org.id, "Bare", 0.0, 0)
     conn.execute("UPDATE creators SET comments_to_views = NULL WHERE id = ?", (cid,))
     conn.commit()
-    assert match_creators(conn, org.id, [], TODAY).candidates[0].match_score == 0.0
+    # momentum 0, fit unknown: 0.4 × 0.5 / 0.65 = 0.3077
+    assert match_creators(conn, org.id, [], TODAY).candidates[0].match_score == 0.3077
 
 
 def test_exclusion_hit_is_not_a_candidate(conn: sqlite3.Connection, org: Organization) -> None:
@@ -496,7 +503,11 @@ def test_stale_creator_has_no_activity_share(conn: sqlite3.Connection, org: Orga
         add_post(conn, stale, datetime(2025, 12, 12) - timedelta(days=i % 7))
     conn.commit()
     result = match_creators(conn, org.id, [], TODAY)
-    assert [(c.name, c.match_score) for c in result.candidates] == [("Steady", 1.0), ("Stale", 0.5)]
+    # momentum 1.0 → 0.6923; momentum 0.5 → (0.2 + 0.125) / 0.65 = 0.5
+    assert [(c.name, c.match_score) for c in result.candidates] == [
+        ("Steady", 0.6923),
+        ("Stale", 0.5),
+    ]
     assert steady
 
 
@@ -568,3 +579,130 @@ def test_tier1_zero_budget_and_missing_audit() -> None:
     assert pick.total_eur == 0.0
     with pytest.raises(KeyError):
         select_tier1([_candidate(1, 10_000)], {}, 1000)
+
+
+# --- Match score v2: audience fit and the under-18 limit (#17) ---------------------------
+
+
+def _audience(
+    ages: dict[str, float], source: str = "estimated", confidence: float = 0.9
+) -> Audience:
+    return Audience.model_validate(
+        {
+            "source": source,
+            "age_band_shares": ages,
+            "country_shares": {"RO": 1.0},
+            "language_mix": {"ro": 1.0},
+            "confidence": confidence,
+        }
+    )
+
+
+def test_match_uses_verified_over_estimate(conn: sqlite3.Connection, org: Organization) -> None:
+    cid = _indexed(conn, org.id, "Both", 0.001, 3)
+    store_estimate(conn, cid, _audience({"18-24": 0.2, "35+": 0.8}))
+    conn.execute(
+        "UPDATE creators SET verified_audience_json = ? WHERE id = ?",
+        (_audience({"18-24": 0.9, "35+": 0.1}, "verified").model_dump_json(), cid),
+    )
+    conn.commit()
+    [c] = match_creators(conn, org.id, [], TODAY, target_age_bands=["18-24"]).candidates
+    assert c.score_parts.audience_fit == 0.9
+
+
+def test_match_score_blend(conn: sqlite3.Connection, org: Organization) -> None:
+    fit = _indexed(conn, org.id, "Fit", 0.002, 5)
+    _indexed(conn, org.id, "Unknown", 0.002, 5)
+    # ages 0.7 in the target bands × RO 0.8 = 0.56
+    store_estimate(
+        conn,
+        fit,
+        Audience(
+            source="estimated",
+            age_band_shares={"13-17": 0.2, "18-24": 0.5, "25-34": 0.2, "35+": 0.1},
+            country_shares={"RO": 0.8, "IT": 0.1, "OTHER": 0.1},
+            language_mix={"ro": 1.0},
+        ),
+    )
+    result = match_creators(
+        conn, org.id, [], TODAY, target_age_bands=["18-24", "25-34"], target_countries=["RO"]
+    )
+    scores = {c.name: (c.match_score, c.score_parts) for c in result.candidates}
+    # round((0.4 × 0.56 + 0.25 × 1.0) / 0.65, 4) = 0.7292; unknown: 0.45 / 0.65 = 0.6923
+    assert scores["Fit"][0] == 0.7292
+    assert scores["Fit"][1].audience_fit == pytest.approx(0.56)
+    assert scores["Unknown"] == (0.6923, ScoreParts(audience_fit=None, engagement_momentum=1.0))
+    assert [c.name for c in result.candidates] == ["Fit", "Unknown"]
+
+
+def test_match_under18_limit_excludes(conn: sqlite3.Connection, org: Organization) -> None:
+    teen = _indexed(conn, org.id, "Teen", 0.002, 5)
+    adult = _indexed(conn, org.id, "Adult", 0.001, 3)
+    store_estimate(conn, teen, _audience({"13-17": 0.34, "18-24": 0.66}))
+    store_estimate(conn, adult, _audience({"13-17": 0.05, "18-24": 0.95}))
+    result = match_creators(conn, org.id, [], TODAY, under18_limit=0.10)
+    assert [c.name for c in result.candidates] == ["Adult"]
+    [x] = result.audience_excluded
+    assert (x.creator_id, x.name, x.under18_share, x.limit) == (teen, "Teen", 0.34, 0.10)
+    assert (x.source, x.confidence) == ("estimated", 0.9)
+    # Adult is now the only one in the pool, so its momentum is the best: 1.0.
+    assert result.candidates[0].score_parts.engagement_momentum == 1.0
+    assert match_creators(conn, org.id, [], TODAY).audience_excluded == []
+
+
+def test_match_unknown_audience_not_excluded_by_limit(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    _indexed(conn, org.id, "Mystery", 0.001, 3)
+    result = match_creators(conn, org.id, [], TODAY, under18_limit=0.10)
+    assert [(c.name, c.score_parts.audience_fit) for c in result.candidates] == [("Mystery", None)]
+    assert result.audience_excluded == []
+
+
+def test_match_low_confidence_estimate_is_a_soft_warning_not_a_block(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    teen = _indexed(conn, org.id, "Teen", 0.002, 5)
+    store_estimate(conn, teen, _audience({"13-17": 0.11, "18-24": 0.89}, confidence=0.1))
+    result = match_creators(conn, org.id, [], TODAY, under18_limit=0.10)
+    assert result.audience_excluded == []
+    [c] = result.candidates
+    assert c.audience is not None and c.audience.source == "estimated"
+    [note] = c.notes
+    assert "11%" in note and "low confidence" in note
+
+
+def test_match_verified_audience_blocks_whatever_the_confidence(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    teen = _indexed(conn, org.id, "Teen", 0.002, 5)
+    conn.execute(
+        "UPDATE creators SET verified_audience_json = ?, audience_source = 'verified' WHERE id = ?",
+        (_audience({"13-17": 0.3, "18-24": 0.7}, "verified", 0.1).model_dump_json(), teen),
+    )
+    assert [
+        x.name
+        for x in match_creators(conn, org.id, [], TODAY, under18_limit=0.10).audience_excluded
+    ] == ["Teen"]
+
+
+def test_match_missing_13_17_band_is_unknown_with_a_warning(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    cid = _indexed(conn, org.id, "NoBand", 0.001, 3)
+    conn.execute(
+        "UPDATE creators SET verified_audience_json = ?, audience_source = 'verified' WHERE id = ?",
+        (_audience({"18-24": 0.6, "25-34": 0.4}, "verified").model_dump_json(), cid),
+    )
+    result = match_creators(conn, org.id, [], TODAY, under18_limit=0.10)
+    assert result.audience_excluded == []
+    assert result.candidates[0].notes == ("Under-18 share unknown (no audience data)",)
+
+
+def test_match_unknown_audience_warns_only_when_a_limit_applies(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    _indexed(conn, org.id, "Mystery", 0.001, 3)
+    assert match_creators(conn, org.id, [], TODAY).candidates[0].notes == ()
+    limited = match_creators(conn, org.id, [], TODAY, under18_limit=0.10)
+    assert limited.candidates[0].notes == ("Under-18 share unknown (no audience data)",)

@@ -1,0 +1,113 @@
+{
+  "kind": "youtube#commentThreadListResponse",
+  "etag": "list",
+  "nextPageToken": "QURTSl9p",
+  "pageInfo": {
+    "totalResults": 3,
+    "resultsPerPage": 100
+  },
+  "items": [
+    {
+      "kind": "youtube#commentThread",
+      "etag": "etag0",
+      "id": "Ugthread0000",
+      "snippet": {
+        "channelId": "UCtestchannel000000000001",
+        "videoId": "vid00000000",
+        "topLevelComment": {
+          "kind": "youtube#comment",
+          "etag": "e0",
+          "id": "Ugthread0000",
+          "snippet": {
+            "channelId": "UCtestchannel000000000001",
+            "videoId": "vid00000000",
+            "textDisplay": "Cel mai tare vlog, sunt din Iași 🔥",
+            "textOriginal": "Cel mai tare vlog, sunt din Iași 🔥",
+            "authorDisplayName": "@commenter0",
+            "authorProfileImageUrl": "https://yt3.ggpht.com/x",
+            "authorChannelUrl": "http://www.youtube.com/@commenter0",
+            "authorChannelId": {
+              "value": "UCauthor0000000000000000"
+            },
+            "canRate": true,
+            "viewerRating": "none",
+            "likeCount": 512,
+            "publishedAt": "2026-12-10T19:00:00Z",
+            "updatedAt": "2026-12-10T19:00:00Z"
+          }
+        },
+        "canReply": true,
+        "totalReplyCount": 2,
+        "isPublic": true
+      }
+    },
+    {
+      "kind": "youtube#commentThread",
+      "etag": "etag1",
+      "id": "Ugthread0001",
+      "snippet": {
+        "channelId": "UCtestchannel000000000001",
+        "videoId": "vid00000000",
+        "topLevelComment": {
+          "kind": "youtube#comment",
+          "etag": "e1",
+          "id": "Ugthread0001",
+          "snippet": {
+            "channelId": "UCtestchannel000000000001",
+            "videoId": "vid00000000",
+            "textDisplay": "Mă uit de la 14 ani la tine",
+            "textOriginal": "Mă uit de la 14 ani la tine",
+            "authorDisplayName": "@commenter1",
+            "authorProfileImageUrl": "https://yt3.ggpht.com/x",
+            "authorChannelUrl": "http://www.youtube.com/@commenter1",
+            "authorChannelId": {
+              "value": "UCauthor0000000000000001"
+            },
+            "canRate": true,
+            "viewerRating": "none",
+            "likeCount": 87,
+            "publishedAt": "2026-12-10T19:00:00Z",
+            "updatedAt": "2026-12-10T19:00:00Z"
+          }
+        },
+        "canReply": true,
+        "totalReplyCount": 2,
+        "isPublic": true
+      }
+    },
+    {
+      "kind": "youtube#commentThread",
+      "etag": "etag2",
+      "id": "Ugthread0002",
+      "snippet": {
+        "channelId": "UCtestchannel000000000001",
+        "videoId": "vid00000000",
+        "topLevelComment": {
+          "kind": "youtube#comment",
+          "etag": "e2",
+          "id": "Ugthread0002",
+          "snippet": {
+            "channelId": "UCtestchannel000000000001",
+            "videoId": "vid00000000",
+            "textDisplay": "Greetings from Italy, love the Romanian vibes",
+            "textOriginal": "Greetings from Italy, love the Romanian vibes",
+            "authorDisplayName": "@commenter2",
+            "authorProfileImageUrl": "https://yt3.ggpht.com/x",
+            "authorChannelUrl": "http://www.youtube.com/@commenter2",
+            "authorChannelId": {
+              "value": "UCauthor0000000000000002"
+            },
+            "canRate": true,
+            "viewerRating": "none",
+            "likeCount": 3,
+            "publishedAt": "2026-12-10T19:00:00Z",
+            "updatedAt": "2026-12-10T19:00:00Z"
+          }
+        },
+        "canReply": true,
+        "totalReplyCount": 2,
+        "isPublic": true
+      }
+    }
+  ]
+}

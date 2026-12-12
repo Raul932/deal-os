@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS creators (
     diaspora_json TEXT,
     audience_source TEXT,
     verified_audience_json TEXT,
+    estimated_audience_json TEXT,
     tone_summary TEXT,
     index_status TEXT NOT NULL DEFAULT 'pending',
     index_error TEXT,
@@ -217,6 +218,7 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("offers", "cooldown_days", "INTEGER NOT NULL DEFAULT 60"),
     ("offers", "excluded_json", "TEXT NOT NULL DEFAULT '[]'"),
     ("offers", "source_campaign_id", "INTEGER REFERENCES campaigns(id)"),
+    ("creators", "estimated_audience_json", "TEXT"),
 )
 
 # Created after `_ensure_columns`, because they may index an added column.

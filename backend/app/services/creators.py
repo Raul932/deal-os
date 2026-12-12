@@ -1,10 +1,15 @@
 """Creators and their ledger as the API serves them, always inside one organization.
 `orgs.py` uses `creator_summary`, so this module must not import `orgs.py`."""
 
+import json
 import sqlite3
 from datetime import date, datetime, timedelta, tzinfo
 
+from pydantic import ValidationError
+
 from app.models.schemas import (
+    Audience,
+    AudienceSource,
     Cooldown,
     CreatorMetrics,
     CreatorProfile,
@@ -183,7 +188,9 @@ def get_creator_profile(
 ) -> CreatorProfile | None:
     """`None` when the creator is not in the org."""
     row = conn.execute(
-        "SELECT tone_summary FROM creators WHERE id = ? AND org_id = ?", (creator_id, org_id)
+        "SELECT tone_summary, estimated_audience_json, verified_audience_json FROM creators"
+        " WHERE id = ? AND org_id = ?",
+        (creator_id, org_id),
     ).fetchone()
     if row is None:
         return None
@@ -199,10 +206,22 @@ def get_creator_profile(
             posts_per_week=posts_per_week(conn, creator_id),
             content_items_count=count,
         ),
-        # Audiences arrive with 2c (#39): never mock data here.
-        estimated_audience=None,
-        verified_audience=None,
+        estimated_audience=parse_audience(row["estimated_audience_json"], "estimated"),
+        verified_audience=parse_audience(row["verified_audience_json"], "verified"),
         tone_summary=row["tone_summary"],
         exposures=list_exposures(conn, org_id, creator_id, media_base),
         cooldowns=active_cooldowns(conn, org_id, creator_id, today),
     )
+
+
+def parse_audience(raw: str | None, source: AudienceSource) -> Audience | None:
+    """A stored audience column, or None when it is empty or unreadable."""
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+        if not isinstance(data, dict):
+            return None
+        return Audience.model_validate({**data, "source": source})
+    except (ValueError, ValidationError):
+        return None

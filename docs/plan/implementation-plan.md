@@ -513,7 +513,7 @@ One function: prompt file, Pydantic schema, model tier (`fast` or `strong`). It 
 
 | Schema | Step | Key fields | Tier |
 | --- | --- | --- | --- |
-| `ParsedBrief` | `parse_brief` | `brand`, `category`, `budget_eur`, `target_age_bands`, `target_countries`, `objectives`, `mandatory_messages`, `exclusions`, `timeline` | `fast` |
+| `ParsedBrief` | `parse_brief` | `brand`, `category`, `budget_eur`, `target_age_bands`, `target_countries`, `objectives`, `mandatory_messages`, `exclusions`, `timeline`, `max_under18_share` | `fast` |
 | `CompetitorExpansion` | `expand_competitors`, `/api/sponsors/suggest` | `category`, `competitors`, `adjacent_categories`, `cooldown_days`, `name_variants` | `fast` |
 | `AudioMention` | detection layer 2 | `brand`, `is_sponsored`, `quote`, `timestamp_sec`, `confidence` | `fast` |
 | `VisualDetection` | detection layer 3 | `brand`, `tile_index`, `kind` (logo, product, text, risk), `description`, `confidence` | `fast` |

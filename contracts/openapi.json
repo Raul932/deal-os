@@ -1762,6 +1762,19 @@
             "title": "Mandatory Messages",
             "type": "array"
           },
+          "max_under18_share": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Under18 Share"
+          },
           "objectives": {
             "items": {
               "type": "string"
@@ -3279,7 +3292,7 @@
     },
     "/api/briefs/parse": {
       "post": {
-        "description": "Multipart: brief text, a file (PDF from #18), or both. Text is required for now.",
+        "description": "Multipart: brief text, a PDF file, or both (then the text comes first). Errors: 400 with\nneither, 415 for a file that is not a PDF, 413 over 10 MB, 422 for a PDF without text.",
         "operationId": "parse_brief",
         "parameters": [
           {
