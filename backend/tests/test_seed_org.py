@@ -21,6 +21,11 @@ def csv_rows(name: str) -> int:
         return sum(1 for _ in csv.DictReader(f))
 
 
+def seeded_creators() -> int:
+    """Roster rows plus watchlist rows: the two files name different people."""
+    return csv_rows("creators.csv") + csv_rows("watchlist.csv")
+
+
 def count(conn: sqlite3.Connection, table: str, org_id: int) -> int:
     return conn.execute(f"SELECT COUNT(*) FROM {table} WHERE org_id = ?", (org_id,)).fetchone()[0]
 
@@ -34,7 +39,11 @@ def test_seed_counts_equal_the_csv_rows(conn: sqlite3.Connection) -> None:  # AC
     seed_demo_org(conn)
     org = get_org_by_slug(conn, "global-records-group")
     assert org is not None and org.name == "Global Records Group"
-    assert count(conn, "creators", org.id) == csv_rows("creators.csv")
+    assert count(conn, "creators", org.id) == seeded_creators()
+    watch = conn.execute(
+        "SELECT COUNT(*) FROM creators WHERE org_id = ? AND is_roster = 0", (org.id,)
+    ).fetchone()[0]
+    assert watch == csv_rows("watchlist.csv")
     assert count(conn, "sponsor_catalog", org.id) == csv_rows("brands.csv")
     names = {
         r["name"]: r["kind"]
@@ -67,7 +76,7 @@ def test_seed_twice_keeps_the_counts(conn: sqlite3.Connection) -> None:  # Revie
     seed_demo_org(conn)
     seed_demo_org(conn)
     assert conn.execute("SELECT COUNT(*) FROM organizations").fetchone()[0] == 1
-    assert conn.execute("SELECT COUNT(*) FROM creators").fetchone()[0] == csv_rows("creators.csv")
+    assert conn.execute("SELECT COUNT(*) FROM creators").fetchone()[0] == seeded_creators()
     assert conn.execute("SELECT COUNT(*) FROM entities").fetchone()[0] == 3
 
 
@@ -83,4 +92,4 @@ def test_main_prints_the_org_id(
     seed_org.main()
     out = capsys.readouterr().out
     assert "Demo organization id: 1 (send it as X-Org-Id)" in out
-    assert "watchlist.csv not found in backend/seed: skipped" in out
+    assert f"watchlist: created {csv_rows('watchlist.csv')}, updated 0, skipped 0" in out
