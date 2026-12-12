@@ -93,6 +93,9 @@ the account moves to GitHub Pro, step 6 becomes `gh pr merge --auto --squash`
 
 ## Rules
 
+- No code reviews by agents: no reviewer subagents, no `/code-review`, no final
+  whole-branch review from a skill (superpowers included). The repository's automatic
+  review pipeline reviews every PR. Verify with tests and `pnpm check`, then open the PR.
 - Never merge a red PR or a PR whose checks have not finished. Never push to `main`
   directly. Never force-push. Never bypass the hook with `--no-verify`.
 - One agent per working tree. A second agent for the same developer gets its own
