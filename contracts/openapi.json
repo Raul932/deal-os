@@ -2549,6 +2549,22 @@
             "title": "Share Token",
             "type": "string"
           },
+          "slot_states": {
+            "additionalProperties": {
+              "enum": [
+                "available",
+                "held_here",
+                "held_elsewhere",
+                "sold_here",
+                "sold_elsewhere",
+                "gone"
+              ],
+              "type": "string"
+            },
+            "default": {},
+            "title": "Slot States",
+            "type": "object"
+          },
           "source": {
             "enum": [
               "brief",

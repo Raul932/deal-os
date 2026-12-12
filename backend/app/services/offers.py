@@ -161,8 +161,15 @@ def get_offer(conn: sqlite3.Connection, org_id: int, offer_id: int) -> Offer | N
             (offer_id,),
         )
     ]
+    slot_states = holds.offer_slot_states(
+        conn, org_id, offer_id, [slot.id for slot in offer.tier2.slots]
+    )
     return offer.model_copy(
-        update={"events": [built_event(offer), *stored], "current_total": current_total(offer)}
+        update={
+            "events": [built_event(offer), *stored],
+            "current_total": current_total(offer),
+            "slot_states": slot_states,
+        }
     )
 
 

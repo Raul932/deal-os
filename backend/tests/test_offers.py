@@ -427,7 +427,50 @@ def test_old_offer_json_still_loads(conn: sqlite3.Connection, org: Organization)
     assert [row.id for row in list_offers(conn, org.id)] == [saved.id]
 
 
-# --- Routes (#123) -----------------------------------------------------------------------
+def test_slot_states_on_an_offer(conn: sqlite3.Connection, org: Organization) -> None:
+    # test_holds imports this module, so its helpers are imported here, not at the top.
+    from tests.test_holds import deal, one_slot, set_status
+
+    slot = one_slot(conn, org.id)
+    first = deal(conn, org.id, [slot], brand="Pepsi")
+    second = deal(conn, org.id, [slot], brand="Fanta")
+
+    def states() -> tuple[str, str]:
+        one, two = get_offer(conn, org.id, first), get_offer(conn, org.id, second)
+        assert one is not None and two is not None
+        return one.slot_states[slot], two.slot_states[slot]
+
+    assert states() == ("available", "available")
+    set_status(conn, org.id, first, "sent")
+    assert states() == ("held_here", "held_elsewhere")
+    set_status(conn, org.id, first, "won")
+    assert states() == ("sold_here", "sold_elsewhere")
+    conn.execute("UPDATE placement_slots SET status = 'approved' WHERE id = ?", (slot,))
+    conn.commit()
+    assert states() == ("gone", "gone")
+    conn.execute("DELETE FROM placement_slots WHERE id = ?", (slot,))
+    conn.commit()
+    assert states() == ("gone", "gone")
+
+
+def test_an_offer_saved_before_slot_states_gets_them(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    from tests.test_holds import deal, one_slot
+
+    slot = one_slot(conn, org.id)
+    offer_id = deal(conn, org.id, [slot])
+    tier2 = json.loads(
+        conn.execute("SELECT tier2_json FROM offers WHERE id = ?", (offer_id,)).fetchone()[0]
+    )
+    assert "slot_states" not in tier2
+    offer = get_offer(conn, org.id, offer_id)
+    assert offer is not None and offer.slot_states == {slot: "available"}
+    no_slots = get_offer(conn, org.id, save_offer(conn, org.id, sample_offer()).id)
+    assert no_slots is not None and no_slots.slot_states == {}
+
+
+# --- Routes (#123)-----------------------------------------------------------------------
 
 
 def test_list_is_scoped_to_the_organization(
