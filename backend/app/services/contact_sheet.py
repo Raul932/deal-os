@@ -42,20 +42,25 @@ def tool_path(name: Literal["ffmpeg", "ffprobe"]) -> str:
 
 
 def probe_duration(video: Path, run: Runner = run_tool) -> float:
+    """The video's duration in seconds. A file with no video stream (a TikTok photo slideshow
+    comes down as its soundtrack) raises `MediaToolError`."""
     args = [
         tool_path("ffprobe"),
         "-v",
         "error",
         "-show_entries",
-        "format=duration",
+        "stream=codec_type:format=duration",
         "-of",
         "default=noprint_wrappers=1:nokey=1",
         str(video),
     ]
     result = run(args)
-    text = result.stdout.decode("utf-8", "replace").strip()
     if result.returncode != 0:
         raise MediaToolError(f"ffprobe failed on {video.name}: {_stderr(result.stderr)}")
+    lines = result.stdout.decode("utf-8", "replace").split()
+    if "video" not in lines:
+        raise MediaToolError("no video stream: a photo slideshow")
+    text = lines[-1]
     try:
         duration = float(text)
     except ValueError:
