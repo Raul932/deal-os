@@ -2,7 +2,9 @@ import json
 import sqlite3
 from pathlib import Path
 
+import httpx2
 import pytest
+from chromadb import Collection
 
 from app.models.schemas import Audience, CreatorCreate, Organization
 from app.services import cache
@@ -11,13 +13,17 @@ from app.services.audience import (
     SAMPLE_SIZE,
     creator_audience,
     estimate_audience,
+    index_audience,
     sample_comments,
     store_estimate,
 )
 from app.services.cache import JsonValue
+from app.services.content import IngestedPost, upsert_content_items
 from app.services.llm import LlmValidationError
 from app.services.orgs import add_creator
-from app.services.youtube import Comment
+from app.services.vectors import comments_collection
+from app.services.youtube import Comment, YouTubeClient, YouTubeError
+from tests.chroma_fakes import FakeEmbedding
 
 ESTIMATE: dict[str, JsonValue] = {
     "age_band_shares": {"13-17": 0.2, "18-24": 0.48, "25-34": 0.2, "35+": 0.1},  # sums to 0.98
@@ -164,3 +170,140 @@ def test_creator_audience_bad_json_is_none(conn: sqlite3.Connection, org: Organi
     cid = _creator(conn, org)
     conn.execute("UPDATE creators SET estimated_audience_json = '{nope' WHERE id = ?", (cid,))
     assert creator_audience(_row(conn, cid)) is None
+
+
+# --- index_audience ----------------------------------------------------------------------
+
+
+def with_videos(conn: sqlite3.Connection, org: Organization, name: str, n: int) -> sqlite3.Row:
+    creator, _ = add_creator(conn, org.id, CreatorCreate(name=name))
+    posts = [
+        IngestedPost(
+            platform="youtube",
+            external_id=f"{name}-v{i}",
+            url=f"https://www.youtube.com/watch?v={name}-v{i}",
+            posted_at=f"2026-12-{i + 1:02d}T00:00:00Z",
+            views=None,
+            comments_count=None,
+        )
+        for i in range(n)
+    ]
+    upsert_content_items(conn, creator.id, posts)
+    return conn.execute("SELECT * FROM creators WHERE id = ?", (creator.id,)).fetchone()
+
+
+class FakeYouTube(YouTubeClient):
+    def __init__(self, fail_for: str = "", empty: bool = False) -> None:
+        super().__init__("KEY")
+        self.fail_for = fail_for
+        self.empty = empty
+        self.videos: list[str] = []
+
+    def top_comments(self, video_id: str, limit: int = 100) -> list[Comment]:
+        self.videos.append(video_id)
+        if self.fail_for and video_id.startswith(self.fail_for):
+            raise YouTubeError("commentThreads returned 500")
+        if self.empty:
+            return []
+        return [
+            Comment(f"{video_id}-c{r}", video_id, f"{video_id} text {r}", 1, r) for r in range(3)
+        ]
+
+
+def _collection(tmp_path: Path) -> Collection:
+    return comments_collection(tmp_path / "chroma", FakeEmbedding())
+
+
+def test_index_audience_stores_estimate_and_comments(
+    conn: sqlite3.Connection, org: Organization, tmp_path: Path
+) -> None:
+    rows = [with_videos(conn, org, "Ana", 2), with_videos(conn, org, "Bogdan", 2)]
+    collection = _collection(tmp_path)
+    reports = index_audience(conn, rows, FakeYouTube(), collection=collection, client=FakeClient())
+    assert [(r.creator, r.videos, r.comments, r.estimated, r.error) for r in reports] == [
+        ("Ana", 2, 6, True, None),
+        ("Bogdan", 2, 6, True, None),
+    ]
+    assert collection.count() == 12
+    for row in rows:
+        stored = conn.execute("SELECT * FROM creators WHERE id = ?", (row["id"],)).fetchone()
+        assert stored["audience_source"] == "estimated"
+        assert creator_audience(stored) is not None
+
+
+def test_index_audience_reads_newest_ten_videos(
+    conn: sqlite3.Connection, org: Organization, tmp_path: Path
+) -> None:
+    row = with_videos(conn, org, "Ana", 12)
+    youtube = FakeYouTube()
+    index_audience(conn, [row], youtube, collection=_collection(tmp_path), client=FakeClient())
+    assert youtube.videos == [f"Ana-v{i}" for i in range(11, 1, -1)]
+
+
+def test_index_audience_one_failure_does_not_stop_others(
+    conn: sqlite3.Connection, org: Organization, tmp_path: Path
+) -> None:
+    rows = [with_videos(conn, org, "Ana", 2), with_videos(conn, org, "Bogdan", 2)]
+    conn.execute("UPDATE creators SET index_status = 'ready' WHERE id = ?", (rows[0]["id"],))
+    reports = index_audience(
+        conn,
+        rows,
+        FakeYouTube(fail_for="Ana"),
+        collection=_collection(tmp_path),
+        client=FakeClient(),
+    )
+    assert reports[0].estimated is False
+    assert reports[0].error == "commentThreads returned 500"
+    assert (reports[1].estimated, reports[1].error) == (True, None)
+    ana = conn.execute("SELECT * FROM creators WHERE id = ?", (rows[0]["id"],)).fetchone()
+    assert ana["index_status"] == "ready"
+    assert ana["estimated_audience_json"] is None
+
+
+def test_index_audience_llm_failure_is_that_creators_error(
+    conn: sqlite3.Connection, org: Organization, tmp_path: Path
+) -> None:
+    row = with_videos(conn, org, "Ana", 1)
+    bad = dict(ESTIMATE, age_band_shares={"12-15": 1.0})
+    [report] = index_audience(
+        conn, [row], FakeYouTube(), collection=_collection(tmp_path), client=FakeClient(bad, bad)
+    )
+    assert report.estimated is False
+    assert report.error is not None and "failed validation" in report.error
+
+
+def test_index_audience_no_comments_no_estimate(
+    conn: sqlite3.Connection, org: Organization, tmp_path: Path
+) -> None:
+    row = with_videos(conn, org, "Ana", 2)
+    fake = FakeClient()
+    [report] = index_audience(
+        conn, [row], FakeYouTube(empty=True), collection=_collection(tmp_path), client=fake
+    )
+    assert (report.videos, report.comments, report.estimated, report.error) == (2, 0, False, None)
+    assert fake.users == []
+
+
+def test_index_audience_second_run_no_external_calls(
+    conn: sqlite3.Connection, org: Organization, tmp_path: Path
+) -> None:
+    rows = [with_videos(conn, org, "Ana", 2)]
+    threads = (Path(__file__).parent / "fixtures" / "youtube" / "comment_threads.json").read_text(
+        encoding="utf-8"
+    )
+
+    def serve(request: httpx2.Request) -> httpx2.Response:
+        video = request.url.params["videoId"]
+        return httpx2.Response(200, text=threads.replace("Ugthread", f"{video}-"))
+
+    http = httpx2.Client(transport=httpx2.MockTransport(serve))
+    youtube = YouTubeClient("KEY", http)
+    collection = _collection(tmp_path)
+    index_audience(conn, rows, youtube, collection=collection, client=FakeClient())
+    assert cache.stats.misses == 3  # two videos, one estimate
+    cache.reset_stats()
+    fake = FakeClient()
+    [report] = index_audience(conn, rows, youtube, collection=collection, client=fake)
+    assert report.estimated is True
+    assert cache.stats.misses == 0
+    assert fake.users == []

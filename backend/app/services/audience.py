@@ -5,13 +5,17 @@ import json
 import re
 import sqlite3
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from typing import Self
 
+from chromadb import Collection
 from pydantic import ValidationError, model_validator
 
 from app.models.schemas import Audience, AudienceEstimate, AudienceSource
 from app.services.llm import ModelClient, call_llm
-from app.services.youtube import Comment
+from app.services.vectors import upsert_comments
+from app.services.youtube import Comment, YouTubeClient
 
 AGE_BANDS: tuple[str, ...] = ("13-17", "18-24", "25-34", "35+")
 SAMPLE_SIZE = 300
@@ -122,3 +126,85 @@ def creator_audience(row: sqlite3.Row) -> Audience | None:
     return parse_audience(row["verified_audience_json"], "verified") or parse_audience(
         row["estimated_audience_json"], "estimated"
     )
+
+
+# --- The bulk run ------------------------------------------------------------------------
+
+VIDEOS_PER_CREATOR = 10
+
+
+@dataclass
+class AudienceReport:
+    creator: str
+    videos: int
+    comments: int
+    estimated: bool
+    error: str | None
+
+
+@dataclass
+class _Fetched:
+    comments: list[list[Comment]]
+    audience: Audience | None = None
+    error: str | None = None
+
+
+def _video_ids(conn: sqlite3.Connection, creator_id: int) -> list[str]:
+    rows = conn.execute(
+        "SELECT external_id FROM content_items WHERE creator_id = ? AND platform = 'youtube'"
+        " ORDER BY posted_at IS NULL, posted_at DESC, id DESC LIMIT ?",
+        (creator_id, VIDEOS_PER_CREATOR),
+    ).fetchall()
+    return [r["external_id"] for r in rows]
+
+
+def _error_text(error: Exception) -> str:
+    return str(error) or type(error).__name__
+
+
+def _fetch_and_estimate(
+    youtube: YouTubeClient, video_ids: Sequence[str], client: ModelClient | None
+) -> _Fetched:
+    """Runs on a worker thread: network only, no database."""
+    comments = [youtube.top_comments(video_id) for video_id in video_ids]
+    fetched = _Fetched(comments)
+    sample = sample_comments(comments)
+    if sample:
+        try:
+            fetched.audience = estimate_audience(sample, client=client)
+        except Exception as error:  # one creator's LLM failure never stops the run
+            fetched.error = _error_text(error)
+    return fetched
+
+
+def index_audience(
+    conn: sqlite3.Connection,
+    creators: Sequence[sqlite3.Row],
+    youtube: YouTubeClient,
+    *,
+    collection: Collection,
+    client: ModelClient | None = None,
+    workers: int = 8,
+) -> list[AudienceReport]:
+    """For each creator: the top comments of their newest YouTube videos into Chroma, and an
+    audience estimate onto `creators`. Fetching and the LLM run on `workers` threads; SQLite
+    and Chroma are written on this thread only. One creator's error goes into its report and
+    never touches `index_status`; a creator without comments gets no estimate."""
+    jobs = [(row, _video_ids(conn, row["id"])) for row in creators]
+    reports: list[AudienceReport] = []
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [pool.submit(_fetch_and_estimate, youtube, ids, client) for _, ids in jobs]
+        for (row, ids), future in zip(jobs, futures, strict=True):
+            report = AudienceReport(row["name"], len(ids), 0, False, None)
+            reports.append(report)
+            try:
+                fetched = future.result()
+                flat = [c for video in fetched.comments for c in video]
+                report.comments = upsert_comments(collection, row["id"], flat)
+                if fetched.audience is not None:
+                    store_estimate(conn, row["id"], fetched.audience)
+                    report.estimated = True
+                report.error = fetched.error
+            except Exception as error:  # one creator's failure never stops the run
+                report.error = _error_text(error)
+    return reports
