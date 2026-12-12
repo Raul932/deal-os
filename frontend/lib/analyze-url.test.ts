@@ -1,0 +1,199 @@
+import { describe, expect, it, vi } from "vitest";
+
+import eventsFixture from "../../contracts/mocks/events_analyze_url.json";
+import {
+  analyzeErrorMessage,
+  analyzeUrl,
+  brandRows,
+  checkUrl,
+  formatSecond,
+  transcriptExcerpt,
+  videoAt,
+  type AnalyzeUrlEvent,
+  type AudioMention,
+  type TranscriptChunk,
+  type UrlAnalysis,
+} from "./analyze-url";
+import { ApiError, BackendUnreachableError } from "./api";
+import { loadErrorMessage } from "./creators";
+import { RunError, type RunEvent } from "./sse";
+
+const EVENTS = eventsFixture as AnalyzeUrlEvent[];
+const ANALYSIS = EVENTS[EVENTS.length - 1].result as UrlAnalysis;
+
+const URL_MSG = "Paste a full link, starting with https://";
+
+function mention(timestamp_sec: number, over: Partial<AudioMention> = {}): AudioMention {
+  return { brand: "Pepsi", is_sponsored: false, quote: "q", timestamp_sec, confidence: 0.5, ...over };
+}
+
+const CHUNKS: TranscriptChunk[] = Array.from({ length: 20 }, (_, i) => ({
+  start_sec: i * 10,
+  text: `line ${i}`,
+}));
+
+describe("checkUrl", () => {
+  it("accepts and trims an https link", () => {
+    expect(checkUrl("  https://youtu.be/abc  ")).toEqual({ ok: true, url: "https://youtu.be/abc" });
+  });
+
+  it.each(["youtube.com/watch?v=1", "ftp://x", ""])("rejects %j", (text) => {
+    expect(checkUrl(text)).toEqual({ ok: false, message: URL_MSG });
+  });
+});
+
+describe("formatSecond", () => {
+  it.each([
+    [0, "0:00"],
+    [42, "0:42"],
+    [754, "12:34"],
+  ])("%i → %s", (sec, text) => {
+    expect(formatSecond(sec)).toBe(text);
+  });
+});
+
+describe("videoAt", () => {
+  it("adds t= to a youtube.com watch link", () => {
+    expect(videoAt("https://www.youtube.com/watch?v=abc", 42)).toBe(
+      "https://www.youtube.com/watch?v=abc&t=42s",
+    );
+  });
+
+  it("adds t= to a youtu.be link", () => {
+    expect(videoAt("https://youtu.be/abc", 42)).toBe("https://youtu.be/abc?t=42s");
+  });
+
+  it("leaves a TikTok link alone", () => {
+    const url = "https://www.tiktok.com/@a/video/1";
+    expect(videoAt(url, 42)).toBe(url);
+  });
+});
+
+describe("transcriptExcerpt", () => {
+  it("takes the mention's chunk and its neighbours", () => {
+    const lines = transcriptExcerpt(CHUNKS, [mention(95)]);
+    expect(lines.map((l) => [l.start_sec, l.mention])).toEqual([
+      [80, false],
+      [90, true],
+      [100, false],
+    ]);
+  });
+
+  it("falls back to the first 6 chunks without mentions", () => {
+    const lines = transcriptExcerpt(CHUNKS, []);
+    expect(lines.map((l) => l.start_sec)).toEqual([0, 10, 20, 30, 40, 50]);
+    expect(lines.every((l) => !l.mention)).toBe(true);
+  });
+
+  it("caps at 8 lines in time order with no duplicates", () => {
+    const lines = transcriptExcerpt(CHUNKS, [mention(150), mention(15), mention(55), mention(105)]);
+    const secs = lines.map((l) => l.start_sec);
+    expect(secs.length).toBeLessThanOrEqual(8);
+    expect(secs).toEqual([...secs].sort((a, b) => a - b));
+    expect(new Set(secs).size).toBe(secs.length);
+  });
+
+  it("returns nothing for an empty transcript", () => {
+    expect(transcriptExcerpt([], [mention(5)])).toEqual([]);
+  });
+});
+
+describe("brandRows", () => {
+  it("merges the fixture's Red Bull sources into one row", () => {
+    const rows = brandRows(ANALYSIS);
+    expect(rows).toHaveLength(1);
+    const [row] = rows;
+    expect(row.brand).toBe("Red Bull");
+    expect(row.sponsored).toBe(true);
+    expect(row.mentions).toHaveLength(1);
+    expect(row.detections).toHaveLength(1);
+    expect(row.exposure?.id).toBe(2);
+    expect(row.confidence).toBe(0.93);
+  });
+
+  it("joins brands spelled differently by the two layers", () => {
+    const rows = brandRows({
+      ...ANALYSIS,
+      visual_detections: [{ ...ANALYSIS.visual_detections[0], brand: "RED BULL" }],
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].brand).toBe("Red Bull");
+    expect(rows[0].detections).toHaveLength(1);
+  });
+
+  it("sorts sponsored brands first, then by confidence", () => {
+    const rows = brandRows({
+      ...ANALYSIS,
+      audio_mentions: [
+        mention(1, { brand: "Fanta", confidence: 0.99 }),
+        mention(2, { brand: "Pepsi", is_sponsored: true, confidence: 0.6 }),
+      ],
+      visual_detections: [],
+      exposures: [],
+    });
+    expect(rows.map((r) => r.brand)).toEqual(["Pepsi", "Fanta"]);
+  });
+
+  it("uses the most confident exposure of a brand", () => {
+    const base = ANALYSIS.exposures[0];
+    const rows = brandRows({
+      ...ANALYSIS,
+      exposures: [
+        { ...base, id: 10, confidence: 0.5 },
+        { ...base, id: 11, confidence: 0.9 },
+      ],
+    });
+    expect(rows[0].exposure?.id).toBe(11);
+  });
+});
+
+describe("analyzeUrl", () => {
+  const sse = (events: unknown[]) =>
+    vi.fn(
+      async () =>
+        new Response(events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(""), {
+          headers: { "Content-Type": "text/event-stream" },
+        }),
+    );
+
+  it("streams the events and resolves with the result", async () => {
+    const seen: RunEvent[] = [];
+    const result = await analyzeUrl("https://youtu.be/abc", {
+      fetch: sse(EVENTS),
+      onEvent: (e) => seen.push(e),
+    });
+    expect(result).toEqual(ANALYSIS);
+    expect(seen).toHaveLength(12);
+  });
+
+  it("fails when the final event carries no result", async () => {
+    const last = { step: "save_exposures", status: "done", detail: "", result_id: 1, result: null };
+    const run = analyzeUrl("https://youtu.be/abc", { fetch: sse([last]) });
+    await expect(run).rejects.toBeInstanceOf(RunError);
+    await expect(analyzeUrl("https://youtu.be/abc", { fetch: sse([last]) })).rejects.toThrow(
+      "The analysis finished without a result.",
+    );
+  });
+});
+
+describe("analyzeErrorMessage", () => {
+  it("shows the backend's detail", () => {
+    const detail = "Only YouTube and TikTok links are supported.";
+    expect(analyzeErrorMessage(new ApiError(422, { detail }))).toBe(detail);
+  });
+
+  it("falls back for a non-string detail", () => {
+    const error = new ApiError(422, { detail: [{ msg: "x" }] });
+    expect(analyzeErrorMessage(error)).toBe(loadErrorMessage(error));
+  });
+
+  it("explains an unreachable backend", () => {
+    expect(analyzeErrorMessage(new BackendUnreachableError(new TypeError("x")))).toBe(
+      "Can't reach the backend. Start it with pnpm dev, then retry.",
+    );
+  });
+
+  it("passes a run error through", () => {
+    expect(analyzeErrorMessage(new RunError("boom"))).toBe("boom");
+  });
+});
