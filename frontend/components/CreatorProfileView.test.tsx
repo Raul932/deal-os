@@ -84,8 +84,10 @@ const profile: CreatorProfile = {
     tier_cpm_eur: 14,
     other_factor: 1,
     partner_factor: 0.9,
-    listed: [],
-    categories: [],
+    listed: [
+      { category: "beer", default_factor: 1.4, own_factor: null, refused: false, price_eur: 18620 },
+    ],
+    categories: ["beer", "betting"],
   },
 };
 
@@ -114,6 +116,16 @@ describe("CreatorProfileView", () => {
     expect(metrics.getByText("2.1%")).toBeInTheDocument();
     expect(metrics.getByText("3.5")).toBeInTheDocument();
     expect(metrics.getByText("48")).toBeInTheDocument();
+  });
+
+  it("shows the Pricing section before the metrics", async () => {
+    render(await view("12"));
+    const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(headings.indexOf("Pricing")).toBeGreaterThanOrEqual(0);
+    expect(headings.indexOf("Pricing")).toBeLessThan(headings.indexOf("Metrics"));
+    const pricing = within(screen.getByRole("region", { name: "Pricing" }));
+    expect(pricing.getByRole("rowheader", { name: "Beer" })).toBeInTheDocument();
+    expect(pricing.getByText("€18,620.00")).toBeInTheDocument();
   });
 
   it("lists active cooldowns, and hides the section when there are none", async () => {
