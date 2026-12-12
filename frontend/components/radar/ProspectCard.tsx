@@ -39,13 +39,16 @@ export function ProspectCard({ prospect: p }: { prospect: Prospect }) {
           </a>
         )}
         <span className="tabular-nums">{formatFollowers(p.followers)}</span>
+        <span>
+          {p.romanian_by === "country" ? "Romanian (confirmed by country)" : "Romanian (estimated from language)"}
+        </span>
       </p>
       {shortlisted && p.note && <p className="text-sm">{p.note}</p>}
       <div className="flex flex-col gap-1">
         <h4 className="text-sm font-medium">Found via</h4>
         <ul className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
           {groupReasons(p.reasons).map((g) => (
-            <li key={g.url}>
+            <li key={g.key}>
               <a
                 href={g.url}
                 target="_blank"

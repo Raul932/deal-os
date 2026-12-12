@@ -28,6 +28,7 @@ const prospect = (handles: Partial<Prospect["handles"]>, platform: Prospect["pla
     ...handles,
   },
   status: "new",
+  romanian_by: "country",
   first_seen: "2026-12-12",
   last_seen: "2026-12-12",
   reasons: [],
@@ -40,7 +41,7 @@ describe("formatFollowers", () => {
     [42_100, "42.1k followers"],
     [42_000, "42k followers"],
     [1_234_567, "1.2M followers"],
-    [null, "Followers hidden"],
+    [null, "Followers unknown"],
   ])("%s → %s", (n, text) => {
     expect(formatFollowers(n)).toBe(text);
   });
@@ -82,8 +83,15 @@ describe("groupReasons", () => {
     const older = { ...reason("tiktok_hashtag", "romania"), evidence_url: "https://example.com/old" };
     const other = reason("youtube_trending", "trending");
     expect(groupReasons([newest, other, older])).toEqual([
-      { label: "#romania", url: "https://example.com/new", posts: 2 },
-      { label: "YouTube trending", url: "https://example.com/p", posts: 1 },
+      { key: expect.any(String), label: "#romania", url: "https://example.com/new", posts: 2 },
+      { key: expect.any(String), label: "YouTube trending", url: "https://example.com/p", posts: 1 },
     ]);
+  });
+
+  it("gives groups that share a url different keys", () => {
+    const a = { ...reason("tiktok_hashtag", "romania"), evidence_url: "https://example.com/same" };
+    const b = { ...reason("tiktok_search", "vlog romania"), evidence_url: "https://example.com/same" };
+    const keys = groupReasons([a, b]).map((g) => g.key);
+    expect(new Set(keys).size).toBe(2);
   });
 });

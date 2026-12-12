@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -46,6 +46,26 @@ describe("ProspectActions", () => {
       params: { path: { prospect_id: 7 } },
     });
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends one dismiss request on a double click", async () => {
+    post.mockReturnValue(new Promise(() => {}));
+    render(<ProspectActions id={7} name="Ana Pop" shortlisted={false} />);
+    // Two clicks in one tick, before React re-renders the buttons disabled.
+    const button = screen.getByRole("button", { name: "Dismiss Ana Pop" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends one shortlist request on a double click of Save", async () => {
+    post.mockReturnValue(new Promise(() => {}));
+    render(<ProspectActions id={7} name="Ana Pop" shortlisted={false} />);
+    await userEvent.click(screen.getByRole("button", { name: "Shortlist Ana Pop" }));
+    const save = screen.getByRole("button", { name: "Save to shortlist" });
+    fireEvent.click(save);
+    fireEvent.click(save);
+    expect(post).toHaveBeenCalledTimes(1);
   });
 
   it("offers no Shortlist button once shortlisted", () => {

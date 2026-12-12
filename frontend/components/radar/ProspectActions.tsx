@@ -2,7 +2,7 @@
 
 import { Star, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -30,11 +30,15 @@ export function ProspectActions({
   const noteId = useId();
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
+  // A ref as well as state: a double click must not send twice before the re-render.
+  const pendingRef = useRef(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const path = { params: { path: { prospect_id: id } } };
 
   async function run(action: () => Promise<unknown>): Promise<boolean> {
+    if (pendingRef.current) return false;
+    pendingRef.current = true;
     setPending(true);
     setError(null);
     try {
@@ -45,6 +49,7 @@ export function ProspectActions({
       setError(briefErrorMessage(e));
       return false;
     } finally {
+      pendingRef.current = false;
       setPending(false);
     }
   }

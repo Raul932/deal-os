@@ -1,3 +1,4 @@
+import { Activity } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -32,6 +33,34 @@ describe("DiscoverButton", () => {
     expect(await screen.findByText("3 new, 10 seen again, 2 already tracked")).toBeInTheDocument();
     expect(screen.getByText(discovery.notes[0]!)).toBeInTheDocument();
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a progress hint while searching", async () => {
+    post.mockReturnValue(new Promise(() => {}));
+    render(<DiscoverButton />);
+    await userEvent.click(screen.getByRole("button", { name: "Discover" }));
+    expect(screen.getByText(/Searching TikTok and YouTube, up to 2 minutes/)).toBeInTheDocument();
+  });
+
+  it("unlocks the button when hidden mid-run and shown again (Activity)", async () => {
+    let signal: AbortSignal | undefined;
+    post.mockImplementation((_path: string, init: { signal: AbortSignal }) => {
+      signal = init.signal;
+      return new Promise(() => {});
+    });
+    const tree = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <DiscoverButton />
+      </Activity>
+    );
+    const { rerender } = render(tree("visible"));
+    await userEvent.click(screen.getByRole("button", { name: "Discover" }));
+    expect(screen.getByRole("button", { name: "Searching…" })).toBeDisabled();
+    rerender(tree("hidden"));
+    expect(signal?.aborted).toBe(true);
+    rerender(tree("visible"));
+    expect(screen.getByRole("button", { name: "Discover" })).toBeEnabled();
+    expect(screen.queryByText(/up to 2 minutes/)).not.toBeInTheDocument();
   });
 
   it("shows the error and does not refresh", async () => {

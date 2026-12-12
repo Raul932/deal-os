@@ -17,9 +17,9 @@ function compact(n: number, divisor: number, suffix: string): string {
   return `${Number.isInteger(value) ? value.toFixed(0) : value.toFixed(1)}${suffix}`;
 }
 
-/** "42.1k followers"; null is a hidden or unknown count, never shown as 0. */
+/** "42.1k followers"; null is an unknown count, never shown as 0. */
 export function formatFollowers(n: number | null | undefined): string {
-  if (n == null) return "Followers hidden";
+  if (n == null) return "Followers unknown";
   if (n >= 1_000_000) return `${compact(n, 1_000_000, "M")} followers`;
   if (n >= 1_000) return `${compact(n, 1_000, "k")} followers`;
   return `${n} ${n === 1 ? "follower" : "followers"}`;
@@ -55,7 +55,7 @@ export function discoverySummary(d: ProspectDiscovery): string {
   return `${d.new_prospects} new, ${d.seen_again} seen again, ${d.skipped_known} already tracked`;
 }
 
-export type ReasonGroup = { label: string; url: string; posts: number };
+export type ReasonGroup = { key: string; label: string; url: string; posts: number };
 
 /** One entry per source and subject: reasons come newest first, so each links its newest post. */
 export function groupReasons(reasons: ProspectReason[]): ReasonGroup[] {
@@ -64,7 +64,12 @@ export function groupReasons(reasons: ProspectReason[]): ReasonGroup[] {
     const key = `${r.source}\u0000${r.subject}`;
     const group = groups.get(key);
     if (group) group.posts += 1;
-    else groups.set(key, { label: reasonLabel(r), url: r.evidence_url, posts: 1 });
+    else groups.set(key, {
+        key: `${key}\u0000${r.evidence_url}`,
+        label: reasonLabel(r),
+        url: r.evidence_url,
+        posts: 1,
+      });
   }
   return [...groups.values()];
 }

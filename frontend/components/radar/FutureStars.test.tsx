@@ -45,7 +45,14 @@ describe("FutureStars", () => {
     expect(found).toHaveAttribute("href", prospects[0]!.reasons[1]!.evidence_url);
     expect(found).toHaveAttribute("target", "_blank");
     expect(ana.getByRole("link", { name: /“vlog romania” on TikTok/ })).toBeInTheDocument();
-    expect(within(card("Cristi Râde (mock)")).getByText("Followers hidden")).toBeInTheDocument();
+    expect(within(card("Cristi Râde (mock)")).getByText("Followers unknown")).toBeInTheDocument();
+  });
+
+  it("labels a language-only Romanian as an estimate and a country match as confirmed", async () => {
+    await renderTab();
+    expect(within(card("Ana Popescu (mock)")).getByText("Romanian (confirmed by country)")).toBeInTheDocument();
+    const estimated = prospects.find((p) => p.romanian_by === "language")!;
+    expect(within(card(estimated.name)).getByText("Romanian (estimated from language)")).toBeInTheDocument();
   });
 
   it("marks the shortlisted with their note and counts both filters", async () => {

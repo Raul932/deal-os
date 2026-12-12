@@ -19,12 +19,17 @@ export function DiscoverButton() {
   const [notes, setNotes] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
 
-  // Leaving the page stops the run and drops its stale result.
+  // Leaving the page (or hiding it in Activity) stops the fetch, drops its stale result and
+  // unlocks the button. The server run itself carries on.
   useEffect(
     () => () => {
       abortRef.current?.abort();
       abortRef.current = null;
       runningRef.current = false;
+      setRunning(false);
+      setSummary(null);
+      setNotes([]);
+      setError(null);
     },
     [],
   );
@@ -66,6 +71,12 @@ export function DiscoverButton() {
       <p aria-live="polite" className="text-sm text-muted-foreground tabular-nums">
         {summary}
       </p>
+      {running && (
+        <p className="max-w-sm text-right text-sm text-muted-foreground">
+          Searching TikTok and YouTube, up to 2 minutes. Stay on this tab to see the result; a
+          partial run lists what it skipped.
+        </p>
+      )}
       {notes.length > 0 && (
         <ul aria-label="Skipped during discovery" className="max-w-sm text-right text-sm text-muted-foreground">
           {notes.map((note) => (
