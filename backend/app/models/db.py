@@ -238,6 +238,7 @@ CREATE TABLE IF NOT EXISTS opportunities (
     why_now TEXT NOT NULL,
     est_budget_eur REAL NOT NULL,
     campaign_brand_is_partner INTEGER NOT NULL DEFAULT 0,
+    kind TEXT NOT NULL DEFAULT 'competitor',
     UNIQUE (campaign_id, brand)
 );
 
@@ -340,6 +341,7 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("creators", "base_fee_eur", "REAL"),
     ("creators", "refused_categories_json", "TEXT NOT NULL DEFAULT '[]'"),
     ("content_items", "is_story", "INTEGER NOT NULL DEFAULT 0"),
+    ("opportunities", "kind", "TEXT NOT NULL DEFAULT 'competitor'"),
 )
 
 # Created after `_ensure_columns`, because they may index an added column.

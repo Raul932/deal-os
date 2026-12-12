@@ -358,6 +358,14 @@ def _why_now(draft: CampaignDraft, brand: str, active: bool, cfg: PricingConfig)
     return seen + f"{brand} has no paid post in the last {cfg.opportunity_active_days} days"
 
 
+def _same_brand_why_now(draft: CampaignDraft) -> str:
+    names = ", ".join(c.name for c in draft.creators)
+    return (
+        f"{draft.brand} paid {names} for paid posts from {draft.first_seen} to"
+        f" {draft.last_seen}; offer them our roster next."
+    )
+
+
 def recent_paid_brands(
     conn: sqlite3.Connection, org_id: int, today: date, cfg: PricingConfig
 ) -> set[str]:
@@ -386,9 +394,10 @@ def score_opportunities(
     today: date,
     cfg: PricingConfig,
 ) -> list[OpportunityDraft]:
-    """One opportunity per catalog competitor of each campaign brand, best score first. A
-    campaign brand outside the catalog gives none. A competitor outside the catalog gets the
-    campaign's category and tier `mid`. Active: a paid post of the competitor within
+    """Per campaign: one `same_brand` opportunity for the campaign brand itself (also outside
+    the catalog, tier `mid`; #114), then one per catalog competitor, best score first. A
+    campaign brand outside the catalog gives no competitors. A competitor outside the catalog
+    gets the campaign's category and tier `mid`. Active: a paid post of the competitor within
     `opportunity_active_days`."""
     max_views = max((d.total_views for d in drafts), default=0)
     recent = {
@@ -397,6 +406,23 @@ def score_opportunities(
     found: list[OpportunityDraft] = []
     for index, draft in enumerate(drafts):
         sponsor = find_sponsor(conn, org_id, draft.brand)
+        own_tier: BudgetTier = sponsor.budget_tier if sponsor else "mid"
+        found.append(
+            OpportunityDraft(
+                campaign_index=index,
+                brand=draft.brand,
+                category=draft.category,
+                is_active=True,
+                budget_tier=own_tier,
+                score=opportunity_score(
+                    draft.total_views, max_views, own_tier, (today - draft.last_seen).days, cfg
+                ),
+                why_now=_same_brand_why_now(draft),
+                est_budget_eur=draft.est_spend_eur,
+                campaign_brand_is_partner=False,
+                kind="same_brand",
+            )
+        )
         if sponsor is None:
             continue
         seen = {fold(sponsor.brand)}
@@ -577,6 +603,7 @@ class CounterBrief:
     rival: str  # the campaign brand
     est_spend_eur: float
     blocked: dict[int, Finding]  # creator id → forced hard_block finding
+    same_brand: bool = False  # a pitch to the campaign brand itself (#114)
 
 
 def _counter_chips(conn: sqlite3.Connection, org_id: int, brand: str, rival: str) -> list[str]:
@@ -642,8 +669,10 @@ def build_counter_brief(
     spend: float = campaign["est_spend_eur"] or 0.0
     creators = campaign_creators(campaign)
     bands, countries = _counter_target(conn, org_id, creators)
-    objectives = [f"Reach the audience {rival} reached with {len(creators)} creators"]
     angle = (campaign["angle_summary"] or "").strip()
+    if opportunity.kind == "same_brand":
+        return _same_brand_brief(conn, org_id, campaign, creators, bands, countries, cfg)
+    objectives = [f"Reach the audience {rival} reached with {len(creators)} creators"]
     if angle:
         objectives.append(f"Differentiate from {rival}'s angle: {angle}")
     brief = ParsedBrief(
@@ -678,6 +707,50 @@ def build_counter_brief(
         rival=rival,
         est_spend_eur=spend,
         blocked=blocked,
+    )
+
+
+def _same_brand_brief(
+    conn: sqlite3.Connection,
+    org_id: int,
+    campaign: sqlite3.Row,
+    creators: Sequence[CampaignCreator],
+    bands: list[AgeBand],
+    countries: list[str],
+    cfg: PricingConfig | None,
+) -> CounterBrief:
+    """The brief for pitching the campaign brand itself (#114): its next wave with our roster,
+    sized on its estimated spend and aimed at its creators' audience. Its creators promoted
+    this brand, which is affinity, not a conflict, so no one is blocked; the inbound audit
+    still blocks roster creators who promoted its competitors."""
+    brand: str = campaign["brand"]
+    spend: float = campaign["est_spend_eur"] or 0.0
+    objectives = [f"Continue {brand}'s creator campaign with new faces"]
+    angle = (campaign["angle_summary"] or "").strip()
+    if angle:
+        objectives.append(f"Angle that worked: {angle}")
+    brief = ParsedBrief(
+        brand=brand,
+        category=campaign["category"],
+        budget_eur=counter_budget(spend, cfg),
+        target_age_bands=bands,
+        target_countries=countries,
+        objectives=objectives,
+        mandatory_messages=[],
+        exclusions=[],
+    )
+    sponsor = find_sponsor(conn, org_id, brand)
+    chips: list[str] = []
+    for name in sponsor.competitors if sponsor else ():
+        if fold(name) not in {fold(c) for c in chips}:
+            chips.append(name)
+    return CounterBrief(
+        request=BriefRunRequest(brief=brief, competitors=chips),
+        campaign_id=campaign["id"],
+        rival=brand,
+        est_spend_eur=spend,
+        blocked={},
+        same_brand=True,
     )
 
 
@@ -719,6 +792,11 @@ class _CounterFirstStep:
     def detail(self, state: inbound.InboundState, update: Update) -> str:
         assert self.counter is not None
         brief: ParsedBrief = update["brief"]
+        if self.counter.same_brand:
+            return (
+                f"{brief.brand}'s next wave · budget {_eur(brief.budget_eur or 0.0)}"
+                f" (campaign spend est. {_eur(self.counter.est_spend_eur)})"
+            )
         return (
             f"{brief.brand} vs {self.counter.rival} · budget {_eur(brief.budget_eur or 0.0)}"
             f" (rival spend est. {_eur(self.counter.est_spend_eur)})"

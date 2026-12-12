@@ -232,3 +232,63 @@ def test_save_fails_cleanly_when_a_scan_replaced_the_campaign(
         save_offer(conn, org.id, offer)
     assert conn.execute("SELECT COUNT(*) FROM offers").fetchone()[0] == 0
     assert not conn.in_transaction
+
+
+# --- "Pitch this brand" (#114) -------------------------------------------------------------
+
+
+def same_brand(conn: sqlite3.Connection, org: Organization) -> Opportunity:
+    [found] = [o for o in list_opportunities(conn, org.id) if o.kind == "same_brand"]
+    return found
+
+
+def test_same_brand_brief_targets_the_campaign_brand(
+    conn: sqlite3.Connection, org: Organization, wolt: Opportunity
+) -> None:
+    counter = build_counter_brief(conn, org.id, same_brand(conn, org).id, MEDIA)
+    [campaign] = list_campaigns(conn, org.id, MEDIA)
+    brief = counter.request.brief
+    assert (brief.brand, brief.category) == ("Wolt", "food_delivery")
+    assert brief.budget_eur == counter_budget(campaign.est_spend_eur)
+    assert brief.objectives == [
+        "Continue Wolt's creator campaign with new faces",
+        "Angle that worked: Late-night food",
+    ]
+    assert counter.campaign_id == campaign.id
+
+
+def test_same_brand_brief_without_angle(
+    conn: sqlite3.Connection, org: Organization, wolt: Opportunity
+) -> None:
+    conn.execute("UPDATE campaigns SET angle_summary = '' WHERE org_id = ?", (org.id,))
+    conn.commit()
+    brief = build_counter_brief(conn, org.id, same_brand(conn, org).id, MEDIA).request.brief
+    assert brief.objectives == ["Continue Wolt's creator campaign with new faces"]
+
+
+def test_same_brand_build_blocks_no_campaign_creator(
+    conn: sqlite3.Connection, org: Organization, wolt: Opportunity
+) -> None:
+    counter = build_counter_brief(conn, org.id, same_brand(conn, org).id, MEDIA)
+    assert counter.blocked == {}
+
+
+def test_same_brand_chips_are_the_brands_own_competitors(
+    conn: sqlite3.Connection, org: Organization, wolt: Opportunity
+) -> None:
+    add_sponsor(
+        conn,
+        org.id,
+        SponsorCreate(brand="Wolt", category="food_delivery", competitors=["Glovo", "Bolt Food"]),
+    )
+    counter = build_counter_brief(conn, org.id, same_brand(conn, org).id, MEDIA)
+    assert counter.request.competitors == ["Glovo", "Bolt Food"]
+
+
+def test_competitor_build_unchanged(
+    conn: sqlite3.Connection, org: Organization, wolt: Opportunity
+) -> None:
+    assert wolt.kind == "competitor"
+    counter = build_counter_brief(conn, org.id, wolt.id, MEDIA)
+    assert counter.request.brief.brand == "Glovo"
+    assert counter.blocked

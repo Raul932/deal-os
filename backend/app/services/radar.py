@@ -9,7 +9,14 @@ from datetime import date
 
 from pydantic import TypeAdapter
 
-from app.models.schemas import BudgetTier, Campaign, CampaignCreator, Exposure, Opportunity
+from app.models.schemas import (
+    BudgetTier,
+    Campaign,
+    CampaignCreator,
+    Exposure,
+    Opportunity,
+    OpportunityKind,
+)
 from app.services.brand_contacts import best_contact
 from app.services.creators import EXPOSURE_SELECT, exposure_from_row
 
@@ -45,6 +52,7 @@ class OpportunityDraft:
     why_now: str
     est_budget_eur: float
     campaign_brand_is_partner: bool
+    kind: OpportunityKind = "competitor"  # same_brand: pitch the campaign brand itself (#114)
 
 
 def _match_existing(
@@ -133,13 +141,14 @@ def save_scan(
             kept[campaign_id].add(o.brand)
             conn.execute(
                 "INSERT INTO opportunities (org_id, campaign_id, brand, category, is_active,"
-                " budget_tier, score, why_now, est_budget_eur, campaign_brand_is_partner)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                " budget_tier, score, why_now, est_budget_eur, campaign_brand_is_partner, kind)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                 " ON CONFLICT (campaign_id, brand) DO UPDATE SET category = excluded.category,"
                 " is_active = excluded.is_active, budget_tier = excluded.budget_tier,"
                 " score = excluded.score, why_now = excluded.why_now,"
                 " est_budget_eur = excluded.est_budget_eur,"
-                " campaign_brand_is_partner = excluded.campaign_brand_is_partner",
+                " campaign_brand_is_partner = excluded.campaign_brand_is_partner,"
+                " kind = excluded.kind",
                 (
                     org_id,
                     campaign_id,
@@ -151,6 +160,7 @@ def save_scan(
                     o.why_now,
                     o.est_budget_eur,
                     int(o.campaign_brand_is_partner),
+                    o.kind,
                 ),
             )
         for campaign_id, brands in kept.items():
@@ -243,6 +253,7 @@ def _opportunity_from_row(conn: sqlite3.Connection, r: sqlite3.Row) -> Opportuni
         score=r["score"],
         why_now=r["why_now"],
         est_budget_eur=r["est_budget_eur"],
+        kind=r["kind"],
         contact=best_contact(conn, r["org_id"], r["brand"]),
     )
 

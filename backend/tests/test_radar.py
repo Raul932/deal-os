@@ -24,7 +24,7 @@ from app.models.schemas import (
 )
 from app.services.orgs import add_sponsor, create_org
 from app.services.pricing import creator_price, offer_total, premium_price
-from app.services.radar import CampaignDraft
+from app.services.radar import CampaignDraft, OpportunityDraft
 from tests.test_inbound import (
     _creator,  # pyright: ignore[reportPrivateUsage]
     add_exposure,
@@ -360,6 +360,11 @@ def wolt_catalog(conn: sqlite3.Connection, org: Organization) -> None:
     )
 
 
+def rivals(opps: list[OpportunityDraft]) -> list[OpportunityDraft]:
+    """Only the competitor opportunities: each campaign also has a `same_brand` one (#114)."""
+    return [o for o in opps if o.kind == "competitor"]
+
+
 def test_score_matches_hand_calculation() -> None:
     # 1.5M / 2M × 0.75 (mid) × e^(−7/14) = 0.75 × 0.75 × 0.60653 = 0.341173…
     assert opportunity_score(1_500_000, 2_000_000, "mid", 7, CFG) == 0.3412
@@ -368,7 +373,7 @@ def test_score_matches_hand_calculation() -> None:
 
 def test_one_opportunity_per_competitor(conn: sqlite3.Connection, org: Organization) -> None:
     wolt_catalog(conn, org)
-    opps = score_opportunities(conn, org.id, [draft()], [], TODAY, CFG)
+    opps = rivals(score_opportunities(conn, org.id, [draft()], [], TODAY, CFG))
     by_brand = {o.brand: o for o in opps}
     assert sorted(by_brand) == ["Bolt Food", "Glovo", "Uber Eats"]
     assert (by_brand["Glovo"].category, by_brand["Glovo"].budget_tier) == ("food_delivery", "high")
@@ -388,7 +393,7 @@ def test_competitor_with_recent_paid_post_is_active(
 ) -> None:
     wolt_catalog(conn, org)
     paid_posts = [post(5, -12, brand="glovo"), post(6, -31, brand="Bolt Food")]
-    opps = score_opportunities(conn, org.id, [draft()], paid_posts, TODAY, CFG)
+    opps = rivals(score_opportunities(conn, org.id, [draft()], paid_posts, TODAY, CFG))
     active = {o.brand: o.is_active for o in opps}
     assert active == {"Glovo": True, "Bolt Food": False, "Uber Eats": False}
 
@@ -402,8 +407,10 @@ def test_partner_campaign_brand_is_flagged(conn: sqlite3.Connection, org: Organi
             brand="eMAG", category="ecommerce", competitors=["Altex"], is_ecosystem_partner=True
         ),
     )
-    opps = score_opportunities(
-        conn, org.id, [draft(), draft("eMAG", category="ecommerce")], [], TODAY, CFG
+    opps = rivals(
+        score_opportunities(
+            conn, org.id, [draft(), draft("eMAG", category="ecommerce")], [], TODAY, CFG
+        )
     )
     assert {o.brand: o.campaign_brand_is_partner for o in opps} == {
         "Glovo": False,
@@ -425,13 +432,6 @@ def test_opportunities_sorted_by_score(conn: sqlite3.Connection, org: Organizati
     assert scores == sorted(scores, reverse=True)
     glovo = next(o for o in opps if o.brand == "Glovo")
     assert glovo.score == opportunity_score(2_000_000, 2_000_000, "high", 3, CFG)
-
-
-def test_brand_outside_catalog_has_no_opportunities(
-    conn: sqlite3.Connection, org: Organization
-) -> None:
-    wolt_catalog(conn, org)
-    assert score_opportunities(conn, org.id, [draft("Notino")], [], TODAY, CFG) == []
 
 
 def test_zero_max_views_scores_zero(conn: sqlite3.Connection, org: Organization) -> None:
@@ -493,7 +493,7 @@ def test_competitor_variants_list_one_opportunity(
         org.id,
         SponsorCreate(brand="Bolt Food", category="food_delivery", name_variants=["Bolt"]),
     )
-    opps = score_opportunities(conn, org.id, [draft()], [], TODAY, CFG)
+    opps = rivals(score_opportunities(conn, org.id, [draft()], [], TODAY, CFG))
     assert [o.brand for o in opps] == ["Bolt Food"]
 
 
@@ -547,3 +547,85 @@ def test_why_now_says_one_creator(conn: sqlite3.Connection, org: Organization) -
     text = next(o.why_now for o in opps if o.brand == "Glovo")
     assert "with 1 creator " in text
     assert "1 creators" not in text
+
+
+# --- "Pitch this brand" (#114) -------------------------------------------------------------
+
+
+def test_each_campaign_has_one_same_brand_opportunity(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    wolt_catalog(conn, org)
+    opps = score_opportunities(conn, org.id, [draft()], [], TODAY, CFG)
+    same = [o for o in opps if o.kind == "same_brand"]
+    assert len(same) == 1
+    assert (same[0].brand, same[0].is_active, same[0].category) == ("Wolt", True, "food_delivery")
+    assert sorted(o.brand for o in opps if o.kind == "competitor") == [
+        "Bolt Food",
+        "Glovo",
+        "Uber Eats",
+    ]
+
+
+def test_brand_outside_catalog_gets_only_same_brand(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    wolt_catalog(conn, org)
+    [only] = score_opportunities(
+        conn, org.id, [draft("lidlromania", category="uncategorized")], [], TODAY, CFG
+    )
+    assert (only.kind, only.brand, only.budget_tier, only.category) == (
+        "same_brand",
+        "lidlromania",
+        "mid",
+        "uncategorized",
+    )
+
+
+def test_same_brand_score_uses_the_campaign(conn: sqlite3.Connection, org: Organization) -> None:
+    wolt_catalog(conn, org)
+    add_sponsor(
+        conn, org.id, SponsorCreate(brand="Wolt", category="food_delivery", budget_tier="high")
+    )
+    drafts = [draft(views=500_000), draft("Notino", views=2_000_000, category="beauty")]
+    opps = score_opportunities(conn, org.id, drafts, [], TODAY, CFG)
+    wolt = next(o for o in opps if o.kind == "same_brand" and o.brand == "Wolt")
+    assert wolt.score == opportunity_score(500_000, 2_000_000, "high", 3, CFG)
+    assert wolt.est_budget_eur == 2600.0
+
+
+def test_same_brand_why_now(conn: sqlite3.Connection, org: Organization) -> None:
+    wolt_catalog(conn, org)
+    opps = score_opportunities(conn, org.id, [draft()], [], TODAY, CFG)
+    same = next(o for o in opps if o.kind == "same_brand")
+    assert same.why_now == (
+        "Wolt paid Ana, Bogdan for paid posts from 2026-12-02 to 2026-12-09;"
+        " offer them our roster next."
+    )
+
+
+def test_same_brand_of_partner_has_no_partner_flag(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    add_sponsor(
+        conn,
+        org.id,
+        SponsorCreate(
+            brand="eMAG", category="ecommerce", competitors=["Altex"], is_ecosystem_partner=True
+        ),
+    )
+    opps = score_opportunities(conn, org.id, [draft("eMAG", category="ecommerce")], [], TODAY, CFG)
+    flags = {o.kind: o.campaign_brand_is_partner for o in opps}
+    assert flags == {"same_brand": False, "competitor": True}
+
+
+def test_rescan_keeps_same_brand_id(conn: sqlite3.Connection, org: Organization) -> None:
+    from app.services.radar import list_opportunities, save_scan
+
+    wolt_catalog(conn, org)
+    drafts = [draft()]
+    save_scan(conn, org.id, drafts, score_opportunities(conn, org.id, drafts, [], TODAY, CFG))
+    first = {o.kind: o.id for o in list_opportunities(conn, org.id) if o.kind == "same_brand"}
+    save_scan(conn, org.id, drafts, score_opportunities(conn, org.id, drafts, [], TODAY, CFG))
+    second = {o.kind: o.id for o in list_opportunities(conn, org.id) if o.kind == "same_brand"}
+    assert first == second and len(first) == 1

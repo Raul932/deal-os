@@ -27,7 +27,7 @@ def test_cli_prints_campaigns_and_post_urls(
     seed_wolt_campaign(conn, org)
     assert cli.main(["--org", org.slug]) == 0
     out = capsys.readouterr().out
-    assert "exposures scanned 2, campaigns 1, opportunities 2" in out
+    assert "exposures scanned 2, campaigns 1, opportunities 3" in out
     assert "Wolt · food_delivery · 2026-12-02 → 2026-12-08 · 2 creators" in out
     assert "(estimate)" in out
     assert "Late-night food" in out
