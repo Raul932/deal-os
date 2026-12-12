@@ -81,3 +81,25 @@ def test_create_tables_adds_missing_columns(tmp_path: Path) -> None:
     row = old.execute("SELECT external_id, hashtags_json FROM content_items").fetchone()
     assert (row["external_id"], row["hashtags_json"]) == ("v1", "[]")
     old.close()
+
+
+def test_detector_column_and_index(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    columns = {r["name"] for r in conn.execute("PRAGMA table_info(brand_exposures)")}
+    assert "detector" in columns
+
+    old = sqlite3.connect(tmp_path / "old_exposures.db")
+    old.row_factory = sqlite3.Row
+    old.execute(
+        "CREATE TABLE brand_exposures (id INTEGER PRIMARY KEY, creator_id INTEGER NOT NULL,"
+        " content_item_id INTEGER, brand TEXT NOT NULL, category TEXT NOT NULL,"
+        " exposure_type TEXT NOT NULL, severity TEXT, timestamp_sec INTEGER,"
+        " evidence_url TEXT, evidence_frame_path TEXT, matched_text TEXT, confidence REAL,"
+        " posted_at TEXT NOT NULL)"
+    )
+    old.commit()
+    create_tables(old)
+    columns = {r["name"] for r in old.execute("PRAGMA table_info(brand_exposures)")}
+    assert "detector" in columns
+    indexes = {r["name"] for r in old.execute("PRAGMA index_list(brand_exposures)")}
+    assert "ux_exposure_detector" in indexes
+    old.close()
