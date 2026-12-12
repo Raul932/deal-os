@@ -755,6 +755,64 @@ class PublishResult(BaseModel):
     published_slot_ids: list[int]
 
 
+# --- The Vault's overview (#136) ----------------------------------------------------------
+
+SlotHold = Literal["none", "reserved", "sold"]
+
+
+class DealRef(BaseModel):
+    """A live deal that lists a slot in Tier 2. `hold` is what the deal does to the slot now;
+    `released` marks a Sent or Won deal whose hold was ended by hand in the Vault."""
+
+    offer_id: int
+    brand: str
+    status: OfferStatus
+    created_at: datetime
+    hold: SlotHold
+    released: bool
+
+
+class VaultSlot(Slot):
+    """A slot with the deals that list it, newest offer first. Archived deals are left out."""
+
+    deals: list[DealRef]
+
+
+class StatusTotal(BaseModel):
+    count: int
+    value_eur: float
+
+
+class VaultTotals(BaseModel):
+    """`in_review`: sponsor slots still draft or approved and not flagged unsafe."""
+
+    in_review: StatusTotal
+    available: StatusTotal
+    reserved: StatusTotal
+    sold: StatusTotal
+
+
+class VaultOverview(BaseModel):
+    totals: VaultTotals
+    slots: list[VaultSlot]
+
+
+class VaultSlotUpdate(BaseModel):
+    """A change to an available slot: a new price, `published: false` to take it out of the
+    Vault (back to approved), or both."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    value_eur: Annotated[float, Field(gt=0, le=1_000_000, allow_inf_nan=False)] | None = None
+    published: Literal[False] | None = None
+
+
+class SlotRelease(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    offer_id: int
+
+
 # --- Market Radar and pitches ------------------------------------------------------------
 
 
