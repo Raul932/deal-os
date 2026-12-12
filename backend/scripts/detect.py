@@ -7,6 +7,7 @@ Run from backend/:
 """
 
 import argparse
+import io
 import sys
 from collections.abc import Sequence
 
@@ -50,6 +51,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     names: list[str] = args.names
 
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        # Captions hold emoji and Romanian letters; a Windows console defaults to cp1252.
+        sys.stdout.reconfigure(encoding="utf-8")
     load_env()
     conn = connect()
     try:

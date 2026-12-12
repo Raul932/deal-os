@@ -227,3 +227,22 @@ def test_detect_cli(conn: sqlite3.Connection, capsys: pytest.CaptureFixture[str]
 
     assert detect_cli.main(["Nobody"]) == 2
     assert detect_cli.main(["--org", "no-such-org"]) == 2
+
+
+def test_detect_cli_prints_emoji_on_a_cp1252_console(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import io
+
+    from scripts import detect as detect_cli
+    from scripts.seed_org import seed_demo_org
+
+    seed_demo_org(conn)
+    selly = conn.execute("SELECT id FROM creators WHERE name = 'Selly'").fetchone()["id"]
+    upsert_content_items(conn, selly, [youtube_post(title="🎄 Crăciun cu eMAG #ad")])
+    raw = io.BytesIO()
+    console = io.TextIOWrapper(raw, encoding="cp1252")
+    monkeypatch.setattr("sys.stdout", console)
+    assert detect_cli.main(["Selly"]) == 0
+    console.flush()
+    assert "🎄 Crăciun".encode() in raw.getvalue()
