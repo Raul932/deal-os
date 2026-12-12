@@ -20,6 +20,7 @@ from app.models.schemas import (
     EntityCreate,
     ImportCounts,
     Organization,
+    SetupStatus,
     Sponsor,
     SponsorCreate,
 )
@@ -61,6 +62,16 @@ class InvalidOrgNameError(ValueError):
 
 class EntityNotFoundError(ValueError):
     """The entity does not exist in this organization."""
+
+
+class EntityInUseError(ValueError):
+    """Creators or productions still reference the entity."""
+
+    def __init__(self, name: str, creators: int, productions: int) -> None:
+        super().__init__(name, creators, productions)
+        self.name = name
+        self.creators = creators
+        self.productions = productions
 
 
 class UnknownCategoryError(ValueError):
@@ -119,6 +130,31 @@ def list_orgs(conn: sqlite3.Connection) -> list[Organization]:
     return [_org(r) for r in conn.execute("SELECT * FROM organizations ORDER BY id")]
 
 
+def _count(conn: sqlite3.Connection, sql: str, *params: object) -> int:
+    row = conn.execute(sql, params).fetchone()
+    return int(row[0])
+
+
+def setup_status(conn: sqlite3.Connection, org_id: int) -> SetupStatus:
+    """How far the org's setup is. The org must exist."""
+    org = get_org(conn, org_id)
+    assert org is not None
+    return SetupStatus(
+        organization=org,
+        entities_count=_count(conn, "SELECT COUNT(*) FROM entities WHERE org_id = ?", org_id),
+        creators_count=_count(conn, "SELECT COUNT(*) FROM creators WHERE org_id = ?", org_id),
+        sponsors_count=_count(
+            conn, "SELECT COUNT(*) FROM sponsor_catalog WHERE org_id = ?", org_id
+        ),
+        creators_indexing=_count(
+            conn,
+            "SELECT COUNT(*) FROM creators WHERE org_id = ?"
+            " AND index_status IN ('pending', 'indexing')",
+            org_id,
+        ),
+    )
+
+
 def _lastrowid(cur: sqlite3.Cursor) -> int:
     assert cur.lastrowid is not None
     return cur.lastrowid
@@ -140,6 +176,31 @@ def add_entity(conn: sqlite3.Connection, org_id: int, data: EntityCreate) -> tup
     )
     conn.commit()
     return Entity(id=_lastrowid(cur), name=data.name, kind=data.kind), True
+
+
+def list_entities(conn: sqlite3.Connection, org_id: int) -> list[Entity]:
+    rows = conn.execute(
+        "SELECT id, name, kind FROM entities WHERE org_id = ? ORDER BY name COLLATE NOCASE, id",
+        (org_id,),
+    )
+    return [Entity(id=r["id"], name=r["name"], kind=r["kind"]) for r in rows]
+
+
+def delete_entity(conn: sqlite3.Connection, org_id: int, entity_id: int) -> bool:
+    """False when the entity is not in the org. Raises `EntityInUseError` while creators or
+    productions reference it: they are never detached silently."""
+    row = conn.execute(
+        "SELECT name FROM entities WHERE id = ? AND org_id = ?", (entity_id, org_id)
+    ).fetchone()
+    if row is None:
+        return False
+    creators = _count(conn, "SELECT COUNT(*) FROM creators WHERE entity_id = ?", entity_id)
+    productions = _count(conn, "SELECT COUNT(*) FROM productions WHERE entity_id = ?", entity_id)
+    if creators or productions:
+        raise EntityInUseError(row["name"], creators, productions)
+    conn.execute("DELETE FROM entities WHERE id = ?", (entity_id,))
+    conn.commit()
+    return True
 
 
 # --- Sponsors ----------------------------------------------------------------------------

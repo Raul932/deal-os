@@ -40,17 +40,6 @@ PRODUCTION_FORM = {
     "cast": '[{"creator_id": 1, "character": "ANDA"}]',
 }
 JSON_CASES: list[Case] = [
-    Case("GET", "/api/orgs/1", "/api/orgs/{org_id}", 200, "setup_status"),
-    Case("GET", "/api/entities", "/api/entities", 200, "entities"),
-    Case(
-        "POST",
-        "/api/entities",
-        "/api/entities",
-        201,
-        "entity",
-        json={"name": "Vidra Productions", "kind": "production_company"},
-    ),
-    Case("DELETE", "/api/entities/1", "/api/entities/{entity_id}", 204, None),
     Case("GET", "/api/sponsors", "/api/sponsors", 200, "sponsors"),
     Case(
         "POST",
@@ -122,7 +111,8 @@ JSON_CASES: list[Case] = [
 ]
 
 # Real routes: their behaviour is tested in test_creators_api.py, test_briefs_api.py,
-# test_offers.py and test_briefs_run.py. They still need the org.
+# test_offers.py, test_briefs_run.py, test_entities_api.py and test_sponsors_api.py.
+# They still need the org.
 REAL_CASES: list[Case] = [
     Case("GET", "/api/creators", "/api/creators", 200, None),
     Case("GET", "/api/creators/1", "/api/creators/{creator_id}", 200, None),
@@ -138,6 +128,18 @@ REAL_CASES: list[Case] = [
     Case("GET", "/api/offers/1", "/api/offers/{offer_id}", 404, None),
     # SSE: the run's events are tested in test_briefs_run.py.
     Case("POST", "/api/briefs/run", "/api/briefs/run", 200, None, json={"brief": PARSED_BRIEF}),
+    # Setup routes: tested in test_entities_api.py and test_sponsors_api.py.
+    Case("GET", "/api/orgs/1", "/api/orgs/{org_id}", 200, None),
+    Case("GET", "/api/entities", "/api/entities", 200, None),
+    Case(
+        "POST",
+        "/api/entities",
+        "/api/entities",
+        201,
+        None,
+        json={"name": "Vidra Productions", "kind": "production_company"},
+    ),
+    Case("DELETE", "/api/entities/1", "/api/entities/{entity_id}", 404, None),
     # The suggestion calls the LLM: tested with a fake in test_sponsors_api.py.
     Case("POST", "/api/sponsors/suggest", "/api/sponsors/suggest", 422, None, json={"brand": " "}),
 ]

@@ -1,12 +1,16 @@
-"""Organizations. Listing and creating are real (the frontend needs a real ID for
-`X-Org-Id`); the setup status is a stub until the organization setup issue (#51)."""
+"""Organizations: list, create, and the setup status of the one in `X-Org-Id`."""
 
 from fastapi import APIRouter, HTTPException
 
 from app.api.deps import CurrentOrg, Db
-from app.api.mocks import mock
 from app.models.schemas import Organization, OrganizationCreate, SetupStatus
-from app.services.orgs import InvalidOrgNameError, OrgExistsError, create_org, list_orgs
+from app.services.orgs import (
+    InvalidOrgNameError,
+    OrgExistsError,
+    create_org,
+    list_orgs,
+    setup_status,
+)
 
 router = APIRouter(tags=["orgs"])
 
@@ -27,7 +31,7 @@ def create_organization(body: OrganizationCreate, conn: Db) -> Organization:
 
 
 @router.get("/orgs/{org_id}", response_model=SetupStatus)
-def get_setup_status(org_id: int, org: CurrentOrg) -> SetupStatus:
+def get_setup_status(org_id: int, org: CurrentOrg, conn: Db) -> SetupStatus:
     if org_id != org.id:
         raise HTTPException(404, "Organization not found")
-    return mock("setup_status", SetupStatus)
+    return setup_status(conn, org.id)
