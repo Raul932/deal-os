@@ -140,7 +140,8 @@ radar_spend_floor_eur: { low: 1000, mid: 2500, high: 5000 }
 
 ### 5. API contract (`schemas.py`, then `pnpm types`)
 
-- New `ScorePart { key: ScorePartKey; label: str; value: float; points: float }`,
+- New `ScorePart { key: ScorePartKey; label: str; value: float; points: float; estimated: bool = False }`
+  (`estimated` is True only on the `views` part when the campaign's views are estimated),
   `ScorePartKey = Literal["recency","paid_posts","creators","views","budget_tier","contact"]`.
 - `Opportunity.score_parts: list[ScorePart] = []`, `Opportunity.budget_is_floor: bool = False`.
 - `Campaign.spend_is_floor: bool = False`.
