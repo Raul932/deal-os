@@ -55,7 +55,7 @@ def test_discover_returns_candidates_and_queues_the_promoted(
     assert len(watching) == 3 and len(result.promoted_ids) == 3
     queued = [i for _, ids in setup for i in ids]
     assert setup and all(o == org.id for o, _ in setup)
-    assert len(queued) == 2  # ghost is Instagram-only: nothing to index it with yet
+    assert len(queued) == 3  # Instagram creators are indexed too (#106)
     trending = [r for r in yt.requests if r.url.path.endswith("/videos")]
     assert trending[0].url.params["chart"] == "mostPopular"
     assert trending[0].url.params["regionCode"] == "RO"
@@ -124,3 +124,28 @@ def test_watch_and_dismiss_paths(
     dismissed = client.post(url.format(1, "dismiss"), headers=org_headers)
     assert dismissed.status_code == 200 and dismissed.json()["status"] == "dismissed"
     assert client.post(url.format(99, "dismiss"), headers=org_headers).status_code == 404
+
+
+def test_hand_promotion_fails_a_handleless_creator(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    org_headers: dict[str, str],
+    setup: list[tuple[int, list[int]]],
+) -> None:  # S2
+    conn.execute(
+        "INSERT INTO watch_candidates (org_id, name, platform, first_seen, last_seen)"
+        " VALUES (?, 'Nohandle', 'tiktok', '2026-12-12', '2026-12-12')",
+        (org.id,),
+    )
+    conn.execute(
+        "INSERT INTO watch_reasons (candidate_id, source, subject, text, evidence_url, seen_on)"
+        " VALUES (1, 'paid_post', 'eMAG', 'Paid post', 'https://x/1', '2026-12-10')"
+    )
+    conn.commit()
+    response = client.post("/api/watchlist/candidates/1/watch", headers=org_headers)
+    creator_id = WatchCandidate.model_validate(response.json()).creator_id
+    status = conn.execute(
+        "SELECT index_status FROM creators WHERE id = ?", (creator_id,)
+    ).fetchone()[0]
+    assert status == "failed" and setup == []

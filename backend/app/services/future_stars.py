@@ -356,7 +356,10 @@ def run_future_stars(
     ids = [
         int(r["id"])
         for r in conn.execute(
-            "SELECT id FROM creators WHERE org_id = ? AND is_roster = 0 ORDER BY id", (org_id,)
+            "SELECT id FROM creators WHERE org_id = ? AND is_roster = 0"
+            " AND id NOT IN (SELECT creator_id FROM watch_candidates"
+            " WHERE status = 'dismissed' AND creator_id IS NOT NULL) ORDER BY id",
+            (org_id,),
         ).fetchall()
     ]
     candidates: list[tuple[CreatorSummary, Platform, Momentum]] = []

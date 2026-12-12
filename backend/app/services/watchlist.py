@@ -28,7 +28,9 @@ from app.models.schemas import (
     WatchStatus,
 )
 from app.services.cache import CacheMissError
+from app.services.detection import PLATFORM_SIGNALS, load_disclosure_terms
 from app.services.indexing import fail_handleless, needs_index
+from app.services.instagram_import import import_path as instagram_import_path
 from app.services.orgs import add_creator, brand_key, find_sponsor, fold, normalize_handle
 from app.services.tiktok_apify import import_path
 from app.services.youtube import TrendingVideo, YouTubeClient, YouTubeError
@@ -36,6 +38,7 @@ from app.services.youtube import TrendingVideo, YouTubeClient, YouTubeError
 NonBlank = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 HANDLE_FIELDS = ("youtube_handle", "tiktok_handle", "instagram_handle")
 ID_FIELDS = ("youtube_channel_id", *HANDLE_FIELDS)
+_INSTAGRAM_URL = re.compile(r"^(?:https?://)?(?:www\.)?instagram\.com/@?([^/?#\s]+)", re.IGNORECASE)
 
 
 class ChromeDiscoveryRow(BaseModel):
@@ -108,16 +111,23 @@ def _found_identity(found: Found) -> _Identity:
 
 
 def same_person(a: _Identity, b: _Identity) -> bool:
-    """Equal YouTube channel ids, any shared handle (any platform), or equal folded names."""
+    """Equal YouTube channel ids or any shared handle (any platform). A display name alone
+    never makes two records one person: ids and reasons are never attached on a name."""
     if a.channel_id and a.channel_id == b.channel_id:
         return True
-    if a.handles & b.handles:
-        return True
-    return bool(a.name) and a.name == b.name
+    return bool(a.handles & b.handles)
 
 
 def _first(rows: Iterable[sqlite3.Row], who: _Identity) -> sqlite3.Row | None:
     return next((row for row in rows if same_person(_row_identity(row), who)), None)
+
+
+def _instagram_handle(value: str) -> str:
+    """`x`, `@x` and `https://www.instagram.com/x/` all give `x`."""
+    text = value.strip()
+    if match := _INSTAGRAM_URL.match(text):
+        text = match.group(1)
+    return text.lstrip("@").strip()
 
 
 @cache
@@ -128,12 +138,21 @@ def _non_creator_lists() -> tuple[frozenset[str], frozenset[str]]:
     return names, words
 
 
+def _is_catalog_name(conn: sqlite3.Connection, org_id: int, name: str) -> bool:
+    """The whole name is a catalog brand or one of its variants (not merely starts with one)."""
+    sponsor = find_sponsor(conn, org_id, name)
+    if sponsor is None:
+        return False
+    key = brand_key(name)
+    return any(brand_key(n) == key for n in (sponsor.brand, *sponsor.name_variants))
+
+
 def is_non_creator(conn: sqlite3.Connection, org_id: int, name: str) -> bool:
     """A brand, studio, game publisher, streaming service, TV channel or label, not a person:
     the name is a catalog brand of the org, a name in `watchlist_non_creator_names`, or holds
     a word (or phrase) of `watchlist_non_creator_words`."""
     names, words = _non_creator_lists()
-    if brand_key(name) in names or find_sponsor(conn, org_id, name) is not None:
+    if brand_key(name) in names or _is_catalog_name(conn, org_id, name):
         return True
     text = " " + " ".join(re.findall(r"\w+", fold(name))) + " "
     return any(f" {word} " in text for word in words)
@@ -224,13 +243,20 @@ def _insert_candidate(
 
 
 def record_found(
-    conn: sqlite3.Connection, org_id: int, found: Found, today: date
+    conn: sqlite3.Connection,
+    org_id: int,
+    found: Found,
+    today: date,
+    *,
+    for_creator: int | None = None,
 ) -> tuple[int | None, bool]:
     """Stores what a source found. Returns the candidate id (None when the person is on the
     roster, not a creator, or found by trending alone) and whether a candidate was created. A
     person already a candidate gets the missing handles and the reason; an outside creator not
     yet a candidate becomes a `watching` one. YouTube trending is evidence only: it adds a
-    reason to an existing candidate and never creates one."""
+    reason to an existing candidate and never creates one. People match on a channel id or a
+    handle only, never on a display name. `for_creator` (an agency add) never reuses a
+    candidate linked to another creator: it gets its own."""
     if found.source != "manual" and is_non_creator(conn, org_id, found.name):
         return None, False
     who = _found_identity(found)
@@ -242,6 +268,9 @@ def record_found(
     candidates = conn.execute(
         "SELECT * FROM watch_candidates WHERE org_id = ? ORDER BY id", (org_id,)
     ).fetchall()
+    linked = {r["creator_id"] for r in candidates if r["creator_id"] is not None}
+    if for_creator is not None:
+        candidates = [r for r in candidates if r["creator_id"] in (None, for_creator)]
     created = False
     if match := _first(candidates, who):
         candidate_id: int = match["id"]
@@ -249,8 +278,10 @@ def record_found(
     elif found.source == "youtube_trending":
         return None, False
     else:
-        linked = {r["creator_id"] for r in candidates if r["creator_id"] is not None}
-        outside = _first((r for r in creators if r["id"] not in linked), who)
+        if for_creator is not None:
+            outside = next((r for r in creators if r["id"] == for_creator), None)
+        else:
+            outside = _first((r for r in creators if r["id"] not in linked), who)
         if outside is None:
             candidate_id = _insert_candidate(conn, org_id, found, today, name=found.name)
         else:
@@ -362,23 +393,35 @@ def discovery_dir() -> Path:
     return data_dir() / "imports" / "chrome" / "discovery"
 
 
-def _paid_found(row: ChromeDiscoveryRow, brand: str) -> Found:
+def _paid_found(row: ChromeDiscoveryRow, brand: str, subject: str) -> Found:
     handle = row.handle.strip()
     handles: dict[str, str | None] = {}
     if row.platform == "instagram":
-        handles["instagram_handle"] = handle.lstrip("@")
+        handles["instagram_handle"] = _instagram_handle(handle)
     else:
         handles[f"{row.platform}_handle"] = normalize_handle(handle, row.platform)
     return Found(
-        name=(row.display_name or "").strip() or handle.lstrip("@"),
+        name=(row.display_name or "").strip()
+        or (_instagram_handle(handle) if row.platform == "instagram" else handle.lstrip("@")),
         platform=row.platform,
         source="paid_post",
-        subject=brand,
+        subject=subject,
         text=f"Paid post for {brand} on {row.posted_at.isoformat()}",
         evidence_url=row.post_url,
         seen_on=row.posted_at,
         **handles,
     )
+
+
+def is_paid_disclosure(text: str) -> bool:
+    """The text holds a disclosure term of the ledger (#ad, #publicitate, ...) or a platform's
+    paid-partnership label, ignoring case and diacritics."""
+    folded = fold(text)
+    if "paid partnership" in folded or "paid promotion" in folded:
+        return True
+    if any(fold(label) in folded for label in PLATFORM_SIGNALS.values()):
+        return True
+    return any(fold(t.term) in folded for t in load_disclosure_terms())
 
 
 def discovery_found(
@@ -400,16 +443,29 @@ def discovery_found(
             notes.append(f"{path.name} is not a JSON list of paid posts: skipped")
             continue
         invalid = 0
+        unpaid = 0
         for item in items:  # pyright: ignore[reportUnknownVariableType]
             try:
                 row = ChromeDiscoveryRow.model_validate(item)
             except ValidationError:
                 invalid += 1
                 continue
+            if not is_paid_disclosure(row.disclosure):
+                unpaid += 1
+                continue
             sponsor = find_sponsor(conn, org_id, row.brand)
-            found.append(_paid_found(row, sponsor.brand if sponsor else row.brand.strip()))
+            if sponsor:
+                found.append(_paid_found(row, sponsor.brand, sponsor.brand))
+            else:  # one reason per brand however it is written
+                written = row.brand.strip()
+                found.append(_paid_found(row, written, brand_key(written) or written))
         if invalid:
             notes.append(f"{path.name}: {invalid} invalid row{'s' if invalid > 1 else ''} skipped")
+        if unpaid:
+            notes.append(
+                f"{path.name}: {unpaid} row{'s' if unpaid > 1 else ''} without a paid"
+                " disclosure skipped"
+            )
     return found, notes
 
 
@@ -468,11 +524,25 @@ def watch_candidate(
     creators = conn.execute(
         "SELECT * FROM creators WHERE org_id = ? ORDER BY id", (org_id,)
     ).fetchall()
-    if roster := _first((r for r in creators if r["is_roster"]), who):
+    # Promotion also refuses a roster creator of the same name: add_creator would merge into it.
+    rosters = [r for r in creators if r["is_roster"]]
+    if roster := _first(rosters, who) or next(
+        (r for r in rosters if fold(r["name"]) == who.name), None
+    ):
         raise RosterClashError(roster["name"])
-    same_name = next((r for r in creators if fold(r["name"]) == who.name), None)
-    if same_name is not None:
-        creator_id = same_name["id"]
+    linked = {
+        r[0]
+        for r in conn.execute(
+            "SELECT creator_id FROM watch_candidates WHERE org_id = ? AND creator_id IS NOT NULL"
+            " AND id != ?",
+            (org_id, candidate_id),
+        )
+    }
+    existing = _first((r for r in creators if r["id"] not in linked), who)
+    if existing is None:  # same name as a roster creator is a clash, as add_creator would merge
+        existing = next((r for r in creators if r["name"] == row["name"]), None)
+    if existing is not None:
+        creator_id = existing["id"]
         conn.execute(
             "UPDATE creators SET youtube_channel_id = COALESCE(youtube_channel_id, ?),"
             " youtube_handle = COALESCE(youtube_handle, ?),"
@@ -513,10 +583,9 @@ def _export_note(candidate: WatchCandidate) -> str | None:
             return None
         return f"TikTok {h.tiktok_handle} has no Chrome export: indexing will use Apify"
     if h.instagram_handle:
-        return (
-            f"Instagram {h.instagram_handle} needs a Chrome export (#91)"
-            " and Instagram indexing (#93)"
-        )
+        if instagram_import_path(h.instagram_handle).exists():
+            return None
+        return f"Instagram {h.instagram_handle} has no import file yet: indexing needs one (#91)"
     return None
 
 
@@ -557,7 +626,8 @@ def discover(
                 " (trending alone never adds one)"
             )
     watching = conn.execute(
-        "SELECT COUNT(*) FROM watch_candidates WHERE org_id = ? AND status = 'watching'",
+        "SELECT COUNT(*) FROM watch_candidates w JOIN creators c ON c.id = w.creator_id"
+        " WHERE w.org_id = ? AND w.status = 'watching' AND c.is_roster = 0",
         (org_id,),
     ).fetchone()[0]
     promoted: list[int] = []
@@ -648,7 +718,7 @@ def record_manual_reasons(
             seen_on=today,
             **{f: row[f] for f in ID_FIELDS},
         )
-        candidate_id, _ = record_found(conn, org_id, found, today)
+        candidate_id, _ = record_found(conn, org_id, found, today, for_creator=creator_id)
         if candidate_id is not None:
             conn.execute(
                 "UPDATE watch_candidates SET status = 'watching', creator_id = ?"

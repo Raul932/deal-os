@@ -10,7 +10,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from app.api.deps import CurrentOrg, Db, index_deps
 from app.config import load_pricing
 from app.models.schemas import WatchCandidate, WatchDiscovery, WatchStatus
-from app.services.indexing import IndexDeps, index_creators, needs_index
+from app.services.indexing import IndexDeps, fail_handleless, index_creators, needs_index
 from app.services.watchlist import (
     MissingReasonError,
     RosterClashError,
@@ -74,6 +74,8 @@ def promote_watch_candidate(
     if result is None:
         raise HTTPException(404, NOT_FOUND)
     candidate, creator_id = result
+    if creator_id is not None:
+        fail_handleless(conn, org.id, [creator_id])
     queue = needs_index(conn, org.id, [creator_id]) if creator_id is not None else []
     if queue:
         background.add_task(index_creators, org.id, queue, deps)
