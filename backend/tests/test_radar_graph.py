@@ -1,0 +1,71 @@
+import sqlite3
+
+import pytest
+
+from app.graphs.radar import STEPS, build_radar_graph, run_scan
+from app.models.schemas import Organization, ScanCounts, SponsorCreate
+from app.services.cache import JsonValue
+from app.services.llm import LlmConfigError
+from app.services.orgs import add_sponsor
+from app.services.radar import list_campaigns, list_opportunities
+from tests.test_llm import FakeClient
+from tests.test_radar import TODAY, creator, paid
+
+ANSWER = '{"angle": "Late-night food", "key_messages": ["#adorpeWolt"]}'
+
+
+class NoKey:
+    @property
+    def model_id(self) -> str:
+        return "no-key"
+
+    def generate(self, system: str, user: str, schema: dict[str, JsonValue]) -> str:
+        raise LlmConfigError("GEMINI_API_KEY is not set")
+
+
+def seed_wolt_campaign(conn: sqlite3.Connection, org: Organization) -> None:
+    add_sponsor(
+        conn,
+        org.id,
+        SponsorCreate(brand="Wolt", category="food_delivery", competitors=["Glovo", "Bolt Food"]),
+    )
+    add_sponsor(
+        conn, org.id, SponsorCreate(brand="Glovo", category="food_delivery", budget_tier="high")
+    )
+    ana = creator(conn, org, "Ana", 200_000)
+    bogdan = creator(conn, org, "Bogdan", 60_000)
+    paid(conn, ana, 10, 400_000, caption="Comanda noaptea #adorpeWolt")
+    paid(conn, bogdan, 4, 300_000, caption="Mancare #adorpeWolt")
+
+
+def test_graph_has_the_four_steps() -> None:
+    nodes = set(build_radar_graph().get_graph().nodes)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+    assert set(STEPS) <= nodes
+
+
+def test_run_scan_end_to_end(conn: sqlite3.Connection, org: Organization) -> None:
+    seed_wolt_campaign(conn, org)
+    counts = run_scan(org.id, TODAY, FakeClient([ANSWER]))
+    assert counts == ScanCounts(exposures_scanned=2, campaigns=1, opportunities=2)
+    [found] = list_campaigns(conn, org.id, "http://test/")
+    assert (found.brand, found.angle_summary, found.key_messages) == (
+        "Wolt",
+        "Late-night food",
+        ["#adorpeWolt"],
+    )
+    assert [o.brand for o in list_opportunities(conn, org.id)] == ["Glovo", "Bolt Food"]
+
+
+def test_run_scan_twice_keeps_ids(conn: sqlite3.Connection, org: Organization) -> None:
+    seed_wolt_campaign(conn, org)
+    run_scan(org.id, TODAY, FakeClient([ANSWER]))
+    before = ([c.id for c in list_campaigns(conn, org.id, "/")], list_opportunities(conn, org.id))
+    run_scan(org.id, TODAY, FakeClient([ANSWER]))
+    after = ([c.id for c in list_campaigns(conn, org.id, "/")], list_opportunities(conn, org.id))
+    assert after == before
+
+
+def test_run_scan_surfaces_llm_errors(conn: sqlite3.Connection, org: Organization) -> None:
+    seed_wolt_campaign(conn, org)
+    with pytest.raises(LlmConfigError):
+        run_scan(org.id, TODAY, NoKey())

@@ -2,6 +2,7 @@
 competitor of a campaign brand becomes a ranked opportunity. The step functions stay plain;
 `build_radar_graph` wires them into LangGraph as steps."""
 
+import itertools
 import json
 import math
 import re
@@ -9,19 +10,26 @@ import sqlite3
 import statistics
 from collections import Counter
 from collections.abc import Sequence
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import date
-from typing import Self
+from typing import Any, Self, TypedDict
 
+from langgraph.graph import END, START, StateGraph  # pyright: ignore[reportMissingTypeStubs]
+from langgraph.graph.state import (  # pyright: ignore[reportMissingTypeStubs]
+    CompiledStateGraph,
+)
 from pydantic import model_validator
 
-from app.config import PricingConfig
-from app.models.schemas import BudgetTier, CampaignCreator, CampaignSummary
+from app.config import PricingConfig, load_pricing
+from app.graphs.events import StepFailed, Update, step
+from app.models.db import connect
+from app.models.schemas import BudgetTier, CampaignCreator, CampaignSummary, ScanCounts
 from app.services.creators import local_day
 from app.services.llm import LlmValidationError, ModelClient, call_llm
 from app.services.orgs import find_sponsor, fold
 from app.services.pricing import creator_cpm, creator_price, offer_total
-from app.services.radar import CampaignDraft, OpportunityDraft
+from app.services.radar import CampaignDraft, OpportunityDraft, save_scan
 
 
 @dataclass(frozen=True)
@@ -327,3 +335,123 @@ def score_opportunities(
                 )
             )
     return sorted(found, key=lambda o: (-o.score, o.campaign_index, o.brand))
+
+
+STEPS = ("cluster_campaigns", "summarize_campaigns", "score_opportunities", "save_scan")
+
+
+class RadarState(TypedDict):
+    """The scan's state. It starts with `org_id`, `today`, `llm` and `cfg`; each step adds
+    its own."""
+
+    org_id: int
+    today: date
+    llm: ModelClient
+    cfg: PricingConfig
+    paid: list[PaidPost]
+    clusters: list[Cluster]
+    drafts: list[CampaignDraft]
+    opportunities: list[OpportunityDraft]
+    counts: ScanCounts
+
+
+def _in_window(paid: Sequence[PaidPost], today: date, cfg: PricingConfig) -> list[PaidPost]:
+    return [p for p in paid if p.day <= today and (today - p.day).days <= cfg.campaign_window_days]
+
+
+def _cluster_node(state: RadarState) -> Update:
+    with closing(connect()) as conn:
+        paid = load_paid_posts(conn, state["org_id"])
+    return {"paid": paid, "clusters": cluster_campaigns(paid, state["today"], state["cfg"])}
+
+
+def _cluster_detail(state: RadarState, update: Update) -> str:
+    in_window = _in_window(update["paid"], state["today"], state["cfg"])
+    return f"{len(update['clusters'])} campaigns from {len(in_window)} paid posts"
+
+
+def _summarize_node(state: RadarState) -> Update:
+    drafts: list[CampaignDraft] = []
+    with closing(connect()) as conn:
+        for cluster in state["clusters"]:
+            draft = describe_campaign(conn, state["org_id"], cluster, state["cfg"])
+            summary = summarize_campaign(summary_source(conn, draft), draft.brand, state["llm"])
+            draft.angle_summary = summary.angle
+            draft.key_messages = summary.key_messages
+            drafts.append(draft)
+    return {"drafts": drafts}
+
+
+def _summarize_detail(state: RadarState, update: Update) -> str:
+    return f"{len(update['drafts'])} campaigns priced and summarized"
+
+
+def _score_node(state: RadarState) -> Update:
+    with closing(connect()) as conn:
+        found = score_opportunities(
+            conn, state["org_id"], state["drafts"], state["paid"], state["today"], state["cfg"]
+        )
+    return {"opportunities": found}
+
+
+def _score_detail(state: RadarState, update: Update) -> str:
+    found: list[OpportunityDraft] = update["opportunities"]
+    if not found:
+        return "0 opportunities"
+    return f"{len(found)} opportunities, top {found[0].brand} {found[0].score}"
+
+
+def _save_node(state: RadarState) -> Update:
+    with closing(connect()) as conn:
+        save_scan(conn, state["org_id"], state["drafts"], state["opportunities"])
+    counts = ScanCounts(
+        exposures_scanned=sum(
+            len(p.exposure_ids) for p in _in_window(state["paid"], state["today"], state["cfg"])
+        ),
+        campaigns=len(state["drafts"]),
+        opportunities=len(state["opportunities"]),
+    )
+    return {"counts": counts}
+
+
+def _save_detail(state: RadarState, update: Update) -> str:
+    counts: ScanCounts = update["counts"]
+    return f"saved {counts.campaigns} campaigns and {counts.opportunities} opportunities"
+
+
+def build_radar_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
+    """cluster_campaigns → summarize_campaigns → score_opportunities → save_scan."""
+    graph = StateGraph(RadarState)
+    nodes = [
+        step("cluster_campaigns", _cluster_node, _cluster_detail),
+        step("summarize_campaigns", _summarize_node, _summarize_detail),
+        step("score_opportunities", _score_node, _score_detail),
+        step("save_scan", _save_node, _save_detail),
+    ]
+    for name, node in zip(STEPS, nodes, strict=True):
+        graph.add_node(name, node)  # pyright: ignore[reportUnknownMemberType]
+    graph.add_edge(START, STEPS[0])
+    for before, after in itertools.pairwise(STEPS):
+        graph.add_edge(before, after)
+    graph.add_edge(STEPS[-1], END)
+    return graph.compile()  # pyright: ignore[reportUnknownMemberType]
+
+
+def run_scan(
+    org_id: int, today: date, llm: ModelClient, cfg: PricingConfig | None = None
+) -> ScanCounts:
+    """Re-clusters the org's ledger and replaces its radar feed. A failing step re-raises its
+    cause, so an `LlmError` reaches the caller as itself."""
+    state: dict[str, Any] = {
+        "org_id": org_id,
+        "today": today,
+        "llm": llm,
+        "cfg": cfg or load_pricing(),
+    }
+    try:
+        final = build_radar_graph().invoke(state)  # pyright: ignore[reportUnknownMemberType]
+    except StepFailed as failed:
+        if failed.__cause__ is not None:
+            raise failed.__cause__ from None
+        raise
+    return final["counts"]

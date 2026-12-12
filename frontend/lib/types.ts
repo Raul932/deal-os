@@ -453,7 +453,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Scan Radar */
+        /**
+         * Scan Radar
+         * @description Re-clusters the org's paid exposures and replaces its campaigns and opportunities.
+         *     503 without an LLM key or on a demo-mode cache miss, 502 on another LLM error.
+         */
         post: operations["scan_radar"];
         delete?: never;
         options?: never;
