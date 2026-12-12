@@ -77,7 +77,7 @@ the contact sheet and the detected brands. Each brand's evidence opens the video
 - Produces: `streamRun` keeps its signature and resolves with
   `(await streamEvents(path, options)).result_id`.
 
-- [ ] **Step 1: Write the failing tests** in the `describe("streamRun")` area of
+- [x] **Step 1: Write the failing tests** in the `describe("streamRun")` area of
   `sse.test.ts`, reusing `serveEvents` and `RUN`/`BRIEF`:
   - `streamEvents resolves with the whole final event`: serve
     `data: {"step":"a","status":"running","detail":"","result_id":null}\n\n` and then
@@ -87,15 +87,15 @@ the contact sheet and the detected brands. Each brand's evidence opens the video
   - `streamEvents stops at the first event with a result_id`: two events with result IDs
     3 and 4. It resolves with `result_id` 3.
   - The existing `streamRun` tests are left untouched and must stay green.
-- [ ] **Step 2: Run and see them fail.** Run `pnpm vitest run lib/sse.test.ts`. Expected:
+- [x] **Step 2: Run and see them fail.** Run `pnpm vitest run lib/sse.test.ts`. Expected:
   FAIL, because `streamEvents` is not exported.
-- [ ] **Step 3: Implement.** Move the body of `streamRun` into `streamEvents`, returning
+- [x] **Step 3: Implement.** Move the body of `streamRun` into `streamEvents`, returning
   `event as E` where it returned `event.result_id`. `streamRun` becomes the one-line
   wrapper. Update the file's doc comment: the run succeeds at the first event with a
   `result_id`, and `streamEvents` returns that event.
-- [ ] **Step 4: Run and see them pass.** Run `pnpm vitest run lib/sse.test.ts`. Expected:
+- [x] **Step 4: Run and see them pass.** Run `pnpm vitest run lib/sse.test.ts`. Expected:
   all pass, including the old `streamRun` tests.
-- [ ] **Step 5: Commit.**
+- [x] **Step 5: Commit.**
   `git commit -m "streamEvents: return the final SSE event (#43)" -- frontend/lib/sse.ts frontend/lib/sse.test.ts`
 
 ### Task 2: `lib/analyze-url.ts`
@@ -122,7 +122,7 @@ the contact sheet and the detected brands. Each brand's evidence opens the video
     - `videoAt(url: string, sec: number): string`
     - `analyzeErrorMessage(error: unknown): string`
 
-- [ ] **Step 1: Write the failing tests.** Build a `ANALYSIS` constant from the last event
+- [x] **Step 1: Write the failing tests.** Build a `ANALYSIS` constant from the last event
   of `contracts/mocks/events_analyze_url.json`. Tests:
   - `checkUrl`:
     - `"  https://youtu.be/abc  "` gives `{ ok: true, url: "https://youtu.be/abc" }`;
@@ -158,9 +158,9 @@ the contact sheet and the detected brands. Each brand's evidence opens the video
       `loadErrorMessage(thatError)`;
     - a `BackendUnreachableError` gives `"Can't reach the backend. Start it with pnpm dev, then retry."`;
     - `new RunError("boom")` gives `"boom"`.
-- [ ] **Step 2: Run and see them fail.** Run `pnpm vitest run lib/analyze-url.test.ts`.
+- [x] **Step 2: Run and see them fail.** Run `pnpm vitest run lib/analyze-url.test.ts`.
   Expected: FAIL, because the module is not found.
-- [ ] **Step 3: Implement** `frontend/lib/analyze-url.ts` with the signatures above.
+- [x] **Step 3: Implement** `frontend/lib/analyze-url.ts` with the signatures above.
   - `analyzeUrl` calls
     `streamEvents<"/api/analyze-url", AnalyzeUrlEvent>("/api/analyze-url", { body: { url }, ...options })`.
   - `checkUrl` trims the text, then requires `new URL()` to succeed with protocol `http:` or `https:`.
@@ -181,9 +181,9 @@ the contact sheet and the detected brands. Each brand's evidence opens the video
     1. `RunError`: return its message.
     2. `ApiError`: return the string `detail` if the body has one, otherwise `loadErrorMessage(error)`.
     3. Anything else: return `loadErrorMessage(error)`.
-- [ ] **Step 4: Run and see them pass.** Run `pnpm vitest run lib/analyze-url.test.ts`.
+- [x] **Step 4: Run and see them pass.** Run `pnpm vitest run lib/analyze-url.test.ts`.
   Expected: all pass.
-- [ ] **Step 5: Commit.**
+- [x] **Step 5: Commit.**
   `git commit -m "Analyze-url client: request, excerpt, brand rows (#43)" -- frontend/lib/analyze-url.ts frontend/lib/analyze-url.test.ts`
 
 ### Task 3: `UrlAnalysisResult` (the result view)
@@ -199,7 +199,7 @@ the contact sheet and the detected brands. Each brand's evidence opens the video
   - `EXPOSURE_TYPE_LABEL` from `@/lib/exposure`.
 - Produces: `UrlAnalysisResult({ analysis, elapsedSec }: { analysis: UrlAnalysis; elapsedSec: number | null })`.
 
-- [ ] **Step 1: Write the failing tests** with `ANALYSIS` from the fixture:
+- [x] **Step 1: Write the failing tests** with `ANALYSIS` from the fixture:
   - `shows the title, the platform and a link to the original`: the text "Vlog la mare
     (mock)", "YouTube", and a link to "Open original" with `href` equal to `ANALYSIS.url`.
   - `shows "Analyzed in 4 s" when elapsedSec is 4`, and leaves it out when it's `null`.
@@ -225,9 +225,9 @@ the contact sheet and the detected brands. Each brand's evidence opens the video
     `tile_index: 12`, the text "Tile 13" shows and there is no marker labelled "Tile 13".
   - `says when nothing was detected`: with empty mentions, detections and exposures, the
     text "No brands detected in this video." shows.
-- [ ] **Step 2: Run and see them fail.** Run `pnpm vitest run components/UrlAnalysisResult.test.tsx`.
+- [x] **Step 2: Run and see them fail.** Run `pnpm vitest run components/UrlAnalysisResult.test.tsx`.
   Expected: FAIL, because the module is not found.
-- [ ] **Step 3: Implement** `UrlAnalysisResult`:
+- [x] **Step 3: Implement** `UrlAnalysisResult`:
   - Each section is a `<section aria-labelledby>`, so it gets a named region.
   - Brand rows go in a `<ul aria-label="Detected brands">`. Each card has:
     - the brand name;
@@ -242,9 +242,9 @@ the contact sheet and the detected brands. Each brand's evidence opens the video
     only when the index is 0–8; it gets an outline ring and the tile number badge.
   - Transcript lines are `<li data-mention>`, each with a "m:ss" link to `videoAt(url, start_sec)`.
   - Use `<img>` with the same eslint-disable comment as `EvidenceViewer` (arbitrary hosts).
-- [ ] **Step 4: Run and see them pass.** Run `pnpm vitest run components/UrlAnalysisResult.test.tsx`.
+- [x] **Step 4: Run and see them pass.** Run `pnpm vitest run components/UrlAnalysisResult.test.tsx`.
   Expected: all pass.
-- [ ] **Step 5: Commit.**
+- [x] **Step 5: Commit.**
   `git commit -m "URL analysis result view (#43)" -- frontend/components/UrlAnalysisResult.tsx frontend/components/UrlAnalysisResult.test.tsx`
 
 ### Task 4: `UrlAnalyzerDrawer` (Sheet, form, run state, errors)
@@ -266,7 +266,7 @@ the contact sheet and the detected brands. Each brand's evidence opens the video
   The state lives in this component, outside `SheetContent`, so it survives close and reopen.
   Its phases are `idle | running | done | error`.
 
-- [ ] **Step 1: Write the failing tests.** Mock `@/lib/analyze-url` with `importOriginal`,
+- [x] **Step 1: Write the failing tests.** Mock `@/lib/analyze-url` with `importOriginal`,
   replacing only `analyzeUrl` with a `vi.fn()`. The default implementation replays the
   fixture events through `onEvent`, then resolves with the last event's `result`.
   Render `<UrlAnalyzerDrawer open onOpenChange={vi.fn()} />`. Tests:
@@ -299,12 +299,12 @@ the contact sheet and the detected brands. Each brand's evidence opens the video
     called once.
   - `keeps the result when closed and reopened`: rerender with `open={false}`, then
     `open={true}`. "Detected brands" is still shown, and `analyzeUrl` was called once.
-- [ ] **Step 2: Run and see them fail.** Run `pnpm vitest run components/UrlAnalyzerDrawer.test.tsx`.
+- [x] **Step 2: Run and see them fail.** Run `pnpm vitest run components/UrlAnalyzerDrawer.test.tsx`.
   Expected: FAIL, because the module is not found.
-- [ ] **Step 3: Add the Sheet.** Run `pnpm exec shadcn add sheet`. Expected: the file
+- [x] **Step 3: Add the Sheet.** Run `pnpm exec shadcn add sheet`. Expected: the file
   `components/ui/sheet.tsx` is created. If the CLI asks to overwrite `button.tsx` or
   `dialog.tsx`, answer no.
-- [ ] **Step 4: Implement `UrlAnalyzerDrawer`.**
+- [x] **Step 4: Implement `UrlAnalyzerDrawer`.**
   - **Layout:** `SheetContent side="right"` with `className="w-full overflow-y-auto sm:max-w-xl"`.
     Inside are `SheetHeader`, `SheetTitle` and `SheetDescription` with the exact copy from
     the Global Constraints, then `<MockDataBanner />`.
@@ -326,9 +326,9 @@ the contact sheet and the detected brands. Each brand's evidence opens the video
     - done: `UrlAnalysisResult` and the "Analyze another link" button, which clears the
       field, steps and result and focuses the input.
   - **Cleanup:** abort in a `useEffect` cleanup on unmount.
-- [ ] **Step 5: Run and see them pass.** Run `pnpm vitest run components/UrlAnalyzerDrawer.test.tsx`.
+- [x] **Step 5: Run and see them pass.** Run `pnpm vitest run components/UrlAnalyzerDrawer.test.tsx`.
   Expected: all pass.
-- [ ] **Step 6: Commit.**
+- [x] **Step 6: Commit.**
   `git add frontend/components/ui/sheet.tsx frontend/components/UrlAnalyzerDrawer.tsx frontend/components/UrlAnalyzerDrawer.test.tsx`,
   then `git commit -m "Live URL Analyzer drawer (#43)"`.
 
@@ -343,22 +343,22 @@ the contact sheet and the detected brands. Each brand's evidence opens the video
 - Produces: `TopBarProps` loses `onAnalyzeUrl`. `TopBar` owns `const [analyzerOpen, setAnalyzerOpen] = useState(false)`.
   `ConsoleTopBar` is unchanged and renders `TopBar` in the console layout on every workspace.
 
-- [ ] **Step 1: Write the failing test.** Replace the `calls onAnalyzeUrl…` test with
+- [x] **Step 1: Write the failing test.** Replace the `calls onAnalyzeUrl…` test with
   `opens the Live URL Analyzer drawer`:
   - render `<TopBar orgs={[]} currentOrgId={null} />`;
   - before the click, there is no dialog;
   - click the button "Live URL Analyzer";
   - a dialog named "Live URL Analyzer" contains the textbox "Video link".
   - Add `closes on Escape and the button opens it again`.
-- [ ] **Step 2: Run and see it fail.** Run `pnpm vitest run components/TopBar.test.tsx`.
+- [x] **Step 2: Run and see it fail.** Run `pnpm vitest run components/TopBar.test.tsx`.
   Expected: FAIL, because no dialog opens.
-- [ ] **Step 3: Implement.** Wire the button's `onClick` to `setAnalyzerOpen(true)` and render
+- [x] **Step 3: Implement.** Wire the button's `onClick` to `setAnalyzerOpen(true)` and render
   `<UrlAnalyzerDrawer open={analyzerOpen} onOpenChange={setAnalyzerOpen} />` after the header
   contents. Remove the `onAnalyzeUrl` prop and its "(wired in #43)" comment. Then check
   `ConsoleTopBar.test.tsx` and fix any test that passed `onAnalyzeUrl`.
-- [ ] **Step 4: Run and see it pass.** Run `pnpm vitest run components/TopBar.test.tsx components/ConsoleTopBar.test.tsx`.
+- [x] **Step 4: Run and see it pass.** Run `pnpm vitest run components/TopBar.test.tsx components/ConsoleTopBar.test.tsx`.
   Expected: all pass.
-- [ ] **Step 5: Commit.**
+- [x] **Step 5: Commit.**
   `git commit -m "Top bar opens the Live URL Analyzer (#43)" -- frontend/components/TopBar.tsx frontend/components/TopBar.test.tsx`
   (add `ConsoleTopBar.test.tsx` if it changed).
 
@@ -368,19 +368,19 @@ the contact sheet and the detected brands. Each brand's evidence opens the video
 - Modify: whatever the audit flags, in the Task 3 and 4 components.
 - Modify: this plan (tick the steps) and issue #43 (tick the checklist).
 
-- [ ] **Step 1: Run the full frontend gate.** Run `pnpm check:fe` from the repo root.
+- [x] **Step 1: Run the full frontend gate.** Run `pnpm check:fe` from the repo root.
   Expected: lint, typecheck, tests and build all pass (issue AC 5).
-- [ ] **Step 2: Check it in the running app.** Run `pnpm dev` and open each workspace (Deal
+- [x] **Step 2: Check it in the running app.** Run `pnpm dev` and open each workspace (Deal
   Room, Market Radar, Script-to-Sponsors, Inventory Vault, Creators).
   - Click "Live URL Analyzer": the drawer opens on each one (issue AC 1).
   - Paste any https link: the fixture run shows progress, then the result with the "Mock
     data" note.
   - "Evidence" opens the viewer.
   - "hello" shows the URL check error, and then a valid link works.
-- [ ] **Step 3: Apple HIG and impeccable.** Run `/impeccable audit` on `UrlAnalyzerDrawer`
+- [x] **Step 3: Apple HIG and impeccable.** Run `/impeccable audit` on `UrlAnalyzerDrawer`
   and `UrlAnalysisResult`. Fix the material findings: targets, focus, contrast, motion,
   and the drawer width at 375 px. Rerun `pnpm check:fe`, then commit by path.
-- [ ] **Step 4: Push and open the PR.**
+- [x] **Step 4: Push and open the PR.**
   - Run `git fetch` first; Raul's pipeline may have pushed to the branch.
   - Then `git push -u origin fe/43-url-analyzer-drawer`.
   - Then `gh pr create`. The body has "Closes #43", the spec and this plan, ACs 1 and 5
@@ -428,3 +428,19 @@ Run this once #40 has merged the real `POST /api/analyze-url`. Branch from fresh
 | Mock-data note while stubbed; removed after #40 | 4, 7 |
 | HIG and impeccable audit | 6 |
 | Real-data ACs 2–4 | 7 |
+
+## Execution notes (2026-12-12)
+
+Tasks 1–6 done; Task 7 waits on #40. Deviations from the steps above:
+
+- Task 4: "runs, shows progress, then the result" checks `Run progress` mid-run (the spec
+  collapses it into "Analyzed in N s" once the result shows). Added a test for "Analyze
+  another link". The generated `ui/sheet.tsx` got a 44 px close button and
+  `motion-reduce:transition-none`.
+- Task 6: the drawer width uses `data-[side=right]:` variants (the Sheet's own
+  `data-[side=right]:sm:max-w-sm` otherwise wins), and the tile marker has a dark inset halo
+  for 3:1 contrast on light frames. The rendered check ran on port 3021 with the fixture
+  stream fed to the page, because the backend's CORS allows only `localhost:3000`.
+- Deferred: "Analyzed in 0 s" on sub-second runs; the contact sheet `<img>` has no
+  intrinsic size; Escape does not close `EvidenceViewer` while focus is in the YouTube
+  iframe (pre-existing); 375 px was not rendered (the browser window would not resize).
