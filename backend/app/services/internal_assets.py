@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.config import INTERNAL_ASSETS_PATH
 from app.models.schemas import InternalAsset, InternalKind, Scene, SceneAnalysis
+from app.services.cache import CacheMissError
 from app.services.llm import ModelClient, call_llm
 from app.services.orgs import brand_key
 from app.services.pitches import DIGIT, NUMBER_WORD
@@ -149,6 +150,48 @@ def check_placements(answer: InternalPlacementList) -> None:
             raise ValueError(f"number word {word.group(0)!r} is not allowed in a reason")
 
 
+# The two placeholders `internal_assets.yaml` had before #138: placement calls cached with them
+# in the prompt still replay under DEMO_MODE (`place_internal_assets`).
+LEGACY_PLACEHOLDERS: list[dict[str, str]] = [
+    {
+        "id": "music-sync-placeholder-track",
+        "kind": "music_sync",
+        "name": "Placeholder catalog track (replace)",
+        "description": (
+            "Sync of a dance track from the group's catalog, played on screen at a party or concert"
+        ),
+    },
+    {
+        "id": "cameo-placeholder-creator",
+        "kind": "cameo",
+        "name": "Placeholder roster creator (replace)",
+        "description": (
+            "A cameo by one of the group's cameo-ready creators, seen in a crowd or public place"
+        ),
+    },
+]
+
+
+def ask_placements(
+    listed: list[dict[str, str]],
+    scenes: list[Scene] | list[SceneAnalysis],
+    client: ModelClient | None,
+) -> InternalPlacementList:
+    user = json.dumps(
+        {
+            "assets": listed,
+            "scenes": [
+                {"scene_number": s.scene_number, "heading": s.heading, "text": s.text}
+                for s in scenes
+            ],
+        },
+        ensure_ascii=False,
+    )
+    return call_llm(
+        "internal_placements", user, InternalPlacementList, client=client, check=check_placements
+    )
+
+
 def place_internal_assets(
     assets: "Sequence[AssetRow]",
     scenes: list[Scene] | list[SceneAnalysis],
@@ -162,22 +205,18 @@ def place_internal_assets(
     dropped too, the first in `assets` order kept."""
     if not assets or not scenes:
         return []
-    user = json.dumps(
-        {
-            "assets": [
-                {"id": a.key, "kind": a.kind, "name": a.name, "description": a.description}
-                for a in assets
-            ],
-            "scenes": [
-                {"scene_number": s.scene_number, "heading": s.heading, "text": s.text}
-                for s in scenes
-            ],
-        },
-        ensure_ascii=False,
-    )
-    answer = call_llm(
-        "internal_placements", user, InternalPlacementList, client=client, check=check_placements
-    )
+    listed = [
+        {"id": a.key, "kind": a.kind, "name": a.name, "description": a.description} for a in assets
+    ]
+    try:
+        answer = ask_placements(listed, scenes, client)
+    except CacheMissError:
+        # DEMO_MODE: a placement cached before #138 listed the two yaml events and the two
+        # placeholders. With only the imported events left, that answer is still the one to
+        # replay. Its placeholder ids are unknown here, so the loop below drops them.
+        if any(a.kind != "owned_event" for a in assets):
+            raise
+        answer = ask_placements([*listed, *LEGACY_PLACEHOLDERS], scenes, client)
     by_scene = {s.scene_number: s for s in scenes}
     chosen: dict[str, InternalPlacement] = {}
     known = {a.key for a in assets}

@@ -543,6 +543,70 @@ class Offer(BaseModel):
     current_total: float | None = None
 
 
+class SharedAudience(BaseModel):
+    """A creator audience as the client sees it: no sentiment, confidence or verified_via."""
+
+    source: AudienceSource
+    age_band_shares: Shares
+    country_shares: Shares
+    language_mix: Shares
+    gender_shares: Shares | None = None
+
+
+class SharedConcept(BaseModel):
+    """An integration idea as the client sees it: no quoted_snippet_id."""
+
+    title: str
+    hook: str
+    format: str
+    beats: list[str]
+
+
+class SharedCreator(BaseModel):
+    """A creator as the client sees it: no id, score, findings or price build."""
+
+    name: str
+    entity_name: str | None
+    avatar_url: str | None
+    median_views_10: int
+    audience: SharedAudience | None
+    concepts: list[SharedConcept]
+    price_eur: float
+
+
+class SharedSlot(BaseModel):
+    """A Tier 2 Vault slot as the client sees it, with the offer brand's preview."""
+
+    production_title: str
+    production_type: ProductionType
+    scene_number: int
+    scene_heading: str
+    integration_level: IntegrationLevel | None
+    value_eur: float
+    preview_url: str | None
+
+
+class SharedOffer(BaseModel):
+    """The client view of an offer (`GET /api/share/{token}`): the creators included after the
+    saved edits, at their saved prices. No blocked or excluded creator, findings or scores."""
+
+    organization: str
+    brand: str
+    category: str
+    created_at: datetime
+    target_age_bands: list[AgeBand]
+    target_countries: list[str]
+    timeline: str | None
+    objectives: list[str]
+    competitors: list[str]
+    cooldown_days: int
+    creators: list[SharedCreator]
+    tier1_total_eur: float
+    slots: list[SharedSlot]
+    internal_assets: list[InternalAsset]
+    tier2_total_eur: float
+
+
 # --- Production and the Vault ------------------------------------------------------------
 
 
@@ -862,7 +926,7 @@ class TrackCandidate(BaseModel):
     content_item_id: int
     title: str
     artist: str
-    views: int
+    views: int | None  # None when the count was never fetched, never 0
     url: str
 
 

@@ -4537,6 +4537,348 @@
         "title": "SetupStatus",
         "type": "object"
       },
+      "SharedAudience": {
+        "description": "A creator audience as the client sees it: no sentiment, confidence or verified_via.",
+        "properties": {
+          "age_band_shares": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Age Band Shares",
+            "type": "object"
+          },
+          "country_shares": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Country Shares",
+            "type": "object"
+          },
+          "gender_shares": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gender Shares"
+          },
+          "language_mix": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Language Mix",
+            "type": "object"
+          },
+          "source": {
+            "enum": [
+              "verified",
+              "estimated"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "age_band_shares",
+          "country_shares",
+          "language_mix"
+        ],
+        "title": "SharedAudience",
+        "type": "object"
+      },
+      "SharedConcept": {
+        "description": "An integration idea as the client sees it: no quoted_snippet_id.",
+        "properties": {
+          "beats": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Beats",
+            "type": "array"
+          },
+          "format": {
+            "title": "Format",
+            "type": "string"
+          },
+          "hook": {
+            "title": "Hook",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "hook",
+          "format",
+          "beats"
+        ],
+        "title": "SharedConcept",
+        "type": "object"
+      },
+      "SharedCreator": {
+        "description": "A creator as the client sees it: no id, score, findings or price build.",
+        "properties": {
+          "audience": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SharedAudience"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Url"
+          },
+          "concepts": {
+            "items": {
+              "$ref": "#/components/schemas/SharedConcept"
+            },
+            "title": "Concepts",
+            "type": "array"
+          },
+          "entity_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Name"
+          },
+          "median_views_10": {
+            "title": "Median Views 10",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "price_eur": {
+            "title": "Price Eur",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "entity_name",
+          "avatar_url",
+          "median_views_10",
+          "audience",
+          "concepts",
+          "price_eur"
+        ],
+        "title": "SharedCreator",
+        "type": "object"
+      },
+      "SharedOffer": {
+        "description": "The client view of an offer (`GET /api/share/{token}`): the creators included after the\nsaved edits, at their saved prices. No blocked or excluded creator, findings or scores.",
+        "properties": {
+          "brand": {
+            "title": "Brand",
+            "type": "string"
+          },
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "competitors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Competitors",
+            "type": "array"
+          },
+          "cooldown_days": {
+            "title": "Cooldown Days",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "creators": {
+            "items": {
+              "$ref": "#/components/schemas/SharedCreator"
+            },
+            "title": "Creators",
+            "type": "array"
+          },
+          "internal_assets": {
+            "items": {
+              "$ref": "#/components/schemas/InternalAsset"
+            },
+            "title": "Internal Assets",
+            "type": "array"
+          },
+          "objectives": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Objectives",
+            "type": "array"
+          },
+          "organization": {
+            "title": "Organization",
+            "type": "string"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/SharedSlot"
+            },
+            "title": "Slots",
+            "type": "array"
+          },
+          "target_age_bands": {
+            "items": {
+              "enum": [
+                "13-17",
+                "18-24",
+                "25-34",
+                "35+"
+              ],
+              "type": "string"
+            },
+            "title": "Target Age Bands",
+            "type": "array"
+          },
+          "target_countries": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Target Countries",
+            "type": "array"
+          },
+          "tier1_total_eur": {
+            "title": "Tier1 Total Eur",
+            "type": "number"
+          },
+          "tier2_total_eur": {
+            "title": "Tier2 Total Eur",
+            "type": "number"
+          },
+          "timeline": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeline"
+          }
+        },
+        "required": [
+          "organization",
+          "brand",
+          "category",
+          "created_at",
+          "target_age_bands",
+          "target_countries",
+          "timeline",
+          "objectives",
+          "competitors",
+          "cooldown_days",
+          "creators",
+          "tier1_total_eur",
+          "slots",
+          "internal_assets",
+          "tier2_total_eur"
+        ],
+        "title": "SharedOffer",
+        "type": "object"
+      },
+      "SharedSlot": {
+        "description": "A Tier 2 Vault slot as the client sees it, with the offer brand's preview.",
+        "properties": {
+          "integration_level": {
+            "anyOf": [
+              {
+                "enum": [
+                  "subtle",
+                  "prop",
+                  "hero"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Integration Level"
+          },
+          "preview_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Url"
+          },
+          "production_title": {
+            "title": "Production Title",
+            "type": "string"
+          },
+          "production_type": {
+            "enum": [
+              "film",
+              "youtube_show",
+              "music_video"
+            ],
+            "title": "Production Type",
+            "type": "string"
+          },
+          "scene_heading": {
+            "title": "Scene Heading",
+            "type": "string"
+          },
+          "scene_number": {
+            "title": "Scene Number",
+            "type": "integer"
+          },
+          "value_eur": {
+            "title": "Value Eur",
+            "type": "number"
+          }
+        },
+        "required": [
+          "production_title",
+          "production_type",
+          "scene_number",
+          "scene_heading",
+          "integration_level",
+          "value_eur",
+          "preview_url"
+        ],
+        "title": "SharedSlot",
+        "type": "object"
+      },
       "ShortlistRequest": {
         "properties": {
           "note": {
@@ -5267,8 +5609,15 @@
             "type": "string"
           },
           "views": {
-            "title": "Views",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Views"
           }
         },
         "required": [
@@ -6176,6 +6525,60 @@
         "summary": "Run Brief",
         "tags": [
           "briefs"
+        ]
+      }
+    },
+    "/api/categories": {
+      "get": {
+        "description": "The names of `categories.yaml`, in file order.",
+        "operationId": "list_categories",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Response List Categories",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Categories",
+        "tags": [
+          "categories"
         ]
       }
     },
@@ -8736,6 +9139,49 @@
         "summary": "Scan Radar",
         "tags": [
           "radar"
+        ]
+      }
+    },
+    "/api/share/{token}": {
+      "get": {
+        "description": "The offer's client view: only the creators included after the saved edits, at their\nsaved prices, with no blocked creator, findings or scores.",
+        "operationId": "get_shared_offer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedOffer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Shared Offer",
+        "tags": [
+          "share"
         ]
       }
     },

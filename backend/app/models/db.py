@@ -313,7 +313,7 @@ CREATE TABLE IF NOT EXISTS slot_releases (
 -- `key` is the id saved offers carry in Tier 2: a festival imported from
 -- internal_assets.yaml keeps its yaml id, an asset made in the app gets `asset-<id>`.
 CREATE TABLE IF NOT EXISTS own_assets (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,  -- never reused: a deleted asset's key stays dead
     org_id INTEGER NOT NULL REFERENCES organizations(id),
     key TEXT NOT NULL,
     kind TEXT NOT NULL,
@@ -431,6 +431,9 @@ INDEXES = (
     "CREATE UNIQUE INDEX IF NOT EXISTS ux_exposure_detector"
     " ON brand_exposures (content_item_id, brand, detector)",
     "CREATE INDEX IF NOT EXISTS ix_voice_snippets_creator ON voice_snippets (creator_id)",
+    # One track per video and organization, also under two simultaneous adds (#138).
+    "CREATE UNIQUE INDEX IF NOT EXISTS ux_own_assets_video"
+    " ON own_assets (org_id, content_item_id) WHERE content_item_id IS NOT NULL",
 )
 
 
@@ -439,6 +442,22 @@ def _ensure_columns(conn: sqlite3.Connection) -> None:
         existing = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
         if existing and column not in existing:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+
+
+def _ensure_autoincrement(conn: sqlite3.Connection) -> None:
+    """An `own_assets` table made before its id was AUTOINCREMENT hands a deleted asset's id
+    (and so its `asset-<id>` key) to the next asset: rebuild it with the rows kept."""
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'own_assets'"
+    ).fetchone()
+    if row is None or "AUTOINCREMENT" in row[0].upper():
+        return
+    columns = ", ".join(r[1] for r in conn.execute("PRAGMA table_info(own_assets)"))
+    ddl: str = row[0].replace("id INTEGER PRIMARY KEY", "id INTEGER PRIMARY KEY AUTOINCREMENT", 1)
+    conn.execute("ALTER TABLE own_assets RENAME TO own_assets_old")
+    conn.execute(ddl)
+    conn.execute(f"INSERT INTO own_assets ({columns}) SELECT {columns} FROM own_assets_old")
+    conn.execute("DROP TABLE own_assets_old")
 
 
 def _has_table(conn: sqlite3.Connection, name: str) -> bool:
@@ -457,6 +476,7 @@ def create_tables(conn: sqlite3.Connection) -> None:
     import_assets = not _has_table(conn, "own_assets")
     conn.executescript(SCHEMA)
     _ensure_columns(conn)
+    _ensure_autoincrement(conn)
     for ddl in INDEXES:
         conn.execute(ddl)
     if import_assets:
