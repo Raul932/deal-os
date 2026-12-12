@@ -558,6 +558,87 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/radar/future-stars/discover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Discover Prospects
+         * @description Searches TikTok and YouTube for new Romanian creators and records them as prospects.
+         *     `notes` says which source or seed was skipped and why.
+         */
+        post: operations["discover_prospects"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/radar/future-stars/prospects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Prospects
+         * @description The org's prospects: most reasons first, then the newest.
+         */
+        get: operations["list_prospects"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/radar/future-stars/prospects/{prospect_id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dismiss Prospect
+         * @description Hides a prospect; discovery never brings it back. 404 when it is not found.
+         */
+        post: operations["dismiss_prospect"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/radar/future-stars/prospects/{prospect_id}/shortlist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Shortlist Prospect
+         * @description Marks a prospect to contact first, with an optional note. 404 when it is not found.
+         */
+        post: operations["shortlist_prospect"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/radar/future-stars/run": {
         parameters: {
             query?: never;
@@ -2160,6 +2241,85 @@ export interface components {
             /** Url */
             url: string;
         };
+        /**
+         * Prospect
+         * @description A new creator Future Stars discovery found: not on the roster or the watchlist.
+         */
+        Prospect: {
+            /** Avatar Url */
+            avatar_url?: string | null;
+            /** Country */
+            country?: string | null;
+            /**
+             * First Seen
+             * Format: date
+             */
+            first_seen: string;
+            /** Followers */
+            followers?: number | null;
+            handles: components["schemas"]["Handles"];
+            /** Id */
+            id: number;
+            /**
+             * Last Seen
+             * Format: date
+             */
+            last_seen: string;
+            /** Name */
+            name: string;
+            /** Note */
+            note?: string | null;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "youtube" | "tiktok" | "instagram";
+            /** Reasons */
+            reasons: components["schemas"]["ProspectReason"][];
+            /**
+             * Romanian By
+             * @enum {string}
+             */
+            romanian_by: "country" | "language";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "new" | "shortlisted" | "dismissed";
+        };
+        /** ProspectDiscovery */
+        ProspectDiscovery: {
+            /** New Prospects */
+            new_prospects: number;
+            /** Notes */
+            notes: string[];
+            /** Prospects */
+            prospects: components["schemas"]["Prospect"][];
+            /** Seen Again */
+            seen_again: number;
+            /** Skipped Known */
+            skipped_known: number;
+        };
+        /**
+         * ProspectReason
+         * @description Where Future Stars discovery found a prospect: the seed and the post that proves it.
+         */
+        ProspectReason: {
+            /** Evidence Url */
+            evidence_url: string;
+            /**
+             * Seen On
+             * Format: date
+             */
+            seen_on: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "tiktok_hashtag" | "tiktok_search" | "youtube_search" | "youtube_trending";
+            /** Subject */
+            subject: string;
+        };
         /** PublishResult */
         PublishResult: {
             /** Published Slot Ids */
@@ -2246,6 +2406,11 @@ export interface components {
             organization: components["schemas"]["Organization"];
             /** Sponsors Count */
             sponsors_count: number;
+        };
+        /** ShortlistRequest */
+        ShortlistRequest: {
+            /** Note */
+            note?: string | null;
         };
         /** Slot */
         Slot: {
@@ -3738,6 +3903,140 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FutureStars"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    discover_prospects: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProspectDiscovery"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_prospects: {
+        parameters: {
+            query?: {
+                status?: ("new" | "shortlisted" | "dismissed") | null;
+            };
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Prospect"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dismiss_prospect: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path: {
+                prospect_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Prospect"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    shortlist_prospect: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path: {
+                prospect_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShortlistRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Prospect"];
                 };
             };
             /** @description Validation Error */
