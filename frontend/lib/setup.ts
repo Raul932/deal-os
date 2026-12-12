@@ -41,7 +41,8 @@ export function actionErrorMessage(error: unknown): string {
     return "Can't reach the backend. Start it with pnpm dev, then retry.";
   }
   if (error instanceof ApiError) {
-    if (error.status === 409 || error.status === 422) {
+    // Conflicts, validation and the LLM failures (502, 503) carry a readable `detail`.
+    if ([409, 422, 502, 503].includes(error.status)) {
       const detail = detailOf(error.body);
       if (detail) return detail;
     }

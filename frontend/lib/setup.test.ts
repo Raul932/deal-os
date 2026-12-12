@@ -52,6 +52,13 @@ describe("actionErrorMessage", () => {
       "Unknown category: sodas",
     );
   });
+  it("shows the reason the model call failed (502, 503)", () => {
+    const miss = "This request is not cached in demo mode: re-warm the cache or turn DEMO_MODE off";
+    expect(actionErrorMessage(new ApiError(503, { detail: miss }))).toBe(miss);
+    expect(actionErrorMessage(new ApiError(502, { detail: "The model did not answer" }))).toBe(
+      "The model did not answer",
+    );
+  });
   it("gives the status for other backend errors", () => {
     expect(actionErrorMessage(new ApiError(500, {}))).toBe("The backend answered with an error (500).");
   });

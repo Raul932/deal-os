@@ -172,7 +172,7 @@ describe("AddSponsor: suggestion fails", () => {
 
   it("shows the error and retries", async () => {
     await suggestFor("Pepsi");
-    expect(await screen.findByRole("alert")).toHaveTextContent("The backend answered with an error (502).");
+    expect(await screen.findByRole("alert")).toHaveTextContent("The model did not answer");
     suggest = () => ok(suggestion);
     await userEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("Suggested details. Check them before saving.")).toBeInTheDocument();
