@@ -72,18 +72,6 @@
     "result_id": null
   },
   {
-    "step": "generate_concepts",
-    "status": "running",
-    "detail": "Running generate concepts",
-    "result_id": null
-  },
-  {
-    "step": "generate_concepts",
-    "status": "done",
-    "detail": "Finished generate concepts",
-    "result_id": null
-  },
-  {
     "step": "compute_pricing",
     "status": "running",
     "detail": "Running compute pricing",

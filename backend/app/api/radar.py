@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.sse import EventSourceResponse
 
 from app.api import creators as creators_api
-from app.api.deps import CurrentOrg, Db, fast_llm, llm_http_errors, strong_llm
+from app.api.deps import CurrentOrg, Db, fast_llm, llm_http_errors
 from app.graphs import radar
 from app.models.schemas import Campaign, Cooldown, Opportunity, RunEvent, ScanCounts
 from app.services import radar as radar_store
@@ -58,13 +58,12 @@ async def build_counter_campaign(
     org: CurrentOrg,
     request: Request,
     llm: Annotated[ModelClient, Depends(fast_llm)],
-    strong: Annotated[ModelClient, Depends(strong_llm)],
 ) -> AsyncIterator[RunEvent]:
     """SSE: builds the counter-campaign offer; the last event carries its ID in `result_id`."""
     # The inbound run on a synthetic brief for the opportunity's brand, with every creator of
     # the rival campaign hard-blocked. The docstring above is the contract's description.
     events = radar.run_counter_campaign(
-        org.id, opportunity.id, creators_api.today(), str(request.base_url), llm, strong
+        org.id, opportunity.id, creators_api.today(), str(request.base_url), llm
     )
     async for event in events:
         yield event

@@ -654,7 +654,12 @@ def build_counter_brief(
     )
 
 
-COUNTER_STEPS = ("build_synthetic_brief", *inbound.STEPS[1:])
+# The inbound steps after the brief, without `generate_concepts`: the counter-campaign's
+# contract (contracts/mocks/events_radar_build.json) has no concepts step.
+COUNTER_STEPS = (
+    "build_synthetic_brief",
+    *(s for s in inbound.STEPS[1:] if s != "generate_concepts"),
+)
 
 
 def _eur(amount: float) -> str:
@@ -704,12 +709,7 @@ BUILD_LOCKS: dict[tuple[int, int], asyncio.Lock] = {}
 
 
 async def run_counter_campaign(
-    org_id: int,
-    opportunity_id: int,
-    today: date,
-    media_base: str,
-    llm: ModelClient,
-    strong: ModelClient | None = None,
+    org_id: int, opportunity_id: int, today: date, media_base: str, llm: ModelClient
 ) -> AsyncIterator[RunEvent]:
     """The inbound run on the opportunity's synthetic brief, with `build_synthetic_brief` in
     place of `parse_brief`: one running/done pair per step, the last carrying the offer id.
@@ -731,9 +731,7 @@ async def run_counter_campaign(
                     result_id=existing,
                 )
                 return
-            async for event in _stream_counter_run(
-                org_id, opportunity_id, today, media_base, llm, strong
-            ):
+            async for event in _stream_counter_run(org_id, opportunity_id, today, media_base, llm):
                 yield event
     finally:
         if not lock.locked() and BUILD_LOCKS.get(key) is lock:
@@ -749,12 +747,7 @@ def _existing_offer_id(org_id: int, opportunity_id: int) -> int | None:
 
 
 def _stream_counter_run(
-    org_id: int,
-    opportunity_id: int,
-    today: date,
-    media_base: str,
-    llm: ModelClient,
-    strong: ModelClient | None = None,
+    org_id: int, opportunity_id: int, today: date, media_base: str, llm: ModelClient
 ) -> AsyncIterator[RunEvent]:
     first = _CounterFirstStep(opportunity_id)
     cancelled = threading.Event()
@@ -765,10 +758,11 @@ def _stream_counter_run(
         "today": today,
         "media_base": media_base,
         "llm": llm,
-        "strong": strong,
         "source": "radar",
         "source_campaign_id": None,
         "blocked": {},
     }
-    graph = inbound.build_inbound_graph((COUNTER_STEPS[0], first.node, first.detail))
+    graph = inbound.build_inbound_graph(
+        (COUNTER_STEPS[0], first.node, first.detail), concepts=False
+    )
     return stream_events(graph, state, cancelled)

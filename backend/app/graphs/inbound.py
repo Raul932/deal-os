@@ -1183,7 +1183,7 @@ def _assemble_node(state: InboundState) -> Update:
             chips=state["request"].competitors,
             audience_exclusions=state["audience_exclusions"],
             tier2=state["tier2"],
-            concepts=state["concepts"],
+            concepts=state.get("concepts"),
             source=state["source"],
             source_campaign_id=state["source_campaign_id"],
         )
@@ -1214,10 +1214,13 @@ FirstStep = tuple[str, Callable[[InboundState], Update], Callable[[InboundState,
 also set `request`, `source`, `source_campaign_id` and `blocked`."""
 
 
-def build_inbound_graph(first: FirstStep | None = None) -> CompiledStateGraph[Any, Any, Any, Any]:
+def build_inbound_graph(
+    first: FirstStep | None = None, *, concepts: bool = True
+) -> CompiledStateGraph[Any, Any, Any, Any]:
     """first → expand_competitors → {match_creators, audit_exposures, query_vault} →
     select_tiers → {generate_concepts, compute_pricing} → assemble_offer → save_offer. `first`
-    defaults to parse_brief; the counter-campaign swaps in its own. No checkpointer."""
+    defaults to parse_brief; the counter-campaign swaps in its own and runs without
+    `generate_concepts` (`concepts=False`: its contract has no such step). No checkpointer."""
     head, head_node, head_detail = first or ("parse_brief", _parse_node, _parse_detail)
     graph = StateGraph(InboundState)
     nodes = [
@@ -1233,6 +1236,8 @@ def build_inbound_graph(first: FirstStep | None = None) -> CompiledStateGraph[An
         step("save_offer", _save_node, _save_detail, result_id=lambda u: u["offer_id"]),
     ]
     for name, node in zip((head, *STEPS[1:]), nodes, strict=True):
+        if name == "generate_concepts" and not concepts:
+            continue
         graph.add_node(name, node)  # pyright: ignore[reportUnknownMemberType]
     graph.add_edge(START, head)
     graph.add_edge(head, "expand_competitors")
@@ -1240,9 +1245,12 @@ def build_inbound_graph(first: FirstStep | None = None) -> CompiledStateGraph[An
     graph.add_edge("expand_competitors", "audit_exposures")
     graph.add_edge("expand_competitors", "query_vault")
     graph.add_edge(["match_creators", "audit_exposures", "query_vault"], "select_tiers")
-    graph.add_edge("select_tiers", "generate_concepts")
     graph.add_edge("select_tiers", "compute_pricing")
-    graph.add_edge(["generate_concepts", "compute_pricing"], "assemble_offer")
+    if concepts:
+        graph.add_edge("select_tiers", "generate_concepts")
+        graph.add_edge(["generate_concepts", "compute_pricing"], "assemble_offer")
+    else:
+        graph.add_edge("compute_pricing", "assemble_offer")
     graph.add_edge("assemble_offer", "save_offer")
     graph.add_edge("save_offer", END)
     return graph.compile()  # pyright: ignore[reportUnknownMemberType]
