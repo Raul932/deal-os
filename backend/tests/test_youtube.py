@@ -1,5 +1,6 @@
 import json
 from collections.abc import Callable
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -31,11 +32,16 @@ class Recorder:
         path = request.url.path
         params = request.url.params
         if path.endswith("/channels"):
-            name = "channels_handle.json" if "forHandle" in params else "channels_uploads.json"
+            if "forHandle" in params:
+                name = "channels_handle.json"
+            elif params.get("part") == "snippet":
+                name = "channels_snippet.json"
+            else:
+                name = "channels_uploads.json"
         elif path.endswith("/playlistItems"):
             name = "playlist_items.json"
         elif path.endswith("/videos"):
-            name = "videos.json"
+            name = "videos_most_popular.json" if "chart" in params else "videos.json"
         else:
             return httpx2.Response(404)
         return httpx2.Response(200, json=_fixture(name))
@@ -196,3 +202,46 @@ def test_top_comments_other_403_raises() -> None:
     with pytest.raises(YouTubeError):
         yt.top_comments("vid00000000")
     assert len(rec.requests) == 2
+
+
+DAY = date(2026, 12, 12)
+
+
+def test_trending_maps_positions_and_handles() -> None:
+    rec = Recorder()
+    videos = YouTubeClient("KEY", rec.client()).trending(DAY)
+    assert [v.position for v in videos] == list(range(1, 9))
+    assert videos[0].video_id == "trendvid0001"
+    assert videos[0].url == "https://www.youtube.com/watch?v=trendvid0001"
+    assert videos[3].channel_id == "UCoutsideone0000000000004"
+    assert videos[3].channel_title == "Outside One"
+    assert videos[3].channel_handle == "@outsideone"
+    assert videos[3].avatar_url == "https://yt3.ggpht.com/UCoutsideone0000000000004=s88"
+    assert videos[2].channel_handle is None  # no customUrl
+    chart = next(r for r in rec.requests if r.url.path.endswith("/videos"))
+    assert dict(chart.url.params) == {
+        "part": "snippet",
+        "chart": "mostPopular",
+        "regionCode": "RO",
+        "maxResults": "50",
+    }
+    channels = next(r for r in rec.requests if r.url.path.endswith("/channels"))
+    assert channels.url.params["part"] == "snippet"
+    assert len(channels.url.params["id"].split(",")) == 7  # one per distinct channel
+
+
+def test_trending_is_cached_per_day() -> None:
+    rec = Recorder()
+    yt = YouTubeClient("KEY", rec.client())
+    yt.trending(DAY)
+    yt.trending(DAY)
+    assert len(rec.requests) == 2
+    yt.trending(date(2026, 12, 13))
+    assert len(rec.requests) == 4
+    assert all("day" not in r.url.params for r in rec.requests)
+
+
+def test_trending_never_calls_search() -> None:
+    rec = Recorder()
+    YouTubeClient("KEY", rec.client()).trending(DAY)
+    assert all(r.url.path.endswith(("/videos", "/channels")) for r in rec.requests)
