@@ -28,7 +28,8 @@ CREATE TABLE IF NOT EXISTS organizations (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
     slug TEXT NOT NULL UNIQUE,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    pricing_rules_json TEXT
 );
 
 CREATE TABLE IF NOT EXISTS entities (
@@ -341,6 +342,7 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("productions", "type_source", "TEXT NOT NULL DEFAULT 'user'"),
     ("productions", "cast_dismissed_json", "TEXT NOT NULL DEFAULT '[]'"),
     ("creators", "category_factors_json", "TEXT NOT NULL DEFAULT '{}'"),
+    ("organizations", "pricing_rules_json", "TEXT"),
 )
 
 # Created after `_ensure_columns`, because they may index an added column.

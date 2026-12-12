@@ -6,9 +6,16 @@ import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from app.config import PricingConfig, load_categories, load_pricing
-from app.models.schemas import CategoryPrice, CreatorPricing, CreatorPricingDraft, PriceBuild
-from app.services.creators import CreatorTerms, check_rules
+from app.config import BrandFactorConfig, PricingConfig, load_categories, load_pricing
+from app.models.schemas import (
+    CategoryPrice,
+    CreatorPricing,
+    CreatorPricingDraft,
+    PriceBuild,
+    PricingRules,
+    PricingRulesView,
+)
+from app.services.creators import CreatorTerms, check_rules, creator_terms
 from app.services.orgs import find_sponsor
 from app.services.pricing import (
     category_part,
@@ -42,11 +49,66 @@ def brand_pricing(
     return BrandPricing(category, bool(sponsor and sponsor.is_ecosystem_partner))
 
 
+def _yaml_rules(cfg: PricingConfig) -> PricingRules:
+    factors = cfg.brand_factor
+    return PricingRules(
+        other_factor=factors.default,
+        partner_factor=factors.ecosystem_partner,
+        category_factors=dict(factors.by_category),
+    )
+
+
+def get_pricing_rules(conn: sqlite3.Connection, org_id: int) -> PricingRules:
+    """The organization's saved default multipliers, else those of `pricing.yaml`."""
+    row = conn.execute(
+        "SELECT pricing_rules_json FROM organizations WHERE id = ?", (org_id,)
+    ).fetchone()
+    if row is None or row["pricing_rules_json"] is None:
+        return _yaml_rules(load_pricing())
+    return PricingRules.model_validate_json(row["pricing_rules_json"])
+
+
+def pricing_rules_view(conn: sqlite3.Connection, org_id: int) -> PricingRulesView:
+    """The organization's rules and every shared category, for the Setup editor."""
+    rules = get_pricing_rules(conn, org_id)
+    return PricingRulesView(**rules.model_dump(), categories=list(load_categories()))
+
+
+def set_pricing_rules(conn: sqlite3.Connection, org_id: int, rules: PricingRules) -> PricingRules:
+    """Saves the organization's default multipliers; the next offer run and the Radar use
+    them, saved offers keep their prices. Categories are stored in categories.yaml order.
+    Raises ValueError for a new category that is not in categories.yaml; a saved one that has
+    since left it is dropped."""
+    known = load_categories()
+    saved = get_pricing_rules(conn, org_id).category_factors
+    for name in rules.category_factors:
+        if name not in known and name not in saved:  # a stale saved one is dropped, not rejected
+            raise ValueError(f"Unknown category: {name}")
+    stored = PricingRules(
+        other_factor=rules.other_factor,
+        partner_factor=rules.partner_factor,
+        category_factors={
+            c: rules.category_factors[c] for c in known if c in rules.category_factors
+        },
+    )
+    conn.execute(
+        "UPDATE organizations SET pricing_rules_json = ? WHERE id = ?",
+        (stored.model_dump_json(), org_id),
+    )
+    conn.commit()
+    return stored
+
+
 def org_pricing(conn: sqlite3.Connection, org_id: int) -> PricingConfig:
-    """The organization's pricing config. Until organizations can save their own rules, every
-    organization uses `pricing.yaml`."""
-    del conn, org_id
-    return load_pricing()
+    """`pricing.yaml` with the organization's own default multipliers, when it saved any."""
+    cfg = load_pricing()
+    rules = get_pricing_rules(conn, org_id)
+    factors = BrandFactorConfig(
+        default=rules.other_factor,
+        ecosystem_partner=rules.partner_factor,
+        by_category=dict(rules.category_factors),
+    )
+    return cfg.model_copy(update={"brand_factor": factors})
 
 
 @dataclass(frozen=True)
@@ -154,15 +216,17 @@ def preview_pricing(
     nothing. None for a creator outside the organization. Raises ValueError for an unknown
     category, a category both refused and multiplied, or a base fee on without a fee."""
     row = conn.execute(
-        "SELECT median_views_10 FROM creators WHERE id = ? AND org_id = ?", (creator_id, org_id)
+        "SELECT * FROM creators WHERE id = ? AND org_id = ?", (creator_id, org_id)
     ).fetchone()
     if row is None:
         return None
     if draft.is_premium and draft.base_fee_eur is None:
         raise ValueError("A premium creator needs a base fee above 0")
     refused = list(dict.fromkeys(draft.refused_categories))
-    check_rules(refused, draft.category_factors)
-    known = load_categories()
+    saved = creator_terms(row)
+    stored = [*saved.refused_categories, *saved.category_factors]
+    check_rules(refused, draft.category_factors, stored)
+    known = {*load_categories(), *stored}
     for name in draft.extra_categories:
         if name not in known:
             raise ValueError(f"Unknown category: {name}")

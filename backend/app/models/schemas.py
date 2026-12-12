@@ -126,6 +126,26 @@ class CompetitorExpansion(BaseModel):
     name_variants: list[str]
 
 
+# An organization's default multiplier: 0.01 to the shared maximum (Setup's editor says so).
+RuleFactor = Annotated[float, Field(ge=0.01, le=MAX_BRAND_FACTOR, allow_inf_nan=False)]
+
+
+class PricingRules(BaseModel):
+    """The organization's default price multipliers (#117): per category, for all other
+    categories, and for a brand that is one of its ecosystem partners. An organization that
+    never saved its own uses the values of `pricing.yaml`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    other_factor: RuleFactor  # all other categories, and a brief with no category
+    partner_factor: RuleFactor  # ecosystem-partner discount
+    category_factors: dict[str, RuleFactor]  # the categories with their own default
+
+
+class PricingRulesView(PricingRules):
+    categories: list[str]  # every shared category, for "Add a category"
+
+
 class ImportCounts(BaseModel):
     created: int
     updated: int

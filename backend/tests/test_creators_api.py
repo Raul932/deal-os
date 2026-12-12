@@ -1050,3 +1050,38 @@ def test_preview_multiplier_out_of_range_is_422(
 def test_preview_other_orgs_creator_is_404(client: TestClient, world: World) -> None:
     r = _preview(client, world, {"is_premium": False}, creator=world.other)
     assert r.status_code == 404
+
+
+def _store_stale_rules(conn: sqlite3.Connection, creator_id: int) -> None:
+    conn.execute(
+        "UPDATE creators SET refused_categories_json = ?, category_factors_json = ? WHERE id = ?",
+        ('["casino"]', '{"casino_2": 2.0}', creator_id),
+    )
+    conn.commit()
+
+
+def test_patch_without_rules_ignores_a_stale_stored_category(  # review S1
+    client: TestClient, conn: sqlite3.Connection, world: World
+) -> None:
+    _store_stale_rules(conn, world.selly)
+    r = client.patch(
+        f"/api/creators/{world.selly}", json={"name": "Selly Renamed"}, headers=_h(world.org_a)
+    )
+    assert r.status_code == 200
+    assert r.json()["name"] == "Selly Renamed"
+
+
+def test_patch_that_resends_a_stale_category_is_not_rejected_but_a_new_one_is(  # review S1
+    client: TestClient, conn: sqlite3.Connection, world: World
+) -> None:
+    _store_stale_rules(conn, world.selly)
+    url = f"/api/creators/{world.selly}"
+    ok = client.patch(
+        url, json={"refused_categories": ["casino", "betting"]}, headers=_h(world.org_a)
+    )
+    assert ok.status_code == 200
+    bad = client.patch(
+        url, json={"refused_categories": ["casino", "poker"]}, headers=_h(world.org_a)
+    )
+    assert bad.status_code == 422
+    assert bad.json()["detail"] == "Unknown category: poker"

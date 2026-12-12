@@ -149,6 +149,16 @@ REAL_CASES: list[Case] = [
         json={"cooldown_days": 90},
     ),
     Case("DELETE", "/api/sponsors/1", "/api/sponsors/{sponsor_id}", 404, None),
+    # The organization's pricing rules: tested in test_pricing_rules_api.py.
+    Case("GET", "/api/pricing-rules", "/api/pricing-rules", 200, None),
+    Case(
+        "PUT",
+        "/api/pricing-rules",
+        "/api/pricing-rules",
+        200,
+        None,
+        json={"other_factor": 1, "partner_factor": 0.9, "category_factors": {"betting": 2}},
+    ),
     # The upload saves the production: tested in test_productions_api.py. Creator 1 is not in
     # the empty test database → 422.
     Case(
@@ -285,9 +295,9 @@ def declared_operations() -> set[tuple[str, str]]:
     }
 
 
-def test_the_contract_has_48_operations_and_each_one_has_a_test() -> None:  # AC 1
+def test_the_contract_has_50_operations_and_each_one_has_a_test() -> None:  # AC 1
     covered = {(c.method, c.template) for c in JSON_CASES + REAL_CASES} | UNSCOPED
-    assert declared_operations() == covered and len(covered) == 48
+    assert declared_operations() == covered and len(covered) == 50
 
 
 def test_operation_ids_are_unique_function_names() -> None:  # Decision 9
