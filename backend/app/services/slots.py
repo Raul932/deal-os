@@ -20,6 +20,7 @@ from app.models.schemas import (
     SlotUpdate,
     SuggestedBrand,
 )
+from app.services import holds
 from app.services.internal_assets import InternalSlotDraft
 from app.services.pricing import budget_recovery_totals
 from app.services.productions import cast_suggestions, get_production, production_row
@@ -396,4 +397,6 @@ def publish_production(
             "UPDATE placement_slots SET status = 'published' WHERE id = ? AND status = 'approved'",
             [(i,) for i in ids],
         )
+        # A slot that a Sent or Won deal already lists is held as soon as it is back (#136).
+        holds.sync_slot_statuses(conn, org_id)
     return ids
