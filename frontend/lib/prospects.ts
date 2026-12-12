@@ -1,9 +1,26 @@
+import { API_BASE_URL } from "./api";
 import type { components } from "./types";
 
 export type Prospect = components["schemas"]["Prospect"];
 export type ProspectReason = components["schemas"]["ProspectReason"];
 export type ProspectDiscovery = components["schemas"]["ProspectDiscovery"];
-export type ProspectFilter = "all" | "shortlisted";
+export type ProfileCheck = components["schemas"]["ProfileCheck"];
+export type CheckQueue = components["schemas"]["CheckQueue"];
+export type CheckImport = components["schemas"]["CheckImport"];
+export type ProspectFilter = "all" | "confirmed" | "shortlisted";
+export type Verdict = ProfileCheck["verdict"] | "unchecked";
+
+export const VERDICT_LABEL: Record<Verdict, string> = {
+  confirmed: "Confirmed",
+  doubtful: "Doubtful",
+  rejected: "Rejected",
+  unchecked: "Not checked yet",
+};
+
+/** The profile check's verdict, or "unchecked" when the prospect has no check yet. */
+export function verdictOf(p: Prospect): Verdict {
+  return p.check?.verdict ?? "unchecked";
+}
 
 export const PLATFORM_LABEL: Record<Prospect["platform"], string> = {
   youtube: "YouTube",
@@ -41,16 +58,78 @@ export function reasonLabel(r: ProspectReason): string {
   }
 }
 
+const bare = (handle: string) => handle.replace(/^@/, "");
+
 /** The profile on the platform the prospect was found on; null with no handle or id. */
 export function profileUrl(p: Prospect): string | null {
-  const { tiktok_handle, youtube_handle, youtube_channel_id } = p.handles;
+  const { tiktok_handle, youtube_handle, youtube_channel_id, instagram_handle } = p.handles;
   if (p.platform === "tiktok" && tiktok_handle) {
-    return `https://www.tiktok.com/@${tiktok_handle.replace(/^@/, "")}`;
+    return `https://www.tiktok.com/@${bare(tiktok_handle)}`;
+  }
+  if (p.platform === "instagram" && instagram_handle) {
+    return `https://www.instagram.com/${bare(instagram_handle)}/`;
   }
   if (youtube_handle) return `https://www.youtube.com/@${youtube_handle.replace(/^@/, "")}`;
   if (youtube_channel_id) return `https://www.youtube.com/channel/${youtube_channel_id}`;
-  if (tiktok_handle) return `https://www.tiktok.com/@${tiktok_handle.replace(/^@/, "")}`;
+  if (tiktok_handle) return `https://www.tiktok.com/@${bare(tiktok_handle)}`;
+  if (instagram_handle) return `https://www.instagram.com/${bare(instagram_handle)}/`;
   return null;
+}
+
+/** The handle on the prospect's own platform, as "@x" on every platform; null without one. */
+export function prospectHandle(p: Prospect): string | null {
+  const handle = {
+    tiktok: p.handles.tiktok_handle,
+    youtube: p.handles.youtube_handle,
+    instagram: p.handles.instagram_handle,
+  }[p.platform];
+  return handle ? `@${bare(handle)}` : null;
+}
+
+/** How many different sources found the prospect (not how many posts). */
+export function sourceCount(p: Prospect): number {
+  return new Set(p.reasons.map((r) => r.source)).size;
+}
+
+export function foundBy(n: number): string {
+  return `Found by ${n} ${n === 1 ? "source" : "sources"}`;
+}
+
+/** "+38% followers in 3 months · Influencers.club"; null when growth is unknown (never +0%). */
+export function growthLine(p: Prospect): string | null {
+  if (p.growth_pct == null) return null;
+  const pct = Math.round(p.growth_pct);
+  const signed = pct < 0 ? `\u2212${Math.abs(pct)}%` : `+${pct}%`;
+  const months = p.growth_months;
+  const period = months == null ? "" : ` in ${months} ${months === 1 ? "month" : "months"}`;
+  return `${signed} followers${period} · Influencers.club`;
+}
+
+/** Dismissed prospects are dropped; the ones the profile check rejected get their own list. */
+export function splitProspects(ps: Prospect[]): { main: Prospect[]; rejected: Prospect[] } {
+  const main: Prospect[] = [];
+  const rejected: Prospect[] = [];
+  for (const p of ps) {
+    if (p.status === "dismissed") continue;
+    (verdictOf(p) === "rejected" ? rejected : main).push(p);
+  }
+  return { main, rejected };
+}
+
+/** How many of the prospects that are not dismissed have a profile check. */
+export function checkProgress(ps: Prospect[]): { checked: number; total: number } {
+  const visible = ps.filter((p) => p.status !== "dismissed");
+  return { checked: visible.filter((p) => p.check != null).length, total: visible.length };
+}
+
+/** Median views as a share of followers: 0.0375 → "3.8% of followers". */
+export function formatRatio(r: number): string {
+  return `${(r * 100).toFixed(1)}% of followers`;
+}
+
+/** A backend media path ("/media/…") is served by the backend, not by Next. */
+export function mediaUrl(path: string): string {
+  return path.startsWith("/") ? `${API_BASE_URL}${path}` : path;
 }
 
 export function discoverySummary(d: ProspectDiscovery): string {

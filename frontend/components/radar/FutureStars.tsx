@@ -11,6 +11,7 @@ import { ProspectCard } from "./ProspectCard";
 
 const FILTER_HREF: Record<ProspectFilter, string> = {
   all: "/radar?tab=future-stars",
+  confirmed: "/radar?tab=future-stars&filter=confirmed",
   shortlisted: "/radar?tab=future-stars&filter=shortlisted",
 };
 
@@ -27,9 +28,11 @@ export async function FutureStars({ filter }: { filter: ProspectFilter }) {
 
   const visible = prospects.filter((p) => p.status !== "dismissed");
   const shortlisted = visible.filter((p) => p.status === "shortlisted");
-  const shown = filter === "shortlisted" ? shortlisted : visible;
+  const confirmed = visible.filter((p) => p.check?.verdict === "confirmed");
+  const shown = filter === "shortlisted" ? shortlisted : filter === "confirmed" ? confirmed : visible;
   const counts: Record<ProspectFilter, number> = {
     all: visible.length,
+    confirmed: confirmed.length,
     shortlisted: shortlisted.length,
   };
 
