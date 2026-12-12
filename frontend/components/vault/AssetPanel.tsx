@@ -10,16 +10,31 @@ import { toCents } from "@/lib/pricing";
 import { formatEurWhole } from "@/lib/production";
 import { cn } from "@/lib/utils";
 import { KIND_LABEL, assetDealsLine, viewsLabel, type OwnAsset } from "@/lib/vault";
+import { TrackTheme } from "./TrackTheme";
 
 const label = "mb-2 text-xs font-medium text-muted-foreground";
 const textLink =
   "inline-flex items-center gap-1 text-sm font-medium text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring";
 
 /**
- * The chosen own asset: its price, partner brands (events), the deals that include it and the
- * script scenes it fits. An asset is not exclusive, so it has no status and no hold.
+ * The chosen own asset: its price, partner brands (events), a track's theme and categories, the
+ * deals that include it and the script scenes it fits. An asset is not exclusive, so it has no
+ * status and no hold. `categories` are the sponsor categories a track can be given; `autoRead`
+ * reads a track just added, and `onAutoRead` says that first attempt has ended.
  */
-export function AssetPanel({ asset, onEdit }: { asset: OwnAsset; onEdit(): void }) {
+export function AssetPanel({
+  asset,
+  onEdit,
+  categories = [],
+  autoRead = false,
+  onAutoRead,
+}: {
+  asset: OwnAsset;
+  onEdit(): void;
+  categories?: readonly string[];
+  autoRead?: boolean;
+  onAutoRead?: () => void;
+}) {
   const headingId = useId();
   const isTrack = asset.kind === "music_sync";
   const video = isTrack
@@ -77,6 +92,8 @@ export function AssetPanel({ asset, onEdit }: { asset: OwnAsset; onEdit(): void 
           <p className="mt-1.5 text-xs text-muted-foreground">A competitor of a partner is never offered this event.</p>
         </div>
       )}
+
+      {isTrack && <TrackTheme asset={asset} categories={categories} autoRead={autoRead} onAutoRead={onAutoRead} />}
 
       <div>
         <h3 className={label}>Where it is being sold</h3>

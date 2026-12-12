@@ -20,7 +20,9 @@ async function loadSponsors(): Promise<Sponsor[]> {
  * The organization's Vault from `GET /api/vault/overview`: totals, slots and their deals, own
  * assets. The board shows "No published slots yet" itself, so an empty Vault can still add an
  * event or a track. The sponsor catalog is read alongside; without it the previews offer only
- * each slot's suggested brands.
+ * each slot's suggested brands. The sponsor categories (`GET /api/categories`) are what a
+ * catalog track can be given; without them a track's categories can still be removed and read
+ * again.
  */
 export async function VaultView() {
   // Request-time IO (cookie, backend): keep it out of the prerendered shell.
@@ -34,5 +36,6 @@ export async function VaultView() {
   } catch (error) {
     return <LoadError message={loadErrorMessage(error)} />;
   }
-  return <VaultBoard overview={overview} sponsors={await sponsors} />;
+  const categories = await unwrap(serverApi.GET("/api/categories")).catch((): string[] => []);
+  return <VaultBoard overview={overview} sponsors={await sponsors} categories={categories} />;
 }

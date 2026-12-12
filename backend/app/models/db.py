@@ -346,6 +346,7 @@ CREATE TABLE IF NOT EXISTS own_assets (
     theme TEXT,
     categories_json TEXT NOT NULL DEFAULT '[]',
     categories_source TEXT NOT NULL DEFAULT 'none',
+    category_reasons_json TEXT NOT NULL DEFAULT '{}',  -- category → why the song suits it
     created_at TEXT NOT NULL,
     UNIQUE (org_id, key)
 );
@@ -451,6 +452,7 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("offers", "updated_at", "TEXT"),
     ("offers", "archived_at", "TEXT"),
     ("placement_slots", "asset_key", "TEXT"),
+    ("own_assets", "category_reasons_json", "TEXT NOT NULL DEFAULT '{}'"),
 )
 
 # Created after `_ensure_columns`, because they may index an added column.

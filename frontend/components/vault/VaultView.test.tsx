@@ -23,7 +23,10 @@ const failed = { error: { detail: "boom" }, response: { ok: false, status: 500 }
 
 /** The overview answers `overview`, the sponsor catalog `catalog`. */
 function answer(overview: unknown, catalog: unknown = ok(sponsors)) {
-  get.mockImplementation(async (path: string) => (path === "/api/sponsors" ? catalog : overview));
+  get.mockImplementation(async (path: string) => {
+    if (path === "/api/categories") return ok([]);
+    return path === "/api/sponsors" ? catalog : overview;
+  });
 }
 
 const previewBrands = () =>
@@ -47,7 +50,7 @@ describe("VaultView", () => {
       return ok(path === "/api/sponsors" ? sponsors : fixture);
     });
     render(await VaultView());
-    expect(order).toEqual(["io", "/api/vault/overview", "/api/sponsors"]);
+    expect(order).toEqual(["io", "/api/vault/overview", "/api/sponsors", "/api/categories"]);
     expect(screen.getByRole("button", { name: /^Reserved/ })).toBeInTheDocument();
     // Slot 7 suggests Coca-Cola; Pepsi is blocked on it, so only its existing preview lists it.
     expect(previewBrands()).toEqual(["Coca-Cola", "Pepsi", "Other brand…"]);

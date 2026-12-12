@@ -47,6 +47,7 @@ from app.models.schemas import (
     Offer,
     OfferTier,
     Organization,
+    OwnAssetUpdate,
     ParsedBrief,
     PriceBuild,
     RunEvent,
@@ -58,6 +59,7 @@ from app.services.creators import CreatorTerms
 from app.services.llm import LlmConfigError, LlmError, ModelClient
 from app.services.offers import get_offer
 from app.services.orgs import add_creator, add_sponsor, create_org
+from app.services.own_assets import update_asset
 from app.services.pricing import (
     creator_price,
     effective_cpm,
@@ -698,6 +700,45 @@ def test_run_pepsi_gets_no_coke_festival(conn: sqlite3.Connection, org: Organiza
     assert vault.detail == (
         "0 Vault slots · 0 owned events · 1 left out: a competitor is a partner"
     )
+
+
+def add_track(
+    conn: sqlite3.Connection, org_id: int, name: str, price: float, categories: list[str]
+) -> None:
+    """A catalog track of `org_id`, read for `categories` (#141)."""
+    track = add_asset(conn, org_id, name, price, kind="music_sync")
+    update_asset(conn, org_id, track.id, OwnAssetUpdate(categories=categories))
+
+
+def test_run_tier2_offers_the_track_suited_to_the_category(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    seed_run(conn, org)
+    add_track(conn, org.id, "Summer song", 8000, ["soft_drinks", "snacks"])
+    add_track(conn, org.id, "Bar song", 9000, ["beer"])
+    events = collect(org.id, run_request())
+    offer = saved_offer(conn, org, events)
+    assert [(a.name, a.kind) for a in offer.tier2.internal_assets] == [
+        ("Summer song", "music_sync")
+    ]
+    assert offer.tier2.total_eur == offer_total([offer.tier1.total_eur, 8000.0])
+    vault = next(e for e in events if e.step == "query_vault" and e.status == "done")
+    assert vault.detail == "0 Vault slots · 0 owned events · 1 tracks"
+    select = next(e for e in events if e.step == "select_tiers" and e.status == "done")
+    assert select.detail is not None and select.detail.endswith(
+        " · Tier 2: 0 slots, 0 events, 1 tracks"
+    )
+
+
+def test_run_tier2_skips_a_track_the_brief_excludes(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    seed_run(conn, org)
+    add_track(conn, org.id, "Party song", 9000, ["soft_drinks", "beer"])
+    add_track(conn, org.id, "Summer song", 8000, ["soft_drinks"])
+    events = collect(org.id, run_request(exclusions=["alcohol"]))
+    offer = saved_offer(conn, org, events)
+    assert [a.name for a in offer.tier2.internal_assets] == ["Summer song"]
 
 
 def test_run_tier2_searches_the_category_the_offer_shows(

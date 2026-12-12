@@ -1,12 +1,15 @@
 """The organization's own assets in the Vault (#138): events it runs and catalog tracks."""
 
 from datetime import UTC, datetime
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Response
 
-from app.api.deps import CurrentOrg, Db
+from app.api.deps import CurrentOrg, Db, fast_llm, llm_http_errors, track_deps
 from app.models.schemas import OwnAsset, OwnAssetCreate, OwnAssetUpdate, TrackCandidate
-from app.services import own_assets, vault_overview
+from app.services import own_assets, track_themes, vault_overview
+from app.services.llm import ModelClient
+from app.services.transcripts import TranscriptSources
 
 router = APIRouter(tags=["vault"])
 
@@ -60,3 +63,26 @@ def delete_asset(asset_id: int, org: CurrentOrg, conn: Db) -> Response:
     if not own_assets.delete_asset(conn, org.id, asset_id):
         raise HTTPException(404, f"Unknown asset: {asset_id}")
     return Response(status_code=204)
+
+
+@router.post("/own-assets/{asset_id}/read", response_model=OwnAsset)
+def read_track(
+    asset_id: int,
+    org: CurrentOrg,
+    conn: Db,
+    llm: Annotated[ModelClient, Depends(fast_llm)],
+    sources: Annotated[TranscriptSources, Depends(track_deps)],
+) -> OwnAsset:
+    """Reads a catalog track (#141): its lyrics from the video's captions (Whisper when there
+    are none and a Groq key is set), then one model call for a one-sentence theme and up to
+    five sponsor categories with their reasons. Replaces categories set by hand. Errors: 422
+    for an event, 404 for another organization's asset, 502 when the model fails (the asset is
+    left as it was), 503 without a key or on a demo-mode cache miss."""
+    try:
+        with llm_http_errors():
+            row = track_themes.read_track(conn, org.id, asset_id, client=llm, sources=sources)
+    except own_assets.AssetInvalid as error:
+        raise HTTPException(422, str(error)) from None
+    if row is None:
+        raise HTTPException(404, f"Unknown asset: {asset_id}")
+    return _found(conn, org.id, asset_id)
