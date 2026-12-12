@@ -116,6 +116,45 @@ def test_claude_empty_answer() -> None:
         client.generate("s", "u", SCHEMA)
 
 
+def test_claude_other_sdk_errors_become_llm_errors() -> None:
+    def raises(error: Exception) -> ClaudeClient:
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            raise error
+
+        return claude(handler)
+
+    for error in (httpx2.ConnectError("down"), httpx2.ReadTimeout("slow")):
+        with pytest.raises(LlmError, match="Claude request failed"):
+            raises(error).generate("s", "u", SCHEMA)
+    request = httpx2.Request("POST", "https://x")
+    sdk_error = anthropic.APIResponseValidationError(
+        httpx2.Response(200, request=request), None, message="bad shape"
+    )
+
+    class Broken:
+        def __getattr__(self, name: str) -> object:
+            raise sdk_error
+
+    with pytest.raises(LlmError, match="APIResponseValidationError"):
+        ClaudeClient("m", "k", Broken()).generate("s", "u", SCHEMA)  # type: ignore[arg-type]
+
+
+def test_claude_sdk_type_error_is_a_config_error() -> None:
+    class NoKey:
+        def __getattr__(self, name: str) -> object:
+            raise TypeError("Could not resolve authentication method")
+
+    with pytest.raises(LlmConfigError, match="ANTHROPIC_API_KEY"):
+        ClaudeClient("m", "k", NoKey()).generate("s", "u", SCHEMA)  # type: ignore[arg-type]
+
+
+def test_claude_sdk_has_a_timeout_and_one_retry() -> None:
+    llm._claude_sdk.cache_clear()
+    sdk = llm._claude_sdk("k")
+    assert sdk.timeout == llm.CLAUDE_TIMEOUT_S and sdk.max_retries == 1
+    llm._claude_sdk.cache_clear()
+
+
 def test_strong_tier_client(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
     monkeypatch.delenv("CLAUDE_STRONG_MODEL", raising=False)

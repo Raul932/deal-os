@@ -25,6 +25,7 @@ PROMPTS_DIR = Path(__file__).resolve().parents[1] / "prompts"
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta"
 DEFAULT_FAST_MODEL = "gemini-3.8-flash"
 DEFAULT_STRONG_MODEL = "claude-opus-5-5"
+CLAUDE_TIMEOUT_S = 60.0
 CLAUDE_FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 
@@ -138,12 +139,12 @@ class ClaudeClient:
     def generate(self, system: str, user: str, schema: dict[str, JsonValue]) -> str:
         if not self._key:
             raise LlmConfigError("ANTHROPIC_API_KEY is not set")
-        sdk = self._sdk or _claude_sdk(self._key)
         output: BetaOutputConfigParam = {
             "effort": "medium",
             "format": {"type": "json_schema", "schema": dict(strict_schema(schema))},
         }
         try:
+            sdk = self._sdk or _claude_sdk(self._key)
             message = sdk.beta.messages.create(
                 model=self._model,
                 max_tokens=16000,
@@ -159,8 +160,12 @@ class ClaudeClient:
             raise LlmError("Claude rate limit: try again in a minute") from None
         except anthropic.APIStatusError as error:
             raise LlmError(f"Claude returned {error.status_code}") from None
-        except anthropic.APIConnectionError as error:
+        except anthropic.APIError as error:
+            # Connection errors, timeouts and every other SDK error.
             raise LlmError(f"Claude request failed: {type(error).__name__}") from None
+        except TypeError:
+            # The SDK raises a TypeError when it has no usable API key.
+            raise LlmConfigError("ANTHROPIC_API_KEY is not set") from None
         if message.stop_reason == "refusal":
             raise LlmError("Claude refused the request")
         text = "".join(block.text for block in message.content if block.type == "text")
@@ -172,7 +177,7 @@ class ClaudeClient:
 @lru_cache(maxsize=4)
 def _claude_sdk(api_key: str) -> anthropic.Anthropic:
     """One SDK client (and connection pool) per key in the process."""
-    return anthropic.Anthropic(api_key=api_key)
+    return anthropic.Anthropic(api_key=api_key, timeout=CLAUDE_TIMEOUT_S, max_retries=1)
 
 
 @lru_cache(maxsize=1)

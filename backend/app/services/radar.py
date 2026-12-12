@@ -184,7 +184,7 @@ def _campaign_from_row(
         id=row["id"],
         brand=row["brand"],
         category=row["category"] or "",
-        creators=_CREATORS.validate_json(row["creators_json"]),
+        creators=campaign_creators(row),
         first_seen=row["first_seen"],
         last_seen=row["last_seen"],
         total_views=row["total_views"] or 0,
@@ -265,3 +265,25 @@ def campaign_opportunity(
         params = (*params, brand)
     row = conn.execute(sql + " ORDER BY o.score DESC, o.id LIMIT 1", params).fetchone()
     return _opportunity_from_row(row) if row else None
+
+
+def get_opportunity(
+    conn: sqlite3.Connection, org_id: int, opportunity_id: int
+) -> Opportunity | None:
+    """The org's opportunity with this id, only while its campaign is current."""
+    row = conn.execute(
+        _OPPORTUNITY_SELECT + " AND o.id = ?", (org_id, org_id, opportunity_id)
+    ).fetchone()
+    return _opportunity_from_row(row) if row else None
+
+
+def get_campaign_row(conn: sqlite3.Connection, org_id: int, campaign_id: int) -> sqlite3.Row | None:
+    """The org's stored campaign row, current or hidden."""
+    return conn.execute(
+        "SELECT * FROM campaigns WHERE org_id = ? AND id = ?", (org_id, campaign_id)
+    ).fetchone()
+
+
+def campaign_creators(row: sqlite3.Row) -> list[CampaignCreator]:
+    """A stored campaign's creators with their views, as saved by the scan."""
+    return _CREATORS.validate_json(row["creators_json"])

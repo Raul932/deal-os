@@ -14,7 +14,7 @@ const fixture = raw as ProductionAnalysis;
 describe("budgetSentence", () => {
   it("writes the backend's budget_recovery for the fixture, as sent", () => {
     expect(budgetSentence(fixture.budget_recovery)).toBe(
-      "Budget €250,000 → €45,000 covered by 2 approved slots (18%)",
+      "Budget €250,000 → €60,000 covered by 3 approved slots (24%)",
     );
   });
 

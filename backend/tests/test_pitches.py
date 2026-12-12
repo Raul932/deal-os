@@ -13,6 +13,7 @@ from app.services.llm import LlmValidationError
 from app.services.pitches import (
     PitchDraft,
     campaign_source,
+    draft_model,
     fill,
     fmt_date,
     fmt_eur,
@@ -109,6 +110,36 @@ def test_draft_rejects_digits() -> None:
     assert ok.body == "Pret {tier1_total_eur}"
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Propunere pentru {Brand}",
+        "Pentru {{brand}}",
+        "Pentru { brand }",
+        "Pentru {tier-1}",
+        "Avem trei creatori",
+        "Peste două sute de mii",
+        "Over THREE million views",
+        "Un milion de vizualizari",
+        "ten creators",
+    ],
+)
+def test_draft_rejects_malformed_placeholders_and_number_words(text: str) -> None:
+    with pytest.raises(ValidationError):
+        PitchDraft.model_validate({"subject": "Oferta", "body": text})
+    with pytest.raises(ValidationError):
+        PitchDraft.model_validate({"subject": text, "body": "x"})
+
+
+def test_draft_allows_plain_words_and_known_keys() -> None:
+    ok = PitchDraft.model_validate({"subject": "Operatiune noua", "body": "Un creator, {brand}"})
+    assert ok.body == "Un creator, {brand}"
+    bound = draft_model({"brand"})
+    assert bound.model_validate({"subject": "{brand}", "body": "x"}).subject == "{brand}"
+    with pytest.raises(ValidationError, match="unknown placeholder"):
+        bound.model_validate({"subject": "x", "body": "Pret {tier1_total_eur}"})
+
+
 def test_fill_unknown_placeholder() -> None:
     with pytest.raises(LlmValidationError, match=r"\{pret\}"):
         fill("{pret}", {})
@@ -156,7 +187,7 @@ def test_campaign_facts_and_numbers() -> None:
     assert src.facts["competitor_brand"] == "Wolt"
     assert src.facts["brand"] == "Glovo"
     assert src.facts["total_views"] == "700.000"
-    assert src.facts["est_spend_eur"] == "12.400 €"
+    assert src.facts["estimated_competitor_spend_eur"] == "12.400 €"
     assert src.facts["first_seen"] == "01.12.2026"
     assert src.facts["last_seen"] == "07.12.2026"
     assert src.facts["creators"] == "Ana, Bogdan"
@@ -169,7 +200,7 @@ def test_campaign_facts_and_numbers() -> None:
             draft(
                 "{competitor_brand} a cumparat creatori",
                 "Intre {first_seen} si {last_seen}, {competitor_brand} a strans {total_views} "
-                "vizualizari (~{est_spend_eur}). Propunem {budget_eur}.",
+                "vizualizari (~{estimated_competitor_spend_eur}). Propunem {budget_eur}.",
             )
         ]
     )
@@ -213,9 +244,41 @@ def test_digit_answer_retries_then_fails() -> None:
 
 
 def test_unknown_placeholder_answer_fails() -> None:
-    fake = FakeClient([draft("Oferta", "Pret {pret}")])
-    with pytest.raises(LlmValidationError, match="unknown placeholder"):
+    bad = draft("Oferta", "Pret {pret}")
+    fake = FakeClient([bad, bad])
+    with pytest.raises(LlmValidationError, match="failed validation twice"):
         generate_pitch(offer_source(sample_offer(), "Org", None), fake)
+    assert len(fake.calls) == 2
+
+
+def test_unknown_placeholder_is_retried_and_never_cached() -> None:
+    src = offer_source(sample_offer(), "Org", None)
+    bad, good = draft("Oferta", "Pret {pret}"), draft("Oferta {brand}", "Pret {tier1_total_eur}")
+    fake = FakeClient([bad, good])
+    pitch = generate_pitch(src, fake)
+    assert pitch.subject == "Oferta Pepsi" and "2.500 €" in pitch.body
+    assert len(fake.calls) == 2
+    assert "unknown placeholder" in fake.calls[1][1]
+    # The bad draft was not cached: a second call reads the good one and asks nothing.
+    assert generate_pitch(src, fake) == pitch
+    assert len(fake.calls) == 2
+
+
+def test_number_word_is_retried_and_never_cached() -> None:
+    src = offer_source(sample_offer(), "Org", None)
+    fake = FakeClient([draft("Oferta", "Vă propunem trei creatori"), draft("Oferta", "{creators}")])
+    pitch = generate_pitch(src, fake)
+    assert pitch.body == "Alpha"
+    assert len(fake.calls) == 2
+    assert "number word" in fake.calls[1][1]
+
+
+def test_unknown_spend_and_views_are_left_out() -> None:
+    campaign = sample_campaign().model_copy(update={"total_views": 0, "est_spend_eur": 0.0})
+    facts = campaign_source(campaign, "Glovo", None, "Org").facts
+    assert "total_views" not in facts
+    assert "estimated_competitor_spend_eur" not in facts
+    assert "est_spend_eur" not in facts
 
 
 def test_pitch_uses_the_prompt_and_facts() -> None:
@@ -224,4 +287,5 @@ def test_pitch_uses_the_prompt_and_facts() -> None:
     generate_pitch(src, fake)
     [(system, user)] = fake.calls
     assert "Never" in system and "{key}" in system
+    assert "estimated" in system and "tier1_total_eur" not in system
     assert json.loads(user) == {"facts": src.facts}

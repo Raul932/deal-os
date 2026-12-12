@@ -194,9 +194,10 @@ def test_pitch_unknown_placeholder_is_502(
     use_llm: list[ModelClient],
 ) -> None:
     offer_id = save_offer(conn, org.id, sample_offer()).id
-    use_llm.append(FakeClient([json.dumps({"subject": "Oferta", "body": "Pret {pret}"})]))
+    bad = json.dumps({"subject": "Oferta", "body": "Pret {pret}"})
+    use_llm.append(FakeClient([bad, bad]))
     r = client.post("/api/pitches", headers=org_headers, json={"offer_id": offer_id})
-    assert r.status_code == 502 and "{pret}" in r.json()["detail"]
+    assert r.status_code == 502 and "validation twice" in r.json()["detail"]
 
 
 def test_pitch_never_sends() -> None:

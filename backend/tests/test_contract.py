@@ -41,21 +41,6 @@ PRODUCTION_FORM = {
 }
 JSON_CASES: list[Case] = [
     Case(
-        "GET",
-        "/api/productions/1",
-        "/api/productions/{production_id}",
-        200,
-        "production_analysis",
-    ),
-    Case(
-        "POST",
-        "/api/productions/1/publish",
-        "/api/productions/{production_id}/publish",
-        200,
-        "publish_result",
-    ),
-    Case("PATCH", "/api/slots/1", "/api/slots/{slot_id}", 200, "slot", json={"status": "approved"}),
-    Case(
         "POST",
         "/api/slots/1/preview",
         "/api/slots/{slot_id}/preview",
@@ -63,7 +48,6 @@ JSON_CASES: list[Case] = [
         "slot_preview",
         json={"brand": "Pepsi", "variant": "hero"},
     ),
-    Case("GET", "/api/vault", "/api/vault", 200, "vault", params={"category": "soft_drinks"}),
     Case(
         "POST",
         "/api/proof",
@@ -76,7 +60,8 @@ JSON_CASES: list[Case] = [
 
 # Real routes: their behaviour is tested in test_creators_api.py, test_briefs_api.py,
 # test_offers.py, test_briefs_run.py, test_entities_api.py, test_sponsors_api.py and
-# test_radar_api.py, test_productions_api.py and test_pitches_api.py.
+# test_radar_api.py, test_productions_api.py, test_production_analyze.py,
+# test_slots_api.py, test_vault_api.py and test_pitches_api.py.
 # They still need the org.
 REAL_CASES: list[Case] = [
     Case("GET", "/api/creators", "/api/creators", 200, None),
@@ -98,6 +83,14 @@ REAL_CASES: list[Case] = [
     Case("GET", "/api/offers/1", "/api/offers/{offer_id}", 404, None),
     # SSE: the run's events are tested in test_briefs_run.py.
     Case("POST", "/api/briefs/run", "/api/briefs/run", 200, None, json={"brief": PARSED_BRIEF}),
+    # SSE, 404 on the empty test database: the build is tested in test_radar_api.py.
+    Case(
+        "POST",
+        "/api/radar/opportunities/1/build",
+        "/api/radar/opportunities/{opportunity_id}/build",
+        404,
+        None,
+    ),
     # Setup routes: tested in test_entities_api.py and test_sponsors_api.py.
     Case("GET", "/api/orgs/1", "/api/orgs/{org_id}", 200, None),
     Case("GET", "/api/entities", "/api/entities", 200, None),
@@ -141,6 +134,27 @@ REAL_CASES: list[Case] = [
         data=PRODUCTION_FORM,
         files={"file": ("a.txt", b"1. INT. ROOM - DAY\nHello.", "text/plain")},
     ),
+    # Reading and analyzing a production: tested in test_production_analyze.py. 404 on the
+    # empty test database (the analysis answers 404 before its stream starts).
+    Case("GET", "/api/productions/1", "/api/productions/{production_id}", 404, None),
+    Case(
+        "POST",
+        "/api/productions/1/analyze",
+        "/api/productions/{production_id}/analyze",
+        404,
+        None,
+    ),
+    # Slot review and publishing: tested in test_slots_api.py. 404 on the empty database.
+    Case(
+        "POST",
+        "/api/productions/1/publish",
+        "/api/productions/{production_id}/publish",
+        404,
+        None,
+    ),
+    Case("PATCH", "/api/slots/1", "/api/slots/{slot_id}", 404, None, json={"status": "approved"}),
+    # The Vault: tested in test_vault_api.py. Empty on the empty database.
+    Case("GET", "/api/vault", "/api/vault", 200, None, params={"category": "soft_drinks"}),
     # The suggestion calls the LLM: tested with a fake in test_sponsors_api.py.
     Case("POST", "/api/sponsors/suggest", "/api/sponsors/suggest", 422, None, json={"brand": " "}),
     # Market Radar: an empty database scans to zero counts and an empty feed.
