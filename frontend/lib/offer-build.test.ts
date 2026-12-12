@@ -94,3 +94,31 @@ describe("buildLines with deliverables (#131)", () => {
     expect(plain.some((l) => l.what.includes("deliverables"))).toBe(false);
   });
 });
+
+describe("buildLines with deal terms (#131)", () => {
+  const TUDOR = byId(2);
+  const THREE_MONTHS = { label: "Exclusivity, 3 months", factor: 1.3 };
+
+  it("appends one line per set term, after the deliverables", () => {
+    const lines = buildLines(
+      TUDOR,
+      { quantities: { youtube_integration: 1, youtube_short: 1 }, totalCents: 1_025_000 },
+      [THREE_MONTHS, { label: "Peak season", factor: 1.2 }],
+    );
+    expect(lines.slice(-3)).toEqual([
+      { what: "× 1.25 deliverables = €10,250.00", why: "1 integration + 1 Short", own: false },
+      { what: "× 1.3 exclusivity, 3 months", why: "deal term", own: false },
+      { what: "× 1.2 peak season", why: "deal term", own: false },
+    ]);
+  });
+
+  it("adds nothing with no term set", () => {
+    expect(buildLines(TUDOR, undefined, [])).toEqual(buildLines(TUDOR));
+  });
+
+  it("shows the term lines on an offer saved before the build-up", () => {
+    expect(buildLines({ ...IOANA, price_build: null }, undefined, [THREE_MONTHS])).toEqual([
+      { what: "× 1.3 exclusivity, 3 months", why: "deal term", own: false },
+    ]);
+  });
+});

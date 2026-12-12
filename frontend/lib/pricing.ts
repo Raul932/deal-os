@@ -8,7 +8,8 @@
  *
  * `offerPriceCents` mirrors `offer_price` for the fee editor's preview only: the saved total comes
  * from the backend (`Offer.current_total`). `packageTotalCents` mirrors `package_total` (with
- * `deliverable_unit`), so a changed deliverable quantity reprices the card at once (#131). The
+ * `deliverable_unit`), so a changed deliverable quantity reprices the card at once (#131), and
+ * `applyTermsCents` mirrors `apply_terms`, so a deal term reprices every creator at once. The
  * other pricing rules (`category_factor`, `partner_factor`, `format_share`, …) are not mirrored.
  */
 
@@ -50,11 +51,20 @@ function scaled(x: number): { digits: bigint; scale: number } {
  * rounded to cents half-up once. Used for a base-fee creator's edited fee.
  */
 export function offerPriceCents(baseEur: number, categoryFactor: number, partnerFactor: number): number {
-  const a = scaled(baseEur);
-  const b = scaled(categoryFactor);
-  const c = scaled(partnerFactor);
-  const digits = a.digits * b.digits * c.digits;
-  const scale = a.scale + b.scale + c.scale;
+  return applyTermsCents(baseEur, [categoryFactor, partnerFactor]);
+}
+
+/**
+ * `apply_terms` (#131): the amount × every factor, multiplied in exact decimals (scaled integers)
+ * and rounded to cents half-up once. No factors gives the amount in cents.
+ */
+export function applyTermsCents(amountEur: number, factors: readonly number[]): number {
+  let { digits, scale } = scaled(amountEur);
+  for (const factor of factors) {
+    const f = scaled(factor);
+    digits *= f.digits;
+    scale += f.scale;
+  }
   const ten = BigInt(10);
   if (scale <= 2) return Number(digits * ten ** BigInt(2 - scale));
   const divisor = ten ** BigInt(scale - 2);

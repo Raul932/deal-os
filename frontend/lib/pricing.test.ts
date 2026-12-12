@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import offer from "../../contracts/mocks/offer.json";
 import {
+  applyTermsCents,
   cpmRange,
   creatorPriceCents,
   offerPriceCents,
@@ -114,5 +115,22 @@ describe("packageTotalCents, the same cases as the deliverable tests in test_pri
         { share: 0.25, quantity: 3 },
       ]),
     ).toBe(58332);
+  });
+});
+
+describe("applyTermsCents, the same cases as the deal-term tests in test_pricing.py", () => {
+  it("gives the issue's figures", () => {
+    expect(applyTermsCents(3500, [1.3])).toBe(455000);
+    expect(applyTermsCents(3500, [1.3, 1.3])).toBe(591500);
+    expect(applyTermsCents(3500, [1.3, 1.3, 1.2])).toBe(709800);
+    expect(applyTermsCents(3500, [])).toBe(350000);
+  });
+
+  it("rounds once", () => {
+    expect(applyTermsCents(583.32, [1.3, 1.2])).toBe(90998); // 909.9792
+  });
+
+  it("is offerPriceCents with two factors", () => {
+    expect(applyTermsCents(33.35, [1.5, 1])).toBe(offerPriceCents(33.35, 1.5, 1));
   });
 });

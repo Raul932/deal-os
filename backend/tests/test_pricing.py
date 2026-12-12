@@ -2,6 +2,7 @@ import pytest
 
 from app.config import load_categories, load_pricing
 from app.services.pricing import (
+    apply_terms,
     brand_factor,
     budget_recovery_totals,
     cast_reach_factor,
@@ -24,6 +25,7 @@ from app.services.pricing import (
     partner_factor,
     premium_price,
     slot_price,
+    term_lines,
     tier2_cap,
 )
 
@@ -231,3 +233,30 @@ def test_main_format_is_full_price_for_its_platform() -> None:
     assert format_share("tiktok_video", "youtube") == 0.5
     assert format_share("youtube_integration", None) == 1.0
     assert format_share("youtube_short", "youtube") == 0.25
+
+
+# Deal terms (#131): the same cases as applyTermsCents in frontend/lib/pricing.test.ts
+
+
+def test_issue_figures() -> None:
+    assert apply_terms(3500.0, [1.3]) == 4550.0
+    assert apply_terms(3500.0, [1.3, 1.3]) == 5915.0
+    assert apply_terms(3500.0, [1.3, 1.3, 1.2]) == 7098.0
+    assert apply_terms(3500.0, []) == 3500.0
+
+
+def test_terms_round_once() -> None:
+    assert apply_terms(583.32, [1.3, 1.2]) == 909.98  # 909.9792
+
+
+def test_only_set_terms_give_lines() -> None:
+    assert term_lines("3_months", False, True) == [
+        ("Exclusivity, 3 months", 1.3),
+        ("Peak season", 1.2),
+    ]
+    assert term_lines("none", False, False) == []
+    assert term_lines("6_months", True, True) == [
+        ("Exclusivity, 6 months", 1.5),
+        ("Usage rights", 1.3),
+        ("Peak season", 1.2),
+    ]

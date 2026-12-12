@@ -1346,5 +1346,19 @@
   "slot_states": {
     "7": "held_here"
   },
-  "selection_note": null
+  "selection_note": null,
+  "terms": {
+    "exclusivity": "none",
+    "usage_rights": false,
+    "peak_season": false
+  },
+  "term_lines": [],
+  "term_options": {
+    "exclusivity": {
+      "3_months": 1.3,
+      "6_months": 1.5
+    },
+    "usage_rights": 1.3,
+    "peak_season": 1.2
+  }
 }
