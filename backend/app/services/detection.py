@@ -437,6 +437,21 @@ def best_per_brand(hits: Sequence[AudioHit]) -> list[AudioHit]:
     return sorted(best.values(), key=lambda h: (h.timestamp_sec, h.brand))
 
 
+def audio_hits(
+    title: str | None,
+    chunks: Sequence[Chunk],
+    brands: Sequence[Brand],
+    *,
+    client: ModelClient | None = None,
+) -> tuple[list[AudioHit], int]:
+    """Layer 2 for one video: the dictionary match, one model call when a chunk names a brand
+    (none otherwise), then one hit per brand. Returns the hits and the number of answers
+    dropped. Raises `LlmError` and `CacheMissError` as `verify_audio` does."""
+    candidates = match_chunks(chunks, speech_brands(brands))
+    hits, dropped = verify_audio(title, candidates, brands, client=client)
+    return best_per_brand(hits), dropped
+
+
 # --- Layer 3, visual -----------------------------------------------------------------------
 
 RiskCategory = Literal[
