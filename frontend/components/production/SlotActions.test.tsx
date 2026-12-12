@@ -153,6 +153,20 @@ describe("SlotActions", () => {
     await vi.waitFor(() => expect(edit()).toHaveFocus());
   });
 
+  it("ignores Escape while a price save is in flight and keeps focus in the editor", async () => {
+    let resolve!: (value: unknown) => void;
+    patch.mockImplementation(() => new Promise((r) => (resolve = r)));
+    render(<SlotActions slot={draft} />);
+    await userEvent.click(screen.getByRole("button", { name: "Edit price" }));
+    await userEvent.clear(priceInput());
+    await userEvent.type(priceInput(), "9000{Enter}");
+    await userEvent.keyboard("{Escape}");
+    expect(priceInput()).toBeInTheDocument();
+    resolve(await saved({ ...draft, value_eur: 9000 }));
+    const edit = await screen.findByRole("button", { name: "Edit price" });
+    await vi.waitFor(() => expect(edit).toHaveFocus());
+  });
+
   it("shows only the status for a published slot", () => {
     render(<SlotActions slot={byStatus("published")} />);
     expect(screen.queryByRole("button")).not.toBeInTheDocument();

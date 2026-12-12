@@ -104,7 +104,7 @@ export function SlotActions({ slot }: { slot: Slot }) {
   }
 
   function onPriceKey(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.key === "Escape") closeEditor();
+    if (event.key === "Escape" && !pending) closeEditor();
   }
 
   const toggle = (decision: Decision, label: string, Icon: typeof Check) => (
