@@ -16,7 +16,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ValidationError
 
-from app.models.schemas import DealRef, OfferStatus, SlotHold, SlotStatus
+from app.models.schemas import DealRef, OfferSlotState, OfferStatus, SlotHold, SlotStatus
 from app.services.vault import INVENTORY
 
 logger = logging.getLogger(__name__)
@@ -191,6 +191,53 @@ def held_status(refs: Sequence[DealRef]) -> SlotStatus:
     if any(ref.hold == "reserved" for ref in refs):
         return "reserved"
     return "published"
+
+
+def offer_slot_states(
+    conn: sqlite3.Connection, org_id: int, offer_id: int, slot_ids: Sequence[int]
+) -> dict[int, OfferSlotState]:
+    """Where each of the offer's Tier 2 slots stands now (#142). "gone" when the slot is no
+    longer the organization's or has left the Vault (taken out, deleted by a new analysis);
+    "held_here" / "sold_here" when this offer holds it; "sold_elsewhere" when another deal
+    bought it; "not_held" when this offer is archived, or Sent or Won but no longer holds the
+    slot (released in the Vault, or a restored Won deal kept off it), unless another deal
+    bought it; "held_elsewhere" when only other Sent deals hold it; else "available"."""
+    wanted = list(dict.fromkeys(slot_ids))
+    if not wanted:
+        return {}
+    marks = ", ".join("?" for _ in wanted)
+    rows = conn.execute(
+        "SELECT s.id, s.status FROM placement_slots s JOIN productions p"
+        f" ON p.id = s.production_id WHERE p.org_id = ? AND s.id IN ({marks})",
+        (org_id, *wanted),
+    ).fetchall()
+    in_vault = {row["id"] for row in rows if row["status"] in INVENTORY}
+    all_deals = org_deals(conn, org_id)
+    me = next((d for d in all_deals if d.offer_id == offer_id), None)
+    # A Sent or Won deal that holds nothing, or an archived one, has lost what it once held.
+    could_hold = me is not None and (me.archived or me.status in HOLDING)
+    deals = slot_deals(all_deals, released_pairs(conn, org_id))
+    states: dict[int, OfferSlotState] = {}
+    for slot_id in wanted:
+        if slot_id not in in_vault:
+            states[slot_id] = "gone"
+            continue
+        refs = deals.get(slot_id, [])
+        here = next((r.hold for r in refs if r.offer_id == offer_id), "none")
+        others = {r.hold for r in refs if r.offer_id != offer_id}
+        if here == "sold":
+            states[slot_id] = "sold_here"
+        elif "sold" in others:
+            states[slot_id] = "sold_elsewhere"
+        elif here == "reserved":
+            states[slot_id] = "held_here"
+        elif could_hold:
+            states[slot_id] = "not_held"
+        elif "reserved" in others:
+            states[slot_id] = "held_elsewhere"
+        else:
+            states[slot_id] = "available"
+    return states
 
 
 def sync_slot_statuses(conn: sqlite3.Connection, org_id: int) -> None:

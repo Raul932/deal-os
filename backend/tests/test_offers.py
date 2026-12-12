@@ -427,7 +427,91 @@ def test_old_offer_json_still_loads(conn: sqlite3.Connection, org: Organization)
     assert [row.id for row in list_offers(conn, org.id)] == [saved.id]
 
 
-# --- Routes (#123) -----------------------------------------------------------------------
+def test_slot_states_on_an_offer(conn: sqlite3.Connection, org: Organization) -> None:
+    # test_holds imports this module, so its helpers are imported here, not at the top.
+    from tests.test_holds import deal, one_slot, set_status
+
+    slot = one_slot(conn, org.id)
+    first = deal(conn, org.id, [slot], brand="Pepsi")
+    second = deal(conn, org.id, [slot], brand="Fanta")
+
+    def states() -> tuple[str, str]:
+        one, two = get_offer(conn, org.id, first), get_offer(conn, org.id, second)
+        assert one is not None and two is not None
+        return one.slot_states[slot], two.slot_states[slot]
+
+    assert states() == ("available", "available")
+    set_status(conn, org.id, first, "sent")
+    assert states() == ("held_here", "held_elsewhere")
+    set_status(conn, org.id, first, "won")
+    assert states() == ("sold_here", "sold_elsewhere")
+    conn.execute("UPDATE placement_slots SET status = 'approved' WHERE id = ?", (slot,))
+    conn.commit()
+    assert states() == ("gone", "gone")
+    conn.execute("DELETE FROM placement_slots WHERE id = ?", (slot,))
+    conn.commit()
+    assert states() == ("gone", "gone")
+
+
+def test_a_deal_that_no_longer_holds_its_slot_says_so(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    from datetime import UTC, datetime
+
+    from app.services import holds
+    from tests.test_holds import deal, one_slot, set_status
+
+    def at(hour: int) -> datetime:
+        return datetime(2026, 12, 12, hour, 0, tzinfo=UTC)
+
+    def state(offer_id: int, slot: int) -> str:
+        offer = get_offer(conn, org.id, offer_id)
+        assert offer is not None
+        return offer.slot_states[slot]
+
+    # Released in the Vault: the Sent deal keeps its status but not the slot.
+    slot = one_slot(conn, org.id)
+    sent = deal(conn, org.id, [slot], "sent", brand="Pepsi")
+    assert state(sent, slot) == "held_here"
+    assert holds.release(conn, org.id, slot, sent, at(11))
+    assert state(sent, slot) == "not_held"
+    # A Draft deal never held it: still available.
+    draft = deal(conn, org.id, [slot], brand="Fanta")
+    assert state(draft, slot) == "available"
+    # Another deal buying it is the more useful word.
+    other = deal(conn, org.id, [slot], "won", brand="Mirinda", now=at(12))
+    assert state(sent, slot) == "sold_elsewhere" and state(other, slot) == "sold_here"
+
+    # A restored Won deal blocked by a later Sent deal.
+    slot2 = one_slot(conn, org.id, "coffee")
+    first = deal(conn, org.id, [slot2], "won", brand="Jacobs", now=at(9))
+    assert update_offer(conn, org.id, first, OfferPatch(archived=True), at(10))
+    assert state(first, slot2) == "not_held"  # archived
+    deal(conn, org.id, [slot2], "sent", brand="Lavazza", now=at(11))
+    assert update_offer(conn, org.id, first, OfferPatch(archived=False), at(12))
+    assert state(first, slot2) == "not_held"  # restored, guarded
+    set_status(conn, org.id, first, "lost", at(13))
+    assert state(first, slot2) == "held_elsewhere"
+
+
+def test_an_offer_saved_before_slot_states_gets_them(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    from tests.test_holds import deal, one_slot
+
+    slot = one_slot(conn, org.id)
+    offer_id = deal(conn, org.id, [slot])
+    tier2 = json.loads(
+        conn.execute("SELECT tier2_json FROM offers WHERE id = ?", (offer_id,)).fetchone()[0]
+    )
+    assert "slot_states" not in tier2
+    offer = get_offer(conn, org.id, offer_id)
+    assert offer is not None and offer.slot_states == {slot: "available"}
+    no_slots = get_offer(conn, org.id, save_offer(conn, org.id, sample_offer()).id)
+    assert no_slots is not None and no_slots.slot_states == {}
+
+
+# --- Routes (#123)-----------------------------------------------------------------------
 
 
 def test_list_is_scoped_to_the_organization(

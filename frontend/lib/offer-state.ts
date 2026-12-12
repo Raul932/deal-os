@@ -5,6 +5,8 @@ export type Offer = components["schemas"]["Offer"];
 export type OfferCreator = components["schemas"]["OfferCreator"];
 export type Slot = components["schemas"]["Slot"];
 export type InternalAsset = components["schemas"]["InternalAsset"];
+/** Where a Tier 2 slot stands now (#142): free, held or sold by this deal or another, or gone. */
+export type OfferSlotState = Offer["slot_states"][string];
 /** The edits saved on the offer (`PATCH /api/offers/{id}`), keyed by creator id. */
 export type SavedEdits = Offer["edits"];
 

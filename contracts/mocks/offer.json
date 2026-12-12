@@ -1008,5 +1008,8 @@
       "kind": "status",
       "detail": "Status set to Sent"
     }
-  ]
+  ],
+  "slot_states": {
+    "7": "held_here"
+  }
 }

@@ -10,10 +10,13 @@ import {
   filterSlots,
   groupByProduction,
   holdLine,
+  localToday,
+  startOfferBlock,
   holders,
   isFiltered,
   narrowsPlacements,
   parseLayout,
+  dealRoomHref,
   previewBrands,
   productionsOf,
   showsAsset,
@@ -192,6 +195,16 @@ describe("own assets", () => {
   });
 });
 
+describe("dealRoomHref", () => {
+  it("puts the brand and category in the Deal Room's search params, spaces as %20", () => {
+    expect(dealRoomHref("Bolt Food", "food_delivery")).toBe("/deal-room?brand=Bolt%20Food&category=food_delivery");
+  });
+  it("encodes what a URL would break on and leaves out a blank brand", () => {
+    expect(dealRoomHref("H&M ", "fashion")).toBe("/deal-room?brand=H%26M&category=fashion");
+    expect(dealRoomHref("  ", "fashion")).toBe("/deal-room?category=fashion");
+  });
+});
+
 describe("previewBrands", () => {
   const sponsor = (brand: string, category: string) => ({ brand, category });
 
@@ -213,5 +226,24 @@ describe("previewBrands", () => {
 
   it("is the suggested brands alone with no catalog", () => {
     expect(previewBrands(byId(8), [])).toEqual(["Bolt Food", "Tazz"]);
+  });
+});
+
+describe("startOfferBlock (#142)", () => {
+  const ok = { status: "published" as const, safety_flag: false, available_from: null, available_to: null };
+  it("is null for a published, safe slot inside its dates", () => {
+    expect(startOfferBlock(ok, "2026-12-12")).toBeNull();
+    expect(startOfferBlock({ ...ok, available_from: "2026-12-12", available_to: "2026-12-12" }, "2026-12-12")).toBeNull();
+  });
+  it("gives a reason for each slot Tier 2 would leave out", () => {
+    expect(startOfferBlock({ ...ok, status: "reserved" as const }, "2026-12-12")).toMatch(/Reserved/);
+    expect(startOfferBlock({ ...ok, status: "sold" as const }, "2026-12-12")).toMatch(/sold/);
+    expect(startOfferBlock({ ...ok, status: "draft" as const }, "2026-12-12")).toMatch(/not published/);
+    expect(startOfferBlock({ ...ok, safety_flag: true }, "2026-12-12")).toMatch(/unsafe/);
+    expect(startOfferBlock({ ...ok, available_from: "2026-12-13" }, "2026-12-12")).toMatch(/until 2026-12-13/);
+    expect(startOfferBlock({ ...ok, available_to: "2026-12-11" }, "2026-12-12")).toMatch(/ended on 2026-12-11/);
+  });
+  it("localToday writes the local date as YYYY-MM-DD", () => {
+    expect(localToday(new Date(2026, 0, 5, 23, 59))).toBe("2026-01-05");
   });
 });

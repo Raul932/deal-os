@@ -131,6 +131,32 @@ export function formFromOffer(offer: Offer): BriefForm {
   };
 }
 
+/**
+ * A new brief opened from a Vault slot ("Start an offer with it", #142): the brand picked there
+ * and the slot's category, nothing parsed. The brand goes through `withBrand`, so a catalog
+ * sponsor brings its competitors and its catalog category (the one the backend prices with);
+ * any other brand keeps the slot's category.
+ */
+export function formFromVault(brand: string, category: string | null, catalog: readonly Sponsor[] | null): BriefForm {
+  const blank: BriefForm = {
+    brief: {
+      brand: null,
+      category,
+      budget_eur: null,
+      target_age_bands: [],
+      target_countries: [],
+      objectives: [],
+      mandatory_messages: [],
+      exclusions: [],
+    },
+    competitors: [],
+    competitorSource: catalog === null ? "catalog-unavailable" : "not-in-catalog",
+    catalogBrand: null,
+    competitorsEdited: false,
+  };
+  return brand ? withBrand(blank, brand, catalog) : blank;
+}
+
 export function withCompetitors(form: BriefForm, competitors: string[]): BriefForm {
   return { ...form, competitors, competitorsEdited: true };
 }
