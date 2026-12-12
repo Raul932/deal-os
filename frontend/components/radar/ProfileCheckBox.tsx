@@ -1,7 +1,7 @@
 import { ImageIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { formatPostedAt } from "@/lib/exposure";
 import {
+  checkedOn,
   formatFollowers,
   formatMedianViews,
   formatRatio,
@@ -35,7 +35,7 @@ export function ProfileCheckBox({ check: c }: { check: ProfileCheck }) {
   return (
     <section aria-label="Profile check" className="flex flex-col gap-2 rounded-lg bg-muted/50 p-3 text-sm">
       <h4 className="font-medium">
-        Profile check <span className="font-normal text-muted-foreground">{`· ${formatPostedAt(c.checked_at)}`}</span>
+        Profile check <span className="font-normal text-muted-foreground">{`· ${checkedOn(c.checked_at)}`}</span>
       </h4>
       {why && (
         <div className="flex flex-col gap-1">

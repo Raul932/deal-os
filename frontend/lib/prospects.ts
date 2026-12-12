@@ -1,3 +1,4 @@
+import { formatPostedAt } from "./exposure";
 import { API_BASE_URL } from "./api";
 import type { components } from "./types";
 
@@ -161,4 +162,10 @@ export function groupReasons(reasons: ProspectReason[]): ReasonGroup[] {
       });
   }
   return [...groups.values()];
+}
+
+/** The day of a check as the session wrote it ("2026-12-13T01:05+02:00" is 13 Dec), never
+ * shifted to UTC. */
+export function checkedOn(iso: string): string {
+  return formatPostedAt(iso.slice(0, 10));
 }

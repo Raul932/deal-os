@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { formatPostedAt } from "./exposure";
 import {
+  checkedOn,
   checkProgress,
   discoverySummary,
   formatRatio,
@@ -267,5 +269,12 @@ describe("mediaUrl", () => {
   it("serves a backend /media path from the backend, and keeps absolute URLs", () => {
     expect(mediaUrl("/media/prospect_checks/x.png")).toMatch(/^https?:\/\/[^/]+\/media\/prospect_checks\/x\.png$/);
     expect(mediaUrl("https://cdn.example.com/x.png")).toBe("https://cdn.example.com/x.png");
+  });
+});
+
+describe("checkedOn", () => {
+  it("keeps the day the session wrote, whatever the offset", () => {
+    expect(checkedOn("2026-12-13T01:05:00+02:00")).toBe(formatPostedAt("2026-12-13"));
+    expect(checkedOn("2026-12-12T23:30:00Z")).toBe(formatPostedAt("2026-12-12"));
   });
 });
