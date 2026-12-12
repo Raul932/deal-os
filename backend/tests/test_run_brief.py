@@ -22,3 +22,12 @@ def test_recompute_flags_tier2_over_cap() -> None:
     offer.tier2.internal_assets[0].price_eur += 30000  # €66,900 → €96,900, cap €88,000
     offer.tier2.total_eur += 30000
     assert recompute(offer).startswith("OVER CAP tier2")
+
+
+def test_offers_link_media_on_the_dev_server() -> None:
+    """Offers store media URLs under the request's base URL: TestClient's default
+    `http://testserver` would leave evidence frames that no browser can load."""
+    from scripts.run_brief import app_client
+
+    with app_client() as client:
+        assert str(client.base_url) == "http://localhost:8000"

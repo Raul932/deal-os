@@ -24,6 +24,14 @@ from app.services.orgs import get_org_by_slug, slugify
 from app.services.pricing import creator_price, offer_total, tier2_cap
 from scripts.seed_org import DEMO_ORG_NAME
 
+# The address `pnpm dev` serves. The offer stores evidence-frame URLs under the request's
+# base URL, so the Deal Room can load the frames of an offer this script saves.
+APP_URL = "http://localhost:8000"
+
+
+def app_client() -> TestClient:
+    return TestClient(app, base_url=APP_URL)
+
 
 def sse_events(body: str) -> list[RunEvent]:
     """One `data:` line per event block."""
@@ -83,7 +91,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     headers = {"X-Org-Id": str(org.id)}
     text = args.brief.read_text(encoding="utf-8")
 
-    with TestClient(app) as client:
+    with app_client() as client:
         started = time.perf_counter()
         r = client.post("/api/briefs/parse", headers=headers, data={"text": text})
         parse_seconds = time.perf_counter() - started
