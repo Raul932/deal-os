@@ -17,30 +17,48 @@ export interface TopBarProps {
   analyzerDisabled?: boolean;
 }
 
+const BUTTON = "min-h-11 px-4";
+
 /**
- * The console's top bar, on every workspace. It owns the Live URL Analyzer drawer. The
- * drawer is open for one organization on one page: switching organization or leaving the
- * page closes it and drops its run and result.
+ * The console's top bar, on every workspace. The Suspense fallback shows it with
+ * `analyzerDisabled`, which renders no drawer and does not read the pathname (that needs a
+ * Suspense boundary around it).
  */
 export function TopBar({ orgs, currentOrgId, analyzerDisabled = false }: TopBarProps) {
-  const pathname = usePathname();
-  const scope = `${currentOrgId ?? ""}|${pathname}`;
-  const [openScope, setOpenScope] = useState<string | null>(null);
-  const analyzerOpen = openScope === scope;
   return (
     <header className="flex h-16 shrink-0 items-center justify-between gap-4 border-b border-border px-6">
       <OrgSwitcher orgs={orgs} currentOrgId={currentOrgId} />
-      <Button className="min-h-11 px-4" disabled={analyzerDisabled} onClick={() => setOpenScope(scope)}>
+      {analyzerDisabled ? (
+        <Button className={BUTTON} disabled>
+          <ScanSearch aria-hidden />
+          Live URL Analyzer
+        </Button>
+      ) : (
+        <AnalyzerEntry currentOrgId={currentOrgId} />
+      )}
+    </header>
+  );
+}
+
+/**
+ * The Live URL Analyzer button and its drawer. The drawer is open for one organization on
+ * one page: switching organization or leaving the page closes it and drops its run and result.
+ */
+function AnalyzerEntry({ currentOrgId }: { currentOrgId: string | null }) {
+  const pathname = usePathname();
+  const scope = `${currentOrgId ?? ""}|${pathname}`;
+  const [openScope, setOpenScope] = useState<string | null>(null);
+  return (
+    <>
+      <Button className={BUTTON} onClick={() => setOpenScope(scope)}>
         <ScanSearch aria-hidden />
         Live URL Analyzer
       </Button>
-      {!analyzerDisabled && (
-        <UrlAnalyzerDrawer
-          key={scope}
-          open={analyzerOpen}
-          onOpenChange={(next) => setOpenScope(next ? scope : null)}
-        />
-      )}
-    </header>
+      <UrlAnalyzerDrawer
+        key={scope}
+        open={openScope === scope}
+        onOpenChange={(next) => setOpenScope(next ? scope : null)}
+      />
+    </>
   );
 }
