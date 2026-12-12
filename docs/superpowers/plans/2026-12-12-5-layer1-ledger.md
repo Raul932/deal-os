@@ -531,3 +531,27 @@ spec under "Demo creators".
 4. The same call with another org's ID returns 404. `/api/creators` with an empty org returns `[]`.
 5. `sqlite3 data/deal_os.db "SELECT COUNT(*) FROM brand_exposures WHERE severity IS NOT NULL"` returns 0.
 6. The hand-check table in the PR covers every demo `paid_ad` row, all OK.
+
+## Build notes (2026-12-12)
+
+Tasks 1–7 done. Decisions taken while building:
+
+- Word boundaries are "not a Unicode letter or digit" rather than ASCII `[0-9a-z]`, and `_`
+  counts as a boundary, so `@glovo_ro` names Glovo.
+- `covers_missing` and the CLI's cover column read the stored frame path (after `COALESCE`),
+  so a failed re-download is not reported when an older cover is on disk.
+- `list_exposures` inner-joins `content_items`: `Exposure.platform` and `post_url` are
+  required, and every Layer 1 row has a post.
+- The CLI's `PAID` lines show `cover ok|missing` for TikTok rows only.
+- `scripts.detect` forces UTF-8 stdout: captions carry emoji and a Windows console is cp1252.
+
+Real run on the 7 demo creators: 4 `paid_ad` rows, all hand-checked by Raul against the live
+posts and correct. One "sponsored, brand unknown" post (Theo Zeciu, 7714013563924253974):
+the caption names no brand, so no row is written; it is sponsored, as expected.
+
+| Creator | Brand | Platform | Date | Signal | Check |
+|---|---|---|---|---|---|
+| Selly | Coca-Cola | tiktok | 2026-12-08 | TikTok paid partnership (+ `#ad`) | OK |
+| Theo Zeciu | Wolt | tiktok | 2026-12-09 | TikTok paid partnership | OK |
+| Theo Zeciu | Notino | tiktok | 2026-12-02 | TikTok paid partnership | OK |
+| Costi Max | eMAG | tiktok | 2026-12-02 | TikTok paid partnership | OK |
