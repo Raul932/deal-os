@@ -133,6 +133,17 @@ def query_vault(
     return sorted(slots, key=lambda s: fold(s.category) != own)
 
 
+def slots_from_rows(rows: Sequence[sqlite3.Row], where: str) -> list[Slot]:
+    """The slots of `rows`; a row that cannot be read is skipped and logged."""
+    slots: list[Slot] = []
+    for row in rows:
+        try:
+            slots.append(slot_from_row(row))
+        except ValueError as error:  # includes pydantic's ValidationError and bad JSON
+            logger.warning("%s: skipped slot %s: %s", where, row["id"], error)
+    return slots
+
+
 # The Vault is inventory: with no status filter it lists what sales can sell or has sold.
 INVENTORY = ("published", "reserved", "sold")
 
@@ -163,7 +174,7 @@ def list_vault(
         f"{SLOT_SELECT} WHERE {' AND '.join(where)} ORDER BY s.production_id, s.scene_number, s.id",
         params,
     ).fetchall()
-    slots = [slot_from_row(row) for row in rows]
+    slots = slots_from_rows(rows, "list_vault")
     if category:
         wanted = fold(category)
         slots = [s for s in slots if fold(s.category) == wanted]

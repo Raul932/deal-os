@@ -5,6 +5,7 @@ import { loadErrorMessage, type CreatorSummary } from "@/lib/creators";
 import { CreatorCard } from "./CreatorCard";
 import { GRID } from "./CreatorSkeletons";
 import { LoadError } from "./LoadError";
+import { SetupEmptyState } from "./SetupEmptyState";
 
 /** The selected organization's creators from `GET /api/creators`, roster first. */
 export async function CreatorList() {
@@ -19,12 +20,10 @@ export async function CreatorList() {
 
   if (creators.length === 0) {
     return (
-      <div className="max-w-xl rounded-xl border border-dashed border-border p-6">
-        <p className="font-medium">No creators yet</p>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Add your roster and watchlist in Setup, then they show up here.
-        </p>
-      </div>
+      <SetupEmptyState
+        title="No creators yet"
+        body="Add your roster and watchlist in Setup, then they show up here."
+      />
     );
   }
 

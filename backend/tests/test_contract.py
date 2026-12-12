@@ -85,6 +85,14 @@ REAL_CASES: list[Case] = [
     Case("GET", "/api/offers/1", "/api/offers/{offer_id}", 404, None),
     # SSE: the run's events are tested in test_briefs_run.py.
     Case("POST", "/api/briefs/run", "/api/briefs/run", 200, None, json={"brief": PARSED_BRIEF}),
+    # SSE, 404 on the empty test database: the build is tested in test_radar_api.py.
+    Case(
+        "POST",
+        "/api/radar/opportunities/1/build",
+        "/api/radar/opportunities/{opportunity_id}/build",
+        404,
+        None,
+    ),
     # Setup routes: tested in test_entities_api.py and test_sponsors_api.py.
     Case("GET", "/api/orgs/1", "/api/orgs/{org_id}", 200, None),
     Case("GET", "/api/entities", "/api/entities", 200, None),

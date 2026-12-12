@@ -6,6 +6,7 @@ import { loadErrorMessage } from "@/lib/creators";
 import type { Sponsor } from "@/lib/setup";
 import { LoadError } from "../LoadError";
 import { AddSponsor } from "./AddSponsor";
+import { CsvImport } from "./CsvImport";
 import { DeleteRowButton } from "./DeleteRowButton";
 import { ROW, SetupSection } from "./SetupSection";
 
@@ -31,7 +32,16 @@ export async function SponsorList() {
       title="Sponsors"
       count={sponsors.length}
       empty="No sponsors yet."
-      before={<AddSponsor knownCategories={[...new Set(sponsors.map((s) => s.category))]} />}
+      before={
+        <>
+          <AddSponsor knownCategories={[...new Set(sponsors.map((s) => s.category))]} />
+          <CsvImport
+            path="/api/sponsors/import"
+            label="Import sponsors from CSV"
+            columns="brand, category, competitors, adjacent_categories, cooldown_days, budget_tier, age_restriction, is_ecosystem_partner, notes"
+          />
+        </>
+      }
     >
       {sponsors.map((s) => (
         <li key={s.id} className={ROW}>

@@ -8,6 +8,8 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from app.graphs import production as production_graph
+from app.graphs.events import RUN_TIMEOUT_S
 from app.graphs.production import STEPS, run_analyze
 from app.models.schemas import (
     CastMemberInput,
@@ -17,7 +19,8 @@ from app.models.schemas import (
     ProductionAnalyzeEvent,
     SceneRewrite,
 )
-from app.services.llm import ModelClient
+from app.services.cache import JsonValue
+from app.services.llm import LlmError, ModelClient
 from app.services.orgs import add_creator, create_org
 from app.services.productions import create_production
 from app.services.slots import production_slots
@@ -265,3 +268,93 @@ def test_analyze_returns_conflicts_sponsors_rewrites(
     assert read.blocked_brands == slot.blocked_brands
     assert read.suggested_brands == slot.suggested_brands
     assert read.rewrite == answer
+
+
+def test_analyze_passes_its_own_timeout(
+    conn: sqlite3.Connection, org: Organization, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """I5: a full-length script gets ANALYZE_TIMEOUT_S, not the 60 s of a brief run."""
+    seen: list[float | None] = []
+    real = production_graph.stream_events
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        seen.append(kwargs.get("timeout_s"))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(production_graph, "stream_events", spy)
+    pid = script_a(conn, org)
+    collect(org.id, pid, threading.Event())
+    assert seen == [production_graph.ANALYZE_TIMEOUT_S]
+    assert production_graph.ANALYZE_TIMEOUT_S > RUN_TIMEOUT_S
+
+
+def test_analyze_failed_batch_ends_in_error_and_keeps_drafts(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    use_llm: list[ModelClient],
+) -> None:
+    """I3: a re-run where one batch fails saves the rest, keeps the old drafts of the failed
+    scenes and does not end as `done`."""
+    pid = script_a(conn, org)
+    events = analyze(client, org.id, pid, use_llm, fake())
+    assert events[-1]["status"] == "done"
+    before = {(s.scene_number, s.category): s.id for s in production_slots(conn, pid)}
+    assert before
+
+    class FoodBatchFails(BatchFake):
+        @property
+        def model_id(self) -> str:
+            return "fake-2"  # a new cache key: the first run's answers are not reused
+
+        def generate(self, system: str, user: str, schema: dict[str, JsonValue]) -> str:
+            if user.startswith("SCENE 1:"):
+                raise LlmError("Gemini returned 500")
+            return super().generate(system, user, schema)
+
+    events = analyze(client, org.id, pid, use_llm, FoodBatchFails([FOOD], unsafe=UNSAFE))
+
+    detect = [e for e in events if e["step"] == "detect_opportunities" and e["status"] == "done"]
+    assert "scenes not checked" in detect[0]["detail"]
+    last = events[-1]
+    assert (last["step"], last["status"]) == ("save_slots", "error")
+    assert "scenes 1, 2, 3, 4" in last["detail"]
+    assert {(s.scene_number, s.category): s.id for s in production_slots(conn, pid)} == before
+
+
+def test_reanalysis_updates_conflicts_and_rewrite_in_place(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    use_llm: list[ModelClient],
+    use_strong_llm: list[ModelClient],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#26 on #25's in-place update: a draft slot that comes back keeps its ID and gets the new
+    blocked brands, sponsors and rewrite."""
+    monkeypatch.setattr("app.api.creators.today", lambda: TODAY)
+    seed_food_and_drinks(conn, org.id)
+    pid = script_a(conn, org)
+    use_strong_llm.append(FakeClaude({}, failing={"Bolt Food", "Glovo", "Wolt", "Uber Eats"}))
+    analyze(client, org.id, pid, use_llm, fake())
+    [first] = production_slots(conn, pid)
+    assert first.blocked_brands == [] and first.rewrite is None
+    assert (
+        first.suggested_brands[0].brand == "Bolt Food" and not first.suggested_brands[0].is_affinity
+    )
+
+    [tudor] = [r["id"] for r in conn.execute("SELECT id FROM creators WHERE name = 'Tudor Pavel'")]
+    add_paid_exposure(conn, tudor, "Wolt", "food_delivery", "2026-12-09T18:00:00")
+    answer = SceneRewrite(
+        original_lines=["TUDOR", "Am comandat mic dejun din aplicație."],
+        subtle_lines=["TUDOR", "Am comandat mic dejun."],
+        hero_lines=["TUDOR", "Am comandat mic dejun din Wolt."],
+    )
+    use_strong_llm.append(FakeClaude({"Wolt": answer}))
+    analyze(client, org.id, pid, use_llm, fake())
+
+    [second] = production_slots(conn, pid)
+    assert second.id == first.id
+    assert {b.brand for b in second.blocked_brands} == {"Glovo", "Bolt Food", "Uber Eats"}
+    assert second.suggested_brands[0].brand == "Wolt"
+    assert second.rewrite == answer

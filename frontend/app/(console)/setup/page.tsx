@@ -2,6 +2,7 @@ import { Suspense } from "react";
 
 import { AddBrandForm } from "@/components/setup/AddBrandForm";
 import { BrandList } from "@/components/setup/BrandList";
+import { SetupChecklist } from "@/components/setup/SetupChecklist";
 import { SetupCreatorList } from "@/components/setup/SetupCreatorList";
 import { SetupListSkeleton } from "@/components/setup/SetupSkeletons";
 import { SponsorList } from "@/components/setup/SponsorList";
@@ -16,6 +17,9 @@ export default function Page() {
           workspace works from these lists.
         </p>
       </header>
+      <Suspense fallback={<SetupListSkeleton label="the setup checklist" />}>
+        <SetupChecklist />
+      </Suspense>
       {/* Each list reads the org cookie and calls the backend per request, so it streams in. */}
       <Suspense fallback={<SetupListSkeleton label="your brands" />}>
         <BrandList before={<AddBrandForm />} />

@@ -9,6 +9,17 @@ import {
   ENTITY_KINDS,
   parseCooldown,
   resolveOrg,
+  activeCount,
+  belongsToOptions,
+  canRunBrief,
+  checklistSteps,
+  creatorCreateBody,
+  defaultBelongsTo,
+  importSummary,
+  isActive,
+  type CreatorSummary,
+  type Entity,
+  type SetupStatus,
   type CompetitorExpansion,
   type Organization,
 } from "./setup";
@@ -116,5 +127,105 @@ describe("parseCooldown", () => {
     ["abc", null],
   ])("parses %j as %j", (raw, expected) => {
     expect(parseCooldown(raw)).toBe(expected);
+  });
+});
+
+const SETUP: SetupStatus = {
+  organization: orgs[1],
+  entities_count: 1,
+  sponsors_count: 0,
+  creators_count: 2,
+  creators_indexing: 1,
+};
+
+function creator(id: number, index_status: CreatorSummary["index_status"]): CreatorSummary {
+  return {
+    id,
+    name: `Creator ${id}`,
+    is_roster: true,
+    handles: {},
+    index_status,
+    paid_exposures_count: 0,
+    active_cooldowns_count: 0,
+  };
+}
+
+describe("creatorCreateBody", () => {
+  it("trims, sets the own brand and omits an empty handle", () => {
+    expect(
+      creatorCreateBody("  Irina Rimes ", { kind: "brand", entityId: 4 }, " @irinarimes ", ""),
+    ).toEqual({ name: "Irina Rimes", is_roster: true, entity_id: 4, youtube_handle: "@irinarimes" });
+  });
+  it("sends a roster creator without a brand", () => {
+    expect(creatorCreateBody("A", { kind: "roster" }, "@a", "")).toEqual({
+      name: "A",
+      is_roster: true,
+      entity_id: null,
+      youtube_handle: "@a",
+    });
+  });
+  it("sends a watchlist creator", () => {
+    expect(creatorCreateBody("A", { kind: "watchlist" }, "", "@a")).toEqual({
+      name: "A",
+      is_roster: false,
+      tiktok_handle: "@a",
+    });
+  });
+  it("returns null for a blank name or no handle", () => {
+    expect(creatorCreateBody("  ", { kind: "roster" }, "@a", "")).toBeNull();
+    expect(creatorCreateBody("A", { kind: "roster" }, "  ", "  ")).toBeNull();
+  });
+});
+
+describe("belongsToOptions", () => {
+  const entities: Entity[] = [{ id: 4, name: "Global Records", kind: "label" }];
+  it("lists each own brand, then roster without a brand, then watchlist", () => {
+    const options = belongsToOptions(entities);
+    expect(options.map((o) => o.label)).toEqual(["Global Records", "Roster, no brand", "Watchlist"]);
+    expect(options[0]).toMatchObject({ value: "brand:4", belongsTo: { kind: "brand", entityId: 4 } });
+  });
+  it("defaults to the first own brand, else roster", () => {
+    expect(defaultBelongsTo(entities)).toBe("brand:4");
+    expect(defaultBelongsTo([])).toBe("roster");
+  });
+});
+
+describe("activeCount", () => {
+  it("counts pending and indexing creators", () => {
+    const rows = [creator(1, "pending"), creator(2, "indexing"), creator(3, "ready"), creator(4, "failed")];
+    expect(activeCount(rows)).toBe(2);
+    expect(isActive(rows[2])).toBe(false);
+  });
+});
+
+describe("importSummary", () => {
+  it("keeps zero parts so the whole count shows", () => {
+    expect(importSummary({ created: 0, updated: 0, skipped: 3, errors: ["row 2: no handle"] })).toBe(
+      "0 added, 0 updated, 3 skipped",
+    );
+  });
+});
+
+describe("checklistSteps", () => {
+  it("ticks steps from the counts and notes creators still indexing", () => {
+    const steps = checklistSteps(SETUP, 1);
+    expect(steps.map((s) => s.label)).toEqual([
+      "Add your own brands",
+      "Add sponsors",
+      "Add creators",
+      "Creators indexed",
+    ]);
+    expect(steps.map((s) => s.done)).toEqual([true, false, true, false]);
+    expect(steps[3].note).toBe("1 still indexing");
+  });
+  it("marks creators indexed when none index and one is ready", () => {
+    expect(checklistSteps({ ...SETUP, creators_indexing: 0 }, 1)[3].done).toBe(true);
+  });
+  it("does not mark creators indexed when every creator failed", () => {
+    expect(checklistSteps({ ...SETUP, creators_indexing: 0 }, 0)[3].done).toBe(false);
+  });
+  it("lets a brief run once a creator is ready", () => {
+    expect(canRunBrief(0)).toBe(false);
+    expect(canRunBrief(1)).toBe(true);
   });
 });
