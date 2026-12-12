@@ -1,18 +1,41 @@
 import Link from "next/link";
 import { io } from "next/cache";
+import { ChevronRight } from "lucide-react";
 import { LoadError } from "@/components/LoadError";
 import { unwrap } from "@/lib/api";
 import { serverApi } from "@/lib/api.server";
 import { loadErrorMessage } from "@/lib/creators";
-import type { Prospect, ProspectFilter } from "@/lib/prospects";
+import {
+  checkProgress,
+  splitProspects,
+  verdictOf,
+  type Prospect,
+  type ProspectFilter,
+} from "@/lib/prospects";
 import { cn } from "@/lib/utils";
 import { DiscoverButton } from "./DiscoverButton";
+import { ProfileCheckStrip } from "./ProfileCheckStrip";
 import { ProspectCard } from "./ProspectCard";
 
-const FILTER_HREF: Record<ProspectFilter, string> = {
-  all: "/radar?tab=future-stars",
-  confirmed: "/radar?tab=future-stars&filter=confirmed",
-  shortlisted: "/radar?tab=future-stars&filter=shortlisted",
+const FILTERS: { key: ProspectFilter; label: string; href: string }[] = [
+  { key: "all", label: "All", href: "/radar?tab=future-stars" },
+  { key: "confirmed", label: "Confirmed", href: "/radar?tab=future-stars&filter=confirmed" },
+  { key: "shortlisted", label: "Shortlisted", href: "/radar?tab=future-stars&filter=shortlisted" },
+];
+
+const EMPTY: Record<ProspectFilter, { title: string; hint: string }> = {
+  all: {
+    title: "No prospects yet.",
+    hint: "Run Discover to search TikTok, YouTube and Influencers.club.",
+  },
+  confirmed: {
+    title: "No confirmed prospects yet.",
+    hint: "Prepare the next 10, run the Chrome profile check, then load the check results.",
+  },
+  shortlisted: {
+    title: "No one shortlisted yet.",
+    hint: "Shortlist a prospect to keep the ones to contact first here.",
+  },
 };
 
 /** New Romanian creators discovery found, not on the roster or the watchlist. */
@@ -26,29 +49,30 @@ export async function FutureStars({ filter }: { filter: ProspectFilter }) {
     return <LoadError message={loadErrorMessage(error)} />;
   }
 
-  const visible = prospects.filter((p) => p.status !== "dismissed");
-  const shortlisted = visible.filter((p) => p.status === "shortlisted");
-  const confirmed = visible.filter((p) => p.check?.verdict === "confirmed");
-  const shown = filter === "shortlisted" ? shortlisted : filter === "confirmed" ? confirmed : visible;
-  const counts: Record<ProspectFilter, number> = {
-    all: visible.length,
-    confirmed: confirmed.length,
-    shortlisted: shortlisted.length,
+  // Rejected prospects leave the main list and the counts; they get their own group below.
+  const { main, rejected } = splitProspects(prospects);
+  const progress = checkProgress(prospects);
+  const byFilter: Record<ProspectFilter, Prospect[]> = {
+    all: main,
+    confirmed: main.filter((p) => verdictOf(p) === "confirmed"),
+    shortlisted: main.filter((p) => p.status === "shortlisted"),
   };
+  const shown = byFilter[filter];
 
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex max-w-2xl flex-col gap-2">
           <p className="text-sm">
-            New Romanian creators from TikTok and YouTube searches, not on your roster or watchlist.
+            New Romanian creators from TikTok and YouTube searches and the Influencers.club database,
+            not on your roster or watchlist.
           </p>
           <p className="text-sm text-muted-foreground">Ranking and brand-safety check: coming next.</p>
-          <nav aria-label="Filter prospects" className="flex gap-1">
-            {(["all", "shortlisted"] as const).map((key) => (
+          <nav aria-label="Filter prospects" className="flex flex-wrap gap-1">
+            {FILTERS.map(({ key, label, href }) => (
               <Link
                 key={key}
-                href={FILTER_HREF[key]}
+                href={href}
                 aria-current={filter === key ? "page" : undefined}
                 className={cn(
                   "inline-flex min-h-11 items-center rounded-lg px-3 text-sm tabular-nums",
@@ -57,23 +81,18 @@ export async function FutureStars({ filter }: { filter: ProspectFilter }) {
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >
-                {`${key === "all" ? "All" : "Shortlisted"} (${counts[key]})`}
+                {`${label} (${byFilter[key].length})`}
               </Link>
             ))}
           </nav>
         </div>
         <DiscoverButton />
       </div>
+      {progress.total > 0 && <ProfileCheckStrip checked={progress.checked} total={progress.total} />}
       {shown.length === 0 ? (
         <div className="max-w-xl rounded-xl border border-dashed border-border p-6">
-          <p className="font-medium">
-            {filter === "shortlisted" ? "No one shortlisted yet." : "No prospects yet."}
-          </p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {filter === "shortlisted"
-              ? "Shortlist a prospect to keep the ones to contact first here."
-              : "Run Discover to search TikTok and YouTube."}
-          </p>
+          <p className="font-medium">{EMPTY[filter].title}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{EMPTY[filter].hint}</p>
         </div>
       ) : (
         <ul aria-label="Prospects" className="grid gap-4 xl:grid-cols-2">
@@ -81,6 +100,22 @@ export async function FutureStars({ filter }: { filter: ProspectFilter }) {
             <ProspectCard key={p.id} prospect={p} />
           ))}
         </ul>
+      )}
+      {rejected.length > 0 && (
+        <details className="group">
+          <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-lg pr-2 text-sm font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
+            <ChevronRight
+              aria-hidden
+              className="size-4 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none"
+            />
+            <h2 className="tabular-nums">{`Rejected by the profile check (${rejected.length})`}</h2>
+          </summary>
+          <ul aria-label="Rejected by the profile check" className="mt-2 grid gap-4 xl:grid-cols-2">
+            {rejected.map((p) => (
+              <ProspectCard key={p.id} prospect={p} />
+            ))}
+          </ul>
+        </details>
       )}
     </div>
   );

@@ -34,12 +34,20 @@ function compact(n: number, divisor: number, suffix: string): string {
   return `${Number.isInteger(value) ? value.toFixed(0) : value.toFixed(1)}${suffix}`;
 }
 
+function count(n: number, one: string, many: string): string {
+  if (n >= 1_000_000) return `${compact(n, 1_000_000, "M")} ${many}`;
+  if (n >= 1_000) return `${compact(n, 1_000, "k")} ${many}`;
+  return `${n} ${n === 1 ? one : many}`;
+}
+
 /** "42.1k followers"; null is an unknown count, never shown as 0. */
 export function formatFollowers(n: number | null | undefined): string {
-  if (n == null) return "Followers unknown";
-  if (n >= 1_000_000) return `${compact(n, 1_000_000, "M")} followers`;
-  if (n >= 1_000) return `${compact(n, 1_000, "k")} followers`;
-  return `${n} ${n === 1 ? "follower" : "followers"}`;
+  return n == null ? "Followers unknown" : count(n, "follower", "followers");
+}
+
+/** "1.5k views", in the same style as the follower count. */
+export function formatMedianViews(n: number): string {
+  return count(n, "view", "views");
 }
 
 /** How a found-via reason reads: the hashtag, the query and its platform, or the chart. */

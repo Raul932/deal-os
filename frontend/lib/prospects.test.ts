@@ -6,6 +6,7 @@ import {
   foundBy,
   groupReasons,
   formatFollowers,
+  formatMedianViews,
   growthLine,
   mediaUrl,
   profileUrl,
@@ -55,6 +56,17 @@ describe("formatFollowers", () => {
     [null, "Followers unknown"],
   ])("%s → %s", (n, text) => {
     expect(formatFollowers(n)).toBe(text);
+  });
+});
+
+describe("formatMedianViews", () => {
+  it.each([
+    [1500, "1.5k views"],
+    [1, "1 view"],
+    [950, "950 views"],
+    [2_400_000, "2.4M views"],
+  ])("%s → %s", (n, text) => {
+    expect(formatMedianViews(n)).toBe(text);
   });
 });
 
