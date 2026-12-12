@@ -15,7 +15,8 @@ export interface paths {
         put?: never;
         /**
          * Analyze Url
-         * @description SSE: there is no GET for the result, so the last event carries it in `result`.
+         * @description SSE: one event per step. There is no GET for the result, so the `save_analysis` `done`
+         *     event carries it in `result` (and its id in `result_id`). An `error` event ends the run.
          */
         post: operations["analyze_url"];
         delete?: never;
@@ -355,8 +356,8 @@ export interface paths {
         /**
          * Analyze Production
          * @description SSE: one event per step (split_scenes, detect_opportunities, price_slots,
-         *     cast_conflict_check, sponsor_match, generate_rewrites, save_slots); an `error` event ends
-         *     the stream. The last `done` event carries the production ID in
+         *     cast_conflict_check, sponsor_match, generate_rewrites, place_internal, save_slots); an
+         *     `error` event ends the stream. The last `done` event carries the production ID in
          *     `result_id` and the full analysis in `result`. 404 before the stream for an unknown or
          *     another organization's production.
          */
@@ -576,7 +577,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Preview Slot */
+        /**
+         * Preview Slot
+         * @description A "Concept preview" image of the brand's product in the slot's scene, subtle or hero,
+         *     made with the brand's packshot as the reference. The same slot, brand and variant is
+         *     served from the slot the second time. Errors: 404 for another organization's slot, 409
+         *     for an internal, unsafe or rejected slot, 422 for a brand with no packshot, 502 when the
+         *     image model fails, 503 for a missing key or a demo-mode cache miss.
+         */
         post: operations["preview_slot"];
         delete?: never;
         options?: never;
@@ -1812,6 +1820,20 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /**
+         * TextDetection
+         * @description A Layer 1 hit in the post's title, description or tags.
+         */
+        TextDetection: {
+            /** Brand */
+            brand: string;
+            /** Category */
+            category: string;
+            /** Confidence */
+            confidence: number;
+            /** Matched Text */
+            matched_text: string;
+        };
         /** TranscriptChunk */
         TranscriptChunk: {
             /** Start Sec */
@@ -1834,6 +1856,11 @@ export interface components {
              * @enum {string}
              */
             platform: "youtube" | "tiktok" | "instagram";
+            /**
+             * Text Detections
+             * @default []
+             */
+            text_detections: components["schemas"]["TextDetection"][];
             /** Title */
             title?: string | null;
             /** Transcript */

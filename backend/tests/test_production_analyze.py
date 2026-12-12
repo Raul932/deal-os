@@ -148,12 +148,17 @@ def test_analyze_other_org_404(
     r = client.post(f"/api/productions/{pid}/analyze", headers={"X-Org-Id": str(other.id)})
     assert r.status_code == 404
     assert r.headers["content-type"].startswith("application/json")
-    assert production_slots(conn, pid) == []
+    assert production_slots(conn, pid, "http://testserver/") == []
 
 
 def collect(org_id: int, pid: int, cancelled: threading.Event) -> list[ProductionAnalyzeEvent]:
     async def run() -> list[ProductionAnalyzeEvent]:
-        return [e async for e in run_analyze(org_id, pid, client=fake(), cancelled=cancelled)]
+        return [
+            e
+            async for e in run_analyze(
+                org_id, pid, client=fake(), media_base="http://testserver/", cancelled=cancelled
+            )
+        ]
 
     return asyncio.run(run())
 
@@ -167,7 +172,7 @@ def test_analyze_cancelled_saves_nothing(conn: sqlite3.Connection, org: Organiza
 
     assert (events[-1].step, events[-1].status) == ("save_slots", "error")
     assert all(e.result is None and e.result_id is None for e in events)
-    assert production_slots(conn, pid) == []
+    assert production_slots(conn, pid, "http://testserver/") == []
     row = conn.execute("SELECT scenes_json FROM productions WHERE id = ?", (pid,)).fetchone()
     assert row["scenes_json"] is None
 
@@ -186,7 +191,7 @@ def test_analyze_step_error_streams_error(
     last = events[-1]
     assert (last["step"], last["status"]) == ("detect_opportunities", "error")
     assert last["detail"]
-    assert production_slots(conn, pid) == []
+    assert production_slots(conn, pid, "http://testserver/") == []
 
 
 def test_analyze_read_back_failure_streams_error(
@@ -299,7 +304,10 @@ def test_analyze_failed_batch_ends_in_error_and_keeps_drafts(
     pid = script_a(conn, org)
     events = analyze(client, org.id, pid, use_llm, fake())
     assert events[-1]["status"] == "done"
-    before = {(s.scene_number, s.category): s.id for s in production_slots(conn, pid)}
+    before = {
+        (s.scene_number, s.category): s.id
+        for s in production_slots(conn, pid, "http://testserver/")
+    }
     assert before
 
     class FoodBatchFails(BatchFake):
@@ -319,7 +327,10 @@ def test_analyze_failed_batch_ends_in_error_and_keeps_drafts(
     last = events[-1]
     assert (last["step"], last["status"]) == ("save_slots", "error")
     assert "scenes 1, 2, 3, 4" in last["detail"]
-    assert {(s.scene_number, s.category): s.id for s in production_slots(conn, pid)} == before
+    assert {
+        (s.scene_number, s.category): s.id
+        for s in production_slots(conn, pid, "http://testserver/")
+    } == before
 
 
 def test_reanalysis_updates_conflicts_and_rewrite_in_place(
@@ -337,7 +348,7 @@ def test_reanalysis_updates_conflicts_and_rewrite_in_place(
     pid = script_a(conn, org)
     use_strong_llm.append(FakeClaude({}, failing={"Bolt Food", "Glovo", "Wolt", "Uber Eats"}))
     analyze(client, org.id, pid, use_llm, fake())
-    [first] = production_slots(conn, pid)
+    [first] = production_slots(conn, pid, "http://testserver/")
     assert first.blocked_brands == [] and first.rewrite is None
     assert (
         first.suggested_brands[0].brand == "Bolt Food" and not first.suggested_brands[0].is_affinity
@@ -353,7 +364,7 @@ def test_reanalysis_updates_conflicts_and_rewrite_in_place(
     use_strong_llm.append(FakeClaude({"Wolt": answer}))
     analyze(client, org.id, pid, use_llm, fake())
 
-    [second] = production_slots(conn, pid)
+    [second] = production_slots(conn, pid, "http://testserver/")
     assert second.id == first.id
     assert {b.brand for b in second.blocked_brands} == {"Glovo", "Bolt Food", "Uber Eats"}
     assert second.suggested_brands[0].brand == "Wolt"

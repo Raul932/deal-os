@@ -13,5 +13,5 @@ Copy them from the issue and tick each one that passes. Say how you checked it.
 
 ## Checks
 
-- [ ] `pnpm check` passes locally
+- [ ] The tests that cover the change pass locally (no full `pnpm check`: CI runs it)
 - [ ] Shared files changed (`contracts/`, `schemas.py`, `.env.example`, root `package.json`, `CLAUDE.md`, `.claude/`, `.github/`): the other developer was told

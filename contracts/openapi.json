@@ -3348,6 +3348,35 @@
         "title": "SuggestedBrand",
         "type": "object"
       },
+      "TextDetection": {
+        "description": "A Layer 1 hit in the post's title, description or tags.",
+        "properties": {
+          "brand": {
+            "title": "Brand",
+            "type": "string"
+          },
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "confidence": {
+            "title": "Confidence",
+            "type": "number"
+          },
+          "matched_text": {
+            "title": "Matched Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "brand",
+          "category",
+          "matched_text",
+          "confidence"
+        ],
+        "title": "TextDetection",
+        "type": "object"
+      },
       "TranscriptChunk": {
         "properties": {
           "start_sec": {
@@ -3405,6 +3434,14 @@
             ],
             "title": "Platform",
             "type": "string"
+          },
+          "text_detections": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/TextDetection"
+            },
+            "title": "Text Detections",
+            "type": "array"
           },
           "title": {
             "anyOf": [
@@ -3538,7 +3575,7 @@
   "paths": {
     "/api/analyze-url": {
       "post": {
-        "description": "SSE: there is no GET for the result, so the last event carries it in `result`.",
+        "description": "SSE: one event per step. There is no GET for the result, so the `save_analysis` `done`\nevent carries it in `result` (and its id in `result_id`). An `error` event ends the run.",
         "operationId": "analyze_url",
         "parameters": [
           {
@@ -4714,7 +4751,7 @@
     },
     "/api/productions/{production_id}/analyze": {
       "post": {
-        "description": "SSE: one event per step (split_scenes, detect_opportunities, price_slots,\ncast_conflict_check, sponsor_match, generate_rewrites, save_slots); an `error` event ends\nthe stream. The last `done` event carries the production ID in\n`result_id` and the full analysis in `result`. 404 before the stream for an unknown or\nanother organization's production.",
+        "description": "SSE: one event per step (split_scenes, detect_opportunities, price_slots,\ncast_conflict_check, sponsor_match, generate_rewrites, place_internal, save_slots); an\n`error` event ends the stream. The last `done` event carries the production ID in\n`result_id` and the full analysis in `result`. 404 before the stream for an unknown or\nanother organization's production.",
         "operationId": "analyze_production",
         "parameters": [
           {
@@ -5373,6 +5410,7 @@
     },
     "/api/slots/{slot_id}/preview": {
       "post": {
+        "description": "A \"Concept preview\" image of the brand's product in the slot's scene, subtle or hero,\nmade with the brand's packshot as the reference. The same slot, brand and variant is\nserved from the slot the second time. Errors: 404 for another organization's slot, 409\nfor an internal, unsafe or rejected slot, 422 for a brand with no packshot, 502 when the\nimage model fails, 503 for a missing key or a demo-mode cache miss.",
         "operationId": "preview_slot",
         "parameters": [
           {
