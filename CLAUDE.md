@@ -105,11 +105,11 @@ stand in for them (`docs/regenerate-scaffold.md`, section 4).
     test), and `uv run ruff check`, `uv run ruff format --check` and `uv run pyright` on
     the files you touched.
   - Frontend: `pnpm --dir frontend test <path>` and `pnpm --dir frontend exec eslint` on
-    the files you touched.
+    the files you touched, plus `pnpm --dir frontend typecheck`.
   - `pnpm types` still runs when a Pydantic response model changes (see Lanes).
 
   CI runs the full suite on every PR. If CI is red, fix it and rerun only the failing
-  test. This holds for subagents too, and it overrides any skill that asks for a full run.
+  test. This holds for subagents too, and it overrides any skill, plan or spec that asks for a full run.
 - Agents never merge a PR: no `gh pr merge`, not even with every check green. Every PR is
   reviewed by the review pipeline, and the pipeline merges it. Never push to `main`
   directly. Never force-push. Never bypass the hook with `--no-verify`.
