@@ -107,7 +107,7 @@ stand in for them (`docs/regenerate-scaffold.md`, section 4).
 - Every external call (APIs, LLMs, Apify) is cached to disk under `data/cache/`, keyed by a
   hash of the request.
 - Every LLM call returns Pydantic-validated JSON, with one retry on validation failure.
-- No LLM arithmetic: every euro figure comes from `backend/app/services/pricing.py`.
+- No LLM arithmetic: every euro figure comes from `backend/app/services/pricing.py`. The frontend may only use its tested mirror `frontend/lib/pricing.ts` for the live slider preview; both files and both tests must change together.
 - Never present mock data as live. A feature is done when its check passes on real data.
 - Secrets live in `.env` only. Never commit keys, never print them.
 - Ingestion runs from the laptops, never from a cloud server: YouTube blocks transcripts
