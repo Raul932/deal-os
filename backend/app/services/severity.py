@@ -13,12 +13,20 @@ ORGANIC_WINDOW_DAYS = 90
 SAFETY_WINDOW_DAYS = 180
 SAFETY_HARD_CONFIDENCE = 0.8
 
-# Brief exclusion tags (from `parse_brief`) → the catalog categories that carry them. A tag
+# Brief exclusion tags (from `parse_brief`) → the catalog categories and Layer 3 risk categories
+# that carry them. A tag
 # that is not a group matches a category of its own name (`beer` → beer).
 EXCLUSION_CATEGORIES: dict[str, frozenset[str]] = {
     "alcohol": frozenset({"beer", "spirits", "wine"}),
     "gambling": frozenset({"betting"}),
     "crypto": frozenset({"crypto"}),
+    # Layer 3 safety risks (`RiskCategory` in detection.py) stored under their own names.
+    "driving": frozenset({"dangerous_driving"}),
+    "dangerous_driving": frozenset({"dangerous_driving"}),
+    "explicit_language": frozenset({"explicit"}),
+    "smoking": frozenset({"tobacco"}),
+    "vaping": frozenset({"tobacco"}),
+    "tobacco": frozenset({"tobacco"}),
 }
 
 SEVERITY_RANK: dict[Severity, int] = {

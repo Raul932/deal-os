@@ -332,6 +332,8 @@ class FakeTools:
 
     def __call__(self, args: Sequence[str]) -> subprocess.CompletedProcess[bytes]:
         self.calls.append(list(args))
+        if "--dump-single-json" in args:
+            return subprocess.CompletedProcess(list(args), 0, b"{}", b"")
         if "yt_dlp" in args:
             if args[-1] in self.broken:
                 return subprocess.CompletedProcess(list(args), 1, b"", b"ERROR: slideshow")
@@ -471,3 +473,42 @@ def test_visual_other_org_creator_raises(conn: sqlite3.Connection, org: Organiza
     cid = make_creator_with_posts(conn, other.id, [tiktok_post("t1")])
     with pytest.raises(ValueError):
         detect_visual_creator(conn, org.id, cid, client=FakeVision({}), run=no_tools)
+
+
+@pytest.mark.usefixtures("tools_on_path")
+def test_any_sheet_error_is_reported_and_others_continue(  # I3
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    seed_sponsors(conn, org.id)
+    posts = [tiktok_post("t1", caption="vlog"), tiktok_post("t2", caption="hangs")]
+    cid = make_creator_with_posts(conn, org.id, posts)
+    hung = "t2"
+    tools = FakeTools()
+
+    def run(args: Sequence[str]) -> subprocess.CompletedProcess[bytes]:
+        if "-frames:v" not in args and "yt_dlp" not in args and args[-1].endswith("tiktok-t2.mp4"):
+            raise subprocess.TimeoutExpired(list(args), 300)
+        return tools(args)
+
+    vision = FakeVision({"t1": COKE_TILE_4})
+    report = detect_visual_creator(conn, org.id, cid, client=vision, run=run)
+    assert [u for u, _ in report.failed] == [f"https://www.tiktok.com/@selly/video/{hung}"]
+    assert "TimeoutExpired" in report.failed[0][1]
+    assert vision.asked == ["t1"] and len(_visual_rows(conn)) == 1
+
+
+@pytest.mark.usefixtures("tools_on_path")
+def test_too_large_video_is_reported_with_its_reason(
+    conn: sqlite3.Connection, org: Organization
+) -> None:  # S3
+    seed_sponsors(conn, org.id)
+    cid = make_creator_with_posts(conn, org.id, [tiktok_post("t1", caption="live replay")])
+
+    def run(args: Sequence[str]) -> subprocess.CompletedProcess[bytes]:
+        assert "--dump-single-json" in args, "a rejected video must not be downloaded"
+        return subprocess.CompletedProcess(list(args), 0, b'{"duration": 7200}', b"")
+
+    report = detect_visual_creator(conn, org.id, cid, client=FakeVision({}), run=run)
+    assert "too long" in report.failed[0][1]
+    again = detect_visual_creator(conn, org.id, cid, client=FakeVision({}), run=no_tools)
+    assert "too long" in again.failed[0][1]

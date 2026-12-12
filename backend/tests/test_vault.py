@@ -41,8 +41,28 @@ def add_slot(
     value: float = 5000.0,
     safety: bool = False,
     blocked: Sequence[str] = (),
+    posted: str | None = None,
+    posted_brand: str = "Coca-Cola",
 ) -> int:
-    blocked_json = json.dumps([{"brand": b, "reason": "conflict"} for b in blocked])
+    exposure = (
+        {
+            "id": 1,
+            "creator_id": 1,
+            "creator_name": "Theo",
+            "brand": posted_brand,
+            "category": category,
+            "exposure_type": "paid_ad",
+            "platform": "tiktok",
+            "post_url": "https://www.tiktok.com/@x/video/1",
+            "posted_at": posted,
+            "evidence_url": "https://www.tiktok.com/@x/video/1",
+        }
+        if posted
+        else None
+    )
+    blocked_json = json.dumps(
+        [{"brand": b, "reason": "conflict", "exposure": exposure} for b in blocked]
+    )
     cur = conn.execute(
         "INSERT INTO placement_slots (production_id, scene_number, scene_heading, category,"
         " fit_score, safety_flag, value_eur, blocked_brands_json, status)"
@@ -205,3 +225,19 @@ def test_query_vault_skips_a_malformed_slot(conn: sqlite3.Connection, org: Organ
     assert bad_fit != good
     slots = query_vault(conn, org.id, "soft_drinks", [], asking("Pepsi"), TODAY)
     assert [s.id for s in slots] == [good]
+
+
+def test_query_vault_ignores_a_block_past_its_cooldown(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    """S5: a saved block with a post as evidence expires with the cooldown (60 days by
+    default); one inside it, or with no post, still blocks."""
+    film = add_production(conn, org.id, "Film A")
+    old = add_slot(conn, film, "soft_drinks", blocked=["Pepsi"], posted="2026-08-01T10:00:00")
+    fresh = add_slot(conn, film, "soft_drinks", blocked=["Pepsi"], posted="2026-12-01T10:00:00")
+    add_slot(conn, film, "soft_drinks", blocked=["Pepsi"])
+
+    found = query_vault(conn, org.id, "soft_drinks", [], asking("Pepsi"), TODAY)
+
+    assert [s.id for s in found] == [old]
+    assert fresh not in [s.id for s in found]

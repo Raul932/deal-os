@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from app.models.db import TABLES, create_tables
+from app.models.db import SCHEMA, TABLES, create_tables
 from scripts import create_db
 
 
@@ -124,6 +124,18 @@ def test_old_offers_table_gets_the_offer_columns(tmp_path: Path) -> None:
     org = create_org(old, "Old Org")
     saved = save_offer(old, org.id, sample_offer())
     assert get_offer(old, org.id, saved.id) == saved
+    old.close()
+
+
+def test_old_slots_table_gets_offer_ids(tmp_path: Path) -> None:
+    """The demo database was made before `placement_slots` had `offer_ids_json` (#25)."""
+    old = sqlite3.connect(tmp_path / "old_slots.db")
+    old.row_factory = sqlite3.Row
+    old.executescript(SCHEMA.replace(",\n    offer_ids_json TEXT NOT NULL DEFAULT '[]'", ""))
+    assert "offer_ids_json" not in {r[1] for r in old.execute("PRAGMA table_info(placement_slots)")}
+    create_tables(old)
+    columns = {r["name"]: r for r in old.execute("PRAGMA table_info(placement_slots)")}
+    assert columns["offer_ids_json"]["dflt_value"] == "'[]'"
     old.close()
 
 

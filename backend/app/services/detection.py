@@ -13,7 +13,7 @@ import re
 import sqlite3
 import unicodedata
 from collections.abc import Collection, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal, cast
 
@@ -579,19 +579,21 @@ def visual_exposures(
 ) -> VisualResult:
     """Layer 3 rows for one post (Design 6). Never `paid_ad`: a frame shows a brand, not a
     deal. Logos, products and text need a catalog brand; risks are stored either way. One row
-    per brand: a risk beats a sighting, then the highest confidence, then the lowest tile."""
+    per brand and kind: a risk on a brand that is also sighted is stored under its risk label.
+    Among rows of one name, the highest confidence wins, then the lowest tile."""
     paid = {" ".join(fold(b).split()) for b in paid_brands}
-    best: dict[str, VisualExposure] = {}
+    sightings: dict[str, VisualExposure] = {}
+    risks: dict[str, VisualExposure] = {}
     unknown: list[str] = []
     for finding in shown_visual(findings, external_id, overrides):
         brand = resolve_brand(finding.brand, brands)
         if finding.kind == "risk":
-            if brand is not None:
-                name, category = brand.name, brand.category
-            else:
-                category = finding.risk_category or "other"
-                name = category.replace("_", " ").capitalize()
+            # A risk is stored under its risk category, never the brand's: alcohol on a Lidl
+            # bag is still `alcohol`, so it matches the brief's exclusion.
+            category = finding.risk_category or (brand.category if brand else "other")
+            name = brand.name if brand else _risk_label(category)
             kind: Literal["organic_visual", "safety_risk"] = "safety_risk"
+            target = risks
         else:
             if brand is None:
                 label = finding.brand.strip()
@@ -601,6 +603,7 @@ def visual_exposures(
             if " ".join(fold(brand.name).split()) in paid:
                 continue
             name, category, kind = brand.name, brand.category, "organic_visual"
+            target = sightings
         i = finding.tile_index
         where = f"{finding.kind}, tile {i}, {tile_label(times[i])}"
         exposure = VisualExposure(
@@ -613,12 +616,31 @@ def visual_exposures(
             confidence=finding.confidence,
             matched_text=f"{finding.description} [{where}]",
         )
-        key = fold(name)
-        current = best.get(key)
-        if current is None or _visual_rank(exposure) < _visual_rank(current):
-            best[key] = exposure
+        _keep_best(target, exposure)
+    best = dict(sightings)
+    for key, risk in risks.items():
+        if key in sightings:
+            # The ledger holds one row per (post, brand, detector): a risk on a brand that is
+            # also sighted keeps its own row under the risk's label, so neither is lost.
+            risk = replace(
+                risk,
+                brand=_risk_label(risk.category),
+                matched_text=f"{risk.brand}: {risk.matched_text}",
+            )
+        _keep_best(best, risk)
     ordered = sorted(best.values(), key=lambda e: (e.tile_index, e.brand))
     return VisualResult(ordered, unknown)
+
+
+def _risk_label(category: str) -> str:
+    return category.replace("_", " ").capitalize()
+
+
+def _keep_best(rows: dict[str, VisualExposure], exposure: VisualExposure) -> None:
+    key = fold(exposure.brand)
+    current = rows.get(key)
+    if current is None or _visual_rank(exposure) < _visual_rank(current):
+        rows[key] = exposure
 
 
 def _visual_rank(exposure: VisualExposure) -> tuple[int, float, int]:

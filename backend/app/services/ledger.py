@@ -1,8 +1,8 @@
 """Writes detections to `brand_exposures`, the evidence ledger: Layer 1 (`layer1_text`, a
 post's text), Layer 2 (`layer2_audio`, a YouTube video's speech) and Layer 3 (`layer3_visual`,
-a TikTok post's contact sheet). Rerunnable: each run upserts what it finds (row IDs stay
-stable) and removes the post's rows of the same detector it no longer finds, so a dictionary
-fix cleans the ledger on the next run. A detector never touches another detector's rows."""
+a TikTok contact sheet). Rerunnable: each run upserts what it finds (row IDs stay stable) and
+removes the post's rows of the same detector it no longer finds, so a dictionary fix cleans the
+ledger on the next run. A detector never touches another detector's rows."""
 
 import json
 import os
@@ -42,7 +42,14 @@ from app.services.detection import (
     visual_exposures,
 )
 from app.services.llm import LlmError, ModelClient, VisionClient, call_vision_llm
-from app.services.media import MediaToolError, Runner, download_cover, download_video, run_tool
+from app.services.media import (
+    MediaToolError,
+    Runner,
+    download_cover,
+    download_video,
+    run_tool,
+    video_rejection,
+)
 from app.services.transcripts import (
     TranscriptSources,
     chunk_transcript,
@@ -507,6 +514,7 @@ class VisualReport:
     rows: list[VisualRow] = field(default_factory=list[VisualRow])
     unknown: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
     failed: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
+    error: str = ""
 
 
 def _visual_user(external_id: str, times: Sequence[float]) -> str:
@@ -521,11 +529,13 @@ def sheet_for(external_id: str, url: str, run: Runner = run_tool) -> ContactShee
         return sheet
     video = download_video(external_id, url, run)
     if video is None:
-        return "video download failed"
+        return video_rejection(external_id) or "video download failed"
     try:
         return make_contact_sheet(video, external_id, run)
-    except MediaToolError as error:
-        return str(error)
+    except Exception as error:  # one bad video must not stop the run
+        if isinstance(error, MediaToolError):
+            return str(error)
+        return f"{type(error).__name__}: {error}"
 
 
 def find_visual(

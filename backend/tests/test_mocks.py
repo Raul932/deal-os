@@ -95,10 +95,11 @@ def test_offer_prices_add_up_to_the_cent() -> None:
 
 def test_budget_recovery_matches_the_approved_slots() -> None:
     a = mock("production_analysis", ProductionAnalysis)
-    approved = [s for s in a.slots if s.status == "approved"]
-    assert a.budget_recovery.covered_eur == sum(s.value_eur for s in approved) == 45000
-    assert a.budget_recovery.approved_slots == len(approved) == 2
-    assert a.budget_recovery.percent == round(45000 / 250000 * 100, 1)
+    # The backend's rule: approved, published, reserved and sold non-internal slots count.
+    covered = [s for s in a.slots if s.status in ("approved", "published", "reserved", "sold")]
+    assert a.budget_recovery.covered_eur == sum(s.value_eur for s in covered) == 60000
+    assert a.budget_recovery.approved_slots == len(covered) == 3
+    assert a.budget_recovery.percent == round(60000 / 250000 * 100, 1) == 24.0
     unsafe = {s.scene_number for s in a.scenes if s.safety_flag}
     assert unsafe == {5} and not [s for s in a.slots if s.scene_number in unsafe]
     assert len(a.slots) == 8 and len(a.scenes) == 7

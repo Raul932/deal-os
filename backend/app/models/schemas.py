@@ -613,6 +613,13 @@ class AnalyzeUrlEvent(RunEvent):
     result: UrlAnalysis | None = None
 
 
+class ProductionAnalyzeEvent(RunEvent):
+    """A `RunEvent`; the final `save_slots` event of `/api/productions/{id}/analyze` also
+    carries the full analysis."""
+
+    result: ProductionAnalysis | None = None
+
+
 class ProofRequest(BaseModel):
     offer_id: int
     creator_id: int

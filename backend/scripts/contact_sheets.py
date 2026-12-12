@@ -8,6 +8,7 @@ A post that already has its sheet needs neither the MP4 nor ffmpeg.
 Run from backend/:
   uv run python -m scripts.contact_sheets                (every creator of the demo org)
   uv run python -m scripts.contact_sheets Selly "Erika Isac" [--org SLUG] [--refresh]
+Exits 1 when any creator or post failed, so a pnpm or CI step does not read it as a success.
 """
 
 import argparse
@@ -51,6 +52,8 @@ def _print_reports(reports: Sequence[VisualReport]) -> None:
             print(f"  {r.creator} | {brand} | {url}")
     print("\nFAILED")
     for r in reports:
+        if r.error:
+            print(f"  {r.creator} | whole creator | {r.error}")
         for url, reason in r.failed:
             print(f"  {r.creator} | {url} | {reason}")
     print(
@@ -88,15 +91,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         overrides = load_visual_overrides()
         reports: list[VisualReport] = []
         for row in creators:
-            report = detect_visual_creator(
-                conn, org.id, row["id"], brands=brands, overrides=overrides, refresh=refresh
+            try:
+                report = detect_visual_creator(
+                    conn, org.id, row["id"], brands=brands, overrides=overrides, refresh=refresh
+                )
+            except Exception as error:  # one bad creator must not stop the run
+                conn.rollback()
+                report = VisualReport(creator=row["name"], error=f"{type(error).__name__}: {error}")
+            print(
+                f"{report.creator}: {'error' if report.error else 'done'}",
+                file=sys.stderr,
+                flush=True,
             )
-            print(f"{report.creator}: done", file=sys.stderr, flush=True)
             reports.append(report)
     finally:
         conn.close()
     _print_reports(reports)
-    return 0
+    return 1 if any(r.error or r.failed for r in reports) else 0
 
 
 if __name__ == "__main__":
