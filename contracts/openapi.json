@@ -841,6 +841,44 @@
         "title": "CreatorCreate",
         "type": "object"
       },
+      "CreatorEdit": {
+        "description": "A saved override on one editable Tier 1 creator. The run's tiers are never rewritten.",
+        "properties": {
+          "cpm_eur": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpm Eur"
+          },
+          "fee_eur": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Eur"
+          },
+          "included": {
+            "title": "Included",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "included"
+        ],
+        "title": "CreatorEdit",
+        "type": "object"
+      },
       "CreatorMetrics": {
         "properties": {
           "comments_to_views": {
@@ -2038,6 +2076,18 @@
       },
       "Offer": {
         "properties": {
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
           "brand": {
             "title": "Brand",
             "type": "string"
@@ -2061,6 +2111,22 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "edits": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/CreatorEdit"
+            },
+            "default": {},
+            "title": "Edits",
+            "type": "object"
+          },
+          "events": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/OfferEvent"
+            },
+            "title": "Events",
+            "type": "array"
           },
           "excluded": {
             "items": {
@@ -2100,11 +2166,34 @@
             ],
             "title": "Source Campaign Id"
           },
+          "status": {
+            "default": "draft",
+            "enum": [
+              "draft",
+              "sent",
+              "won",
+              "lost"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
           "tier1": {
             "$ref": "#/components/schemas/OfferTier"
           },
           "tier2": {
             "$ref": "#/components/schemas/OfferTier"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
           }
         },
         "required": [
@@ -2247,6 +2336,220 @@
           "concepts"
         ],
         "title": "OfferCreator",
+        "type": "object"
+      },
+      "OfferEvent": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "built",
+              "edited",
+              "status",
+              "archived",
+              "restored"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "kind",
+          "detail"
+        ],
+        "title": "OfferEvent",
+        "type": "object"
+      },
+      "OfferPatch": {
+        "properties": {
+          "archived": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived"
+          },
+          "edits": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/CreatorEdit"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edits"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "draft",
+                  "sent",
+                  "won",
+                  "lost"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "title": "OfferPatch",
+        "type": "object"
+      },
+      "OfferRun": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "total_eur": {
+            "title": "Total Eur",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "total_eur"
+        ],
+        "title": "OfferRun",
+        "type": "object"
+      },
+      "OfferSummary": {
+        "properties": {
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "blocked_count": {
+            "title": "Blocked Count",
+            "type": "integer"
+          },
+          "brand": {
+            "title": "Brand",
+            "type": "string"
+          },
+          "budget_eur": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Eur"
+          },
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "earlier_runs": {
+            "items": {
+              "$ref": "#/components/schemas/OfferRun"
+            },
+            "title": "Earlier Runs",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "included_count": {
+            "title": "Included Count",
+            "type": "integer"
+          },
+          "source": {
+            "enum": [
+              "brief",
+              "radar",
+              "production"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "sent",
+              "won",
+              "lost"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "total_eur": {
+            "title": "Total Eur",
+            "type": "number"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "brand",
+          "category",
+          "status",
+          "created_at",
+          "updated_at",
+          "archived_at",
+          "total_eur",
+          "budget_eur",
+          "included_count",
+          "blocked_count",
+          "earlier_runs"
+        ],
+        "title": "OfferSummary",
         "type": "object"
       },
       "OfferTier": {
@@ -5230,6 +5533,70 @@
         ]
       }
     },
+    "/api/offers": {
+      "get": {
+        "description": "Live offers newest first, runs of the same brief folded into one row; with\n`archived=true` the archived ones, not folded.",
+        "operationId": "list_offers",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "archived",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Archived",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OfferSummary"
+                  },
+                  "title": "Response List Offers",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Offers",
+        "tags": [
+          "offers"
+        ]
+      }
+    },
     "/api/offers/{offer_id}": {
       "get": {
         "operationId": "get_offer",
@@ -5283,6 +5650,73 @@
           }
         },
         "summary": "Get Offer",
+        "tags": [
+          "offers"
+        ]
+      },
+      "patch": {
+        "description": "Sets the status, replaces the saved edits, or archives / restores every run of the\noffer's brief. 422 for an edit the offer cannot take; nothing is saved then.",
+        "operationId": "update_offer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "offer_id",
+            "required": true,
+            "schema": {
+              "title": "Offer Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfferPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Offer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Offer",
         "tags": [
           "offers"
         ]

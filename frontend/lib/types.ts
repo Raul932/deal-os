@@ -252,6 +252,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/offers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Offers
+         * @description Live offers newest first, runs of the same brief folded into one row; with
+         *     `archived=true` the archived ones, not folded.
+         */
+        get: operations["list_offers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/offers/{offer_id}": {
         parameters: {
             query?: never;
@@ -266,7 +287,12 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Update Offer
+         * @description Sets the status, replaces the saved edits, or archives / restores every run of the
+         *     offer's brief. 422 for an edit the offer cannot take; nothing is saved then.
+         */
+        patch: operations["update_offer"];
         trace?: never;
     };
     "/api/orgs": {
@@ -1147,6 +1173,18 @@ export interface components {
             /** Youtube Handle */
             youtube_handle?: string | null;
         };
+        /**
+         * CreatorEdit
+         * @description A saved override on one editable Tier 1 creator. The run's tiers are never rewritten.
+         */
+        CreatorEdit: {
+            /** Cpm Eur */
+            cpm_eur?: number | null;
+            /** Fee Eur */
+            fee_eur?: number | null;
+            /** Included */
+            included: boolean;
+        };
         /** CreatorMetrics */
         CreatorMetrics: {
             /** Comments To Views */
@@ -1548,6 +1586,8 @@ export interface components {
         };
         /** Offer */
         Offer: {
+            /** Archived At */
+            archived_at?: string | null;
             /** Brand */
             brand: string;
             /** Category */
@@ -1561,6 +1601,18 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /**
+             * Edits
+             * @default {}
+             */
+            edits: {
+                [key: string]: components["schemas"]["CreatorEdit"];
+            };
+            /**
+             * Events
+             * @default []
+             */
+            events: components["schemas"]["OfferEvent"][];
             /** Excluded */
             excluded: components["schemas"]["OfferCreator"][];
             /** Id */
@@ -1575,8 +1627,16 @@ export interface components {
             source: "brief" | "radar" | "production";
             /** Source Campaign Id */
             source_campaign_id?: number | null;
+            /**
+             * Status
+             * @default draft
+             * @enum {string}
+             */
+            status: "draft" | "sent" | "won" | "lost";
             tier1: components["schemas"]["OfferTier"];
             tier2: components["schemas"]["OfferTier"];
+            /** Updated At */
+            updated_at?: string | null;
         };
         /** OfferCreator */
         OfferCreator: {
@@ -1616,6 +1676,82 @@ export interface components {
              * @enum {string}
              */
             severity: "hard_block" | "soft_warning" | "clean" | "prior_partner";
+        };
+        /** OfferEvent */
+        OfferEvent: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Detail */
+            detail: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "built" | "edited" | "status" | "archived" | "restored";
+        };
+        /** OfferPatch */
+        OfferPatch: {
+            /** Archived */
+            archived?: boolean | null;
+            /** Edits */
+            edits?: {
+                [key: string]: components["schemas"]["CreatorEdit"];
+            } | null;
+            /** Status */
+            status?: ("draft" | "sent" | "won" | "lost") | null;
+        };
+        /** OfferRun */
+        OfferRun: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: number;
+            /** Total Eur */
+            total_eur: number;
+        };
+        /** OfferSummary */
+        OfferSummary: {
+            /** Archived At */
+            archived_at: string | null;
+            /** Blocked Count */
+            blocked_count: number;
+            /** Brand */
+            brand: string;
+            /** Budget Eur */
+            budget_eur: number | null;
+            /** Category */
+            category: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Earlier Runs */
+            earlier_runs: components["schemas"]["OfferRun"][];
+            /** Id */
+            id: number;
+            /** Included Count */
+            included_count: number;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "brief" | "radar" | "production";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "sent" | "won" | "lost";
+            /** Total Eur */
+            total_eur: number;
+            /** Updated At */
+            updated_at: string | null;
         };
         /** OfferTier */
         OfferTier: {
@@ -2819,6 +2955,39 @@ export interface operations {
             };
         };
     };
+    list_offers: {
+        parameters: {
+            query?: {
+                archived?: boolean;
+            };
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfferSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_offer: {
         parameters: {
             query?: never;
@@ -2831,6 +3000,43 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Offer"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_offer: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path: {
+                offer_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfferPatch"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

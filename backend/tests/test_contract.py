@@ -107,6 +107,8 @@ REAL_CASES: list[Case] = [
     ),
     # 404 on the empty test database: saved offers are tested in test_offers.py.
     Case("GET", "/api/offers/1", "/api/offers/{offer_id}", 404, None),
+    Case("GET", "/api/offers", "/api/offers", 200, None),
+    Case("PATCH", "/api/offers/1", "/api/offers/{offer_id}", 404, None, json={"status": "sent"}),
     # SSE: the run's events are tested in test_briefs_run.py.
     Case("POST", "/api/briefs/run", "/api/briefs/run", 200, None, json={"brief": PARSED_BRIEF}),
     # SSE, 404 on the empty test database: the build is tested in test_radar_api.py.
@@ -285,9 +287,9 @@ def declared_operations() -> set[tuple[str, str]]:
     }
 
 
-def test_the_contract_has_47_operations_and_each_one_has_a_test() -> None:  # AC 1
+def test_the_contract_has_49_operations_and_each_one_has_a_test() -> None:  # AC 1
     covered = {(c.method, c.template) for c in JSON_CASES + REAL_CASES} | UNSCOPED
-    assert declared_operations() == covered and len(covered) == 47
+    assert declared_operations() == covered and len(covered) == 49
 
 
 def test_operation_ids_are_unique_function_names() -> None:  # Decision 9
