@@ -5,12 +5,13 @@ import { formatEur, toCents } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
 
 /**
- * The slot states another deal or the Vault caused, as a badge (#142). A slot this deal holds
+ * The slot states another deal, a release or the Vault caused, as a badge (#142). A slot this deal holds
  * or bought, or a free one, gets none.
  */
 const STATE_BADGE: Partial<Record<OfferSlotState, { text: string; tone: string }>> = {
   sold_elsewhere: { text: "Sold to another deal", tone: "border-severity-hard/50 bg-severity-hard/10" },
   held_elsewhere: { text: "Also held by another deal", tone: "border-severity-soft/50 bg-severity-soft/10" },
+  not_held: { text: "Not held by this deal", tone: "border-border bg-muted text-muted-foreground" },
   gone: { text: "No longer in the Vault", tone: "border-border bg-muted text-muted-foreground" },
 };
 

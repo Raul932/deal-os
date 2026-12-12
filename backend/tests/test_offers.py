@@ -453,6 +453,47 @@ def test_slot_states_on_an_offer(conn: sqlite3.Connection, org: Organization) ->
     assert states() == ("gone", "gone")
 
 
+def test_a_deal_that_no_longer_holds_its_slot_says_so(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    from datetime import UTC, datetime
+
+    from app.services import holds
+    from tests.test_holds import deal, one_slot, set_status
+
+    def at(hour: int) -> datetime:
+        return datetime(2026, 12, 12, hour, 0, tzinfo=UTC)
+
+    def state(offer_id: int, slot: int) -> str:
+        offer = get_offer(conn, org.id, offer_id)
+        assert offer is not None
+        return offer.slot_states[slot]
+
+    # Released in the Vault: the Sent deal keeps its status but not the slot.
+    slot = one_slot(conn, org.id)
+    sent = deal(conn, org.id, [slot], "sent", brand="Pepsi")
+    assert state(sent, slot) == "held_here"
+    assert holds.release(conn, org.id, slot, sent, at(11))
+    assert state(sent, slot) == "not_held"
+    # A Draft deal never held it: still available.
+    draft = deal(conn, org.id, [slot], brand="Fanta")
+    assert state(draft, slot) == "available"
+    # Another deal buying it is the more useful word.
+    other = deal(conn, org.id, [slot], "won", brand="Mirinda", now=at(12))
+    assert state(sent, slot) == "sold_elsewhere" and state(other, slot) == "sold_here"
+
+    # A restored Won deal blocked by a later Sent deal.
+    slot2 = one_slot(conn, org.id, "coffee")
+    first = deal(conn, org.id, [slot2], "won", brand="Jacobs", now=at(9))
+    assert update_offer(conn, org.id, first, OfferPatch(archived=True), at(10))
+    assert state(first, slot2) == "not_held"  # archived
+    deal(conn, org.id, [slot2], "sent", brand="Lavazza", now=at(11))
+    assert update_offer(conn, org.id, first, OfferPatch(archived=False), at(12))
+    assert state(first, slot2) == "not_held"  # restored, guarded
+    set_status(conn, org.id, first, "lost", at(13))
+    assert state(first, slot2) == "held_elsewhere"
+
+
 def test_an_offer_saved_before_slot_states_gets_them(
     conn: sqlite3.Connection, org: Organization
 ) -> None:

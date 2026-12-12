@@ -301,6 +301,30 @@ export function dealRoomHref(brand: string, category: string): string {
   return query ? `/deal-room?${query}` : "/deal-room";
 }
 
+/** Today as `YYYY-MM-DD` in the browser's own time zone, the format of a slot's availability dates. */
+export function localToday(now: Date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+/**
+ * Why "Start an offer with it" cannot put this slot in the offer, or null when it can (#142).
+ * The same rule as the backend's Tier 2 filter (`vault.query_vault`): a published, safe slot
+ * inside its availability dates on `today`. A reserved slot joins Tier 2 only once released.
+ */
+export function startOfferBlock(
+  slot: Pick<VaultSlot, "status" | "safety_flag" | "available_from" | "available_to">,
+  today: string,
+): string | null {
+  if (slot.status === "sold") return "Already sold: an offer cannot include it.";
+  if (slot.status === "reserved") return "Reserved by another deal: it joins an offer only once released.";
+  if (slot.status !== "published") return "This slot is not published, so an offer cannot include it.";
+  if (slot.safety_flag) return "Flagged unsafe: an offer leaves it out.";
+  if (slot.available_from && slot.available_from > today) return `Not available until ${slot.available_from}.`;
+  if (slot.available_to && slot.available_to < today) return `Availability ended on ${slot.available_to}.`;
+  return null;
+}
+
 /**
  * The brands a slot's concept preview offers, in order: its suggested brands, then the catalog
  * sponsors of its category. Each brand once (compared with `brandKey`), and never a brand blocked

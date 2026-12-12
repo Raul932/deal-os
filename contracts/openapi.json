@@ -2557,6 +2557,7 @@
                 "held_elsewhere",
                 "sold_here",
                 "sold_elsewhere",
+                "not_held",
                 "gone"
               ],
               "type": "string"

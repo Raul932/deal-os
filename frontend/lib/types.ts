@@ -2152,7 +2152,7 @@ export interface components {
              * @default {}
              */
             slot_states: {
-                [key: string]: "available" | "held_here" | "held_elsewhere" | "sold_here" | "sold_elsewhere" | "gone";
+                [key: string]: "available" | "held_here" | "held_elsewhere" | "sold_here" | "sold_elsewhere" | "not_held" | "gone";
             };
             /**
              * Source

@@ -199,6 +199,8 @@ def offer_slot_states(
     """Where each of the offer's Tier 2 slots stands now (#142). "gone" when the slot is no
     longer the organization's or has left the Vault (taken out, deleted by a new analysis);
     "held_here" / "sold_here" when this offer holds it; "sold_elsewhere" when another deal
+    bought it; "not_held" when this offer is archived, or Sent or Won but no longer holds the
+    slot (released in the Vault, or a restored Won deal kept off it), unless another deal
     bought it; "held_elsewhere" when only other Sent deals hold it; else "available"."""
     wanted = list(dict.fromkeys(slot_ids))
     if not wanted:
@@ -210,7 +212,11 @@ def offer_slot_states(
         (org_id, *wanted),
     ).fetchall()
     in_vault = {row["id"] for row in rows if row["status"] in INVENTORY}
-    deals = slot_deals(org_deals(conn, org_id), released_pairs(conn, org_id))
+    all_deals = org_deals(conn, org_id)
+    me = next((d for d in all_deals if d.offer_id == offer_id), None)
+    # A Sent or Won deal that holds nothing, or an archived one, has lost what it once held.
+    could_hold = me is not None and (me.archived or me.status in HOLDING)
+    deals = slot_deals(all_deals, released_pairs(conn, org_id))
     states: dict[int, OfferSlotState] = {}
     for slot_id in wanted:
         if slot_id not in in_vault:
@@ -225,6 +231,8 @@ def offer_slot_states(
             states[slot_id] = "sold_elsewhere"
         elif here == "reserved":
             states[slot_id] = "held_here"
+        elif could_hold:
+            states[slot_id] = "not_held"
         elif "reserved" in others:
             states[slot_id] = "held_elsewhere"
         else:

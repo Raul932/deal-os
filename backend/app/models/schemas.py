@@ -469,10 +469,17 @@ class OfferTier(BaseModel):
 
 
 OfferStatus = Literal["draft", "sent", "won", "lost"]
-# A Tier 2 slot of a deal, now: free, held or sold by this deal or another one, or no longer
+# A Tier 2 slot of a deal, now: free, held or sold by this deal or another one, not held by a
+# deal that once held it or is archived, or no longer
 # in the Vault (#142).
 OfferSlotState = Literal[
-    "available", "held_here", "held_elsewhere", "sold_here", "sold_elsewhere", "gone"
+    "available",
+    "held_here",
+    "held_elsewhere",
+    "sold_here",
+    "sold_elsewhere",
+    "not_held",
+    "gone",
 ]
 OfferEventKind = Literal["built", "edited", "status", "archived", "restored"]
 
