@@ -524,6 +524,7 @@ export interface paths {
         /**
          * Discover Prospects
          * @description Searches TikTok and YouTube for new Romanian creators and records them as prospects.
+         *     `notes` says which source or seed was skipped and why.
          */
         post: operations["discover_prospects"];
         delete?: never;

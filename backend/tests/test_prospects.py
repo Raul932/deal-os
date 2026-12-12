@@ -1,11 +1,19 @@
+import json
 import sqlite3
 from datetime import date
+from pathlib import Path
+from typing import Any
 
-from app.models.schemas import Organization
+import httpx2
+import pytest
+
+from app.config import FutureStarsConfig, FutureStarsSeeds, load_pricing
+from app.models.schemas import Organization, ProspectDiscovery
 from app.services.content import IngestedPost
 from app.services.orgs import create_org
 from app.services.prospects import (
     ProspectFound,
+    discover_prospects,
     list_prospects,
     looks_romanian,
     record_prospect,
@@ -14,7 +22,7 @@ from app.services.prospects import (
     youtube_found,
 )
 from app.services.tiktok_apify import TikTokAuthor, TikTokSeedPost
-from app.services.youtube import ChannelStats, SearchHit
+from app.services.youtube import ChannelStats, SearchHit, YouTubeClient
 
 DAY = date(2026, 12, 12)
 
@@ -198,3 +206,191 @@ def test_set_status_note(conn: sqlite3.Connection, org: Organization) -> None:
     assert updated is not None
     assert (updated.status, updated.note) == ("shortlisted", "contact this week")
     assert set_status(conn, org.id, 999, "shortlisted") is None
+
+
+# --- The discovery run -------------------------------------------------------------------
+
+
+def _tiktok_item(handle: str, region: str | None) -> dict[str, Any]:
+    return {
+        "id": f"74470000{abs(hash(handle)) % 10**8:08d}",
+        "webVideoUrl": f"https://www.tiktok.com/@{handle}/video/1",
+        "text": "ce faceți fraților",
+        "createTimeISO": "2026-12-10T10:00:00.000Z",
+        "playCount": 1000,
+        "commentCount": 10,
+        "authorMeta": {"name": handle, "nickName": handle.title(), "fans": 20000, "region": region},
+    }
+
+
+SEARCH = {
+    "items": [
+        {
+            "id": {"videoId": "ytvid000001"},
+            "snippet": {
+                "channelId": "UCro",
+                "channelTitle": "Ro",
+                "title": "Vlog",
+                "description": "",
+            },
+        },
+        {
+            "id": {"videoId": "ytvid000002"},
+            "snippet": {
+                "channelId": "UCus",
+                "channelTitle": "Us",
+                "title": "Vlog",
+                "description": "",
+            },
+        },
+    ]
+}
+CHANNELS = {
+    "items": [
+        {"id": "UCro", "snippet": {"title": "Ro Channel", "country": "RO"},
+         "statistics": {"subscriberCount": "9000"}},
+        {"id": "UCus", "snippet": {"title": "Us Channel", "country": "US"},
+         "statistics": {"subscriberCount": "9000"}},
+    ]
+}  # fmt: skip
+
+
+class Network:
+    """One fake transport for Apify and the YouTube Data API, recording every request."""
+
+    def __init__(self, tiktok: dict[str, list[dict[str, Any]] | int] | None = None) -> None:
+        self.requests: list[httpx2.Request] = []
+        # seed -> items, or an HTTP status to fail with
+        self.tiktok = tiktok if tiktok is not None else {"romania": [_tiktok_item("ana", "RO")]}
+
+    def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        self.requests.append(request)
+        if request.url.host == "api.apify.com":
+            body = json.loads(request.content)
+            seed = (body.get("hashtags") or body.get("searchQueries"))[0]
+            answer = self.tiktok.get(seed, [])
+            if isinstance(answer, int):
+                return httpx2.Response(answer)
+            return httpx2.Response(201, json=answer)
+        path = request.url.path
+        if path.endswith("/search"):
+            return httpx2.Response(200, json=SEARCH)
+        if path.endswith("/channels"):
+            return httpx2.Response(200, json=CHANNELS)
+        if path.endswith("/videos"):
+            return httpx2.Response(200, json={"items": []})
+        return httpx2.Response(404)
+
+    def client(self) -> httpx2.Client:
+        return httpx2.Client(transport=httpx2.MockTransport(self))
+
+
+def _cfg(
+    hashtags: list[str] | None = None,
+    queries: list[str] | None = None,
+    youtube_queries: list[str] | None = None,
+    max_searches: int = 5,
+) -> FutureStarsConfig:
+    cfg = load_pricing().future_stars
+    return cfg.model_copy(
+        update={
+            "seeds": FutureStarsSeeds(
+                tiktok_hashtags=hashtags if hashtags is not None else ["romania"],
+                tiktok_queries=queries if queries is not None else [],
+                youtube_queries=youtube_queries if youtube_queries is not None else ["vlog"],
+            ),
+            "discovery": cfg.discovery.model_copy(update={"youtube_max_searches": max_searches}),
+        }
+    )
+
+
+def _run(
+    conn: sqlite3.Connection, org: Organization, net: Network, cfg: FutureStarsConfig
+) -> ProspectDiscovery:
+    http = net.client()
+    return discover_prospects(conn, org.id, YouTubeClient("KEY", http), "TOKEN", http, DAY, cfg)
+
+
+@pytest.fixture
+def data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("DEMO_MODE", raising=False)
+
+
+@pytest.mark.usefixtures("data")
+def test_discover_records_tiktok_and_youtube(conn: sqlite3.Connection, org: Organization) -> None:
+    result = _run(conn, org, Network(), _cfg())
+    assert result.new_prospects == 2  # @ana and the RO channel; the US channel is dropped
+    names = {p.name for p in result.prospects}
+    assert names == {"Ana", "Ro Channel"}
+    assert {r.source for p in result.prospects for r in p.reasons} == {
+        "tiktok_hashtag",
+        "youtube_search",
+    }
+
+
+@pytest.mark.usefixtures("data")
+def test_discover_skips_known(conn: sqlite3.Connection, org: Organization) -> None:
+    conn.execute(
+        "INSERT INTO watch_candidates (org_id, name, platform, tiktok_handle, first_seen,"
+        " last_seen) VALUES (?, 'Ana', 'tiktok', '@ana', ?, ?)",
+        (org.id, DAY.isoformat(), DAY.isoformat()),
+    )
+    result = _run(conn, org, Network(), _cfg())
+    assert result.skipped_known == 1
+    assert {p.name for p in result.prospects} == {"Ro Channel"}
+
+
+@pytest.mark.usefixtures("data")
+def test_discover_one_seed_fails_others_kept(conn: sqlite3.Connection, org: Organization) -> None:
+    net = Network({"broken": 402, "romania": [_tiktok_item("ana", "RO")]})
+    result = _run(conn, org, net, _cfg(hashtags=["broken", "romania"], youtube_queries=[]))
+    assert [p.name for p in result.prospects] == ["Ana"]
+    [note] = [n for n in result.notes if "broken" in n]
+    assert note.startswith("tiktok_hashtag 'broken' skipped") and "402" in note
+    assert all("TOKEN" not in n and "KEY" not in n for n in result.notes)
+
+
+def test_discover_no_keys_notes(
+    conn: sqlite3.Connection, org: Organization, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    result = discover_prospects(conn, org.id, None, None, None, DAY, _cfg())
+    assert result.new_prospects == 0
+    assert "APIFY_TOKEN is not set: TikTok search skipped" in result.notes
+    assert "YOUTUBE_API_KEY is not set: YouTube search and trending skipped" in result.notes
+
+
+@pytest.mark.usefixtures("data")
+def test_discover_youtube_cap(conn: sqlite3.Connection, org: Organization) -> None:
+    net = Network({})
+    queries = [f"q{i}" for i in range(7)]
+    result = _run(conn, org, net, _cfg(hashtags=[], youtube_queries=queries, max_searches=5))
+    assert sum(r.url.path.endswith("/search") for r in net.requests) == 5
+    assert "YouTube search: 2 queries past the limit of 5 skipped" in result.notes
+
+
+@pytest.mark.usefixtures("data")
+def test_discover_twice_no_network_no_duplicates(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    _run(conn, org, Network(), _cfg())
+    reasons = reasons_count(conn)
+
+    def refuse(request: httpx2.Request) -> httpx2.Response:
+        raise AssertionError(f"reached the network: {request.url}")
+
+    http = httpx2.Client(transport=httpx2.MockTransport(refuse))
+    again = discover_prospects(conn, org.id, YouTubeClient("KEY", http), "TOKEN", http, DAY, _cfg())
+    assert again.new_prospects == 0 and again.seen_again == 2
+    assert reasons_count(conn) == reasons
+    assert again.notes == []
+
+
+@pytest.mark.usefixtures("data")
+def test_discover_hides_dismissed(conn: sqlite3.Connection, org: Organization) -> None:
+    first = _run(conn, org, Network(), _cfg())
+    ana = next(p for p in first.prospects if p.name == "Ana")
+    set_status(conn, org.id, ana.id, "dismissed")
+    again = _run(conn, org, Network(), _cfg())
+    assert "Ana" not in {p.name for p in again.prospects}

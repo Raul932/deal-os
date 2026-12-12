@@ -6253,7 +6253,7 @@
     },
     "/api/radar/future-stars/discover": {
       "post": {
-        "description": "Searches TikTok and YouTube for new Romanian creators and records them as prospects.",
+        "description": "Searches TikTok and YouTube for new Romanian creators and records them as prospects.\n`notes` says which source or seed was skipped and why.",
         "operationId": "discover_prospects",
         "parameters": [
           {

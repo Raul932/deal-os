@@ -9,16 +9,21 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Literal
 
+import httpx2
+
+from app.config import FutureStarsConfig, load_pricing
 from app.models.schemas import (
     Handles,
     Platform,
     Prospect,
+    ProspectDiscovery,
     ProspectReason,
     ProspectSource,
     ProspectStatus,
 )
+from app.services.cache import CacheMissError
 from app.services.detection import fold
-from app.services.tiktok_apify import TikTokSeedPost
+from app.services.tiktok_apify import ApifyError, TikTokSeedPost, search_posts
 from app.services.watchlist import (
     ID_FIELDS,
     identity,
@@ -26,7 +31,13 @@ from app.services.watchlist import (
     row_identity,
     same_person,
 )
-from app.services.youtube import ChannelStats, SearchHit, TrendingVideo
+from app.services.youtube import (
+    ChannelStats,
+    SearchHit,
+    TrendingVideo,
+    YouTubeClient,
+    YouTubeError,
+)
 
 RecordOutcome = Literal["new", "seen_again", "known", "dismissed"]
 
@@ -288,3 +299,117 @@ def set_status(
         return None
     row = conn.execute("SELECT * FROM star_prospects WHERE id = ?", (prospect_id,)).fetchone()
     return _prospect(conn, row)
+
+
+# --- The discovery run -------------------------------------------------------------------
+
+
+class _Tally:
+    def __init__(self) -> None:
+        self.new = 0
+        self.seen_again = 0
+        self.known = 0
+
+    def record(self, conn: sqlite3.Connection, org_id: int, items: Sequence[ProspectFound]) -> None:
+        for item in items:
+            outcome = record_prospect(conn, org_id, item)
+            if outcome == "new":
+                self.new += 1
+            elif outcome == "seen_again":
+                self.seen_again += 1
+            elif outcome == "known":
+                self.known += 1
+
+
+def _tiktok(
+    conn: sqlite3.Connection,
+    org_id: int,
+    token: str | None,
+    http: httpx2.Client | None,
+    today: date,
+    cfg: FutureStarsConfig,
+    tally: _Tally,
+    notes: list[str],
+) -> None:
+    if not token:
+        notes.append("APIFY_TOKEN is not set: TikTok search skipped")
+        return
+    runs: tuple[tuple[Literal["hashtag", "query"], ProspectSource, list[str]], ...] = (
+        ("hashtag", "tiktok_hashtag", cfg.seeds.tiktok_hashtags),
+        ("query", "tiktok_search", cfg.seeds.tiktok_queries),
+    )
+    for kind, source, seeds in runs:
+        for seed in seeds:
+            try:
+                posts = search_posts(
+                    kind, seed, today, cfg.discovery.tiktok_results_per_seed, token, http
+                )
+            except (ApifyError, CacheMissError) as error:
+                notes.append(f"{source} '{seed}' skipped: {error}")
+                continue
+            tally.record(conn, org_id, tiktok_found(posts, source, seed, today))
+
+
+def _youtube(
+    conn: sqlite3.Connection,
+    org_id: int,
+    youtube: YouTubeClient | None,
+    today: date,
+    cfg: FutureStarsConfig,
+    tally: _Tally,
+    notes: list[str],
+) -> None:
+    if youtube is None:
+        notes.append("YOUTUBE_API_KEY is not set: YouTube search and trending skipped")
+        return
+    limit = cfg.discovery.youtube_max_searches
+    queries = cfg.seeds.youtube_queries
+    if len(queries) > limit:
+        notes.append(
+            f"YouTube search: {len(queries) - limit} queries past the limit of {limit} skipped"
+        )
+    for query in queries[:limit]:
+        try:
+            hits = youtube.search_recent(
+                query,
+                today,
+                cfg.discovery.youtube_published_days,
+                cfg.discovery.youtube_results_per_query,
+            )
+            stats = youtube.channel_stats([h.channel_id for h in hits])
+        except (YouTubeError, CacheMissError) as error:
+            notes.append(f"youtube_search '{query}' skipped: {error}")
+            continue
+        tally.record(conn, org_id, youtube_found(hits, stats, "youtube_search", query, today))
+    try:
+        videos = youtube.trending(today, "RO", cfg.discovery.trending_results)
+        stats = youtube.channel_stats([v.channel_id for v in videos])
+    except (YouTubeError, CacheMissError) as error:
+        notes.append(f"youtube_trending 'trending' skipped: {error}")
+        return
+    tally.record(conn, org_id, youtube_found(videos, stats, "youtube_trending", "trending", today))
+
+
+def discover_prospects(
+    conn: sqlite3.Connection,
+    org_id: int,
+    youtube: YouTubeClient | None,
+    tiktok_token: str | None,
+    http: httpx2.Client | None,
+    today: date,
+    cfg: FutureStarsConfig | None = None,
+) -> ProspectDiscovery:
+    """TikTok hashtags, TikTok queries, YouTube searches (at most `youtube_max_searches`), then
+    YouTube trending. A seed that fails is skipped with a note; the run goes on."""
+    cfg = cfg or load_pricing().future_stars
+    tally = _Tally()
+    notes: list[str] = []
+    _tiktok(conn, org_id, tiktok_token, http, today, cfg, tally, notes)
+    _youtube(conn, org_id, youtube, today, cfg, tally, notes)
+    return ProspectDiscovery(
+        new_prospects=tally.new,
+        seen_again=tally.seen_again,
+        skipped_known=tally.known,
+        notes=notes,
+        prospects=[p for p in list_prospects(conn, org_id) if p.status != "dismissed"],
+    )
