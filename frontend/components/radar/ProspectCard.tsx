@@ -1,9 +1,9 @@
 import { ExternalLink, Star } from "lucide-react";
 import {
   formatFollowers,
+  groupReasons,
   PLATFORM_LABEL,
   profileUrl,
-  reasonLabel,
   type Prospect,
 } from "@/lib/prospects";
 import { ProspectActions } from "./ProspectActions";
@@ -44,17 +44,18 @@ export function ProspectCard({ prospect: p }: { prospect: Prospect }) {
       <div className="flex flex-col gap-1">
         <h4 className="text-sm font-medium">Found via</h4>
         <ul className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
-          {p.reasons.map((r) => (
-            <li key={`${r.source}-${r.subject}-${r.evidence_url}`}>
+          {groupReasons(p.reasons).map((g) => (
+            <li key={g.url}>
               <a
-                href={r.evidence_url}
+                href={g.url}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex min-h-11 items-center gap-1 text-primary underline-offset-4 hover:underline focus-visible:underline"
               >
-                {reasonLabel(r)}
+                {g.label}
+                {g.posts > 1 && <span className="text-muted-foreground tabular-nums">{`· ${g.posts} posts`}</span>}
                 <ExternalLink aria-hidden className="size-3.5" />
-                <span className="sr-only"> (opens the post in a new tab)</span>
+                <span className="sr-only"> (opens the newest post in a new tab)</span>
               </a>
             </li>
           ))}

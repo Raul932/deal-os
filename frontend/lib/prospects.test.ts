@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   discoverySummary,
+  groupReasons,
   formatFollowers,
   profileUrl,
   reasonLabel,
@@ -72,5 +73,17 @@ describe("discoverySummary", () => {
     expect(discoverySummary({ ...d, new_prospects: 1, seen_again: 0, skipped_known: 0 })).toBe(
       "1 new, 0 seen again, 0 already tracked",
     );
+  });
+});
+
+describe("groupReasons", () => {
+  it("shows each source and subject once, linking the newest post, with a post count", () => {
+    const newest = { ...reason("tiktok_hashtag", "romania"), evidence_url: "https://example.com/new" };
+    const older = { ...reason("tiktok_hashtag", "romania"), evidence_url: "https://example.com/old" };
+    const other = reason("youtube_trending", "trending");
+    expect(groupReasons([newest, other, older])).toEqual([
+      { label: "#romania", url: "https://example.com/new", posts: 2 },
+      { label: "YouTube trending", url: "https://example.com/p", posts: 1 },
+    ]);
   });
 });

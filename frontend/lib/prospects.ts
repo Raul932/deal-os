@@ -54,3 +54,17 @@ export function profileUrl(p: Prospect): string | null {
 export function discoverySummary(d: ProspectDiscovery): string {
   return `${d.new_prospects} new, ${d.seen_again} seen again, ${d.skipped_known} already tracked`;
 }
+
+export type ReasonGroup = { label: string; url: string; posts: number };
+
+/** One entry per source and subject: reasons come newest first, so each links its newest post. */
+export function groupReasons(reasons: ProspectReason[]): ReasonGroup[] {
+  const groups = new Map<string, ReasonGroup>();
+  for (const r of reasons) {
+    const key = `${r.source}\u0000${r.subject}`;
+    const group = groups.get(key);
+    if (group) group.posts += 1;
+    else groups.set(key, { label: reasonLabel(r), url: r.evidence_url, posts: 1 });
+  }
+  return [...groups.values()];
+}
