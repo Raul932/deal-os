@@ -25,7 +25,10 @@
     "base_fee_eur": null,
     "refused_categories": ["spirits"],
     "category_factors": {"betting": 3},
-    "content_profile": "She makes pop music videos and behind-the-scenes vlogs for Romanian teenagers and young adults, in a warm, upbeat tone with a lot of direct talk to her fans."
+    "content_profile": "She makes pop music videos and behind-the-scenes vlogs for Romanian teenagers and young adults, in a warm, upbeat tone with a lot of direct talk to her fans.",
+    "platforms": ["youtube", "tiktok", "instagram"],
+    "price_tier": "top",
+    "top_age_band": "18-24"
   },
   "metrics": {
     "median_views_10": 950000,

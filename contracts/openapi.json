@@ -1884,6 +1884,35 @@
             "title": "Paid Exposures Count",
             "type": "integer"
           },
+          "platforms": {
+            "default": [],
+            "items": {
+              "enum": [
+                "youtube",
+                "tiktok",
+                "instagram"
+              ],
+              "type": "string"
+            },
+            "title": "Platforms",
+            "type": "array"
+          },
+          "price_tier": {
+            "anyOf": [
+              {
+                "enum": [
+                  "micro",
+                  "mid",
+                  "top"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Tier"
+          },
           "refused_categories": {
             "default": [],
             "items": {
@@ -1891,6 +1920,23 @@
             },
             "title": "Refused Categories",
             "type": "array"
+          },
+          "top_age_band": {
+            "anyOf": [
+              {
+                "enum": [
+                  "13-17",
+                  "18-24",
+                  "25-34",
+                  "35+"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top Age Band"
           }
         },
         "required": [

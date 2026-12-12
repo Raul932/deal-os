@@ -1935,10 +1935,19 @@ export interface components {
             /** Paid Exposures Count */
             paid_exposures_count: number;
             /**
+             * Platforms
+             * @default []
+             */
+            platforms: ("youtube" | "tiktok" | "instagram")[];
+            /** Price Tier */
+            price_tier?: ("micro" | "mid" | "top") | null;
+            /**
              * Refused Categories
              * @default []
              */
             refused_categories: string[];
+            /** Top Age Band */
+            top_age_band?: ("13-17" | "18-24" | "25-34" | "35+") | null;
         };
         /**
          * CreatorUpdate

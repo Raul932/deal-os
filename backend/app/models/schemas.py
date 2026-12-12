@@ -32,6 +32,8 @@ FitScore = Annotated[int, Field(ge=1, le=10)]
 PricingMode = Literal["cpm", "premium"]
 FactorSource = Literal["creator", "org", "default"]
 AgeBand = Literal["13-17", "18-24", "25-34", "35+"]
+# A creator's size by median views (`pricing.creator_tier`, bounds in pricing.yaml).
+PriceTier = Literal["micro", "mid", "top"]
 WatchStatus = Literal["candidate", "watching", "dismissed"]
 WatchSource = Literal["youtube_trending", "paid_post", "manual"]
 # The stage of the brand's funnel a brief aims at, and the one an offer line serves (#131).
@@ -188,6 +190,12 @@ class CreatorSummary(BaseModel):
     category_factors: dict[str, float] = {}  # the creator's own multiplier per category
     # what they make, for whom, in what tone: one model call over their posts (#131)
     content_profile: str | None = None
+    # what the creators page filters read (#131): platforms with a handle (youtube, tiktok,
+    # instagram order), the size by median views (None without views), and the largest band
+    # of `audience` (ties go to the younger band; None without an audience)
+    platforms: list[Platform] = []
+    price_tier: PriceTier | None = None
+    top_age_band: AgeBand | None = None
 
 
 # A creator's own category multiplier: 0.01 to the shared maximum (the editor says so).
