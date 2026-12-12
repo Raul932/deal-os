@@ -5,22 +5,17 @@
  * Those endpoints are POSTs with a JSON body, which `EventSource` cannot send, so this reads
  * the `text/event-stream` body of a normal fetch.
  *
- * Wire format agreed with the backend:
- *   event: step    data: {"step": "parse_brief", "status": "running", "detail": "..."}
- *   event: result  data: {"offer_id": "..."}     the last event of a successful run
- *   event: error   data: {"detail": "..."}       the run failed
- * A message without an `event:` line counts as `step`.
+ * Wire format (backend #2, FastAPI EventSourceResponse): data-only messages, one `RunEvent`
+ * each, e.g. data: {"step": "parse_brief", "status": "running", "detail": "...", "result_id": null}
+ * The run succeeds at the first event with a `result_id` (the offer, analysis, ... ID).
+ * It fails on an event with status "error", or on a named `event: error` message.
  */
 import { API_BASE_URL, ApiError, BackendUnreachableError, orgHeaders } from "./api";
+import type { components } from "./types";
 
-export type RunStatus = "pending" | "running" | "done" | "error" | "skipped";
-
-/** One progress update from a pipeline step. */
-export interface RunEvent {
-  step: string;
-  status: RunStatus;
-  detail?: string | null;
-}
+/** One progress update from a pipeline step, as the backend defines it. */
+export type RunEvent = components["schemas"]["RunEvent"];
+export type RunStatus = RunEvent["status"];
 
 /** One raw SSE message. */
 export interface SseMessage {
@@ -29,7 +24,7 @@ export interface SseMessage {
   id?: string;
 }
 
-/** The run failed: an `error` event, a malformed event, or no result before the end. */
+/** The run failed: an error event, a malformed event, or no result before the end. */
 export class RunError extends Error {
   constructor(message: string) {
     super(message);
@@ -104,18 +99,18 @@ export interface StreamRunOptions {
 }
 
 /**
- * POST to an SSE endpoint, report each step through `onEvent`, and resolve with the payload
- * of the final `result` event.
+ * POST to an SSE endpoint, report every event through `onEvent`, and resolve with the
+ * `result_id` of the event that carries one.
  *
- *   const { offer_id } = await streamRun<{ offer_id: string }>("/api/briefs/run", {
+ *   const offerId = await streamRun("/api/briefs/run", {
  *     body: brief,
  *     onEvent: (e) => setSteps((steps) => upsertStep(steps, e)),
  *   });
  */
-export async function streamRun<TResult>(
+export async function streamRun(
   path: string,
   { body, onEvent, signal }: StreamRunOptions = {},
-): Promise<TResult> {
+): Promise<number> {
   let response: Response;
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
@@ -143,9 +138,11 @@ export async function streamRun<TResult>(
     } catch {
       throw new RunError(`Malformed ${message.event} event from the backend.`);
     }
-    if (message.event === "result") return payload as TResult;
     if (message.event === "error") throw new RunError(errorDetail(payload));
-    onEvent?.(payload as RunEvent);
+    const event = payload as RunEvent;
+    onEvent?.(event);
+    if (event.status === "error") throw new RunError(errorDetail(event));
+    if (event.result_id != null) return event.result_id;
   }
   throw new RunError("The run ended before sending a result.");
 }

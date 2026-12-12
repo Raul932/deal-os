@@ -66,52 +66,59 @@ describe("readSse", () => {
 });
 
 describe("streamRun", () => {
-  const step = (s: RunEvent) => `event: step\ndata: ${JSON.stringify(s)}\n\n`;
+  // The backend (FastAPI EventSourceResponse) sends data-only messages, one RunEvent each;
+  // the last carries the result ID.
+  const ev = (e: RunEvent) => `data: ${JSON.stringify(e)}\n\n`;
 
-  it("reports steps in order and returns the result", async () => {
+  it("reports every event in order and returns the result_id", async () => {
     serveEvents(
-      step({ step: "parse_brief", status: "running", detail: null }),
-      step({ step: "parse_brief", status: "done", detail: "Pepsi" }),
-      'event: result\ndata: {"offer_id":"off_1"}\n\n',
+      ev({ step: "parse_brief", status: "running", detail: "Running parse brief" }),
+      ev({ step: "parse_brief", status: "done", detail: "Finished parse brief" }),
+      ev({ step: "save_offer", status: "done", detail: "Saved", result_id: 1 }),
     );
     const events: RunEvent[] = [];
-    const result = await streamRun<{ offer_id: string }>("/api/briefs/run", {
-      onEvent: (e) => events.push(e),
-    });
-    expect(events).toEqual([
-      { step: "parse_brief", status: "running", detail: null },
-      { step: "parse_brief", status: "done", detail: "Pepsi" },
+    const result = await streamRun("/api/briefs/run", { onEvent: (e) => events.push(e) });
+    expect(events.map((e) => [e.step, e.status])).toEqual([
+      ["parse_brief", "running"],
+      ["parse_brief", "done"],
+      ["save_offer", "done"],
     ]);
-    expect(result).toEqual({ offer_id: "off_1" });
+    expect(result).toBe(1);
   });
 
-  it("treats a message without event as a step", async () => {
-    serveEvents('data: {"step":"a","status":"done"}\n\n', "event: result\ndata: {}\n\n");
-    const events: RunEvent[] = [];
-    await streamRun("/x", { onEvent: (e) => events.push(e) });
-    expect(events).toEqual([{ step: "a", status: "done" }]);
+  it("ignores a null result_id", async () => {
+    serveEvents(
+      ev({ step: "a", status: "done", detail: "", result_id: null }),
+      ev({ step: "b", status: "done", detail: "", result_id: 7 }),
+    );
+    await expect(streamRun("/x")).resolves.toBe(7);
   });
 
   it("sends X-Org-Id and the JSON body", async () => {
-    setOrgId("org_1");
-    const fetch = serveEvents("event: result\ndata: {}\n\n");
+    setOrgId("1");
+    const fetch = serveEvents(ev({ step: "a", status: "done", detail: "", result_id: 1 }));
     await streamRun("/api/briefs/run", { body: { brand: "Pepsi" } });
     const [url, init] = fetch.mock.calls[0];
     const headers = new Headers(init.headers);
     expect(url).toBe("http://localhost:8000/api/briefs/run");
     expect(init.method).toBe("POST");
-    expect(headers.get(ORG_HEADER)).toBe("org_1");
+    expect(headers.get(ORG_HEADER)).toBe("1");
     expect(headers.get("Content-Type")).toBe("application/json");
     expect(init.body).toBe('{"brand":"Pepsi"}');
   });
 
-  it("throws RunError on an error event", async () => {
+  it("throws RunError with the detail of an event whose status is error", async () => {
+    serveEvents(ev({ step: "match_creators", status: "error", detail: "LLM timeout" }));
+    await expect(streamRun("/x")).rejects.toThrow(new RunError("LLM timeout"));
+  });
+
+  it("throws RunError on a named error event", async () => {
     serveEvents('event: error\ndata: {"detail":"LLM timeout"}\n\n');
     await expect(streamRun("/x")).rejects.toThrow(new RunError("LLM timeout"));
   });
 
   it("throws RunError when the stream ends without a result", async () => {
-    serveEvents(step({ step: "a", status: "running" }));
+    serveEvents(ev({ step: "a", status: "running", detail: "" }));
     await expect(streamRun("/x")).rejects.toBeInstanceOf(RunError);
   });
 
@@ -152,12 +159,12 @@ describe("streamRun", () => {
 describe("upsertStep", () => {
   it("replaces by step and keeps order", () => {
     const steps = upsertStep(
-      upsertStep(upsertStep([], { step: "a", status: "running" }), { step: "b", status: "running" }),
-      { step: "a", status: "done" },
+      upsertStep(upsertStep([], { step: "a", status: "running", detail: "" }), { step: "b", status: "running", detail: "" }),
+      { step: "a", status: "done", detail: "" },
     );
     expect(steps).toEqual([
-      { step: "a", status: "done" },
-      { step: "b", status: "running" },
+      { step: "a", status: "done", detail: "" },
+      { step: "b", status: "running", detail: "" },
     ]);
   });
 });
