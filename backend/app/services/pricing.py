@@ -175,8 +175,23 @@ def effective_cpm(price_eur: float, median_views_10: int) -> float:
     return cents(price_eur / median_views_10 * 1000)
 
 
+def package_posts(quantities: Iterable[int]) -> int:
+    """The posts a creator's package buys (#131): the sum of its deliverable quantities, each
+    deliverable counting as one post whatever its format. A package with none (the standard
+    package) is 1 post."""
+    return max(sum(q for q in quantities if q > 0), 1)
+
+
+def package_views(median_views_10: int, posts: int) -> int:
+    """A creator's projected views (#131): the median views per post × the posts in its package.
+    0 without views (unknown stays unknown: the CPM then says None, never divides by 0)."""
+    if median_views_10 <= 0:
+        return 0
+    return median_views_10 * posts
+
+
 def projected_views(views: Iterable[int]) -> int:
-    """An offer's projected views (#131): the sum of its included creators' median views."""
+    """An offer's projected views (#131): the sum of its included creators' package views."""
     return sum(views)
 
 

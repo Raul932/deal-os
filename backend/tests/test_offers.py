@@ -969,6 +969,21 @@ def test_reach_by_hand_on_the_offer_and_the_list(
     assert (shared.projected_views, shared.cpm_eur) == (140_000, 27.86)
 
 
+def test_reach_counts_the_posts_in_the_package(conn: sqlite3.Connection, org: Organization) -> None:
+    """I2: 3 integrations at the same unit price cost 3x and project 3x the views, so the offer
+    CPM does not move (€35.00): a package's price is not divided by one post's views."""
+    saved = save_offer(conn, org.id, packaged_offer())
+    assert saved.reach is not None and saved.reach.cpm_eur == 35.0
+    patch = OfferPatch(
+        edits={1: CreatorEdit(included=True, deliverables={"youtube_integration": 3})}
+    )
+    offer = update_offer(conn, org.id, saved.id, patch, NOW)
+    assert offer is not None and offer.reach is not None
+    assert offer.current_total == 14_000.0  # 3 x 3,500 + 3,500
+    assert (offer.reach.projected_views, offer.reach.cpm_eur) == (400_000, 35.0)
+    assert reach_of(offer) == offer.reach
+
+
 def test_no_included_creator_gives_no_reach(conn: sqlite3.Connection, org: Organization) -> None:
     saved = save_offer(conn, org.id, reach_offer())
     patch = OfferPatch(edits={1: CreatorEdit(included=False), 2: CreatorEdit(included=False)})

@@ -119,7 +119,7 @@ describe("OfferTotals", () => {
     expect(reach).toHaveTextContent("Projected views140K");
     expect(reach).toHaveTextContent("Offer CPM€27.86");
     expect(
-      screen.getByText("A projection from the median of each creator's last 10 posts. Creators only."),
+      screen.getByText("A projection from each creator's median views per post (last 10 posts) times the posts in their package. Creators only."),
     ).toBeInTheDocument();
   });
 

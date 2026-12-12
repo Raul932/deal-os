@@ -23,7 +23,9 @@ from app.services.pricing import (
     offer_cpm,
     offer_price,
     offer_total,
+    package_posts,
     package_total,
+    package_views,
     partner_factor,
     premium_price,
     projected_views,
@@ -285,3 +287,16 @@ def test_high_cpm_at_three_times_the_offer_cpm() -> None:
     assert is_high_cpm(83.58, 27.86) is True  # 3 x 27.86 in decimals, not 83.58000000000001
     assert is_high_cpm(56.88, 24.25) is False
     assert is_high_cpm(50.0, None) is False
+
+
+def test_package_posts_and_views() -> None:
+    """The views a package projects: median per post × posts. Same cases as pricing.test.ts."""
+    assert package_posts([1]) == 1
+    assert package_posts([2, 1]) == 3
+    assert package_posts([]) == 1  # the standard package is one post
+    assert package_posts([0, 2]) == 2
+    assert package_views(2_427, 3) == 7_281
+    assert package_views(0, 3) == 0  # unknown views stay unknown, never a made-up figure
+    # A 3-post package at 3 x the unit price has the CPM of 1 post at the unit price.
+    assert effective_cpm(3 * 35.0, package_views(2_427, 3)) == effective_cpm(35.0, 2_427)
+    assert offer_cpm(105.0, package_views(0, 3)) is None

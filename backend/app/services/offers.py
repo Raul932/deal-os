@@ -345,9 +345,14 @@ def current_total(offer: Offer) -> float:
 
 
 def _reach(included: Sequence[OfferCreator]) -> OfferReach:
-    """The reach of these included current creators: their median views summed, and their
-    total over those views."""
-    views = pricing.projected_views(c.median_views_10 for c in included)
+    """The reach of these included current creators: each one's median views per post × the posts
+    in its package, summed, and their total over those views."""
+    views = pricing.projected_views(
+        pricing.package_views(
+            c.median_views_10, pricing.package_posts(d.quantity for d in c.deliverables)
+        )
+        for c in included
+    )
     total = pricing.offer_total(c.price_eur for c in included)
     return OfferReach(
         projected_views=views,

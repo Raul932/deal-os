@@ -23,6 +23,7 @@ import {
   type Offer,
   type OfferCreator,
   type OfferState,
+  creatorViews,
 } from "./offer-state";
 
 /** The fixture as saved: Ioana removed. */
@@ -187,6 +188,16 @@ describe("reach (#131)", () => {
     const edited = run(offer, { type: "setCpm", id: TUDOR, cpmEur: 35 });
     expect(creatorCpmCents(offer, edited, TUDOR)).toBe(3500);
     expect(creatorCpmCents(offer, edited, ANDA)).toBeNull(); // blocked: not on screen as editable
+  });
+
+  it("a 3-post package projects 3 times the views, so its CPM does not move (Majii case)", () => {
+    const state = run(offer, { type: "setQuantity", id: TUDOR, format: "youtube_integration", quantity: 3 });
+    const before = initialState(offer);
+    expect(creatorViews(offer, state, TUDOR)).toBe(3 * creatorViews(offer, before, TUDOR));
+    expect(creatorCpmCents(offer, state, TUDOR)).toBe(creatorCpmCents(offer, before, TUDOR));
+    expect(totals(offer, state).projectedViews - totals(offer, before).projectedViews).toBe(2 * 820_000);
+    const cpm = creatorCpmCents(offer, state, TUDOR);
+    expect(highCpm(offer, cpm, totals(offer, state).cpmCents)).toBe(false);
   });
 
   it("flags a creator at three times the offer CPM or more", () => {

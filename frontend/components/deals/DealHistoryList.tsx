@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 
 import { ErrorNote } from "@/components/BriefIntake";
+import { REACH_LABEL } from "@/components/offer/ReachFigures";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -205,7 +206,9 @@ export function DealHistoryList({ deals }: { deals: OfferSummary[] }) {
                 <th scope="col" className="px-4 py-2.5 font-medium">Deal</th>
                 <th scope="col" className="px-4 py-2.5 font-medium">Status</th>
                 <th scope="col" className="px-4 py-2.5 font-medium">Total</th>
-                <th scope="col" className="px-4 py-2.5 font-medium">Reach</th>
+                <th scope="col" title={REACH_LABEL} className="px-4 py-2.5 font-medium">
+                  Reach
+                </th>
                 <th scope="col" className="px-4 py-2.5 font-medium">Creators</th>
                 <th scope="col" className="px-4 py-2.5 font-medium">Source</th>
                 <th scope="col" className="px-4 py-2.5 font-medium">Built</th>
