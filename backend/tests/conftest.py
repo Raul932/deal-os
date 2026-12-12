@@ -1,17 +1,19 @@
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
 from app.api import deps, mocks
-from app.api.deps import fast_llm, index_deps
+from app.api.deps import GoogleDeps, fast_llm, google_deps, index_deps
 from app.main import app
 from app.models.db import connect, create_tables
 from app.models.schemas import Organization
 from app.services import llm
 from app.services.cache import JsonValue
+from app.services.google_oauth import OAuthConfig
 from app.services.indexing import IndexDeps
 from app.services.llm import ModelClient
 from app.services.orgs import create_org
@@ -50,6 +52,38 @@ def no_real_index_clients() -> Iterator[None]:
     app.dependency_overrides[index_deps] = lambda: IndexDeps(None, None)
     yield
     app.dependency_overrides.pop(index_deps, None)
+
+
+def _no_google(request: httpx2.Request) -> httpx2.Response:
+    raise AssertionError(f"a test reached Google: {request.url.host}")
+
+
+@pytest.fixture(autouse=True)
+def no_real_google() -> Iterator[None]:
+    """No OAuth client and an HTTP client that fails on any request, unless a test calls
+    `use_google`."""
+    app.dependency_overrides[google_deps] = lambda: GoogleDeps(
+        None, httpx2.Client(transport=httpx2.MockTransport(_no_google))
+    )
+    yield
+    app.dependency_overrides.pop(google_deps, None)
+
+
+GOOGLE_TEST_CONFIG = OAuthConfig(
+    "cid", "csecret", "http://localhost:8000/api/connect/youtube/callback"
+)
+
+
+@pytest.fixture
+def use_google() -> Callable[[Callable[[httpx2.Request], httpx2.Response]], None]:
+    """`use_google(handler)`: the routes get the test OAuth client and Google served by
+    `handler`."""
+
+    def use(handler: Callable[[httpx2.Request], httpx2.Response]) -> None:
+        http = httpx2.Client(transport=httpx2.MockTransport(handler))
+        app.dependency_overrides[google_deps] = lambda: GoogleDeps(GOOGLE_TEST_CONFIG, http)
+
+    return use
 
 
 @pytest.fixture

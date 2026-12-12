@@ -83,19 +83,3 @@ def test_stream_needs_the_org_header(
 ) -> None:  # AC 9
     assert client.post(path, **kwargs).status_code == 400
     assert client.post(path, headers={"X-Org-Id": "9999"}, **kwargs).status_code == 404
-
-
-def test_oauth_start_redirects_to_the_callback(client: TestClient) -> None:
-    r = client.get("/api/connect/youtube/start", params={"creator_id": 3}, follow_redirects=False)
-    assert r.status_code == 307
-    assert r.headers["location"] == "/api/connect/youtube/callback?code=mock&state=3"
-
-
-def test_oauth_callback_redirects_to_the_profile(client: TestClient) -> None:
-    r = client.get(
-        "/api/connect/youtube/callback",
-        params={"code": "mock", "state": "3"},
-        follow_redirects=False,
-    )
-    assert r.status_code == 307
-    assert r.headers["location"] == "http://localhost:3000/creators/3?connected=youtube"

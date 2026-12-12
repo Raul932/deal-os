@@ -72,7 +72,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Finish Youtube Connect */
+        /**
+         * Finish Youtube Connect
+         * @description Google's redirect. A state that is unknown, used, expired, from another browser or
+         *     for another organization → 400; otherwise back to the profile with `?connected=youtube`
+         *     or `?connect_error=denied|wrong_channel|no_data|failed`.
+         */
         get: operations["finish_youtube_connect"];
         put?: never;
         post?: never;
@@ -89,7 +94,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Start Youtube Connect */
+        /**
+         * Start Youtube Connect
+         * @description 307 to Google's consent screen. A creator that is not in the organization → 404, no
+         *     OAuth client → 503. Sets the HttpOnly cookie that ties the callback to this browser.
+         */
         get: operations["start_youtube_connect"];
         put?: never;
         post?: never;
@@ -667,6 +676,8 @@ export interface components {
              * @enum {string}
              */
             source: "verified" | "estimated";
+            /** Verified Via */
+            verified_via?: ("oauth" | "import") | null;
         };
         /**
          * AudioMention
@@ -1789,12 +1800,15 @@ export interface operations {
     finish_youtube_connect: {
         parameters: {
             query: {
-                code: string;
                 state: string;
+                code?: string | null;
+                error?: string | null;
             };
             header?: never;
             path?: never;
-            cookie?: never;
+            cookie?: {
+                yt_oauth_nonce?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -1820,6 +1834,7 @@ export interface operations {
         parameters: {
             query: {
                 creator_id: number;
+                org_id: number;
             };
             header?: never;
             path?: never;
