@@ -13,7 +13,7 @@ import time
 from collections.abc import AsyncIterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any, Self, TypedDict
 
@@ -303,9 +303,14 @@ class CastReach:
 
 @dataclass(frozen=True)
 class PricedOpportunity:
+    """A priced spot. The cast check, sponsor match and rewrite steps (#26) fill the rest."""
+
     opportunity: SceneOpportunity
     value_eur: float
     cast_median_views: int | None
+    blocked_brands: list[BlockedBrand] = field(default_factory=list[BlockedBrand])
+    suggested_brands: list[SuggestedBrand] = field(default_factory=list[SuggestedBrand])
+    rewrite: SceneRewrite | None = None
 
 
 def load_cast_reach(
@@ -361,128 +366,6 @@ def price_opportunities(
             )
         )
     return priced
-
-
-# --- The analyze graph (#25) -------------------------------------------------------------
-
-STEPS = ("split_scenes", "detect_opportunities", "price_slots", "save_slots")
-
-
-class ProductionState(TypedDict):
-    """The run's state. The run starts with `org_id`, `production_id`, `client` and
-    `cancelled`; each step adds its own."""
-
-    org_id: int
-    production_id: int
-    client: ModelClient | None
-    cancelled: threading.Event
-    production_type: ProductionType
-    cast: list[CastMemberInput]
-    scenes: list[Scene]
-    detection: Detection
-    priced: list[PricedOpportunity]
-    saved: int
-
-
-def _split_node(state: ProductionState) -> Update:
-    with closing(connect()) as conn:
-        found = production_raw(conn, state["org_id"], state["production_id"])
-    if found is None:
-        raise ValueError(f"Unknown production: {state['production_id']}")
-    production, text, cast = found
-    return {
-        "production_type": production.type,
-        "cast": cast,
-        "scenes": split_scenes(text, client=state["client"]),
-    }
-
-
-def _split_detail(state: ProductionState, update: Update) -> str:
-    return f"{len(update['scenes'])} scenes"
-
-
-def _detect_node(state: ProductionState) -> Update:
-    return {"detection": detect_opportunities(state["scenes"], client=state["client"])}
-
-
-def _detect_detail(state: ProductionState, update: Update) -> str:
-    found: Detection = update["detection"]
-    unsafe = sum(1 for s in found.scenes if s.safety_flag)
-    return (
-        f"{len(found.opportunities)} opportunities · {unsafe} unsafe scenes"
-        f" · {found.dropped} dropped"
-    )
-
-
-def _price_node(state: ProductionState) -> Update:
-    with closing(connect()) as conn:
-        reach = load_cast_reach(conn, state["org_id"], state["cast"])
-    spots = state["detection"].opportunities
-    return {"priced": price_opportunities(spots, state["production_type"], reach)}
-
-
-def _price_detail(state: ProductionState, update: Update) -> str:
-    return f"{len(update['priced'])} slots priced"
-
-
-def _save_node(state: ProductionState) -> Update:
-    if state["cancelled"].is_set():
-        raise RuntimeError("The run ended before the slots were saved")
-    with closing(connect()) as conn:
-        save_analysis(conn, state["production_id"], state["detection"].scenes, state["priced"])
-    return {"saved": len(state["priced"])}
-
-
-def _save_detail(state: ProductionState, update: Update) -> str:
-    return f"{update['saved']} slots saved for review"
-
-
-def build_production_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
-    """split_scenes → detect_opportunities → price_slots → save_slots. No checkpointer."""
-    graph = StateGraph(ProductionState)
-    nodes = [
-        step("split_scenes", _split_node, _split_detail),
-        step("detect_opportunities", _detect_node, _detect_detail),
-        step("price_slots", _price_node, _price_detail),
-        step("save_slots", _save_node, _save_detail),
-    ]
-    for name, node in zip(STEPS, nodes, strict=True):
-        graph.add_node(name, node)  # pyright: ignore[reportUnknownMemberType]
-    graph.add_edge(START, STEPS[0])
-    for before, after in itertools.pairwise(STEPS):
-        graph.add_edge(before, after)
-    graph.add_edge(STEPS[-1], END)
-    return graph.compile()  # pyright: ignore[reportUnknownMemberType]
-
-
-async def run_analyze(
-    org_id: int,
-    production_id: int,
-    *,
-    client: ModelClient | None,
-    cancelled: threading.Event | None = None,
-) -> AsyncIterator[ProductionAnalyzeEvent]:
-    """The run's events, one running/done pair per step. The final `save_slots` `done` event
-    carries the production ID in `result_id` and the saved analysis in `result`."""
-    stop = cancelled or threading.Event()
-    state: dict[str, Any] = {
-        "org_id": org_id,
-        "production_id": production_id,
-        "client": client,
-        "cancelled": stop,
-    }
-    async for event in stream_events(build_production_graph(), state, stop):
-        out = ProductionAnalyzeEvent.model_validate(event.model_dump())
-        if event.step == STEPS[-1] and event.status == "done":
-            try:
-                with closing(connect()) as conn:
-                    out.result = get_analysis(conn, org_id, production_id)
-            except Exception as error:  # the slots are saved; reading them back failed
-                detail = str(error) or type(error).__name__
-                yield ProductionAnalyzeEvent(step=event.step, status="error", detail=detail)
-                return
-            out.result_id = production_id
-        yield out
 
 
 # --- Cast conflicts ----------------------------------------------------------------------
@@ -726,3 +609,226 @@ def generate_rewrites(
     with ThreadPoolExecutor(max_workers=REWRITE_WORKERS) as pool:
         results = list(pool.map(_rewrite, jobs, [client] * len(jobs)))
     return {job.key: result for job, result in zip(jobs, results, strict=True)}
+
+
+# --- The analyze graph (#25) -------------------------------------------------------------
+
+STEPS = (
+    "split_scenes",
+    "detect_opportunities",
+    "price_slots",
+    "cast_conflict_check",
+    "sponsor_match",
+    "generate_rewrites",
+    "save_slots",
+)
+
+
+class ProductionState(TypedDict):
+    """The run's state. The run starts with `org_id`, `production_id`, `client`, `strong`,
+    `today`, `media_base` and `cancelled`; each step adds its own."""
+
+    org_id: int
+    production_id: int
+    client: ModelClient | None
+    strong: ModelClient | None
+    today: date
+    media_base: str
+    cancelled: threading.Event
+    production_type: ProductionType
+    cast: list[CastMemberInput]
+    scenes: list[Scene]
+    detection: Detection
+    priced: list[PricedOpportunity]
+    sponsors: list[Sponsor]
+    conflicts: CastConflicts
+    rewrites_asked: int
+    saved: int
+
+
+def _split_node(state: ProductionState) -> Update:
+    with closing(connect()) as conn:
+        found = production_raw(conn, state["org_id"], state["production_id"])
+    if found is None:
+        raise ValueError(f"Unknown production: {state['production_id']}")
+    production, text, cast = found
+    return {
+        "production_type": production.type,
+        "cast": cast,
+        "scenes": split_scenes(text, client=state["client"]),
+    }
+
+
+def _split_detail(state: ProductionState, update: Update) -> str:
+    return f"{len(update['scenes'])} scenes"
+
+
+def _detect_node(state: ProductionState) -> Update:
+    return {"detection": detect_opportunities(state["scenes"], client=state["client"])}
+
+
+def _detect_detail(state: ProductionState, update: Update) -> str:
+    found: Detection = update["detection"]
+    unsafe = sum(1 for s in found.scenes if s.safety_flag)
+    return (
+        f"{len(found.opportunities)} opportunities · {unsafe} unsafe scenes"
+        f" · {found.dropped} dropped"
+    )
+
+
+def _price_node(state: ProductionState) -> Update:
+    with closing(connect()) as conn:
+        reach = load_cast_reach(conn, state["org_id"], state["cast"])
+    spots = state["detection"].opportunities
+    return {"priced": price_opportunities(spots, state["production_type"], reach)}
+
+
+def _price_detail(state: ProductionState, update: Update) -> str:
+    return f"{len(update['priced'])} slots priced"
+
+
+def _conflicts_node(state: ProductionState) -> Update:
+    with closing(connect()) as conn:
+        sponsors = list_sponsors(conn, state["org_id"])
+        conflicts = cast_conflict_check(
+            conn,
+            state["org_id"],
+            [m.creator_id for m in state["cast"]],
+            state["today"],
+            state["media_base"],
+            sponsors,
+        )
+    priced = [
+        replace(p, blocked_brands=conflicts.blocked.get(p.opportunity.category, []))
+        for p in state["priced"]
+    ]
+    return {"sponsors": sponsors, "conflicts": conflicts, "priced": priced}
+
+
+def _conflicts_detail(state: ProductionState, update: Update) -> str:
+    conflicts: CastConflicts = update["conflicts"]
+    if not conflicts.blocked:
+        return "No cast conflicts"
+    parts = [
+        f"{', '.join(b.brand for b in blocked)} blocked in {category}"
+        for category, blocked in conflicts.blocked.items()
+    ]
+    count = sum(len(names) for names in conflicts.incumbents.values())
+    return f"{count} conflict{'' if count == 1 else 's'}: {'; '.join(parts)}"
+
+
+def _sponsor_node(state: ProductionState) -> Update:
+    priced = [
+        replace(
+            p,
+            suggested_brands=sponsor_match(
+                p.opportunity.category, state["sponsors"], state["conflicts"]
+            ),
+        )
+        for p in state["priced"]
+    ]
+    return {"priced": priced}
+
+
+def _sponsor_detail(state: ProductionState, update: Update) -> str:
+    priced: list[PricedOpportunity] = update["priced"]
+    brands = {s.brand for p in priced for s in p.suggested_brands}
+    return f"{len(brands)} sponsors for {len(priced)} slots"
+
+
+def _rewrite_jobs(state: ProductionState) -> list[RewriteJob]:
+    scenes = {s.scene_number: s for s in state["scenes"]}
+    return [
+        RewriteJob(
+            key=i,
+            scene=scenes[p.opportunity.scene_number],
+            opportunity=p.opportunity,
+            brand=p.suggested_brands[0] if p.suggested_brands else None,
+        )
+        for i, p in enumerate(state["priced"])
+        if p.opportunity.scene_number in scenes
+    ]
+
+
+def _rewrite_node(state: ProductionState) -> Update:
+    jobs = _rewrite_jobs(state)
+    rewrites = generate_rewrites(jobs, client=state["strong"])
+    asked = sum(1 for j in jobs if j.brand is not None and not j.opportunity.safety_flag)
+    priced = [replace(p, rewrite=rewrites.get(i)) for i, p in enumerate(state["priced"])]
+    return {"priced": priced, "rewrites_asked": asked}
+
+
+def _rewrite_detail(state: ProductionState, update: Update) -> str:
+    done = sum(1 for p in update["priced"] if p.rewrite is not None)
+    rejected = update["rewrites_asked"] - done
+    return f"{done} rewrite{'' if done == 1 else 's'}, {rejected} rejected"
+
+
+def _save_node(state: ProductionState) -> Update:
+    if state["cancelled"].is_set():
+        raise RuntimeError("The run ended before the slots were saved")
+    with closing(connect()) as conn:
+        save_analysis(conn, state["production_id"], state["detection"].scenes, state["priced"])
+    return {"saved": len(state["priced"])}
+
+
+def _save_detail(state: ProductionState, update: Update) -> str:
+    return f"{update['saved']} slots saved for review"
+
+
+def build_production_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
+    """split_scenes → detect_opportunities → price_slots → cast_conflict_check →
+    sponsor_match → generate_rewrites → save_slots. No checkpointer."""
+    graph = StateGraph(ProductionState)
+    nodes = [
+        step("split_scenes", _split_node, _split_detail),
+        step("detect_opportunities", _detect_node, _detect_detail),
+        step("price_slots", _price_node, _price_detail),
+        step("cast_conflict_check", _conflicts_node, _conflicts_detail),
+        step("sponsor_match", _sponsor_node, _sponsor_detail),
+        step("generate_rewrites", _rewrite_node, _rewrite_detail),
+        step("save_slots", _save_node, _save_detail),
+    ]
+    for name, node in zip(STEPS, nodes, strict=True):
+        graph.add_node(name, node)  # pyright: ignore[reportUnknownMemberType]
+    graph.add_edge(START, STEPS[0])
+    for before, after in itertools.pairwise(STEPS):
+        graph.add_edge(before, after)
+    graph.add_edge(STEPS[-1], END)
+    return graph.compile()  # pyright: ignore[reportUnknownMemberType]
+
+
+async def run_analyze(
+    org_id: int,
+    production_id: int,
+    *,
+    client: ModelClient | None,
+    strong: ModelClient | None = None,
+    today: date | None = None,
+    media_base: str = "/",
+    cancelled: threading.Event | None = None,
+) -> AsyncIterator[ProductionAnalyzeEvent]:
+    """The run's events, one running/done pair per step. The final `save_slots` `done` event
+    carries the production ID in `result_id` and the saved analysis in `result`."""
+    stop = cancelled or threading.Event()
+    state: dict[str, Any] = {
+        "org_id": org_id,
+        "production_id": production_id,
+        "client": client,
+        "strong": strong,
+        "today": today or date.today(),
+        "media_base": media_base,
+        "cancelled": stop,
+    }
+    async for event in stream_events(build_production_graph(), state, stop):
+        out = ProductionAnalyzeEvent.model_validate(event.model_dump())
+        if event.step == STEPS[-1] and event.status == "done":
+            try:
+                with closing(connect()) as conn:
+                    out.result = get_analysis(conn, org_id, production_id)
+            except Exception as error:  # the slots are saved; reading them back failed
+                detail = str(error) or type(error).__name__
+                yield ProductionAnalyzeEvent(step=event.step, status="error", detail=detail)
+                return
+            out.result_id = production_id
+        yield out

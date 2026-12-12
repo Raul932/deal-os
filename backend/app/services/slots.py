@@ -10,11 +10,13 @@ from typing import TYPE_CHECKING
 from pydantic import TypeAdapter
 
 from app.models.schemas import (
+    BlockedBrand,
     BudgetRecovery,
     ProductionAnalysis,
     SceneAnalysis,
     Slot,
     SlotUpdate,
+    SuggestedBrand,
 )
 from app.services.productions import get_production
 from app.services.vault import SLOT_SELECT, slot_from_row
@@ -23,6 +25,8 @@ if TYPE_CHECKING:
     from app.graphs.production import PricedOpportunity
 
 _SCENES = TypeAdapter(list[SceneAnalysis])
+_SUGGESTED = TypeAdapter(list[SuggestedBrand])
+_BLOCKED = TypeAdapter(list[BlockedBrand])
 
 # Statuses a human set or that sales holds: a new analysis never replaces them.
 REVIEWED = ("approved", "published", "reserved", "sold")
@@ -38,7 +42,8 @@ def save_analysis(
     scenes: list[SceneAnalysis],
     priced: "list[PricedOpportunity]",
 ) -> None:
-    """Saves the scenes and the priced spots as `draft` slots, in one transaction. Draft and
+    """Saves the scenes and the priced spots as `draft` slots, with their blocked and suggested
+    brands and their rewrite, in one transaction. Draft and
     rejected slots of the production are replaced; reviewed slots are kept, and a spot in the
     same scene and category as a kept slot is skipped."""
     headings = {s.scene_number: s.heading for s in scenes}
@@ -66,8 +71,9 @@ def save_analysis(
             conn.execute(
                 "INSERT INTO placement_slots (production_id, scene_number, scene_heading,"
                 " category, integration_level, character, fit_score, fit_reason, safety_flag,"
-                " safety_reason, value_eur, source_lines_json, status)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft')",
+                " safety_reason, value_eur, source_lines_json, suggested_brands_json,"
+                " blocked_brands_json, rewrites_json, status)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft')",
                 (
                     production_id,
                     spot.scene_number,
@@ -81,6 +87,9 @@ def save_analysis(
                     spot.safety_reason,
                     item.value_eur,
                     json.dumps(spot.source_lines, ensure_ascii=False),
+                    _SUGGESTED.dump_json(item.suggested_brands).decode("utf-8"),
+                    _BLOCKED.dump_json(item.blocked_brands).decode("utf-8"),
+                    item.rewrite.model_dump_json() if item.rewrite else None,
                 ),
             )
 
