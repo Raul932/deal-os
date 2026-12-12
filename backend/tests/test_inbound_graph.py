@@ -49,22 +49,30 @@ from app.models.schemas import (
     OfferTier,
     Organization,
     ParsedBrief,
-    PremiumPrice,
+    PriceBuild,
     RunEvent,
     ScoreParts,
     SponsorCreate,
 )
 from app.services import internal_assets
 from app.services.audience import store_estimate
-from app.services.creators import PremiumTerms
+from app.services.creators import CreatorTerms
 from app.services.llm import LlmConfigError, LlmError, ModelClient
 from app.services.offers import get_offer
 from app.services.orgs import add_creator, add_sponsor
-from app.services.pricing import creator_price, effective_cpm, offer_total, premium_price, tier2_cap
+from app.services.pricing import (
+    creator_price,
+    effective_cpm,
+    offer_price,
+    offer_total,
+    premium_price,
+    tier2_cap,
+)
 from app.services.voice import load_snippets
 from tests.test_concepts import ConceptClient
 from tests.test_concepts import snippets as concept_snippets
 from tests.test_concepts import store as store_snippets
+from tests.test_contract import fixture_as_json
 from tests.test_inbound import (
     Unreachable,
     add_exposure,
@@ -1024,7 +1032,7 @@ def _sponsor(conn: sqlite3.Connection, org: Organization, brand: str, category: 
 def test_select_tier1_prices_premium_with_the_brand() -> None:
     premium = Candidate(
         creator_id=1, name="Alpha", median_views_10=100_000, default_cpm_eur=None,
-        match_score=0.9, score_parts=ScoreParts(), premium=PremiumTerms(15000, ()),
+        match_score=0.9, score_parts=ScoreParts(), terms=CreatorTerms(15000, (), {}),
     )  # fmt: skip
     plain = Candidate(
         creator_id=2, name="Bravo", median_views_10=50_000, default_cpm_eur=10.0,
@@ -1035,19 +1043,26 @@ def test_select_tier1_prices_premium_with_the_brand() -> None:
 
     alpha, bravo = pick.picked
     assert alpha.price_eur == 27000.0
-    assert alpha.premium == PremiumPrice(
-        base_fee_eur=15000, category="betting", category_factor=1.8, partner_factor=1.0
-    )
+    assert alpha.build == PriceBuild(
+        mode="premium", base_eur=15000, category="betting", category_factor=1.8,
+        factor_source="org", partner_factor=1.0,
+    )  # fmt: skip
     assert alpha.cpm_eur == effective_cpm(27000.0, 100_000)
-    assert bravo.price_eur == creator_price(50_000, 10.0)
-    assert bravo.premium is None
+    # a CPM creator takes the category multiplier too
+    assert bravo.price_eur == 900.0 == creator_price(50_000, 10.0) * 1.8
+    assert bravo.build is not None
+    assert (bravo.build.mode, bravo.build.base_eur, bravo.build.base_cpm_eur) == (
+        "cpm",
+        500.0,
+        10.0,
+    )
 
 
 def test_premium_price_without_category_is_the_base_fee() -> None:  # Review Focus 2
-    price = price_creator(100_000, None, PremiumTerms(15000, ()), BrandPricing(None, False),
+    price = price_creator(100_000, None, CreatorTerms(15000, (), {}), BrandPricing(None, False),
                           load_pricing())  # fmt: skip
     assert price.price_eur == 15000.0
-    assert price.premium is not None and price.premium.category_factor == 1.0
+    assert (price.build.category_factor, price.build.factor_source) == (1.0, "default")
 
 
 def test_brand_pricing_partner_by_any_spelling(
@@ -1071,7 +1086,7 @@ def test_price_excluded_prices_a_premium_creator(
     brand = BrandPricing("energy_drinks", False)
     (priced,) = price_excluded(conn, org.id, excluded, MEDIA, brand=brand)
     assert priced.price_eur == premium_price(20000, "energy_drinks", False) == 23000.0
-    assert priced.premium is not None
+    assert priced.build is not None and priced.build.mode == "premium"
 
 
 def _prices(offer: Offer) -> dict[str, float]:
@@ -1098,13 +1113,21 @@ def test_two_briefs_same_roster(conn: sqlite3.Connection, org: Organization) -> 
     betano, coca = offers
     a, b = _prices(betano), _prices(coca)
     assert set(a) == set(b)
-    for name in a:
-        if name != "Alpha":
-            assert a[name] == b[name], name
     assert (a["Alpha"], b["Alpha"]) == (27000.0, 13500.0)
     alpha = next(c for c in coca.tier1.creators if c.name == "Alpha")
     assert alpha.pricing_mode == "premium"
-    assert alpha.premium is not None and alpha.premium.partner_factor == 0.9
+    assert alpha.price_build is not None and alpha.price_build.partner_factor == 0.9
+    # every creator, CPM ones included, moves with the brand: betting × 1.8, partner × 0.9
+    for offer, factor, partner in ((betano, 1.8, 1.0), (coca, 1.0, 0.9)):
+        for c in (*offer.tier1.creators, *offer.excluded):
+            assert c.price_build is not None, c.name
+            build = c.price_build
+            assert (build.category_factor, build.partner_factor) == (factor, partner), c.name
+            if c.name != "Alpha":
+                assert build.mode == c.pricing_mode == "cpm"
+                assert build.base_cpm_eur is not None
+                exact = c.median_views_10 / 1000 * build.base_cpm_eur
+                assert c.price_eur == offer_price(exact, factor, partner), c.name
 
 
 def test_run_refused_premium_is_excluded_with_the_reason(
@@ -1122,13 +1145,92 @@ def test_run_refused_premium_is_excluded_with_the_reason(
 
     (alpha,) = [c for c in offer.excluded if c.creator_id == ids["Alpha"]]
     assert alpha.severity == "hard_block"
-    assert alpha.findings[0].reason == "Alpha does not work with betting brands (premium refusal)"
+    assert alpha.findings[0].reason == "Alpha does not work with betting brands"
     assert alpha.price_eur == 27000.0
     assert alpha.pricing_mode == "premium"
     for tier in (offer.tier1, offer.tier2):
         assert ids["Alpha"] not in [c.creator_id for c in tier.creators]
     included = [c.price_eur for c in offer.tier1.creators if c.included]
     assert offer.tier1.total_eur == offer_total(included)
+
+
+def test_price_creator_cpm_with_org_default() -> None:
+    terms = CreatorTerms(None, (), {})
+    p = price_creator(200000, 10.0, terms, BrandPricing("betting", False), load_pricing())
+    assert (p.price_eur, p.cpm_eur) == (3600.00, 18.00)
+    b = p.build
+    assert (b.mode, b.base_eur, b.base_cpm_eur, b.category_factor, b.factor_source) == (
+        "cpm",
+        2000.00,
+        10.0,
+        1.8,
+        "org",
+    )
+
+
+def test_price_creator_own_rule_and_partner() -> None:  # 25,000 × 5 × 0.9
+    terms = CreatorTerms(25000.0, (), {"betting": 5.0})
+    p = price_creator(55750, None, terms, BrandPricing("betting", True), load_pricing())
+    assert p.price_eur == 112500.00
+    assert p.build.factor_source == "creator" and p.build.partner_factor == 0.9
+    assert (p.build.mode, p.build.base_eur, p.build.base_cpm_eur) == ("premium", 25000.0, None)
+
+
+def test_price_creator_cpm_at_one_is_unchanged() -> None:  # soft_drinks, no partner
+    terms = CreatorTerms(None, (), {})
+    p = price_creator(55750, None, terms, BrandPricing("soft_drinks", False), load_pricing())
+    assert (p.price_eur, p.cpm_eur) == (creator_price(55750, 10.0), 10.0)
+    assert p.build.factor_source == "default"
+
+
+def test_price_creator_without_category_ignores_own_rules() -> None:
+    terms = CreatorTerms(None, (), {"betting": 5.0})
+    p = price_creator(200000, 10.0, terms, BrandPricing(None, False), load_pricing())
+    assert (p.price_eur, p.build.category_factor, p.build.factor_source) == (2000.0, 1.0, "default")
+
+
+def test_run_refused_creator_reason_has_no_premium_wording(
+    conn: sqlite3.Connection, org: Organization
+) -> None:  # a CPM creator refuses too
+    ids = seed_run(conn, org)
+    conn.execute(
+        "UPDATE creators SET refused_categories_json = '[\"betting\"]' WHERE id = ?",
+        (ids["Bravo"],),
+    )
+    conn.commit()
+    _sponsor(conn, org, "Betano", "betting")
+    events = collect(
+        org.id,
+        run_request(brand="Betano", category="betting", budget_eur=100000, exclusions=[]),
+    )
+    offer = get_offer(conn, org.id, events[-1].result_id or 0)
+    assert offer is not None
+
+    (bravo,) = [c for c in offer.excluded if c.creator_id == ids["Bravo"]]
+    assert bravo.findings[0].reason == "Bravo does not work with betting brands"
+    assert bravo.pricing_mode == "cpm"
+    assert bravo.price_build is not None and bravo.price_build.category_factor == 1.8
+    assert bravo.price_eur > 0
+    for tier in (offer.tier1, offer.tier2):
+        assert ids["Bravo"] not in [c.creator_id for c in tier.creators]
+    included = [c.price_eur for c in offer.tier1.creators if c.included]
+    assert offer.tier1.total_eur == offer_total(included)
+
+
+def test_offer_saved_with_premium_field_still_loads() -> None:  # Review Focus 4
+    data = fixture_as_json("offer")
+    for c in data["tier1"]["creators"]:
+        c.pop("price_build", None)
+        c["premium"] = {
+            "base_fee_eur": 15000,
+            "category": "betting",
+            "category_factor": 1.8,
+            "partner_factor": 1.0,
+        }
+    offer = Offer.model_validate(data)
+    assert offer.tier1.creators
+    assert all(c.price_build is None for c in offer.tier1.creators)
+    assert offer.tier1.creators[0].price_eur == data["tier1"]["creators"][0]["price_eur"]
 
 
 def test_run_saves_offer_when_a_concepts_call_is_late(

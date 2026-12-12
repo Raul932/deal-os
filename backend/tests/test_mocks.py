@@ -94,14 +94,21 @@ def test_offer_prices_add_up_to_the_cent() -> None:
     assert {"soft_warning", "prior_partner"} <= severities
 
 
-def test_offer_fixture_has_premium_and_refused_premium() -> None:
+def test_offer_fixture_has_price_builds_and_a_refusal() -> None:
     offer = mock("offer", Offer)
+    creators = [*offer.tier1.creators, *offer.excluded]
+    assert all(c.price_build is not None for c in creators)
     premium = [c for c in offer.tier1.creators if c.pricing_mode == "premium"]
-    assert len(premium) == 1 and premium[0].premium is not None
+    assert len(premium) == 1 and premium[0].price_build is not None
+    assert premium[0].price_build.factor_source == "creator"
     assert premium[0].included is False  # over budget: the totals stay 31900 / 66900
+    org_default = [
+        c for c in offer.tier1.creators if c.price_build and c.price_build.factor_source == "org"
+    ]
+    assert len(org_default) == 1 and org_default[0].pricing_mode == "cpm"
     refused = [c for c in offer.excluded if c.pricing_mode == "premium"]
     assert len(refused) == 1
-    assert "premium refusal" in refused[0].findings[0].reason
+    assert refused[0].findings[0].reason.endswith("does not work with soft_drinks brands")
 
 
 def test_offer_creator_saved_before_premium_loads_as_cpm() -> None:  # Review Focus 5

@@ -89,9 +89,7 @@ def category_part(
 def offer_price(base_eur: float, category_factor: float, partner_factor: float) -> float:
     """base × category multiplier × partner factor, multiplied in exact decimals and rounded
     to cents half-up once."""
-    exact = (
-        Decimal(repr(base_eur)) * Decimal(repr(category_factor)) * Decimal(repr(partner_factor))
-    )
+    exact = Decimal(repr(base_eur)) * Decimal(repr(category_factor)) * Decimal(repr(partner_factor))
     return float(exact.quantize(Decimal("0.01"), ROUND_HALF_UP))
 
 

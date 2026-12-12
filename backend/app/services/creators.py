@@ -34,6 +34,10 @@ class CreatorTerms:
     category_factors: Mapping[str, float]
 
 
+NO_TERMS = CreatorTerms(None, (), {})
+"""A creator priced by views × CPM with no refusals and no own multipliers."""
+
+
 class NameTakenError(ValueError):
     """Another creator of the organization already has this name (letter case ignored)."""
 

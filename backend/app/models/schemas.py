@@ -31,6 +31,7 @@ DetectionKind = Literal["logo", "product", "text", "risk"]
 Shares = dict[str, float]  # label → share between 0 and 1
 FitScore = Annotated[int, Field(ge=1, le=10)]
 PricingMode = Literal["cpm", "premium"]
+FactorSource = Literal["creator", "org", "default"]
 AgeBand = Literal["13-17", "18-24", "25-34", "35+"]
 WatchStatus = Literal["candidate", "watching", "dismissed"]
 WatchSource = Literal["youtube_trending", "paid_post", "manual"]
@@ -350,12 +351,18 @@ class InVoiceConcept(BaseModel):
     quoted_snippet_id: str
 
 
-class PremiumPrice(BaseModel):
-    """How a premium creator's price was built: base fee × category factor × partner factor."""
+class PriceBuild(BaseModel):
+    """How a creator's offer price was built: base × category multiplier × partner factor.
+    `mode` "premium" is a fixed base fee; "cpm" is views / 1000 × `base_cpm_eur`.
+    `factor_source` says where the category multiplier comes from: the creator's own rule,
+    the organization's default for the category, or the default for all other categories."""
 
-    base_fee_eur: float
+    mode: PricingMode
+    base_eur: float
+    base_cpm_eur: float | None = None
     category: str | None
     category_factor: float
+    factor_source: FactorSource
     partner_factor: float
 
 
@@ -375,7 +382,7 @@ class OfferCreator(BaseModel):
     included: bool
     concepts: list[InVoiceConcept]
     pricing_mode: PricingMode = "cpm"
-    premium: PremiumPrice | None = None
+    price_build: PriceBuild | None = None  # None on an offer saved before #117
 
 
 class InternalAsset(BaseModel):
