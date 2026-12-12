@@ -1177,11 +1177,11 @@ export interface components {
          */
         ParsedBrief: {
             /** Brand */
-            brand: string;
+            brand?: string | null;
             /** Budget Eur */
-            budget_eur: number;
+            budget_eur?: number | null;
             /** Category */
-            category: string;
+            category?: string | null;
             /** Exclusions */
             exclusions: string[];
             /** Mandatory Messages */
@@ -1189,7 +1189,7 @@ export interface components {
             /** Objectives */
             objectives: string[];
             /** Target Age Bands */
-            target_age_bands: string[];
+            target_age_bands: ("13-17" | "18-24" | "25-34" | "35+")[];
             /** Target Countries */
             target_countries: string[];
             /** Timeline */

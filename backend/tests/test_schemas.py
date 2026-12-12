@@ -111,3 +111,35 @@ def test_sponsor_create_defaults() -> None:
         False,
         [],
     )
+
+
+def test_parsed_brief_allows_unstated_fields() -> None:
+    brief = ParsedBrief.model_validate(
+        {
+            "brand": None,
+            "category": None,
+            "budget_eur": None,
+            "target_age_bands": [],
+            "target_countries": [],
+            "objectives": [],
+            "mandatory_messages": [],
+            "exclusions": [],
+        }
+    )
+    assert brief.budget_eur is None
+
+
+def test_parsed_brief_rejects_unknown_age_band() -> None:
+    with pytest.raises(ValidationError):
+        ParsedBrief.model_validate(
+            {
+                "brand": "Pepsi",
+                "category": "soft_drinks",
+                "budget_eur": 40000,
+                "target_age_bands": ["16-24"],
+                "target_countries": [],
+                "objectives": [],
+                "mandatory_messages": [],
+                "exclusions": [],
+            }
+        )
