@@ -1851,6 +1851,29 @@ export interface components {
             status: "draft" | "sent" | "won" | "lost";
         };
         /**
+         * DealTerms
+         * @description The terms set on a deal: exclusivity by length, usage rights (the brand may run the
+         *     content as paid ads) and peak season (the campaign runs in Q4).
+         */
+        DealTerms: {
+            /**
+             * Exclusivity
+             * @default none
+             * @enum {string}
+             */
+            exclusivity: "none" | "3_months" | "6_months";
+            /**
+             * Peak Season
+             * @default false
+             */
+            peak_season: boolean;
+            /**
+             * Usage Rights
+             * @default false
+             */
+            usage_rights: boolean;
+        };
+        /**
          * Deliverable
          * @description One line of a creator's package: quantity × unit, the unit the creator's price × share.
          */
@@ -2208,6 +2231,20 @@ export interface components {
              * @enum {string}
              */
             status: "draft" | "sent" | "won" | "lost";
+            /**
+             * Term Lines
+             * @default []
+             */
+            term_lines: components["schemas"]["TermLine"][];
+            term_options?: components["schemas"]["TermOptions"] | null;
+            /**
+             * @default {
+             *       "exclusivity": "none",
+             *       "peak_season": false,
+             *       "usage_rights": false
+             *     }
+             */
+            terms: components["schemas"]["DealTerms"];
             tier1: components["schemas"]["OfferTier"];
             tier2: components["schemas"]["OfferTier"];
             /** Updated At */
@@ -2283,7 +2320,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "built" | "edited" | "status" | "archived" | "restored";
+            kind: "built" | "edited" | "status" | "archived" | "restored" | "terms";
         };
         /** OfferPatch */
         OfferPatch: {
@@ -2295,6 +2332,7 @@ export interface components {
             } | null;
             /** Status */
             status?: ("draft" | "sent" | "won" | "lost") | null;
+            terms?: components["schemas"]["DealTerms"] | null;
         };
         /** OfferRun */
         OfferRun: {
@@ -3134,6 +3172,11 @@ export interface components {
             target_age_bands: ("13-17" | "18-24" | "25-34" | "35+")[];
             /** Target Countries */
             target_countries: string[];
+            /**
+             * Term Lines
+             * @default []
+             */
+            term_lines: components["schemas"]["TermLine"][];
             /** Tier1 Total Eur */
             tier1_total_eur: number;
             /** Tier2 Total Eur */
@@ -3369,6 +3412,30 @@ export interface components {
             is_affinity: boolean;
             /** Reason */
             reason: string;
+        };
+        /**
+         * TermLine
+         * @description One set term as the build-up shows it: "Exclusivity, 3 months" × 1.3.
+         */
+        TermLine: {
+            /** Factor */
+            factor: number;
+            /** Label */
+            label: string;
+        };
+        /**
+         * TermOptions
+         * @description The configured factor of every term, for the deal page's terms panel.
+         */
+        TermOptions: {
+            /** Exclusivity */
+            exclusivity: {
+                [key: string]: number;
+            };
+            /** Peak Season */
+            peak_season: number;
+            /** Usage Rights */
+            usage_rights: number;
         };
         /**
          * TextDetection

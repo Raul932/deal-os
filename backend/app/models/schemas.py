@@ -531,7 +531,37 @@ OfferSlotState = Literal[
     "not_held",
     "gone",
 ]
-OfferEventKind = Literal["built", "edited", "status", "archived", "restored"]
+OfferEventKind = Literal["built", "edited", "status", "archived", "restored", "terms"]
+
+# Deal terms (#131): each one set multiplies every creator's price by its factor in
+# `deal_terms` of `config/pricing.yaml`. Slots, owned events and tracks are not surcharged.
+Exclusivity = Literal["none", "3_months", "6_months"]
+
+
+class DealTerms(BaseModel):
+    """The terms set on a deal: exclusivity by length, usage rights (the brand may run the
+    content as paid ads) and peak season (the campaign runs in Q4)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    exclusivity: Exclusivity = "none"
+    usage_rights: bool = False
+    peak_season: bool = False
+
+
+class TermLine(BaseModel):
+    """One set term as the build-up shows it: "Exclusivity, 3 months" × 1.3."""
+
+    label: str
+    factor: float
+
+
+class TermOptions(BaseModel):
+    """The configured factor of every term, for the deal page's terms panel."""
+
+    exclusivity: dict[str, float]
+    usage_rights: float
+    peak_season: float
 
 
 class CreatorEdit(BaseModel):
@@ -585,6 +615,7 @@ class OfferPatch(BaseModel):
     status: OfferStatus | None = None
     edits: dict[int, CreatorEdit] | None = None  # replaces the saved edits
     archived: bool | None = None
+    terms: DealTerms | None = None  # replaces the saved terms (#131)
 
 
 class Offer(BaseModel):
@@ -613,6 +644,12 @@ class Offer(BaseModel):
     slot_states: dict[int, OfferSlotState] = {}
     # What the run says about its pick (#131): no strong fit, or fewer than the brief wanted.
     selection_note: str | None = None
+    # The deal's terms (#131); none set on an offer saved before them. `term_lines` (the set
+    # ones with their factors) and `term_options` (every configured factor) are set when the
+    # offer is read.
+    terms: DealTerms = DealTerms()
+    term_lines: list[TermLine] = []
+    term_options: TermOptions | None = None
 
 
 class SharedAudience(BaseModel):
@@ -686,6 +723,8 @@ class SharedOffer(BaseModel):
     slots: list[SharedSlot]
     internal_assets: list[InternalAsset]
     tier2_total_eur: float
+    # The deal terms included in the creators' prices (#131), one line per set term.
+    term_lines: list[TermLine] = []
 
 
 # --- Production and the Vault ------------------------------------------------------------

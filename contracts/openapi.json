@@ -1783,6 +1783,34 @@
         "title": "DealRef",
         "type": "object"
       },
+      "DealTerms": {
+        "additionalProperties": false,
+        "description": "The terms set on a deal: exclusivity by length, usage rights (the brand may run the\ncontent as paid ads) and peak season (the campaign runs in Q4).",
+        "properties": {
+          "exclusivity": {
+            "default": "none",
+            "enum": [
+              "none",
+              "3_months",
+              "6_months"
+            ],
+            "title": "Exclusivity",
+            "type": "string"
+          },
+          "peak_season": {
+            "default": false,
+            "title": "Peak Season",
+            "type": "boolean"
+          },
+          "usage_rights": {
+            "default": false,
+            "title": "Usage Rights",
+            "type": "boolean"
+          }
+        },
+        "title": "DealTerms",
+        "type": "object"
+      },
       "Deliverable": {
         "description": "One line of a creator's package: quantity \u00d7 unit, the unit the creator's price \u00d7 share.",
         "properties": {
@@ -2717,6 +2745,32 @@
             "title": "Status",
             "type": "string"
           },
+          "term_lines": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/TermLine"
+            },
+            "title": "Term Lines",
+            "type": "array"
+          },
+          "term_options": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TermOptions"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "terms": {
+            "$ref": "#/components/schemas/DealTerms",
+            "default": {
+              "exclusivity": "none",
+              "peak_season": false,
+              "usage_rights": false
+            }
+          },
           "tier1": {
             "$ref": "#/components/schemas/OfferTier"
           },
@@ -2967,7 +3021,8 @@
               "edited",
               "status",
               "archived",
-              "restored"
+              "restored",
+              "terms"
             ],
             "title": "Kind",
             "type": "string"
@@ -3025,6 +3080,16 @@
               }
             ],
             "title": "Status"
+          },
+          "terms": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DealTerms"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "title": "OfferPatch",
@@ -5378,6 +5443,14 @@
             "title": "Target Countries",
             "type": "array"
           },
+          "term_lines": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/TermLine"
+            },
+            "title": "Term Lines",
+            "type": "array"
+          },
           "tier1_total_eur": {
             "title": "Tier1 Total Eur",
             "type": "number"
@@ -6165,6 +6238,52 @@
           "is_affinity"
         ],
         "title": "SuggestedBrand",
+        "type": "object"
+      },
+      "TermLine": {
+        "description": "One set term as the build-up shows it: \"Exclusivity, 3 months\" \u00d7 1.3.",
+        "properties": {
+          "factor": {
+            "title": "Factor",
+            "type": "number"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "factor"
+        ],
+        "title": "TermLine",
+        "type": "object"
+      },
+      "TermOptions": {
+        "description": "The configured factor of every term, for the deal page's terms panel.",
+        "properties": {
+          "exclusivity": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Exclusivity",
+            "type": "object"
+          },
+          "peak_season": {
+            "title": "Peak Season",
+            "type": "number"
+          },
+          "usage_rights": {
+            "title": "Usage Rights",
+            "type": "number"
+          }
+        },
+        "required": [
+          "exclusivity",
+          "usage_rights",
+          "peak_season"
+        ],
+        "title": "TermOptions",
         "type": "object"
       },
       "TextDetection": {
