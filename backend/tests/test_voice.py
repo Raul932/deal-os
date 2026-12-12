@@ -125,7 +125,8 @@ def test_profile_has_tone_and_ten_snippets_with_ids(
     assert snippets[-1].text == "fraza numarul 14"
     assert snippets[0].start_sec == 60
     assert tone_of(conn, cid) == TONE
-    assert load_snippets(conn, cid) == snippets
+    assert load_snippets(conn, org.id, cid) == snippets
+    assert load_snippets(conn, org.id + 1, cid) == []  # another org sees no snippets
     assert "c15: fraza numarul 14" in client.calls[0][1]
 
 
@@ -156,7 +157,7 @@ def test_creator_without_chunks_gets_no_profile(
     client = ScriptedClient()
 
     assert build_voice_profile(conn, org.id, cid, collection, client=client) == []
-    assert load_snippets(conn, cid) == []
+    assert load_snippets(conn, org.id, cid) == []
     assert tone_of(conn, cid) is None
     assert client.calls == []
 
@@ -189,7 +190,7 @@ def test_rebuild_replaces_snippets(
         client=ScriptedClient(profile_answer(second, "New tone.")),
         refresh=True,  # same chunks, same request: without it the cached answer comes back
     )
-    stored = load_snippets(conn, cid)
+    stored = load_snippets(conn, org.id, cid)
     assert [s.text for s in stored] == [f"t{i}" for i in range(2, 12)]
     assert tone_of(conn, cid) == "New tone."
 
@@ -289,8 +290,8 @@ def test_affinity_higher_for_matching_chunks(
     store_chunks(conn, word_collection, org.id, gamer, ["gaming energy drink"] * 3, "g1")
     store_chunks(conn, word_collection, org.id, cook, ["soup recipe kitchen"] * 3, "k1")
     query = "gaming energy drink"
-    high = category_affinity(word_collection, gamer, query)
-    low = category_affinity(word_collection, cook, query)
+    high = category_affinity(word_collection, org.id, gamer, query)
+    low = category_affinity(word_collection, org.id, cook, query)
     assert high is not None and low is not None
     assert high == pytest.approx(1.0, abs=1e-3)
     assert 0 <= low < high
@@ -300,8 +301,8 @@ def test_affinity_none_without_chunks(
     conn: sqlite3.Connection, org: Organization, word_collection: Collection
 ) -> None:
     cid = creator(conn, org.id)
-    assert category_affinity(word_collection, cid, "anything") is None
-    assert category_affinity(None, cid, "anything") is None
+    assert category_affinity(word_collection, org.id, cid, "anything") is None
+    assert category_affinity(None, org.id, cid, "anything") is None
 
 
 def test_brief_query_uses_objectives_else_brand_and_category() -> None:
@@ -365,4 +366,18 @@ def test_tone_summaries_skip_creators_without_one(
     a = creator(conn, org.id, "A")
     b = creator(conn, org.id, "B")
     conn.execute("UPDATE creators SET tone_summary = 'dry wit' WHERE id = ?", (a,))
-    assert tone_summaries(conn, [a, b]) == {a: "dry wit"}
+    assert tone_summaries(conn, org.id, [a, b]) == {a: "dry wit"}
+
+
+def test_voice_reads_are_scoped_to_the_org(
+    conn: sqlite3.Connection, org: Organization, word_collection: Collection
+) -> None:
+    cid = creator(conn, org.id, "Mine")
+    store_chunks(conn, word_collection, org.id, cid, ["gaming energy drink"] * 3, "m1")
+    conn.execute("UPDATE creators SET tone_summary = 'dry wit' WHERE id = ?", (cid,))
+    conn.commit()
+    other = org.id + 1
+    assert category_affinity(word_collection, org.id, cid, "gaming energy drink") is not None
+    assert category_affinity(word_collection, other, cid, "gaming energy drink") is None
+    assert tone_summaries(conn, org.id, [cid]) == {cid: "dry wit"}
+    assert tone_summaries(conn, other, [cid]) == {}

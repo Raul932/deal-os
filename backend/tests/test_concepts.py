@@ -1,6 +1,7 @@
 import json
 import sqlite3
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -13,7 +14,7 @@ from app.services.concepts import (
     CONCEPTS_PER_CREATOR,
     concepts_for,
     generate_concepts,
-    has_price,
+    has_figure,
     valid_concepts,
 )
 from app.services.llm import LlmConfigError
@@ -96,7 +97,7 @@ class ConceptClient:
         ids = snippet_ids_in(schema)
         if self.answer is not None:
             return json.dumps({"concepts": self.answer(ids, n)})
-        return json.dumps({"concepts": [concept(ids[0], f"Idea {i}") for i in range(3)]})
+        return json.dumps({"concepts": [concept(ids[0], f"Idea {w}") for w in "ABC"]})
 
 
 def snippets(creator_id: int, n: int = 3) -> list[VoiceSnippet]:
@@ -118,37 +119,80 @@ def test_concept_with_unknown_snippet_is_rejected() -> None:
 
 
 @pytest.mark.parametrize(
-    ("text", "priced"),
+    "text",
     [
-        ("doar 49 lei", True),
-        ("€500", True),
-        ("1.500 lei", True),
-        ("€2k", True),
-        ("price 20", True),
-        ("20 EUR", True),
-        ("$15 off", True),
-        ("Preț: 30", True),
-        ("Top 3 momente", False),
-        ("Europa", False),
-        ("leii din parc", False),
-        ("YouTube Short, 45 s", False),
+        "doar 49 lei",
+        "€500",
+        "1.500 lei",
+        "20 de lei",
+        "Doar 20 de lei pe doză!",
+        "49,99 de lei",
+        "20 euros",
+        "50 dolari",
+        "1,5 mii lei",
+        "o mie de lei",
+        "cinci sute de euro",
+        "reducere 20%",
+        "20% discount",
+        "Top 3 momente",
+        "2 milioane de vizualizări",
+        "1M views",
+        "+50% engagement",
+        "Pepsi pentru zece fani",
+        "price 20",
+        "$15 off",
     ],
 )
-def test_has_price(text: str, priced: bool) -> None:
-    assert has_price(text) is priced
+def test_has_figure_flags_prices_numbers_and_percentages(text: str) -> None:
+    assert has_figure(text) is True
 
 
-def test_concept_with_a_price_in_any_field_is_rejected() -> None:
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Costi Max: top faze",
+        "Costi reacționează la reclame Pepsi",
+        "Costum de scenă",
+        "Costume party",
+        "Pretty good tips",
+        "Pretend for a while",
+        "Europa",
+        "leii din parc",
+        "Pot să ghicesc care e cea fără zahăr?",
+        "Spune-mi mie, noua colecție",
+        "No one knows",
+    ],
+)
+def test_has_figure_passes_ordinary_words(text: str) -> None:
+    assert has_figure(text) is False
+
+
+def test_has_figure_ignores_the_brand_and_a_video_length_in_format() -> None:
+    assert has_figure("7UP challenge", brand="7up") is False
+    assert has_figure("7UP challenge") is True
+    assert has_figure("YouTube Short, 45 s", duration_ok=True) is False
+    assert has_figure("YouTube Short, 45 s") is True
+    assert has_figure("Reel, 20 lei", duration_ok=True) is True
+
+
+def test_concept_with_a_figure_in_any_field_is_rejected() -> None:
     ids = {"snippet-2-1"}
     cases: tuple[tuple[str, object], ...] = (
         ("title", "Pepsi la 5 lei"),
         ("hook", "Doar €2 azi"),
         ("format", "Reel, price 10"),
+        ("format", "Reel, 20% off"),
         ("beats", ["Intro", "Costă 5 lei", "Outro"]),
+        ("beats", ["Intro", "2 milioane de fani aleg Pepsi", "Outro"]),
     )
     for field, value in cases:
         priced = InVoiceConcept.model_validate(concept("snippet-2-1") | {field: value})
-        assert valid_concepts([priced], ids) == [], field
+        assert valid_concepts([priced], ids) == [], (field, value)
+
+
+def test_a_concept_naming_costi_next_to_a_word_is_kept() -> None:
+    ok = InVoiceConcept.model_validate(concept("snippet-2-1", "Costi reacționează la reclame"))
+    assert valid_concepts([ok], {"snippet-2-1"}) == [ok]
 
 
 # --- one creator -----------------------------------------------------------------------------
@@ -219,7 +263,7 @@ def test_generate_concepts_runs_in_parallel(conn: sqlite3.Connection, org: Organ
 
     client = ConceptClient(before=both_in_flight)
 
-    got, notes = generate_concepts(conn, picked, "Pepsi", BRIEF, client=client)
+    got, notes = generate_concepts(conn, org.id, picked, "Pepsi", BRIEF, client=client)
 
     assert notes == []
     for cid, _ in picked:
@@ -238,7 +282,7 @@ def test_generate_concepts_one_failure_does_not_stop_others(
             raise LlmConfigError("ANTHROPIC_API_KEY is not set")
 
     got, notes = generate_concepts(
-        conn, picked, "Pepsi", BRIEF, client=ConceptClient(before=before)
+        conn, org.id, picked, "Pepsi", BRIEF, client=ConceptClient(before=before)
     )
 
     alpha, bravo = (cid for cid, _ in picked)
@@ -253,7 +297,75 @@ def test_generate_concepts_skips_creators_without_a_profile(
     picked = creators(conn, org.id, "Alpha", "Silent")
     store(conn, snippets(picked[0][0]))
     client = ConceptClient()
-    got, notes = generate_concepts(conn, picked, "Pepsi", BRIEF, client=client)
+    got, notes = generate_concepts(conn, org.id, picked, "Pepsi", BRIEF, client=client)
     assert set(got) == {picked[0][0]}
     assert notes == []
     assert len(client.calls) == 1
+
+
+def test_concepts_for_rejects_a_figure_then_retries_and_does_not_cache_it() -> None:
+    def answer(ids: list[str], n: int) -> list[dict[str, Any]]:
+        title = "2 milioane de fani" if n == 1 else "Blind taste test"
+        return [concept(ids[0], title) for _ in range(3)]
+
+    client = ConceptClient(answer)
+    got = concepts_for("Selly", "Pepsi", BRIEF, snippets(2), client=client)
+    assert [c.title for c in got] == ["Blind taste test"] * 3
+    assert len(client.calls) == 2
+
+
+def test_generate_concepts_slow_call_times_out_with_no_concepts(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    picked = creators(conn, org.id, "Alpha", "Bravo")
+    for cid, _ in picked:
+        store(conn, snippets(cid))
+    release = threading.Event()
+
+    def slow_for_alpha(system: str) -> None:
+        if "Alpha" in system:
+            release.wait(5)
+
+    try:
+        started = time.monotonic()
+        got, notes = generate_concepts(
+            conn,
+            org.id,
+            picked,
+            "Pepsi",
+            BRIEF,
+            client=ConceptClient(before=slow_for_alpha),
+            timeout_s=0.3,
+        )
+        assert time.monotonic() - started < 3
+    finally:
+        release.set()
+    alpha, bravo = (cid for cid, _ in picked)
+    assert got[alpha] == [] and len(got[bravo]) == 3
+    assert notes == ["Alpha: timed out"]
+
+
+def test_generate_concepts_starts_no_call_once_cancelled(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    picked = creators(conn, org.id, "Alpha", "Bravo")
+    for cid, _ in picked:
+        store(conn, snippets(cid))
+    cancelled = threading.Event()
+    cancelled.set()
+    client = ConceptClient()
+    got, _ = generate_concepts(
+        conn, org.id, picked, "Pepsi", BRIEF, client=client, cancelled=cancelled
+    )
+    assert client.calls == []
+    assert all(v == [] for v in got.values())
+
+
+def test_generate_concepts_ignores_another_orgs_creator(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    picked = creators(conn, org.id, "Alpha")
+    store(conn, snippets(picked[0][0]))
+    client = ConceptClient()
+    got, notes = generate_concepts(conn, org.id + 1, picked, "Pepsi", BRIEF, client=client)
+    assert got == {} and notes == [] and client.calls == []

@@ -11,7 +11,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, cast
 
-from chromadb import Collection
+from chromadb import Collection, Where
 from pydantic import BaseModel, Field, create_model, model_validator
 
 from app.models.schemas import ParsedBrief
@@ -158,24 +158,29 @@ def build_voice_profile(
     return snippets
 
 
-def load_snippets(conn: sqlite3.Connection, creator_id: int) -> list[VoiceSnippet]:
+def load_snippets(conn: sqlite3.Connection, org_id: int, creator_id: int) -> list[VoiceSnippet]:
+    """The creator's stored snippets; none when the creator belongs to another org."""
     rows = conn.execute(
-        "SELECT id, creator_id, content_item_id, start_sec, text FROM voice_snippets"
-        " WHERE creator_id = ? ORDER BY rank",
-        (creator_id,),
+        "SELECT v.id, v.creator_id, v.content_item_id, v.start_sec, v.text FROM voice_snippets v"
+        " JOIN creators c ON c.id = v.creator_id"
+        " WHERE c.org_id = ? AND v.creator_id = ? ORDER BY v.rank",
+        (org_id, creator_id),
     ).fetchall()
     return [VoiceSnippet(r[0], r[1], r[2], r[3], r[4]) for r in rows]
 
 
-def tone_summaries(conn: sqlite3.Connection, creator_ids: Sequence[int]) -> dict[int, str]:
-    """The stored tone summaries of the given creators; creators without one are left out."""
+def tone_summaries(
+    conn: sqlite3.Connection, org_id: int, creator_ids: Sequence[int]
+) -> dict[int, str]:
+    """The stored tone summaries of the org's given creators; creators without one, and other
+    orgs' creators, are left out."""
     if not creator_ids:
         return {}
     marks = ", ".join("?" for _ in creator_ids)
     rows = conn.execute(
-        f"SELECT id, tone_summary FROM creators WHERE id IN ({marks})"
+        f"SELECT id, tone_summary FROM creators WHERE org_id = ? AND id IN ({marks})"
         " AND tone_summary IS NOT NULL AND tone_summary != ''",
-        tuple(creator_ids),
+        (org_id, *creator_ids),
     ).fetchall()
     return {r[0]: r[1] for r in rows}
 
@@ -190,18 +195,22 @@ def brief_query(brief: ParsedBrief) -> str:
     return " ".join(p for p in (brief.brand, brief.category) if p)
 
 
-def category_affinity(collection: Collection | None, creator_id: int, query: str) -> float | None:
+def category_affinity(
+    collection: Collection | None, org_id: int, creator_id: int, query: str
+) -> float | None:
     """How close the creator's own words come to the brief: the mean of `1 - d/2` (cosine
     similarity for squared L2 on normalised embeddings, floored at 0) over the creator's 3
-    nearest chunks, to 4 places. None without a collection, a query or any chunk."""
+    nearest chunks, to 4 places. Only this org's chunks count. None without a collection, a
+    query or any chunk."""
     if collection is None or not query.strip():
         return None
-    has_chunks = collection.get(where={"creator_id": creator_id}, limit=1, include=[])["ids"]
+    where: Where = {"$and": [{"org_id": org_id}, {"creator_id": creator_id}]}
+    has_chunks = collection.get(where=where, limit=1, include=[])["ids"]
     if not has_chunks:
         return None
     result = collection.query(
         query_texts=[query],
-        where={"creator_id": creator_id},
+        where=where,
         n_results=AFFINITY_RESULTS,
         include=["distances"],
     )

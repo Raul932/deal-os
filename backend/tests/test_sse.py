@@ -12,18 +12,6 @@ PARSED_BRIEF = json.loads((MOCKS_DIR / "parsed_brief.json").read_text(encoding="
 
 SSE_CASES: list[tuple[str, str, str, dict[str, Any]]] = [
     (
-        "/api/productions/1/analyze",
-        "/api/productions/{production_id}/analyze",
-        "events_production_analyze",
-        {},
-    ),
-    (
-        "/api/radar/opportunities/1/build",
-        "/api/radar/opportunities/{opportunity_id}/build",
-        "events_radar_build",
-        {},
-    ),
-    (
         "/api/analyze-url",
         "/api/analyze-url",
         "events_analyze_url",

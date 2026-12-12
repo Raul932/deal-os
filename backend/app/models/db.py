@@ -171,7 +171,16 @@ CREATE TABLE IF NOT EXISTS placement_slots (
     status TEXT NOT NULL DEFAULT 'draft',
     available_from TEXT,
     available_to TEXT,
-    offer_ids_json TEXT NOT NULL DEFAULT '[]'
+    offer_ids_json TEXT NOT NULL DEFAULT '[]',
+    price_edited INTEGER NOT NULL DEFAULT 0
+);
+
+-- The highest slot ID ever handed out by an analysis: `placement_slots.id` has no AUTOINCREMENT
+-- (a migration of a live table), so a re-analysis numbers new slots above this and a stale
+-- client never meets its old ID on a different spot.
+CREATE TABLE IF NOT EXISTS slot_id_floor (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    last_id INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS campaigns (
@@ -259,6 +268,9 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("campaigns", "exposure_ids_json", "TEXT NOT NULL DEFAULT '[]'"),
     ("campaigns", "creators_json", "TEXT NOT NULL DEFAULT '[]'"),
     ("campaigns", "is_current", "INTEGER NOT NULL DEFAULT 1"),
+    ("placement_slots", "offer_ids_json", "TEXT NOT NULL DEFAULT '[]'"),
+    ("productions", "scenes_json", "TEXT"),
+    ("placement_slots", "price_edited", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 # Created after `_ensure_columns`, because they may index an added column.

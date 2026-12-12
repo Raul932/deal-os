@@ -6,6 +6,7 @@ and `offer_total` for the live slider preview (it rounds with its own half-up `t
 float `Math.round(x * 100) / 100` gives 1.00 for 1.005). A change here must update
 `frontend/lib/pricing.ts` and `frontend/lib/pricing.test.ts` too."""
 
+import math
 from collections.abc import Iterable
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -74,6 +75,25 @@ def internal_asset_price(base_price_eur: float) -> float:
     return cents(base_price_eur)
 
 
+def budget_recovery_totals(budget_eur: float, values: Iterable[float]) -> tuple[float, float]:
+    """What the covered slots add up to, in cents, and the percent of the budget it recovers
+    (one decimal; 0 for a budget that is not positive)."""
+    covered = round(sum(values), 2)
+    percent = round(covered / budget_eur * 100, 1) if budget_eur > 0 else 0.0
+    return covered, percent
+
+
 def tier2_cap(budget_eur: float, cfg: PricingConfig | None = None) -> float:
     """The most Tier 2 may cost: tier2_budget_multiplier × the brief's budget, in cents."""
     return cents(budget_eur * (cfg or load_pricing()).tier2_budget_multiplier)
+
+
+def counter_budget(spend_eur: float, cfg: PricingConfig | None = None) -> float:
+    """A counter-campaign's budget: the smallest step of `counter_budget_steps` at or above the
+    rival's estimated spend. Above the top step, the spend rounded up to a multiple of it."""
+    steps = sorted((cfg or load_pricing()).counter_budget_steps)
+    for step in steps:
+        if spend_eur <= step:
+            return cents(step)
+    top = steps[-1]
+    return cents(math.ceil(spend_eur / top) * top)

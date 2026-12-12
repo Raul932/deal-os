@@ -7,7 +7,7 @@ import pytest
 
 from app.services import llm
 from app.services.cache import JsonValue
-from app.services.llm import ClaudeClient, LlmConfigError, LlmError, claude_schema
+from app.services.llm import ClaudeClient, LlmConfigError, LlmError, strict_schema
 
 SECRET = "sk-ant-test-secret-value"
 SCHEMA: dict[str, JsonValue] = {"type": "object", "properties": {"x": {"type": "string"}}}
@@ -34,7 +34,7 @@ def sdk(handler: Any) -> anthropic.Anthropic:
     )
 
 
-def test_claude_schema_closes_objects_and_drops_unsupported_constraints() -> None:
+def test_strict_schema_closes_objects_and_drops_unsupported_constraints() -> None:
     schema: dict[str, JsonValue] = {
         "type": "object",
         "properties": {
@@ -56,7 +56,7 @@ def test_claude_schema_closes_objects_and_drops_unsupported_constraints() -> Non
             }
         },
     }
-    out = claude_schema(schema)
+    out = strict_schema(schema)
     assert out["additionalProperties"] is False
     props: Any = out["properties"]
     assert "minItems" not in props["concepts"] and "maxItems" not in props["concepts"]
@@ -92,7 +92,7 @@ def test_claude_client_sends_structured_output_and_fallback() -> None:
     assert body["messages"] == [{"role": "user", "content": "user text"}]
     assert body["output_config"]["format"]["type"] == "json_schema"
     assert body["output_config"]["format"]["schema"]["additionalProperties"] is False
-    assert body["output_config"]["effort"] == "medium"
+    assert body["output_config"]["effort"] == "low"
     assert body["fallbacks"] == "default"
     assert "server-side-fallback-2026-07-01" in seen[0].headers["anthropic-beta"]
     assert "thinking" not in body  # always on for this model; effort is the control

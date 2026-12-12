@@ -64,6 +64,7 @@ def test_run_endpoint_streams_and_saves(
     assert "Selly" not in {c.name for c in offer.tier1.creators}
     assert offer.tier1.total_eur <= 40000
     assert "Elsewhere" not in offer.model_dump_json()
+    assert (offer.source, offer.source_campaign_id) == ("brief", None)
 
 
 def test_run_with_chips_overrides_competitors(

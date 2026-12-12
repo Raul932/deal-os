@@ -7,6 +7,7 @@ import json
 import re
 import sqlite3
 import unicodedata
+from collections.abc import Sequence
 from datetime import UTC, date, datetime
 from typing import Literal, Self
 
@@ -263,26 +264,34 @@ def brand_key(name: str) -> str:
     return re.sub(r"[\W_]+", "", fold(name))
 
 
-def find_sponsor(conn: sqlite3.Connection, org_id: int, brand: str) -> Sponsor | None:
-    """The org's catalog entry whose brand or a name variant matches `brand`, ignoring case
-    and diacritics. Failing an exact match, the longest catalog name that opens `brand` at a
-    word boundary wins ("Pepsi Max Zero" finds "Pepsi Max")."""
+def match_sponsor(sponsors: Sequence[Sponsor], brand: str) -> Sponsor | None:
+    """The sponsor in `sponsors` whose brand or a name variant matches `brand`: the same name
+    ignoring case and diacritics, else the same under `brand_key` (Coca Cola = Coca-Cola),
+    else the longest catalog name that opens `brand` at a word boundary ("Pepsi Max Zero"
+    finds "Pepsi Max"). The first sponsor wins a clash."""
     wanted = fold(brand)
     if not wanted:
         return None
+    key = brand_key(brand)
+    by_key: Sponsor | None = None
     best: tuple[int, Sponsor] | None = None
-    for row in conn.execute(
-        "SELECT * FROM sponsor_catalog WHERE org_id = ? ORDER BY id", (org_id,)
-    ):
-        sponsor = _sponsor(row)
+    for sponsor in sponsors:
         for name in (sponsor.brand, *sponsor.name_variants):
             folded = fold(name)
             if folded == wanted:
                 return sponsor
+            if by_key is None and key and brand_key(name) == key:
+                by_key = sponsor
             longer = best is None or len(folded) > best[0]
             if folded and wanted.startswith(folded + " ") and longer:
                 best = (len(folded), sponsor)
-    return best[1] if best else None
+    return by_key or (best[1] if best else None)
+
+
+def find_sponsor(conn: sqlite3.Connection, org_id: int, brand: str) -> Sponsor | None:
+    """The org's catalog entry that `match_sponsor` finds for `brand`."""
+    rows = conn.execute("SELECT * FROM sponsor_catalog WHERE org_id = ? ORDER BY id", (org_id,))
+    return match_sponsor([_sponsor(row) for row in rows], brand)
 
 
 def catalog_categories(conn: sqlite3.Connection, org_id: int) -> list[str]:

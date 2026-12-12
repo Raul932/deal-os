@@ -124,7 +124,7 @@ def use_llm() -> Iterator[list[ModelClient]]:
 
 @pytest.fixture
 def use_strong_llm() -> Iterator[list[ModelClient]]:
-    """Set `use_strong_llm.append(fake)`; the route's strong tier gets the last one."""
+    """Like `use_llm`, for the strong tier."""
     clients: list[ModelClient] = []
     app.dependency_overrides[strong_llm] = lambda: clients[-1]
     yield clients

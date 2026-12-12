@@ -2,14 +2,16 @@
 competitor of a campaign brand becomes a ranked opportunity. The step functions stay plain;
 `build_radar_graph` wires them into LangGraph as steps."""
 
+import asyncio
 import itertools
 import json
 import math
 import re
 import sqlite3
 import statistics
+import threading
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import date
@@ -22,15 +24,37 @@ from langgraph.graph.state import (  # pyright: ignore[reportMissingTypeStubs]
 from pydantic import model_validator
 
 from app.config import PricingConfig, load_pricing
-from app.graphs.events import StepFailed, Update, step
+from app.graphs import inbound
+from app.graphs.events import StepFailed, Update, step, stream_events
 from app.models.db import connect
-from app.models.schemas import BudgetTier, CampaignCreator, CampaignSummary, ScanCounts
+from app.models.schemas import (
+    AgeBand,
+    BriefRunRequest,
+    BudgetTier,
+    CampaignCreator,
+    CampaignSummary,
+    Exposure,
+    Finding,
+    ParsedBrief,
+    RunEvent,
+    ScanCounts,
+)
+from app.services.audience import combined_target, creator_audience
 from app.services.cache import CacheMissError, JsonValue, cached
 from app.services.creators import local_day
 from app.services.llm import LlmValidationError, ModelClient, call_llm
+from app.services.offers import find_radar_offer
 from app.services.orgs import find_sponsor, fold
-from app.services.pricing import creator_cpm, creator_price, offer_total
-from app.services.radar import CampaignDraft, OpportunityDraft, save_scan
+from app.services.pricing import counter_budget, creator_cpm, creator_price, offer_total
+from app.services.radar import (
+    CampaignDraft,
+    OpportunityDraft,
+    campaign_creators,
+    campaign_evidence,
+    get_campaign_row,
+    get_opportunity,
+    save_scan,
+)
 
 
 @dataclass(frozen=True)
@@ -512,3 +536,239 @@ def run_scan(
 ) -> ScanCounts:
     """Re-clusters the org's ledger and replaces its radar feed."""
     return scan_state(org_id, today, llm, cfg)["counts"]
+
+
+# --- Counter-campaign: a radar opportunity as a brief for the competitor (#34) -----------
+
+
+@dataclass(frozen=True)
+class CounterBrief:
+    """What the counter-campaign run starts from."""
+
+    request: BriefRunRequest  # the synthetic brief and the competitor chips
+    campaign_id: int
+    rival: str  # the campaign brand
+    est_spend_eur: float
+    blocked: dict[int, Finding]  # creator id → forced hard_block finding
+
+
+def _counter_chips(conn: sqlite3.Connection, org_id: int, brand: str, rival: str) -> list[str]:
+    """The competitor's catalog competitors, then the rival unless one of them already names it
+    (any spelling of its catalog entry); de-duplicated by `fold`, in that order."""
+    rival_sponsor = find_sponsor(conn, org_id, rival)
+    rival_names = {fold(rival)}
+    if rival_sponsor is not None:
+        rival_names |= {fold(n) for n in (rival_sponsor.brand, *rival_sponsor.name_variants)}
+    sponsor = find_sponsor(conn, org_id, brand)
+    chips: list[str] = []
+    seen: set[str] = set()
+    for name in sponsor.competitors if sponsor else ():
+        key = fold(name)
+        if key and key not in seen:
+            seen.add(key)
+            chips.append(name.strip())
+    if not seen & rival_names:
+        chips.append(rival.strip())
+    return chips
+
+
+def _counter_target(
+    conn: sqlite3.Connection, org_id: int, creators: Sequence[CampaignCreator]
+) -> tuple[list[AgeBand], list[str]]:
+    """The rival creators' combined audience, each weighted by their views in the campaign.
+    Creators without audience data are skipped."""
+    if not creators:
+        return [], []
+    marks = ",".join("?" * len(creators))
+    audiences = {
+        r["id"]: creator_audience(r)
+        for r in conn.execute(
+            "SELECT id, verified_audience_json, estimated_audience_json FROM creators"
+            f" WHERE org_id = ? AND id IN ({marks})",
+            (org_id, *(c.creator_id for c in creators)),
+        )
+    }
+    weighted = [
+        (audience, c.views)
+        for c in creators
+        if (audience := audiences.get(c.creator_id)) is not None
+    ]
+    return combined_target(weighted)
+
+
+def build_counter_brief(
+    conn: sqlite3.Connection,
+    org_id: int,
+    opportunity_id: int,
+    media_base: str,
+    cfg: PricingConfig | None = None,
+) -> CounterBrief:
+    """The synthetic brief for an opportunity's competitor: sized on the rival's estimated
+    spend, aimed at the rival creators' combined audience, with every rival creator blocked by
+    their newest post in the campaign. Raises `LookupError` for an opportunity that is not the
+    org's or whose campaign is no longer current."""
+    opportunity = get_opportunity(conn, org_id, opportunity_id)
+    campaign = get_campaign_row(conn, org_id, opportunity.campaign_id) if opportunity else None
+    if opportunity is None or campaign is None:
+        raise LookupError(f"Opportunity {opportunity_id} not found")
+    rival: str = campaign["brand"]
+    spend: float = campaign["est_spend_eur"] or 0.0
+    creators = campaign_creators(campaign)
+    bands, countries = _counter_target(conn, org_id, creators)
+    objectives = [f"Reach the audience {rival} reached with {len(creators)} creators"]
+    angle = (campaign["angle_summary"] or "").strip()
+    if angle:
+        objectives.append(f"Differentiate from {rival}'s angle: {angle}")
+    brief = ParsedBrief(
+        brand=opportunity.brand,
+        category=opportunity.category,
+        budget_eur=counter_budget(spend, cfg),
+        target_age_bands=bands,
+        target_countries=countries,
+        objectives=objectives,
+        mandatory_messages=[],
+        exclusions=[],
+    )
+    newest: dict[int, Exposure] = {}
+    for exposure in campaign_evidence(
+        conn, org_id, json.loads(campaign["exposure_ids_json"]), media_base
+    ):
+        newest[exposure.creator_id] = exposure  # oldest first, so the last one wins
+    reason = (
+        f"Ran {rival}'s paid campaign {campaign['first_seen']} – {campaign['last_seen']}:"
+        " blocked for this counter-campaign"
+    )
+    blocked = {
+        c.creator_id: Finding(
+            severity="hard_block", reason=reason, exposure=newest.get(c.creator_id)
+        )
+        for c in creators
+    }
+    chips = _counter_chips(conn, org_id, opportunity.brand, rival)
+    return CounterBrief(
+        request=BriefRunRequest(brief=brief, competitors=chips),
+        campaign_id=campaign["id"],
+        rival=rival,
+        est_spend_eur=spend,
+        blocked=blocked,
+    )
+
+
+COUNTER_STEPS = ("build_synthetic_brief", *inbound.STEPS[1:])
+
+
+def _eur(amount: float) -> str:
+    return f"€{amount:,.2f}"
+
+
+class _CounterFirstStep:
+    """The counter-campaign's first step, bound to its opportunity: the inbound state has no
+    key for it. It keeps the `CounterBrief` for its detail line."""
+
+    def __init__(self, opportunity_id: int) -> None:
+        self.opportunity_id = opportunity_id
+        self.counter: CounterBrief | None = None
+
+    def node(self, state: inbound.InboundState) -> Update:
+        with closing(connect()) as conn:
+            counter = build_counter_brief(
+                conn, state["org_id"], self.opportunity_id, state["media_base"]
+            )
+            brief = inbound.check_brief(conn, state["org_id"], counter.request.brief)
+        self.counter = counter
+        return {
+            "brief": brief,
+            "request": counter.request,
+            "source": "radar",
+            "source_campaign_id": counter.campaign_id,
+            "blocked": counter.blocked,
+        }
+
+    def detail(self, state: inbound.InboundState, update: Update) -> str:
+        assert self.counter is not None
+        brief: ParsedBrief = update["brief"]
+        return (
+            f"{brief.brand} vs {self.counter.rival} · budget {_eur(brief.budget_eur or 0.0)}"
+            f" (rival spend est. {_eur(self.counter.est_spend_eur)})"
+            f" · {len(self.counter.blocked)} rival creators blocked"
+        )
+
+
+# The run's state needs a request before the first step replaces it with the synthetic one.
+_PLACEHOLDER_BRIEF = ParsedBrief(
+    target_age_bands=[], target_countries=[], objectives=[], mandatory_messages=[], exclusions=[]
+)
+
+
+BUILD_LOCKS: dict[tuple[int, int], asyncio.Lock] = {}
+
+
+async def run_counter_campaign(
+    org_id: int,
+    opportunity_id: int,
+    today: date,
+    media_base: str,
+    llm: ModelClient,
+    strong: ModelClient | None = None,
+) -> AsyncIterator[RunEvent]:
+    """The inbound run on the opportunity's synthetic brief, with `build_synthetic_brief` in
+    place of `parse_brief`: one running/done pair per step, the last carrying the offer id.
+    The offer is saved with `source = radar` and the rival campaign's id.
+
+    Idempotent: builds of one opportunity run one at a time, and an opportunity that already
+    has a radar offer streams a single `save_offer` done event carrying that offer's id, so a
+    double click saves one offer. (One process: the lock is not shared between workers.)"""
+    key = (org_id, opportunity_id)
+    lock = BUILD_LOCKS.setdefault(key, asyncio.Lock())
+    try:
+        async with lock:
+            existing = _existing_offer_id(org_id, opportunity_id)
+            if existing is not None:
+                yield RunEvent(
+                    step="save_offer",
+                    status="done",
+                    detail=f"Offer {existing} was already built",
+                    result_id=existing,
+                )
+                return
+            async for event in _stream_counter_run(
+                org_id, opportunity_id, today, media_base, llm, strong
+            ):
+                yield event
+    finally:
+        if not lock.locked() and BUILD_LOCKS.get(key) is lock:
+            del BUILD_LOCKS[key]
+
+
+def _existing_offer_id(org_id: int, opportunity_id: int) -> int | None:
+    with closing(connect()) as conn:
+        opportunity = get_opportunity(conn, org_id, opportunity_id)
+        if opportunity is None:
+            return None
+        return find_radar_offer(conn, org_id, opportunity.campaign_id, opportunity.brand)
+
+
+def _stream_counter_run(
+    org_id: int,
+    opportunity_id: int,
+    today: date,
+    media_base: str,
+    llm: ModelClient,
+    strong: ModelClient | None = None,
+) -> AsyncIterator[RunEvent]:
+    first = _CounterFirstStep(opportunity_id)
+    cancelled = threading.Event()
+    state: dict[str, Any] = {
+        "cancelled": cancelled,
+        "org_id": org_id,
+        "request": BriefRunRequest(brief=_PLACEHOLDER_BRIEF),
+        "today": today,
+        "media_base": media_base,
+        "llm": llm,
+        "strong": strong,
+        "source": "radar",
+        "source_campaign_id": None,
+        "blocked": {},
+    }
+    graph = inbound.build_inbound_graph((COUNTER_STEPS[0], first.node, first.detail))
+    return stream_events(graph, state, cancelled)

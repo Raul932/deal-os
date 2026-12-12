@@ -84,6 +84,7 @@ class PricingConfig(BaseModel):
     opportunity_active_days: int
     opportunity_decay_days: int
     budget_tier_weight: dict[str, float]
+    counter_budget_steps: list[float]
 
 
 def load_pricing(path: Path | None = None) -> PricingConfig:

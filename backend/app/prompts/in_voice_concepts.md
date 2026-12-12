@@ -13,6 +13,7 @@ Each concept has:
 - beats: 3 to 5 short steps of the video.
 - quoted_snippet_id: the id of the snippet whose voice you matched. Use only ids from the list.
 
-Respect every exclusion and carry every mandatory message. Never name a price, a discount, a
-currency or a sum of money. No claims about health or performance. Return JSON only, matching
-the schema, with exactly {count} concepts.
+Respect every exclusion and carry every mandatory message. Write no digits and no number words,
+and no price, discount, percentage, currency or figure of any kind (views, followers, sales,
+results). A video length may go in format ("45 s"). No claims about health or performance.
+Return JSON only, matching the schema, with exactly {count} concepts.
