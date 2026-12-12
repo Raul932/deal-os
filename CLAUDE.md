@@ -80,23 +80,25 @@ Read the section for your task, not the whole file.
    `pnpm check`.
 5. `gh pr create` with "Closes #N" in the body and the acceptance criteria ticked in the
    PR template.
-6. `gh pr checks --watch`. Only when all three checks (`backend`, `frontend`, `contract`)
-   are green: `gh pr merge --squash`. If it says no checks are reported yet, wait a few
-   seconds and run it again. If a check is red, fix it on the branch and push.
-7. Next task: go to step 2. If you cannot wait for CI, branch from the open branch, and
-   once it has merged run `git rebase --onto origin/main <old-branch>`.
+6. `gh pr checks --watch`. If a check is red, fix it on the branch and push. If it says no
+   checks are reported yet, wait a few seconds and run it again. Then stop: do not merge.
+   The review pipeline reviews every PR and merges it once its findings are fixed and all
+   three checks (`backend`, `frontend`, `contract`) are green.
+7. Next task: go to step 2. If the next task needs the open PR's code, branch from the open
+   branch, and once the pipeline has merged it run
+   `git rebase --onto origin/main <old-branch>`.
 
 The repository is private on GitHub Free, so GitHub enforces neither branch protection nor
-auto-merge. The rules below and the `pre-push` hook in `.githooks/` stand in for them. If
-the account moves to GitHub Pro, step 6 becomes `gh pr merge --auto --squash`
-(`docs/regenerate-scaffold.md`, section 4).
+auto-merge. The rules below, the review pipeline and the `pre-push` hook in `.githooks/`
+stand in for them (`docs/regenerate-scaffold.md`, section 4).
 
 ## Rules
 
 - No code reviews by agents: no reviewer subagents, no `/code-review`, no final
   whole-branch review from a skill (superpowers included). The repository's automatic
   review pipeline reviews every PR. Verify with tests and `pnpm check`, then open the PR.
-- Never merge a red PR or a PR whose checks have not finished. Never push to `main`
+- Agents never merge a PR: no `gh pr merge`, not even with every check green. Every PR is
+  reviewed by the review pipeline, and the pipeline merges it. Never push to `main`
   directly. Never force-push. Never bypass the hook with `--no-verify`.
 - One agent per working tree. A second agent for the same developer gets its own
   `git worktree`; `.env` and `data/` are read from the main checkout automatically.

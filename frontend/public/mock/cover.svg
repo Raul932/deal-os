@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="1280" viewBox="0 0 720 1280">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1f2a44"/>
+      <stop offset="1" stop-color="#3b1f3a"/>
+    </linearGradient>
+  </defs>
+  <rect width="720" height="1280" fill="url(#g)"/>
+  <circle cx="360" cy="560" r="180" fill="#5b9bff" opacity="0.25"/>
+  <rect x="200" y="900" width="320" height="36" rx="18" fill="#f2f3f5" opacity="0.8"/>
+  <rect x="250" y="960" width="220" height="24" rx="12" fill="#f2f3f5" opacity="0.5"/>
+  <text x="360" y="1180" fill="#f2f3f5" font-family="sans-serif" font-size="40" text-anchor="middle" opacity="0.7">MOCK COVER</text>
+</svg>

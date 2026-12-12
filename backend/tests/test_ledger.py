@@ -8,6 +8,7 @@ from app.models.schemas import CreatorCreate, Organization
 from app.services.content import IngestedPost, upsert_content_items
 from app.services.detection import BrandTerm, load_brand_terms, org_brands
 from app.services.ledger import detect_creator
+from app.services.media import download_cover, frame_rel_path
 from app.services.orgs import add_creator, create_org, import_sponsors_csv
 
 JPEG = b"\xff\xd8\xff\xe0fake-jpeg"
@@ -91,7 +92,7 @@ def test_row_stores_evidence(conn: sqlite3.Connection, org: Organization) -> Non
     assert "Glovo" in row["matched_text"]
     assert row["posted_at"] == post.posted_at
     assert row["confidence"] == 0.9
-    assert row["evidence_frame_path"] == f"media/frames/cover-{item_id}.jpg"
+    assert row["evidence_frame_path"] == "media/frames/tiktok-t1.jpg"
     assert (data_dir() / row["evidence_frame_path"]).read_bytes() == JPEG
     assert len(calls) == 1
     assert (report.scanned, report.written, report.removed) == (1, 1, 0)
@@ -246,3 +247,24 @@ def test_detect_cli_prints_emoji_on_a_cp1252_console(
     assert detect_cli.main(["Selly"]) == 0
     console.flush()
     assert "🎄 Crăciun".encode() in raw.getvalue()
+
+
+def test_cover_is_named_after_the_post_not_the_row_id() -> None:  # S1
+    assert frame_rel_path("tiktok", "t1") == "media/frames/tiktok-t1.jpg"
+    assert frame_rel_path("tiktok", "../x/y") == "media/frames/tiktok-___x_y.jpg"
+
+
+def test_stale_cover_of_another_post_is_not_reused(conn: sqlite3.Connection) -> None:  # S1
+    other = data_dir() / frame_rel_path("tiktok", "other")
+    other.parent.mkdir(parents=True)
+    other.write_bytes(b"old-post-image")
+    http, calls = transport()
+    rel = download_cover("tiktok", "t1", "https://cdn.example/c.jpg", http)
+    assert rel == "media/frames/tiktok-t1.jpg"
+    assert (data_dir() / rel).read_bytes() == JPEG
+    assert len(calls) == 1
+
+
+def test_malformed_cover_url_does_not_raise(conn: sqlite3.Connection) -> None:  # S2
+    http, _ = transport()
+    assert download_cover("tiktok", "t1", "http://example.com:badport/c.jpg", http) is None
