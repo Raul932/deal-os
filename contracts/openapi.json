@@ -3188,6 +3188,13 @@
             "title": "Categories Source",
             "type": "string"
           },
+          "category_reasons": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Category Reasons",
+            "type": "object"
+          },
           "content_item_id": {
             "anyOf": [
               {
@@ -3308,6 +3315,7 @@
           "url",
           "theme",
           "categories",
+          "category_reasons",
           "categories_source",
           "deals",
           "fits"
@@ -8275,6 +8283,65 @@
           }
         },
         "summary": "Update Asset",
+        "tags": [
+          "vault"
+        ]
+      }
+    },
+    "/api/own-assets/{asset_id}/read": {
+      "post": {
+        "description": "Reads a catalog track (#141): its lyrics from the video's captions (Whisper when there\nare none and a Groq key is set), then one model call for a one-sentence theme and up to\nfive sponsor categories with their reasons. Replaces categories set by hand. Errors: 422\nfor an event, 404 for another organization's asset, 502 when the model fails (the asset is\nleft as it was), 503 without a key or on a demo-mode cache miss.",
+        "operationId": "read_track",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "title": "Asset Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnAsset"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Track",
         "tags": [
           "vault"
         ]

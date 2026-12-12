@@ -31,6 +31,7 @@ from app.services.llm import (
 from app.services.media import run_analyzer_tool
 from app.services.orgs import YouTubeKeyMissingError, get_org
 from app.services.tiktok_apify import ANALYZER_TIMEOUT_S
+from app.services.transcripts import TranscriptSources, download_audio, youtube_captions
 from app.services.youtube import YouTubeClient, YouTubeError
 
 
@@ -112,6 +113,21 @@ def analyze_deps() -> AnalyzeDeps:
         vision=vision_client_for("fast"),
         run=run_analyzer_tool,
         http=_analyze_http,
+    )
+
+
+_track_http = httpx2.Client(timeout=120)
+
+
+def track_deps() -> TranscriptSources:
+    """Where a catalog track's words come from (#141): YouTube captions, else Groq Whisper on
+    the downloaded audio when `GROQ_API_KEY` is set."""
+    load_env()
+    return TranscriptSources(
+        fetcher=youtube_captions,
+        downloader=download_audio,
+        http=_track_http,
+        groq_key=os.environ.get("GROQ_API_KEY") or None,
     )
 
 

@@ -4,6 +4,13 @@ import { describe, expect, it, vi } from "vitest";
 import raw from "../../../contracts/mocks/vault_overview.json";
 import type { VaultOverview } from "@/lib/vault";
 
+const post = vi.fn();
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
+  api: { POST: (...args: unknown[]) => post(...args), PATCH: vi.fn() },
+}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+
 import { AssetPanel } from "./AssetPanel";
 
 const { assets } = raw as VaultOverview;
@@ -53,5 +60,19 @@ describe("AssetPanel", () => {
     expect(screen.queryByText("Partner brands")).toBeNull();
     expect(screen.getByText("Not in a deal yet")).toBeInTheDocument();
     expect(screen.getByText("No script scene fits it yet.")).toBeInTheDocument();
+  });
+
+  it("shows a track's theme and categories", () => {
+    render(<AssetPanel asset={track} onEdit={vi.fn()} categories={["beer"]} />);
+    expect(screen.getByText(track.theme!)).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Categories it suits" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Read the song again" })).toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("shows no theme on an event", () => {
+    render(<AssetPanel asset={event} onEdit={vi.fn()} />);
+    expect(screen.queryByText("What the song is about")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Read the song/ })).toBeNull();
   });
 });

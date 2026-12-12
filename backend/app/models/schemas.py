@@ -912,6 +912,7 @@ class OwnAsset(BaseModel):
     url: str | None
     theme: str | None
     categories: list[str]
+    category_reasons: dict[str, str]  # category → why the song suits it (#141)
     categories_source: CategoriesSource
     deals: list[DealRef]
     fits: list[SceneFit]

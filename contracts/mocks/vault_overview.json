@@ -259,6 +259,7 @@
       "url": null,
       "theme": null,
       "categories": [],
+      "category_reasons": {},
       "categories_source": "none",
       "deals": [
         {
@@ -298,6 +299,10 @@
         "soft_drinks",
         "telecom"
       ],
+      "category_reasons": {
+        "soft_drinks": "A carefree summer dance song, the mood of a cold drink at the beach.",
+        "telecom": "A song about staying close to someone, the way a phone plan keeps people in touch."
+      },
       "categories_source": "lyrics",
       "deals": [],
       "fits": []

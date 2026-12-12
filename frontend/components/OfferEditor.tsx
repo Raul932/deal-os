@@ -61,7 +61,7 @@ function saveErrorMessage(error: unknown): string {
 /**
  * The deal page. Toggles, Add and CPMs reprice on the client; Save sends the edits to the
  * backend, which reprices them with `pricing.py`. Tier 2 shows the same creators (same edits)
- * plus the Vault slots and owned events the backend picked.
+ * plus the Vault slots, owned events and catalog tracks the backend picked.
  */
 export function OfferEditor({ offer: loaded }: { offer: Offer }) {
   const router = useRouter();
@@ -83,7 +83,9 @@ export function OfferEditor({ offer: loaded }: { offer: Offer }) {
   const { editable, blocked } = splitCreators(offer);
   const inOffer = editable.filter((c) => state.creators[c.creator_id]?.included);
   const bench = editable.filter((c) => state.creators[c.creator_id]?.included === false);
-  const { slots, internal_assets: events } = offer.tier2;
+  const { slots, internal_assets: assets } = offer.tier2;
+  const events = assets.filter((a) => a.kind !== "music_sync");
+  const tracks = assets.filter((a) => a.kind === "music_sync");
   const unsaved = unsavedCount(offer, state);
   const status = pendingStatus ?? offer.status;
 
@@ -259,7 +261,7 @@ export function OfferEditor({ offer: loaded }: { offer: Offer }) {
           </section>
 
           {tier === 2 &&
-            (slots.length === 0 && events.length === 0 ? (
+            (slots.length === 0 && assets.length === 0 ? (
               <p className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">
                 {"No Vault slots or owned events fit this brief's Tier 2 budget"}
               </p>
@@ -285,6 +287,18 @@ export function OfferEditor({ offer: loaded }: { offer: Offer }) {
                     <div className={GRID}>
                       {events.map((e) => (
                         <InternalAssetCard key={e.id} asset={e} />
+                      ))}
+                    </div>
+                  </section>
+                )}
+                {tracks.length > 0 && (
+                  <section aria-labelledby="tier2-tracks" className="flex flex-col gap-4">
+                    <h2 id="tier2-tracks" className="text-lg font-semibold">
+                      Catalog tracks · {tracks.length}
+                    </h2>
+                    <div className={GRID}>
+                      {tracks.map((t) => (
+                        <InternalAssetCard key={t.id} asset={t} />
                       ))}
                     </div>
                   </section>
