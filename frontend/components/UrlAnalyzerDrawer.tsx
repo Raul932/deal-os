@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Loader2, RotateCcw, ScanSearch } from "lucide-react";
 
-import { MockDataBanner } from "@/components/MockDataBanner";
 import { RunProgress } from "@/components/RunProgress";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -108,7 +107,6 @@ export function UrlAnalyzerDrawer({
         </SheetHeader>
 
         <div className="flex flex-col gap-5 px-6 pb-6">
-          <MockDataBanner />
 
           {phase !== "done" && (
             <form onSubmit={onSubmit} className="flex flex-col gap-2" noValidate>

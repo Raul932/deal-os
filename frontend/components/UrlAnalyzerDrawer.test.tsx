@@ -41,10 +41,10 @@ async function submit(text = LINK) {
 }
 
 describe("UrlAnalyzerDrawer", () => {
-  it("shows the mock-data note, the field and the Analyze button", () => {
+  it("shows the field and the Analyze button, with no mock-data note", () => {
     open();
     const dialog = screen.getByRole("dialog", { name: "Live URL Analyzer" });
-    expect(within(dialog).getByText("Mock data")).toBeInTheDocument();
+    expect(within(dialog).queryByText("Mock data")).not.toBeInTheDocument();
     expect(within(dialog).getByRole("textbox", { name: "Video link" })).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Analyze" })).toBeInTheDocument();
   });
