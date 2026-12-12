@@ -16,6 +16,34 @@ from app.config import data_dir
 JsonValue = None | bool | int | float | str | list["JsonValue"] | dict[str, "JsonValue"]
 
 
+# Readers for untrusted API JSON: a wrong type gives an empty value, never a crash.
+
+
+def as_dict(value: JsonValue) -> dict[str, JsonValue]:
+    return value if isinstance(value, dict) else {}
+
+
+def as_list(value: JsonValue) -> list[JsonValue]:
+    return value if isinstance(value, list) else []
+
+
+def as_str(value: JsonValue) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
+def as_int(value: JsonValue) -> int | None:
+    """Ints, and the digit strings the Data API uses for counts."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value)
+    if isinstance(value, str) and value.strip().isdigit():
+        return int(value)
+    return None
+
+
 class CacheMissError(RuntimeError):
     """DEMO_MODE is on and the request is not in the cache."""
 

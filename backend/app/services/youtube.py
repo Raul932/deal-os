@@ -6,7 +6,7 @@ from typing import Literal
 
 import httpx2
 
-from app.services.cache import JsonValue, cached
+from app.services.cache import JsonValue, as_dict, as_int, as_list, as_str, cached
 from app.services.content import IngestedPost
 
 BASE_URL = "https://www.googleapis.com/youtube/v3"
@@ -15,31 +15,6 @@ Endpoint = Literal["channels", "playlistItems", "videos"]
 
 class YouTubeError(RuntimeError):
     """A Data API request failed. The message names the endpoint and status only."""
-
-
-def as_dict(value: JsonValue) -> dict[str, JsonValue]:
-    return value if isinstance(value, dict) else {}
-
-
-def as_list(value: JsonValue) -> list[JsonValue]:
-    return value if isinstance(value, list) else []
-
-
-def as_str(value: JsonValue) -> str | None:
-    return value if isinstance(value, str) and value else None
-
-
-def as_int(value: JsonValue) -> int | None:
-    """Ints, and the digit strings the Data API uses for counts."""
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
-        return value
-    if isinstance(value, float):
-        return int(value)
-    if isinstance(value, str) and value.strip().isdigit():
-        return int(value)
-    return None
 
 
 class YouTubeClient:
