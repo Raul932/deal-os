@@ -286,7 +286,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create Pitch */
+        /**
+         * Create Pitch
+         * @description A pitch for exactly one of `offer_id` or `campaign_id`. A campaign is pitched to
+         *     `brand`, or else to its best-scoring opportunity. 404 for another org's offer or campaign;
+         *     503 without an LLM key, 502 when the model's draft fails twice.
+         */
         post: operations["create_pitch"];
         delete?: never;
         options?: never;
@@ -425,7 +430,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Cooldowns */
+        /**
+         * List Cooldowns
+         * @description Roster creators whose last paid exposure plus the brand's cooldown ends in the next
+         *     30 days (today included), soonest first.
+         */
         get: operations["list_cooldowns"];
         put?: never;
         post?: never;

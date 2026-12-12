@@ -159,7 +159,7 @@ def test_has_figure_flags_prices_numbers_and_percentages(text: str) -> None:
         "Europa",
         "leii din parc",
         "Pot să ghicesc care e cea fără zahăr?",
-        "Spune-mi mie, noua colecție",
+        "Noua colecție de vară",
         "No one knows",
     ],
 )

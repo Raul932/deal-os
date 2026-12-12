@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field, create_model
 
 from app.models.schemas import InVoiceConcept, ParsedBrief
 from app.services.llm import ModelClient, call_llm
+from app.services.pitches import NUMBER_WORDS
 from app.services.voice import VoiceSnippet, literal_of, load_snippets
 
 CONCEPTS_PER_CREATOR = 3
@@ -22,16 +23,10 @@ MAX_WORKERS = 6
 
 # A concept carries no figure at all: no price, discount, percentage, audience or performance
 # count. The model gets no such numbers from us, so any it writes is invented. Words are matched
-# whole ("Costi", "Costum" and "Pretty" pass); a Romanian number word that doubles as a common
-# word ("una", "mie", "noua") and the English "one" are left out on purpose.
-_NUMBER_WORDS = (
-    "doi two două doua trei three patru four cinci five șase sase six șapte sapte seven"
-    " opt eight nine zece ten zeci sută suta sute hundred mii thousand milion milioane million"
-    " miliard miliarde billion"
-)
+# whole ("Costi", "Costum" and "Pretty" pass). The number words are the pitches' list (#100).
 _CURRENCY_WORDS = "eur euro euros lei leu ron usd dolar dolari dollar dollars"
 _FIGURE = re.compile(
-    rf"\d|[€$£%]|(?<!\w)(?:{'|'.join((_NUMBER_WORDS + ' ' + _CURRENCY_WORDS).split())})(?!\w)",
+    rf"\d|[€$£%]|(?<!\w)(?:{'|'.join((*NUMBER_WORDS, *_CURRENCY_WORDS.split()))})(?!\w)",
     re.IGNORECASE,
 )
 # A length like "45 s" or "2 min" is how the format field says how long the video runs.
