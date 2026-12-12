@@ -1,5 +1,6 @@
 import sqlite3
 from collections.abc import Callable
+from pathlib import Path
 
 import httpx2
 import pytest
@@ -8,7 +9,7 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.models.db import connect
 from app.models.schemas import CreatorCreate, Organization
-from app.services import cache, content, indexing, ingest, ledger
+from app.services import cache, content, indexing, ingest, ledger, llm
 from app.services.content import IngestedPost
 from app.services.indexing import (
     RESTARTED,
@@ -21,9 +22,12 @@ from app.services.indexing import (
 )
 from app.services.orgs import add_creator
 from app.services.tiktok_apify import ApifyError
+from app.services.vectors import comments_collection
 from app.services.youtube import YouTubeClient
+from tests.chroma_fakes import FakeEmbedding
+from tests.test_audience import ESTIMATE, FakeClient
 from tests.test_ledger import seed_sponsors, tiktok_post
-from tests.test_youtube import CHANNEL, Recorder
+from tests.test_youtube import CHANNEL, FIXTURES, Recorder
 
 TikTokFetch = Callable[..., list[IngestedPost]]
 
@@ -289,3 +293,74 @@ def test_startup_sweeps_interrupted_runs(conn: sqlite3.Connection, org: Organiza
     with TestClient(app):
         pass
     assert (row(conn, cid)["index_status"], row(conn, cid)["index_error"]) == ("failed", RESTARTED)
+
+
+# --- The audience of a creator added on demand (#17) -------------------------------------
+
+THREADS = (FIXTURES / "comment_threads.json").read_text(encoding="utf-8")
+
+
+@pytest.fixture(autouse=True)
+def chroma(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(
+        indexing,
+        "comments_collection",
+        lambda: comments_collection(tmp_path / "chroma", FakeEmbedding()),
+    )
+
+
+def use_llm(monkeypatch: pytest.MonkeyPatch, fake: FakeClient) -> None:
+    def client_for(tier: llm.Tier) -> FakeClient:
+        return fake
+
+    monkeypatch.setattr(llm, "client_for", client_for)
+
+
+def deps_with_comments() -> IndexDeps:
+    base = Recorder()
+
+    def serve(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path.endswith("/commentThreads"):
+            video = request.url.params["videoId"]
+            return httpx2.Response(200, text=THREADS.replace("Ugthread", f"{video}-"))
+        return base(request)
+
+    return IndexDeps(YouTubeClient("KEY", Recorder(serve).client()), "TOKEN")
+
+
+def test_on_demand_creator_gets_audience(
+    conn: sqlite3.Connection, org: Organization, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = FakeClient()
+    use_llm(monkeypatch, fake)
+    cid = creator(conn, org, youtube_channel_id=CHANNEL)
+    index_creators(org.id, [cid], deps_with_comments())
+    after = row(conn, cid)
+    assert after["index_status"] == "ready"
+    assert after["estimated_audience_json"] is not None
+    assert after["audience_source"] == "estimated"
+    assert len(fake.users) == 1
+
+
+def test_audience_failure_keeps_ready(
+    conn: sqlite3.Connection, org: Organization, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bad = dict(ESTIMATE, age_band_shares={"12-15": 1.0})
+    use_llm(monkeypatch, FakeClient(bad, bad))
+    cid = creator(conn, org, youtube_channel_id=CHANNEL)
+    index_creators(org.id, [cid], deps_with_comments())
+    after = row(conn, cid)
+    assert (after["index_status"], after["index_error"]) == ("ready", None)
+    assert after["estimated_audience_json"] is None
+
+
+@pytest.mark.usefixtures("set_tiktok")
+def test_tiktok_only_creator_gets_no_audience_run(
+    conn: sqlite3.Connection, org: Organization, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = FakeClient()
+    use_llm(monkeypatch, fake)
+    cid = creator(conn, org, tiktok_handle="@ana")
+    index_creators(org.id, [cid], deps_with_comments())
+    assert row(conn, cid)["index_status"] == "ready"
+    assert fake.users == []
