@@ -9,7 +9,7 @@ vi.mock("@/lib/api.server", () => ({ serverApi: { GET: (...args: unknown[]) => g
 const io = vi.fn(async () => {});
 vi.mock("next/cache", () => ({ io: () => io() }));
 const refresh = vi.fn();
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push: vi.fn() }) }));
 
 import { SPEND_FORMULA } from "@/lib/radar";
 import { RadarFeed } from "./RadarFeed";
@@ -132,8 +132,10 @@ describe("RadarFeed", () => {
     expect(screen.queryByText(/ecosystem partner/)).toBeNull();
   });
 
-  it("Build is hidden while the endpoint is a stub", async () => {
+  it("every opportunity has Build counter-campaign", async () => {
     await renderFeed();
-    expect(screen.queryByRole("button", { name: /Build counter-campaign/ })).toBeNull();
+    for (const o of opportunities) {
+      expect(screen.getByRole("button", { name: `Build counter-campaign for ${o.brand}` })).toBeInTheDocument();
+    }
   });
 });

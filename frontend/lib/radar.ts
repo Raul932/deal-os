@@ -60,12 +60,6 @@ export const BUDGET_TIER_LABEL: Record<Opportunity["budget_tier"], string> = {
 
 export type ScanCounts = components["schemas"]["ScanCounts"];
 
-/**
- * Off while `POST /api/radar/opportunities/{id}/build` is a stub that always answers offer 1
- * (#34): a Build button would show a fake counter-campaign as real. Flip it when #34 is live.
- */
-export const RADAR_BUILD_LIVE = false;
-
 /** How the backend estimates a campaign's spend (`graphs/radar.py`, `pricing.creator_price`). */
 export const SPEND_FORMULA =
   "Estimate: each creator's price (median views of their last 10 posts ÷ 1000 × CPM), counted once per creator, summed.";

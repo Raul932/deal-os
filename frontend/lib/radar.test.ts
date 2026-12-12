@@ -7,7 +7,6 @@ import {
   formatScore,
   groupOpportunities,
   partnerWarning,
-  RADAR_BUILD_LIVE,
   scanSummary,
   SPEND_FORMULA,
   type Campaign,
@@ -76,11 +75,7 @@ describe("scanSummary", () => {
   });
 });
 
-describe("Radar build", () => {
-  it("stays off while the build endpoint is a stub (#34)", () => {
-    expect(RADAR_BUILD_LIVE).toBe(false);
-  });
-
+describe("SPEND_FORMULA", () => {
   it("explains the spend estimate", () => {
     expect(SPEND_FORMULA).toBe(
       "Estimate: each creator's price (median views of their last 10 posts ÷ 1000 × CPM), counted once per creator, summed.",

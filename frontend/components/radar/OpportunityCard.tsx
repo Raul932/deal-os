@@ -5,7 +5,6 @@ import {
   BUDGET_TIER_LABEL,
   formatScore,
   partnerWarning,
-  RADAR_BUILD_LIVE,
   type Opportunity,
 } from "@/lib/radar";
 import { BuildButton } from "./BuildButton";
@@ -37,7 +36,7 @@ export function OpportunityCard({ opportunity: o }: { opportunity: Opportunity }
           {warning}
         </p>
       )}
-      {RADAR_BUILD_LIVE && <BuildButton opportunityId={o.id} brand={o.brand} />}
+      <BuildButton opportunityId={o.id} brand={o.brand} />
     </li>
   );
 }
