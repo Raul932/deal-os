@@ -42,3 +42,115 @@ What's true today (found while planning):
 8. **Real-data check** is a script, `scripts/audit.py`, in the same style as `scripts/detect.py`. Its output is pasted into the spec under "Real runs".
 
 
+
+## Real runs (2026-12-12, org "Global Records Group")
+
+AC-04: the Pepsi audit marks Selly as Hard Block, with the paid Coca-Cola post as evidence. The same exposure makes Selly a Prior partner for Coca-Cola. Running the Pepsi command twice prints the same output.
+
+`uv run python -m scripts.audit Pepsi --budget 40000 --exclude alcohol`
+
+```text
+Pepsi (catalog) | today 2026-12-12 | cooldown 60 days
+competitors: Coca-Cola
+exclusions: alcohol
+
+SEVERITY
+  INNA: clean
+  Costi Max: clean
+  Theo Zeciu: clean
+  Erika Isac: clean
+  Carla's Dreams: clean
+  Selly: hard_block
+    hard_block | Paid Coca-Cola post 4 days ago, inside the 60-day cooldown | https://www.tiktok.com/@selly/video/7716977966730759446
+  Albert NBN: clean
+
+EXCLUDED
+
+RANKING
+  1. INNA | 1.0000 | €548.50
+  2. Costi Max | 0.5309 | €83.06
+  3. Theo Zeciu | 0.4684 | €1,299.37
+  4. Erika Isac | 0.4630 | €935.50
+  5. Carla's Dreams | 0.3299 | €139.20
+  6. Selly | 0.2673 | €861.50
+  7. Albert NBN | 0.0510 | €18,481.97
+
+TIER 1 (budget €40,000.00)
+  picked: INNA €548.50, Costi Max €83.06, Theo Zeciu €1,299.37, Erika Isac €935.50, Carla's Dreams €139.20, Albert NBN €18,481.97
+  blocked: Selly €861.50
+  over budget: (none)
+  total: €21,487.60
+  not indexed: 20
+```
+
+`uv run python -m scripts.audit Glovo --budget 60000 --exclude alcohol gambling`
+
+```text
+Glovo (catalog) | today 2026-12-12 | cooldown 60 days
+competitors: Bolt Food, Wolt, Uber Eats
+exclusions: alcohol, gambling
+
+SEVERITY
+  INNA: clean
+  Costi Max: clean
+  Theo Zeciu: hard_block
+    hard_block | Paid Wolt post 3 days ago, inside the 60-day cooldown | https://www.tiktok.com/@theozeciu/video/7717343289766153494
+  Erika Isac: clean
+  Carla's Dreams: clean
+  Selly: clean
+  Albert NBN: clean
+
+EXCLUDED
+
+RANKING
+  1. INNA | 1.0000 | €548.50
+  2. Costi Max | 0.5309 | €83.06
+  3. Theo Zeciu | 0.4684 | €1,299.37
+  4. Erika Isac | 0.4630 | €935.50
+  5. Carla's Dreams | 0.3299 | €139.20
+  6. Selly | 0.2673 | €861.50
+  7. Albert NBN | 0.0510 | €18,481.97
+
+TIER 1 (budget €60,000.00)
+  picked: INNA €548.50, Costi Max €83.06, Erika Isac €935.50, Carla's Dreams €139.20, Selly €861.50, Albert NBN €18,481.97
+  blocked: Theo Zeciu €1,299.37
+  over budget: (none)
+  total: €21,049.73
+  not indexed: 20
+```
+
+`uv run python -m scripts.audit Coca-Cola --budget 40000`
+
+```text
+Coca-Cola (catalog) | today 2026-12-12 | cooldown 60 days
+competitors: Pepsi
+exclusions: (none)
+
+SEVERITY
+  INNA: clean
+  Costi Max: clean
+  Theo Zeciu: clean
+  Erika Isac: clean
+  Carla's Dreams: clean
+  Selly: prior_partner
+    prior_partner | Paid Coca-Cola post 4 days ago: prior partner | https://www.tiktok.com/@selly/video/7716977966730759446
+  Albert NBN: clean
+
+EXCLUDED
+
+RANKING
+  1. INNA | 1.0000 | €548.50
+  2. Costi Max | 0.5309 | €83.06
+  3. Theo Zeciu | 0.4684 | €1,299.37
+  4. Erika Isac | 0.4630 | €935.50
+  5. Carla's Dreams | 0.3299 | €139.20
+  6. Selly | 0.2673 | €861.50
+  7. Albert NBN | 0.0510 | €18,481.97
+
+TIER 1 (budget €40,000.00)
+  picked: INNA €548.50, Costi Max €83.06, Theo Zeciu €1,299.37, Erika Isac €935.50, Carla's Dreams €139.20, Selly €861.50, Albert NBN €18,481.97
+  blocked: (none)
+  over budget: (none)
+  total: €22,349.10
+  not indexed: 20
+```
