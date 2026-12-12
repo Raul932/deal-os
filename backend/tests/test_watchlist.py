@@ -213,3 +213,127 @@ def test_existing_watchlist_creator_is_linked_not_duplicated(
         creator.id,
         "Old Watch",
     )
+
+
+# --- Promotion and discovery -------------------------------------------------------------
+
+
+class FakeTrending:
+    """A YouTube client whose trending chart is the recorded fixture."""
+
+    def trending(self, day: date, region: str = "RO", limit: int = 50) -> list[TrendingVideo]:
+        return recorded_trending()
+
+
+@pytest.fixture
+def discovery_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    target = tmp_path / "discovery"
+    target.mkdir()
+    (target / "emag.json").write_bytes((DISCOVERY / "emag.json").read_bytes())
+    monkeypatch.setattr(watchlist, "discovery_dir", lambda: target)
+    return target
+
+
+def _creators(conn: sqlite3.Connection, org_id: int) -> list[sqlite3.Row]:
+    return conn.execute("SELECT * FROM creators WHERE org_id = ? ORDER BY id", (org_id,)).fetchall()
+
+
+def test_promotion_fails_without_a_reason(conn: sqlite3.Connection, seeded: Organization) -> None:
+    conn.execute(
+        "INSERT INTO watch_candidates (org_id, name, platform, tiktok_handle, first_seen,"
+        " last_seen) VALUES (?, 'Bare', 'tiktok', '@bare', '2026-12-12', '2026-12-12')",
+        (seeded.id,),
+    )
+    before = len(_creators(conn, seeded.id))
+    with pytest.raises(watchlist.MissingReasonError):
+        watchlist.watch_candidate(conn, seeded.id, 1)
+    assert len(_creators(conn, seeded.id)) == before
+    candidate = watchlist.get_candidate(conn, seeded.id, 1)
+    assert candidate is not None and candidate.status == "candidate"
+
+
+def test_promotion_creates_an_outside_creator(
+    conn: sqlite3.Connection, seeded: Organization
+) -> None:
+    cid, _ = watchlist.record_found(conn, seeded.id, paid("fresh", "eMAG", DAY), DAY)
+    assert cid is not None
+    result = watchlist.watch_candidate(conn, seeded.id, cid)
+    assert result is not None
+    candidate, creator_id = result
+    assert creator_id is not None
+    row = conn.execute("SELECT * FROM creators WHERE id = ?", (creator_id,)).fetchone()
+    assert (row["name"], row["is_roster"], row["tiktok_handle"]) == ("fresh", 0, "fresh")
+    assert (candidate.status, candidate.creator_id) == ("watching", creator_id)
+    assert watchlist.watch_candidate(conn, seeded.id, cid) == (candidate, None)
+
+
+def test_promotion_refuses_a_roster_name_clash(
+    conn: sqlite3.Connection, seeded: Organization
+) -> None:
+    cid, _ = watchlist.record_found(conn, seeded.id, paid("later", "eMAG", DAY), DAY)
+    assert cid is not None
+    add_creator(conn, seeded.id, CreatorCreate(name="Later"))
+    with pytest.raises(watchlist.RosterClashError) as error:
+        watchlist.watch_candidate(conn, seeded.id, cid)
+    assert error.value.args[0] == "Later"
+
+
+def test_discover_tops_up_to_n_and_is_idempotent(
+    conn: sqlite3.Connection, seeded: Organization, discovery_files: Path
+) -> None:
+    yt = FakeTrending()
+    first, queue = watchlist.discover(conn, seeded.id, yt, DAY, 2)  # type: ignore[arg-type]
+    assert first.new_candidates == 7
+    assert len(first.promoted_ids) == 2 and len(queue) == 2
+    assert [c.name for c in first.candidates if c.status == "watching"] == [
+        "Outside One",
+        "newface",
+    ]
+    reasons = conn.execute("SELECT COUNT(*) FROM watch_reasons").fetchone()[0]
+    second, queue = watchlist.discover(conn, seeded.id, yt, DAY, 2)  # type: ignore[arg-type]
+    assert (second.new_candidates, second.promoted_ids, queue) == (0, [], [])
+    assert len(second.candidates) == 7
+    assert sum(c.status == "watching" for c in second.candidates) == 2
+    assert conn.execute("SELECT COUNT(*) FROM watch_reasons").fetchone()[0] == reasons
+    assert len(_creators(conn, seeded.id)) == 4  # 2 roster + 2 promoted
+
+
+def test_dismissed_candidate_is_never_auto_promoted(
+    conn: sqlite3.Connection, seeded: Organization, discovery_files: Path
+) -> None:
+    for found in watchlist.trending_found(recorded_trending(), DAY):
+        watchlist.record_found(conn, seeded.id, found, DAY)
+    outside = next(c for c in watchlist.list_candidates(conn, seeded.id) if c.name == "Outside One")
+    watchlist.dismiss_candidate(conn, seeded.id, outside.id)
+    result, _ = watchlist.discover(conn, seeded.id, FakeTrending(), DAY, 15)  # type: ignore[arg-type]
+    again = next(c for c in result.candidates if c.id == outside.id)
+    assert again.status == "dismissed"
+    assert {r.source for r in again.reasons} == {"youtube_trending", "paid_post"}
+    assert outside.id not in result.promoted_ids
+    assert all(c.status == "watching" for c in result.candidates if c.id != outside.id)
+
+
+def test_discover_without_youtube_still_reads_paid_posts(
+    conn: sqlite3.Connection, seeded: Organization, discovery_files: Path
+) -> None:
+    result, _ = watchlist.discover(conn, seeded.id, None, DAY, 0)
+    assert any("YOUTUBE_API_KEY" in n for n in result.notes)
+    assert {c.name for c in result.candidates} == {"Outside One", "newface"}
+
+
+def test_discover_notes_creators_without_a_chrome_export(
+    conn: sqlite3.Connection, seeded: Organization, discovery_files: Path
+) -> None:
+    result, queue = watchlist.discover(conn, seeded.id, None, DAY, 15)
+    assert "TikTok @newface has no Chrome export: indexing will use Apify" in result.notes
+    assert (
+        "Instagram outsideone needs a Chrome export (#91) and Instagram indexing (#93)"
+        in result.notes
+    )
+    newface = next(c for c in result.candidates if c.name == "newface")
+    assert queue == [newface.creator_id]  # the Instagram-only creator cannot be indexed yet
+    outside = next(c for c in result.candidates if c.name == "Outside One")
+    status = conn.execute(
+        "SELECT index_status FROM creators WHERE id = ?", (outside.creator_id,)
+    ).fetchone()[0]
+    assert status == "failed"

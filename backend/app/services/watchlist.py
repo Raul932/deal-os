@@ -16,15 +16,20 @@ from pydantic import BaseModel, StringConstraints, ValidationError, field_valida
 
 from app.config import data_dir
 from app.models.schemas import (
+    CreatorCreate,
     Handles,
     Platform,
     WatchCandidate,
+    WatchDiscovery,
     WatchReason,
     WatchSource,
     WatchStatus,
 )
-from app.services.orgs import find_sponsor, fold, normalize_handle
-from app.services.youtube import TrendingVideo
+from app.services.cache import CacheMissError
+from app.services.indexing import fail_handleless, needs_index
+from app.services.orgs import add_creator, find_sponsor, fold, normalize_handle
+from app.services.tiktok_apify import import_path
+from app.services.youtube import TrendingVideo, YouTubeClient, YouTubeError
 
 NonBlank = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 HANDLE_FIELDS = ("youtube_handle", "tiktok_handle", "instagram_handle")
@@ -374,3 +379,172 @@ def discovery_found(
         if invalid:
             notes.append(f"{path.name}: {invalid} invalid row{'s' if invalid > 1 else ''} skipped")
     return found, notes
+
+
+# --- Promotion and discovery -------------------------------------------------------------
+
+
+class MissingReasonError(ValueError):
+    """The candidate has no reason with evidence: it cannot be watched."""
+
+
+class RosterClashError(ValueError):
+    """The candidate is a roster creator of the org. args[0] is the creator's name."""
+
+
+def _candidate_row(conn: sqlite3.Connection, org_id: int, candidate_id: int) -> sqlite3.Row | None:
+    return conn.execute(
+        "SELECT * FROM watch_candidates WHERE id = ? AND org_id = ?", (candidate_id, org_id)
+    ).fetchone()
+
+
+def _set_watching(conn: sqlite3.Connection, candidate_id: int, creator_id: int) -> None:
+    conn.execute(
+        "UPDATE watch_candidates SET status = 'watching', creator_id = ? WHERE id = ?",
+        (creator_id, candidate_id),
+    )
+    conn.commit()
+
+
+def watch_candidate(
+    conn: sqlite3.Connection, org_id: int, candidate_id: int
+) -> tuple[WatchCandidate, int | None] | None:
+    """Promotes the candidate to an outside creator and marks it `watching`. Returns the
+    candidate and the creator id to index (None when nothing new needs indexing), or None when
+    the org has no such candidate. Raises `MissingReasonError` (nothing written) and
+    `RosterClashError`."""
+    row = _candidate_row(conn, org_id, candidate_id)
+    if row is None:
+        return None
+    if row["status"] == "watching" and row["creator_id"] is not None:
+        return _candidate(conn, row), None
+    if not conn.execute(
+        "SELECT 1 FROM watch_reasons WHERE candidate_id = ?", (candidate_id,)
+    ).fetchone():
+        raise MissingReasonError(row["name"])
+    if row["creator_id"] is not None:  # watched before, then dismissed
+        creator_id: int = row["creator_id"]
+        status = conn.execute(
+            "SELECT index_status FROM creators WHERE id = ?", (creator_id,)
+        ).fetchone()
+        _set_watching(conn, candidate_id, creator_id)
+        index = creator_id if status and status["index_status"] != "ready" else None
+        return _candidate(conn, _candidate_row(conn, org_id, candidate_id) or row), index
+    who = _row_identity(row)
+    creators = conn.execute(
+        "SELECT * FROM creators WHERE org_id = ? ORDER BY id", (org_id,)
+    ).fetchall()
+    if roster := _first((r for r in creators if r["is_roster"]), who):
+        raise RosterClashError(roster["name"])
+    same_name = next((r for r in creators if fold(r["name"]) == who.name), None)
+    if same_name is not None:
+        creator_id = same_name["id"]
+        conn.execute(
+            "UPDATE creators SET youtube_channel_id = COALESCE(youtube_channel_id, ?),"
+            " youtube_handle = COALESCE(youtube_handle, ?),"
+            " tiktok_handle = COALESCE(tiktok_handle, ?),"
+            " instagram_handle = COALESCE(instagram_handle, ?) WHERE id = ?",
+            (*(row[f] for f in ID_FIELDS), creator_id),
+        )
+    else:
+        creator, _ = add_creator(
+            conn,
+            org_id,
+            CreatorCreate(name=row["name"], is_roster=False, **{f: row[f] for f in ID_FIELDS}),
+        )
+        creator_id = creator.id
+    _set_watching(conn, candidate_id, creator_id)
+    promoted = _candidate_row(conn, org_id, candidate_id) or row
+    return _candidate(conn, promoted), creator_id
+
+
+def dismiss_candidate(
+    conn: sqlite3.Connection, org_id: int, candidate_id: int
+) -> WatchCandidate | None:
+    """Marks the candidate `dismissed`: discovery still refreshes its reasons, never promotes it."""
+    if _candidate_row(conn, org_id, candidate_id) is None:
+        return None
+    conn.execute("UPDATE watch_candidates SET status = 'dismissed' WHERE id = ?", (candidate_id,))
+    conn.commit()
+    return get_candidate(conn, org_id, candidate_id)
+
+
+def _export_note(candidate: WatchCandidate) -> str | None:
+    """What indexing will lack for a promoted creator with no YouTube channel or handle."""
+    h = candidate.handles
+    if h.youtube_channel_id or h.youtube_handle:
+        return None
+    if h.tiktok_handle:
+        if import_path(h.tiktok_handle).exists():
+            return None
+        return f"TikTok {h.tiktok_handle} has no Chrome export: indexing will use Apify"
+    if h.instagram_handle:
+        return (
+            f"Instagram {h.instagram_handle} needs a Chrome export (#91)"
+            " and Instagram indexing (#93)"
+        )
+    return None
+
+
+def discover(
+    conn: sqlite3.Connection,
+    org_id: int,
+    youtube: YouTubeClient | None,
+    today: date,
+    top_n: int,
+    *,
+    trending_results: int = 50,
+) -> tuple[WatchDiscovery, list[int]]:
+    """Runs both sources, records what they found, then promotes candidates strongest first
+    until the org watches `top_n`. Returns the result and the creator ids to index."""
+    notes: list[str] = []
+    found: list[Found] = []
+    if youtube is None:
+        notes.append("YOUTUBE_API_KEY is not set: YouTube trending skipped")
+    else:
+        try:
+            found += trending_found(youtube.trending(today, "RO", trending_results), today)
+        except CacheMissError:
+            notes.append("YouTube trending is not cached in demo mode: skipped")
+        except YouTubeError as error:
+            notes.append(f"YouTube trending skipped: {error}")
+    paid, paid_notes = discovery_found(conn, org_id, discovery_dir())
+    found += paid
+    notes += paid_notes
+    new = 0
+    for item in found:
+        _, created = record_found(conn, org_id, item, today)
+        new += created
+    watching = conn.execute(
+        "SELECT COUNT(*) FROM watch_candidates WHERE org_id = ? AND status = 'watching'",
+        (org_id,),
+    ).fetchone()[0]
+    promoted: list[int] = []
+    to_index: list[int] = []
+    for candidate in list_candidates(conn, org_id, "candidate"):
+        if watching >= top_n:
+            break
+        try:
+            result = watch_candidate(conn, org_id, candidate.id)
+        except MissingReasonError:
+            continue
+        except RosterClashError as error:
+            notes.append(f"{candidate.name} not watched: {error.args[0]} is on the roster")
+            continue
+        if result is None:
+            continue
+        watched, creator_id = result
+        watching += 1
+        promoted.append(watched.id)
+        if creator_id is not None:
+            to_index.append(creator_id)
+        if note := _export_note(watched):
+            notes.append(note)
+    fail_handleless(conn, org_id, to_index)
+    result = WatchDiscovery(
+        new_candidates=new,
+        promoted_ids=promoted,
+        notes=notes,
+        candidates=list_candidates(conn, org_id),
+    )
+    return result, needs_index(conn, org_id, to_index)

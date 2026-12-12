@@ -3284,6 +3284,127 @@
         "title": "VisualDetection",
         "type": "object"
       },
+      "WatchCandidate": {
+        "properties": {
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Url"
+          },
+          "creator_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Creator Id"
+          },
+          "first_seen": {
+            "format": "date",
+            "title": "First Seen",
+            "type": "string"
+          },
+          "handles": {
+            "$ref": "#/components/schemas/Handles"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "last_seen": {
+            "format": "date",
+            "title": "Last Seen",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "platform": {
+            "enum": [
+              "youtube",
+              "tiktok",
+              "instagram"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/WatchReason"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "candidate",
+              "watching",
+              "dismissed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "platform",
+          "handles",
+          "status",
+          "first_seen",
+          "last_seen",
+          "reasons"
+        ],
+        "title": "WatchCandidate",
+        "type": "object"
+      },
+      "WatchDiscovery": {
+        "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/WatchCandidate"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "new_candidates": {
+            "title": "New Candidates",
+            "type": "integer"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "promoted_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Promoted Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "new_candidates",
+          "promoted_ids",
+          "notes",
+          "candidates"
+        ],
+        "title": "WatchDiscovery",
+        "type": "object"
+      },
       "WatchReason": {
         "description": "Why an outside creator is watched: a source, a sentence and the post that proves it.",
         "properties": {
@@ -5583,6 +5704,249 @@
         "summary": "List Vault",
         "tags": [
           "vault"
+        ]
+      }
+    },
+    "/api/watchlist/candidates": {
+      "get": {
+        "description": "Strongest first: the most reasons, then the newest evidence.",
+        "operationId": "list_watch_candidates",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "candidate",
+                    "watching",
+                    "dismissed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WatchCandidate"
+                  },
+                  "title": "Response List Watch Candidates",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Watch Candidates",
+        "tags": [
+          "watchlist"
+        ]
+      }
+    },
+    "/api/watchlist/candidates/{candidate_id}/dismiss": {
+      "post": {
+        "description": "Discovery keeps refreshing a dismissed candidate's reasons but never promotes it.",
+        "operationId": "dismiss_watch_candidate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "candidate_id",
+            "required": true,
+            "schema": {
+              "title": "Candidate Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchCandidate"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dismiss Watch Candidate",
+        "tags": [
+          "watchlist"
+        ]
+      }
+    },
+    "/api/watchlist/candidates/{candidate_id}/watch": {
+      "post": {
+        "description": "Creates the outside creator (or links one with the same name) and indexes it. 422 when\nthe candidate has no reason, 409 when it is a roster creator.",
+        "operationId": "promote_watch_candidate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "candidate_id",
+            "required": true,
+            "schema": {
+              "title": "Candidate Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchCandidate"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Promote Watch Candidate",
+        "tags": [
+          "watchlist"
+        ]
+      }
+    },
+    "/api/watchlist/discover": {
+      "post": {
+        "description": "Reads both sources, records candidates and promotes the strongest until the org watches\n`watchlist_auto_promote` of them. `notes` says what was skipped and why.",
+        "operationId": "discover_watchlist",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchDiscovery"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Discover Watchlist",
+        "tags": [
+          "watchlist"
         ]
       }
     },
