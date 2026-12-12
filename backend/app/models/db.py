@@ -89,6 +89,7 @@ CREATE TABLE IF NOT EXISTS content_items (
     contact_sheet_path TEXT,
     cover_image_url TEXT,
     is_sponsored INTEGER NOT NULL DEFAULT 0,
+    hashtags_json TEXT NOT NULL DEFAULT '[]',
     UNIQUE (creator_id, platform, external_id)
 );
 
@@ -206,6 +207,21 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     return conn
 
 
+# Columns added after the first release. `CREATE TABLE IF NOT EXISTS` skips an existing
+# table, so a database made earlier gets them through `ALTER TABLE` instead.
+ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
+    ("content_items", "hashtags_json", "TEXT NOT NULL DEFAULT '[]'"),
+)
+
+
+def _ensure_columns(conn: sqlite3.Connection) -> None:
+    for table, column, ddl in ADDED_COLUMNS:
+        existing = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+        if existing and column not in existing:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+
+
 def create_tables(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
+    _ensure_columns(conn)
     conn.commit()

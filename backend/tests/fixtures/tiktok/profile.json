@@ -1,0 +1,494 @@
+[
+  {
+    "id": "7400000000000000000",
+    "text": "Clip 0 #tag1 #tag2",
+    "textLanguage": "ro",
+    "createTime": 0,
+    "createTimeISO": "2025-01-15T12:00:00.000Z",
+    "isAd": false,
+    "authorMeta": {
+      "id": "6800000000000000000",
+      "name": "selly",
+      "nickName": "Selly",
+      "verified": true,
+      "fans": 1000000
+    },
+    "webVideoUrl": "https://www.tiktok.com/@selly/video/7400000000000000000",
+    "videoMeta": {
+      "height": 1024,
+      "width": 576,
+      "duration": 30,
+      "coverUrl": "https://p16-sign.tiktokcdn.com/7400000000000000000~tplv-cover.jpeg"
+    },
+    "diggCount": 1000,
+    "shareCount": 10,
+    "playCount": 50000,
+    "collectCount": 5,
+    "commentCount": 100,
+    "hashtags": [
+      {
+        "name": "tag1"
+      },
+      {
+        "name": "tag2"
+      }
+    ],
+    "isSponsored": false,
+    "isPinned": true,
+    "isSlideshow": false
+  },
+  {
+    "id": "7400000000000000001",
+    "text": "Clip 1 #tag1 #tag2",
+    "textLanguage": "ro",
+    "createTime": 0,
+    "createTimeISO": "2025-02-20T12:00:00.000Z",
+    "isAd": false,
+    "authorMeta": {
+      "id": "6800000000000000000",
+      "name": "selly",
+      "nickName": "Selly",
+      "verified": true,
+      "fans": 1000000
+    },
+    "webVideoUrl": "https://www.tiktok.com/@selly/video/7400000000000000001",
+    "videoMeta": {
+      "height": 1024,
+      "width": 576,
+      "duration": 30,
+      "coverUrl": "https://p16-sign.tiktokcdn.com/7400000000000000001~tplv-cover.jpeg"
+    },
+    "diggCount": 1001,
+    "shareCount": 10,
+    "playCount": 51000,
+    "collectCount": 5,
+    "commentCount": 101,
+    "hashtags": [
+      {
+        "name": "tag1"
+      },
+      {
+        "name": "tag2"
+      }
+    ],
+    "isSponsored": false,
+    "isPinned": true,
+    "isSlideshow": false
+  },
+  {
+    "id": "7400000000000000002",
+    "text": "Mulțumesc pentru tot ș 🔥 #tag1 #tag2",
+    "textLanguage": "ro",
+    "createTime": 0,
+    "createTimeISO": "2026-12-11T12:00:00.000Z",
+    "isAd": false,
+    "authorMeta": {
+      "id": "6800000000000000000",
+      "name": "selly",
+      "nickName": "Selly",
+      "verified": true,
+      "fans": 1000000
+    },
+    "webVideoUrl": "https://www.tiktok.com/@selly/video/7400000000000000002",
+    "videoMeta": {
+      "height": 1024,
+      "width": 576,
+      "duration": 30,
+      "coverUrl": "https://p16-sign.tiktokcdn.com/7400000000000000002~tplv-cover.jpeg"
+    },
+    "diggCount": 1002,
+    "shareCount": 10,
+    "playCount": 52000,
+    "collectCount": 5,
+    "commentCount": 102,
+    "hashtags": [
+      {
+        "name": "tag1"
+      },
+      {
+        "name": "tag2"
+      }
+    ],
+    "isSponsored": false,
+    "isPinned": false,
+    "isSlideshow": false
+  },
+  {
+    "id": "7400000000000000003",
+    "text": "Clip 3 #tag1 #tag2",
+    "textLanguage": "ro",
+    "createTime": 0,
+    "createTimeISO": "2026-12-10T12:00:00.000Z",
+    "isAd": false,
+    "authorMeta": {
+      "id": "6800000000000000000",
+      "name": "selly",
+      "nickName": "Selly",
+      "verified": true,
+      "fans": 1000000
+    },
+    "webVideoUrl": "https://www.tiktok.com/@selly/video/7400000000000000003",
+    "videoMeta": {
+      "height": 1024,
+      "width": 576,
+      "duration": 30,
+      "coverUrl": "https://p16-sign.tiktokcdn.com/7400000000000000003~tplv-cover.jpeg"
+    },
+    "diggCount": 1003,
+    "shareCount": 10,
+    "playCount": 53000,
+    "collectCount": 5,
+    "commentCount": 103,
+    "hashtags": [
+      {
+        "name": "tag1"
+      },
+      {
+        "name": "tag2"
+      }
+    ],
+    "isSponsored": false,
+    "isPinned": false,
+    "isSlideshow": false
+  },
+  {
+    "id": "7400000000000000004",
+    "text": "Clip 4 #tag1 #tag2",
+    "textLanguage": "ro",
+    "createTime": 0,
+    "createTimeISO": "2026-12-09T12:00:00.000Z",
+    "isAd": false,
+    "authorMeta": {
+      "id": "6800000000000000000",
+      "name": "selly",
+      "nickName": "Selly",
+      "verified": true,
+      "fans": 1000000
+    },
+    "webVideoUrl": "https://www.tiktok.com/@selly/video/7400000000000000004",
+    "videoMeta": {
+      "height": 1024,
+      "width": 576,
+      "duration": 30,
+      "coverUrl": "https://p16-sign.tiktokcdn.com/7400000000000000004~tplv-cover.jpeg"
+    },
+    "diggCount": 1004,
+    "shareCount": 10,
+    "playCount": 54000,
+    "collectCount": 5,
+    "commentCount": 104,
+    "hashtags": [
+      {
+        "name": "tag1"
+      },
+      {
+        "name": "tag2"
+      }
+    ],
+    "isSponsored": false,
+    "isPinned": false,
+    "isSlideshow": false
+  },
+  {
+    "id": "7400000000000000005",
+    "text": "Clip 5 #tag1 #tag2",
+    "textLanguage": "ro",
+    "createTime": 0,
+    "createTimeISO": "2026-12-08T12:00:00.000Z",
+    "isAd": false,
+    "authorMeta": {
+      "id": "6800000000000000000",
+      "name": "selly",
+      "nickName": "Selly",
+      "verified": true,
+      "fans": 1000000
+    },
+    "webVideoUrl": "https://www.tiktok.com/@selly/video/7400000000000000005",
+    "videoMeta": {
+      "height": 1024,
+      "width": 576,
+      "duration": 30,
+      "coverUrl": "https://p16-sign.tiktokcdn.com/7400000000000000005~tplv-cover.jpeg"
+    },
+    "diggCount": 1005,
+    "shareCount": 10,
+    "playCount": 55000,
+    "collectCount": 5,
+    "commentCount": 105,
+    "hashtags": [
+      {
+        "name": "tag1"
+      },
+      {
+        "name": "tag2"
+      }
+    ],
+    "isSponsored": true,
+    "isPinned": false,
+    "isSlideshow": false
+  },
+  {
+    "id": "7400000000000000006",
+    "text": "Clip 6 #tag1 #tag2",
+    "textLanguage": "ro",
+    "createTime": 0,
+    "createTimeISO": "2026-12-07T12:00:00.000Z",
+    "isAd": false,
+    "authorMeta": {
+      "id": "6800000000000000000",
+      "name": "selly",
+      "nickName": "Selly",
+      "verified": true,
+      "fans": 1000000
+    },
+    "webVideoUrl": "https://www.tiktok.com/@selly/video/7400000000000000006",
+    "videoMeta": {
+      "height": 1024,
+      "width": 576,
+      "duration": 30,
+      "coverUrl": "https://p16-sign.tiktokcdn.com/7400000000000000006~tplv-cover.jpeg"
+    },
+    "diggCount": 1006,
+    "shareCount": 10,
+    "playCount": 56000,
+    "collectCount": 5,
+    "commentCount": 106,
+    "hashtags": [
+      {
+        "name": "tag1"
+      },
+      {
+        "name": "tag2"
+      }
+    ],
+    "isSponsored": false,
+    "isPinned": false,
+    "isSlideshow": false
+  },
+  {
+    "id": "7400000000000000007",
+    "text": "Clip 7 #tag1 #tag2",
+    "textLanguage": "ro",
+    "createTime": 0,
+    "createTimeISO": "2026-12-06T12:00:00.000Z",
+    "isAd": false,
+    "authorMeta": {
+      "id": "6800000000000000000",
+      "name": "selly",
+      "nickName": "Selly",
+      "verified": true,
+      "fans": 1000000
+    },
+    "webVideoUrl": "https://www.tiktok.com/@selly/video/7400000000000000007",
+    "videoMeta": {
+      "height": 1024,
+      "width": 576,
+      "duration": 30,
+      "coverUrl": "https://p16-sign.tiktokcdn.com/7400000000000000007~tplv-cover.jpeg"
+    },
+    "diggCount": 1007,
+    "shareCount": 10,
+    "playCount": 57000,
+    "collectCount": 5,
+    "commentCount": 107,
+    "hashtags": [
+      {
+        "name": "tag1"
+      },
+      {
+        "name": "tag2"
+      }
+    ],
+    "isSponsored": false,
+    "isPinned": false,
+    "isSlideshow": false
+  },
+  {
+    "id": "7400000000000000008",
+    "text": "Clip 8 #tag1 #tag2",
+    "textLanguage": "ro",
+    "createTime": 0,
+    "createTimeISO": "2026-12-05T12:00:00.000Z",
+    "isAd": false,
+    "authorMeta": {
+      "id": "6800000000000000000",
+      "name": "selly",
+      "nickName": "Selly",
+      "verified": true,
+      "fans": 1000000
+    },
+    "webVideoUrl": "https://www.tiktok.com/@selly/video/7400000000000000008",
+    "videoMeta": {
+      "height": 1024,
+      "width": 576,
+      "duration": 30,
+      "coverUrl": "https://p16-sign.tiktokcdn.com/7400000000000000008~tplv-cover.jpeg"
+    },
+    "diggCount": 1008,
+    "shareCount": 10,
+    "collectCount": 5,
+    "commentCount": 108,
+    "hashtags": [
+      {
+        "name": "tag1"
+      },
+      {
+        "name": "tag2"
+      }
+    ],
+    "isSponsored": false,
+    "isPinned": false,
+    "isSlideshow": false
+  },
+  {
+    "id": "7400000000000000009",
+    "text": "Clip 9 #tag1 #tag2",
+    "textLanguage": "ro",
+    "createTime": 0,
+    "createTimeISO": "2026-12-04T12:00:00.000Z",
+    "isAd": false,
+    "authorMeta": {
+      "id": "6800000000000000000",
+      "name": "selly",
+      "nickName": "Selly",
+      "verified": true,
+      "fans": 1000000
+    },
+    "webVideoUrl": "https://www.tiktok.com/@selly/video/7400000000000000009",
+    "videoMeta": {
+      "height": 1024,
+      "width": 576,
+      "duration": 30,
+      "coverUrl": "https://p16-sign.tiktokcdn.com/7400000000000000009~tplv-cover.jpeg"
+    },
+    "diggCount": 1009,
+    "shareCount": 10,
+    "playCount": 59000,
+    "collectCount": 5,
+    "commentCount": 109,
+    "hashtags": [
+      {
+        "name": "tag1"
+      },
+      {
+        "name": "tag2"
+      }
+    ],
+    "isPinned": false,
+    "isSlideshow": false
+  },
+  {
+    "id": "7400000000000000010",
+    "text": "Clip 10 #tag1 #tag2",
+    "textLanguage": "ro",
+    "createTime": 0,
+    "createTimeISO": "2026-12-03T12:00:00.000Z",
+    "isAd": false,
+    "authorMeta": {
+      "id": "6800000000000000000",
+      "name": "selly",
+      "nickName": "Selly",
+      "verified": true,
+      "fans": 1000000
+    },
+    "webVideoUrl": "https://www.tiktok.com/@selly/video/7400000000000000010",
+    "videoMeta": {
+      "height": 1024,
+      "width": 576,
+      "duration": 30,
+      "coverUrl": "https://p16-sign.tiktokcdn.com/7400000000000000010~tplv-cover.jpeg"
+    },
+    "diggCount": 1010,
+    "shareCount": 10,
+    "playCount": 60000,
+    "collectCount": 5,
+    "commentCount": 110,
+    "hashtags": [
+      {
+        "name": "tag1"
+      },
+      {
+        "name": "tag2"
+      }
+    ],
+    "isSponsored": false,
+    "isPinned": false,
+    "isSlideshow": false
+  },
+  {
+    "id": "7400000000000000011",
+    "text": "Clip 11 #tag1 #tag2",
+    "textLanguage": "ro",
+    "createTime": 0,
+    "createTimeISO": "2026-12-02T12:00:00.000Z",
+    "isAd": false,
+    "authorMeta": {
+      "id": "6800000000000000000",
+      "name": "selly",
+      "nickName": "Selly",
+      "verified": true,
+      "fans": 1000000
+    },
+    "webVideoUrl": "https://www.tiktok.com/@selly/video/7400000000000000011",
+    "videoMeta": {
+      "height": 1024,
+      "width": 576,
+      "duration": 30,
+      "coverUrl": "https://p16-sign.tiktokcdn.com/7400000000000000011~tplv-cover.jpeg"
+    },
+    "diggCount": 1011,
+    "shareCount": 10,
+    "playCount": 61000,
+    "collectCount": 5,
+    "commentCount": 111,
+    "hashtags": [
+      {
+        "name": "tag1"
+      },
+      {
+        "name": "tag2"
+      }
+    ],
+    "isSponsored": false,
+    "isPinned": false,
+    "isSlideshow": false
+  },
+  {
+    "id": "7400000000000000012",
+    "text": "Clip 12 #tag1 #tag2",
+    "textLanguage": "ro",
+    "createTime": 0,
+    "createTimeISO": "2026-12-01T12:00:00.000Z",
+    "isAd": false,
+    "authorMeta": {
+      "id": "6800000000000000000",
+      "name": "selly",
+      "nickName": "Selly",
+      "verified": true,
+      "fans": 1000000
+    },
+    "webVideoUrl": "https://www.tiktok.com/@selly/video/7400000000000000012",
+    "videoMeta": {
+      "height": 1024,
+      "width": 576,
+      "duration": 30,
+      "coverUrl": "https://p16-sign.tiktokcdn.com/7400000000000000012~tplv-cover.jpeg"
+    },
+    "diggCount": 1012,
+    "shareCount": 10,
+    "playCount": 62000,
+    "collectCount": 5,
+    "commentCount": 112,
+    "hashtags": [
+      {
+        "name": "tag1"
+      },
+      {
+        "name": "tag2"
+      }
+    ],
+    "isSponsored": false,
+    "isPinned": false,
+    "isSlideshow": false
+  }
+]
