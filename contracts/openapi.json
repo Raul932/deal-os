@@ -968,6 +968,7 @@
         "type": "object"
       },
       "CreatorPricingDraft": {
+        "additionalProperties": false,
         "description": "Unsaved pricing rules, for the editor's preview. Nothing is saved.",
         "properties": {
           "base_fee_eur": {
@@ -1291,7 +1292,8 @@
         "type": "object"
       },
       "CreatorUpdate": {
-        "description": "A creator's details and pricing rules. A field that is not sent keeps the stored\nvalue. `entity_id` and `default_cpm_eur` sent as null are cleared (read\n`model_fields_set`); null on any other field keeps it.",
+        "additionalProperties": false,
+        "description": "A creator's details and pricing rules. A field that is not sent keeps the stored\nvalue. `entity_id` and `default_cpm_eur` sent as null are cleared (read\n`model_fields_set`); null on any other field keeps it. An unknown field is a 422.",
         "properties": {
           "base_fee_eur": {
             "anyOf": [

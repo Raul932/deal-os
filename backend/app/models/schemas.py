@@ -8,7 +8,7 @@ default to empty.
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.config import Factor
 
@@ -170,7 +170,9 @@ class CreatorSummary(BaseModel):
 class CreatorUpdate(BaseModel):
     """A creator's details and pricing rules. A field that is not sent keeps the stored
     value. `entity_id` and `default_cpm_eur` sent as null are cleared (read
-    `model_fields_set`); null on any other field keeps it."""
+    `model_fields_set`); null on any other field keeps it. An unknown field is a 422."""
+
+    model_config = ConfigDict(extra="forbid")
 
     name: str | None = Field(default=None, min_length=1)
     entity_id: int | None = None
@@ -290,6 +292,8 @@ class CreatorPricing(BaseModel):
 
 class CreatorPricingDraft(BaseModel):
     """Unsaved pricing rules, for the editor's preview. Nothing is saved."""
+
+    model_config = ConfigDict(extra="forbid")
 
     is_premium: bool
     base_fee_eur: float | None = Field(default=None, gt=0, le=1_000_000, allow_inf_nan=False)

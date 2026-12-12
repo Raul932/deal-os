@@ -9,6 +9,7 @@ from app.services.pricing import (
     category_part,
     cents,
     counter_budget,
+    cpm_base,
     creator_cpm,
     creator_price,
     creator_tier,
@@ -162,6 +163,13 @@ def test_offer_price_hand_calculations() -> None:
 @pytest.mark.parametrize("base", [55750 / 1000 * 10, 2.675, 1.005, 19709 / 1000 * 8])
 def test_offer_price_at_one_is_cents(base: float) -> None:
     assert offer_price(base, 1.0, 1.0) == cents(base)
+
+
+def test_cpm_base_is_exact_and_unrounded() -> None:
+    assert cpm_base(200000, 10.0) == 2000.0
+    assert cpm_base(19709, 8.0) == 157.672
+    assert cpm_base(1, 2.5) == 0.0025
+    assert offer_price(cpm_base(19709, 8.0), 1.8, 1.0) == 283.81
 
 
 def test_category_part_sources() -> None:

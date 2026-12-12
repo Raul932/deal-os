@@ -209,7 +209,7 @@ def update_creator(
     name = row["name"] if body.name is None else body.name.strip()
     if not name:
         raise ValueError("A creator needs a name")
-    if body.name is not None:
+    if name != row["name"]:
         taken = conn.execute(
             "SELECT 1 FROM creators WHERE org_id = ? AND id != ? AND lower(name) = lower(?)",
             (org_id, creator_id, name),

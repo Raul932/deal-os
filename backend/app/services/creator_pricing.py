@@ -13,6 +13,7 @@ from app.services.orgs import find_sponsor
 from app.services.pricing import (
     category_part,
     cents,
+    cpm_base,
     creator_cpm,
     effective_cpm,
     offer_price,
@@ -73,7 +74,7 @@ def price_creator(
         base_cpm = None
     else:
         base_cpm = creator_cpm(median_views_10, default_cpm_eur, cfg)
-        base = median_views_10 / 1000 * base_cpm
+        base = cpm_base(median_views_10, base_cpm)
     price = offer_price(base, factor, partner)
     build = PriceBuild(
         mode="premium" if base_cpm is None else "cpm",
@@ -108,7 +109,7 @@ def pricing_view(
         base_eur = base
     else:
         cpm = default_cpm_eur if default_cpm_eur is not None else tier_cpm
-        base = views / 1000 * cpm if views is not None and cpm is not None else None
+        base = cpm_base(views, cpm) if views is not None and cpm is not None else None
         base_eur = cents(base) if base is not None else None
 
     factors = cfg.brand_factor
