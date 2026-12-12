@@ -1,8 +1,9 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import fixture from "../../contracts/mocks/offer.json";
-import type { Offer, OfferCreator } from "@/lib/offer-state";
+import { isFeePriced, type Offer, type OfferCreator } from "@/lib/offer-state";
+import { feeRange } from "@/lib/pricing";
 import { OfferCreatorCard } from "./OfferCreatorCard";
 
 const offer = fixture as Offer;
@@ -26,21 +27,32 @@ const INNA: OfferCreator = {
   },
 };
 
-function editable(creator: OfferCreator, over: { included?: boolean; overBudgetAtRun?: boolean } = {}) {
+function editable(
+  creator: OfferCreator,
+  over: { included?: boolean; overBudgetAtRun?: boolean; feeEur?: number } = {},
+) {
   const onToggle = vi.fn();
+  const onFeeChange = vi.fn();
+  const runFee = isFeePriced(creator) ? (creator.price_build?.base_eur ?? null) : null;
   render(
     <OfferCreatorCard
       variant="editable"
       creator={creator}
       priceCents={Math.round(creator.price_eur * 100)}
-      edit={{ included: over.included ?? true, cpmEur: creator.cpm_eur, feeEur: null }}
+      edit={{
+        included: over.included ?? true,
+        cpmEur: creator.cpm_eur,
+        feeEur: runFee === null ? null : (over.feeEur ?? runFee),
+      }}
       overBudgetAtRun={over.overBudgetAtRun ?? false}
       onToggle={onToggle}
       onCpmChange={vi.fn()}
       onCpmReset={vi.fn()}
+      onFeeChange={onFeeChange}
+      onFeeReset={vi.fn()}
     />,
   );
-  return { onToggle };
+  return { onToggle, onFeeChange };
 }
 
 describe("OfferCreatorCard", () => {
@@ -131,6 +143,76 @@ describe("OfferCreatorCard", () => {
     expect(screen.queryByRole("list", { name: "Audience" })).toBeNull();
   });
 
+  describe("match parts", () => {
+    it("shows each part out of 100, and no data where there is none", () => {
+      editable({ ...TUDOR, score_parts: { audience_fit: 0.79, engagement_momentum: 0.33 } });
+      const parts = within(screen.getByRole("list", { name: "Match parts" }));
+      expect(parts.getByRole("meter", { name: "Audience match" })).toHaveAttribute("aria-valuenow", "79");
+      expect(parts.getByRole("meter", { name: "Momentum match" })).toHaveAttribute("aria-valuenow", "33");
+      expect(parts.getByText("79")).toBeInTheDocument();
+      expect(parts.getByText("33")).toBeInTheDocument();
+      expect(parts.getAllByText("no data")).toHaveLength(2);
+      expect(parts.getAllByRole("meter")).toHaveLength(2);
+    });
+  });
+
+  describe("concepts", () => {
+    const concept = (n: number) => ({
+      title: `Concept ${n}`,
+      hook: `Hook ${n}`,
+      format: `Short ${n}`,
+      beats: [`Beat ${n}a`, `Beat ${n}b`],
+      quoted_snippet_id: `snippet-${n}`,
+    });
+
+    it("folds the concepts under a summary in the creator's voice", async () => {
+      editable({ ...TUDOR, name: "Costi Max", concepts: [concept(1), concept(2), concept(3)] });
+      const summary = screen.getByText("3 concepts in Costi's voice");
+      const details = summary.closest("details")!;
+      expect(details).not.toHaveAttribute("open");
+      await userEvent.click(summary);
+      expect(details).toHaveAttribute("open");
+      for (const n of [1, 2, 3]) {
+        expect(within(details).getByText(`Concept ${n}`)).toBeInTheDocument();
+        expect(within(details).getByText(`Hook ${n}`)).toBeInTheDocument();
+        expect(within(details).getByText(`Short ${n}`)).toBeInTheDocument();
+        expect(within(details).getByText(`Beat ${n}a`)).toBeInTheDocument();
+        expect(within(details).getByText(`Beat ${n}b`)).toBeInTheDocument();
+      }
+    });
+
+    it("shows nothing without concepts", () => {
+      editable({ ...TUDOR, concepts: [] });
+      expect(screen.getByRole("article").querySelector("details")).toBeNull();
+    });
+  });
+
+  describe("fee slider", () => {
+    it("a base-fee creator moves the fee on feeRange", () => {
+      const { onFeeChange } = editable(INNA);
+      const slider = screen.getByRole("slider", { name: "Fee for INNA" });
+      const { min, max, step } = feeRange(25_000);
+      expect(slider).toHaveAttribute("min", String(min));
+      expect(slider).toHaveAttribute("max", String(max));
+      expect(slider).toHaveAttribute("step", String(step));
+      expect(screen.getByText("Fee €25,000.00")).toBeInTheDocument();
+      expect(screen.queryByRole("slider", { name: "CPM for INNA" })).toBeNull();
+      fireEvent.change(slider, { target: { value: "26000" } });
+      expect(onFeeChange).toHaveBeenCalledWith(26_000);
+    });
+
+    it("a CPM creator keeps the CPM slider", () => {
+      editable(TUDOR);
+      expect(screen.getByRole("slider", { name: `CPM for ${TUDOR.name}` })).toBeInTheDocument();
+      expect(screen.queryByRole("slider", { name: /^Fee for/ })).toBeNull();
+    });
+
+    it("an offer saved before the build-up keeps the CPM slider, even when premium", () => {
+      editable({ ...INNA, pricing_mode: "premium", price_build: null });
+      expect(screen.getByRole("slider", { name: "CPM for INNA" })).toBeInTheDocument();
+    });
+  });
+
   describe("price build-up", () => {
     const build = () => screen.queryByRole("list", { name: "How the price is built" });
 
@@ -163,15 +245,23 @@ describe("OfferCreatorCard", () => {
       render(
         <OfferCreatorCard
           variant="editable"
-          creator={INNA}
-          priceCents={12_000_000}
-          edit={{ included: true, cpmEur: INNA.cpm_eur + 1, feeEur: null }}
+          creator={TUDOR}
+          priceCents={900_000}
+          edit={{ included: true, cpmEur: TUDOR.cpm_eur + 1, feeEur: null }}
           overBudgetAtRun={false}
           onToggle={vi.fn()}
           onCpmChange={vi.fn()}
           onCpmReset={vi.fn()}
+          onFeeChange={vi.fn()}
+          onFeeReset={vi.fn()}
         />,
       );
+      expect(screen.getByText("Price edited with the slider")).toBeInTheDocument();
+      expect(build()).toBeNull();
+    });
+
+    it("says the price was edited while the fee is off the offer's fee", () => {
+      editable(INNA, { feeEur: 30_000 });
       expect(screen.getByText("Price edited with the slider")).toBeInTheDocument();
       expect(build()).toBeNull();
     });

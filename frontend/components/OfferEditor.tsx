@@ -149,6 +149,8 @@ export function OfferEditor({ offer: loaded }: { offer: Offer }) {
                       onToggle={() => dispatch({ type: "toggle", id })}
                       onCpmChange={(cpmEur) => dispatch({ type: "setCpm", id, cpmEur })}
                       onCpmReset={() => dispatch({ type: "resetCpm", id })}
+                      onFeeChange={(feeEur) => dispatch({ type: "setFee", id, feeEur })}
+                      onFeeReset={() => dispatch({ type: "resetFee", id })}
                     />
                   );
                 })}
