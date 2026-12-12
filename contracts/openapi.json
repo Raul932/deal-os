@@ -988,6 +988,50 @@
         "title": "CreatorSummary",
         "type": "object"
       },
+      "CreatorUpdate": {
+        "description": "A creator's premium pricing terms. A field left `None` keeps the stored value.",
+        "properties": {
+          "base_fee_eur": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Fee Eur"
+          },
+          "is_premium": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Premium"
+          },
+          "refused_categories": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refused Categories"
+          }
+        },
+        "title": "CreatorUpdate",
+        "type": "object"
+      },
       "Entity": {
         "properties": {
           "id": {
@@ -3955,6 +3999,73 @@
           }
         },
         "summary": "Get Creator",
+        "tags": [
+          "creators"
+        ]
+      },
+      "patch": {
+        "description": "Sets a creator's premium terms: the flag, the base fee and the refused categories.",
+        "operationId": "update_creator",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "creator_id",
+            "required": true,
+            "schema": {
+              "title": "Creator Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatorUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatorSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Creator",
         "tags": [
           "creators"
         ]

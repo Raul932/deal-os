@@ -7,8 +7,19 @@ from typing import Annotated
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Request, UploadFile
 
 from app.api.deps import CurrentOrg, Db, csv_text, index_deps, youtube_http_errors
-from app.models.schemas import CreatorCreate, CreatorProfile, CreatorSummary, ImportCounts
-from app.services.creators import creator_summary, get_creator_profile, list_creator_summaries
+from app.models.schemas import (
+    CreatorCreate,
+    CreatorProfile,
+    CreatorSummary,
+    CreatorUpdate,
+    ImportCounts,
+)
+from app.services.creators import (
+    creator_summary,
+    get_creator_profile,
+    list_creator_summaries,
+    update_creator_pricing,
+)
 from app.services.indexing import (
     IndexDeps,
     claim,
@@ -117,3 +128,17 @@ def get_creator(creator_id: int, request: Request, conn: Db, org: CurrentOrg) ->
     if profile is None:
         raise HTTPException(404, "Creator not found")
     return profile
+
+
+@router.patch("/creators/{creator_id}", response_model=CreatorSummary)
+def update_creator(
+    creator_id: int, body: CreatorUpdate, conn: Db, org: CurrentOrg
+) -> CreatorSummary:
+    """Sets a creator's premium terms: the flag, the base fee and the refused categories."""
+    try:
+        creator = update_creator_pricing(conn, org.id, creator_id, body, today())
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+    if creator is None:
+        raise HTTPException(404, "Creator not found")
+    return creator

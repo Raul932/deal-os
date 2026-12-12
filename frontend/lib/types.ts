@@ -166,7 +166,11 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Update Creator
+         * @description Sets a creator's premium terms: the flag, the base fee and the refused categories.
+         */
+        patch: operations["update_creator"];
         trace?: never;
     };
     "/api/creators/{creator_id}/reindex": {
@@ -982,6 +986,18 @@ export interface components {
              * @default []
              */
             refused_categories: string[];
+        };
+        /**
+         * CreatorUpdate
+         * @description A creator's premium pricing terms. A field left `None` keeps the stored value.
+         */
+        CreatorUpdate: {
+            /** Base Fee Eur */
+            base_fee_eur?: number | null;
+            /** Is Premium */
+            is_premium?: boolean | null;
+            /** Refused Categories */
+            refused_categories?: string[] | null;
         };
         /** Entity */
         Entity: {
@@ -2058,6 +2074,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CreatorProfile"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_creator: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path: {
+                creator_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatorUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatorSummary"];
                 };
             };
             /** @description Validation Error */
