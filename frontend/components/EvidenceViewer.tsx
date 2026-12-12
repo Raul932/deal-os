@@ -98,7 +98,7 @@ function ZoomableImage({ src, alt }: { src: string; alt: string }) {
       <img
         src={src}
         alt={alt}
-        className="mx-auto max-h-[60dvh] w-auto transition-transform duration-200 motion-reduce:transition-none"
+        className="mx-auto max-h-[50dvh] w-auto transition-transform duration-200 motion-reduce:transition-none"
         style={{ transform: zoomed ? "scale(2)" : "none", transformOrigin: origin }}
       />
     </button>

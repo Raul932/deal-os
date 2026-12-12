@@ -1,0 +1,50 @@
+"use client";
+
+import { useState } from "react";
+import { cn } from "cn";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { SEVERITY_META, type Exposure, type SeverityTone } from "@/lib/exposure";
+import { EvidenceViewer } from "./EvidenceViewer";
+
+const TONE_CLASSES: Record<SeverityTone, string> = {
+  hard: "bg-severity-hard/15 text-severity-hard border-severity-hard/30",
+  soft: "bg-severity-soft/15 text-severity-soft border-severity-soft/30",
+  clean: "bg-severity-clean/15 text-severity-clean border-severity-clean/30",
+};
+
+export function SeverityBadge({ exposure }: { exposure: Exposure }) {
+  const [open, setOpen] = useState(false);
+  const { label, tone, icon: Icon, description } = SEVERITY_META[exposure.severity];
+
+  return (
+    <>
+      <TooltipProvider delay={300}>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                data-tone={tone}
+                onClick={() => setOpen(true)}
+                className={cn(
+                  "inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 text-sm font-medium outline-none transition-colors hover:brightness-125 focus-visible:ring-3 focus-visible:ring-ring/50",
+                  TONE_CLASSES[tone],
+                )}
+              />
+            }
+          >
+            <Icon aria-hidden className="size-4" />
+            {label}
+          </TooltipTrigger>
+          <TooltipContent>{description}</TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
+      <EvidenceViewer exposure={exposure} open={open} onOpenChange={setOpen} />
+    </>
+  );
+}
