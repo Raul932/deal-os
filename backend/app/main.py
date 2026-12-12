@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.routing import APIRoute
 
-from app.api import api_router
+from app.api import api_router, media
 from app.models.db import connect, create_tables
 
 
@@ -42,6 +42,7 @@ app.add_middleware(
 )
 
 app.include_router(api_router)
+app.include_router(media.router)
 
 
 @app.get("/health")

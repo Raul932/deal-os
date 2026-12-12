@@ -76,7 +76,7 @@ def _path(namespace: str, request: Mapping[str, JsonValue]) -> Path:
     return data_dir() / "cache" / namespace / f"{request_key(namespace, request)}.json"
 
 
-def _demo_mode() -> bool:
+def demo_mode() -> bool:
     return os.environ.get("DEMO_MODE", "").strip().lower() in {"1", "true", "yes"}
 
 
@@ -104,7 +104,7 @@ def cached(
     if not refresh and path.is_file():
         stats.hits += 1
         return cast(JsonValue, json.loads(path.read_text(encoding="utf-8")))
-    if _demo_mode():
+    if demo_mode():
         raise CacheMissError(f"{namespace}: not cached and DEMO_MODE is on")
     stats.misses += 1
     value = fetch()

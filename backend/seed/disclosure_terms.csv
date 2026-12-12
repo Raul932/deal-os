@@ -1,31 +1,31 @@
-term,strength,channel,notes
-#publicitate,strong,text,
-#reclama,strong,text,
-#reclamă,strong,text,
-#ad,strong,text,
-#sponsorizat,strong,text,
-#sponsored,strong,text,
-#paidpartnership,strong,text,
-parteneriat plătit,strong,text,ANPC example label
-parteneriat platit,strong,text,without diacritics
-colaborare comercială,strong,text,ANPC example label
-colaborare comerciala,strong,text,without diacritics
-colaborare plătită,strong,text,
-colaborare platita,strong,text,without diacritics
-publicitate,strong,text,ANPC example label (as a standalone label)
-reclamă,strong,text,ANPC example label (as a standalone label)
-isSponsored=true,strong,platform,TikTok paid-partnership flag from Apify
-paid partnership label,strong,platform,Instagram label
-acest videoclip este sponsorizat de,strong,spoken,
-în parteneriat cu,strong,spoken,
-partenerul de azi,strong,spoken,
-mulțumim pentru susținere,strong,spoken,combine with a brand match
-cod de reducere,weak,text,affiliate signal; paid only with a brand match
-codul meu,weak,text,affiliate signal
-link în bio,weak,text,affiliate signal
-#gifted,weak,text,gifted product
-primit cadou,weak,text,gifted product
-în colaborare cu,weak,text,
-folosiți codul,weak,spoken,affiliate signal
-aveți reducere,weak,spoken,affiliate signal
-link-ul e în descriere,weak,spoken,affiliate signal
+term,strength,channel,match,notes
+#publicitate,strong,text,anywhere,
+#reclama,strong,text,anywhere,
+#reclamă,strong,text,anywhere,
+#ad,strong,text,anywhere,
+#sponsorizat,strong,text,anywhere,
+#sponsored,strong,text,anywhere,
+#paidpartnership,strong,text,anywhere,
+parteneriat plătit,strong,text,anywhere,ANPC example label
+parteneriat platit,strong,text,anywhere,without diacritics
+colaborare comercială,strong,text,anywhere,ANPC example label
+colaborare comerciala,strong,text,anywhere,without diacritics
+colaborare plătită,strong,text,anywhere,
+colaborare platita,strong,text,anywhere,without diacritics
+publicitate,strong,text,label,ANPC example label (as a standalone label)
+reclamă,strong,text,label,ANPC example label (as a standalone label)
+isSponsored=true,strong,platform,anywhere,TikTok paid-partnership flag from Apify
+paid partnership label,strong,platform,anywhere,Instagram label
+acest videoclip este sponsorizat de,strong,spoken,anywhere,
+în parteneriat cu,strong,spoken,anywhere,
+partenerul de azi,strong,spoken,anywhere,
+mulțumim pentru susținere,strong,spoken,anywhere,combine with a brand match
+cod de reducere,weak,text,anywhere,affiliate signal; paid only with a brand match
+codul meu,weak,text,anywhere,affiliate signal
+link în bio,weak,text,anywhere,affiliate signal
+#gifted,weak,text,anywhere,gifted product
+primit cadou,weak,text,anywhere,gifted product
+în colaborare cu,weak,text,anywhere,
+folosiți codul,weak,spoken,anywhere,affiliate signal
+aveți reducere,weak,spoken,anywhere,affiliate signal
+link-ul e în descriere,weak,spoken,anywhere,affiliate signal

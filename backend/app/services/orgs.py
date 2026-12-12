@@ -7,7 +7,7 @@ import json
 import re
 import sqlite3
 import unicodedata
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from pydantic import ValidationError
 
@@ -16,12 +16,12 @@ from app.models.schemas import (
     CreatorSummary,
     Entity,
     EntityCreate,
-    Handles,
     ImportCounts,
     Organization,
     Sponsor,
     SponsorCreate,
 )
+from app.services.creators import creator_summary
 
 TRUE_WORDS = {"true", "yes", "1"}
 FALSE_WORDS = {"false", "no", "0"}
@@ -206,36 +206,7 @@ def add_sponsor(conn: sqlite3.Connection, org_id: int, data: SponsorCreate) -> t
 
 
 def _creator_summary(conn: sqlite3.Connection, creator_id: int) -> CreatorSummary:
-    row = conn.execute(
-        "SELECT c.*, e.name AS entity_name,"
-        " (SELECT COUNT(*) FROM brand_exposures b"
-        "   WHERE b.creator_id = c.id AND b.exposure_type = 'paid_ad') AS paid_exposures_count"
-        " FROM creators c LEFT JOIN entities e ON e.id = c.entity_id WHERE c.id = ?",
-        (creator_id,),
-    ).fetchone()
-    return CreatorSummary(
-        id=row["id"],
-        name=row["name"],
-        entity_id=row["entity_id"],
-        entity_name=row["entity_name"],
-        is_roster=bool(row["is_roster"]),
-        handles=Handles(
-            youtube_channel_id=row["youtube_channel_id"],
-            youtube_handle=row["youtube_handle"],
-            tiktok_handle=row["tiktok_handle"],
-            instagram_handle=row["instagram_handle"],
-        ),
-        avatar_url=row["avatar_url"],
-        median_views_10=row["median_views_10"],
-        comments_to_views=row["comments_to_views"],
-        default_cpm_eur=row["default_cpm_eur"],
-        audience_source=row["audience_source"],
-        index_status=row["index_status"],
-        index_error=row["index_error"],
-        paid_exposures_count=row["paid_exposures_count"],
-        # Cooldowns need the sponsor catalog's windows; computed by the creators issue (#52).
-        active_cooldowns_count=0,
-    )
+    return creator_summary(conn, creator_id, date.today())
 
 
 def add_creator(

@@ -1,0 +1,196 @@
+"""Creators and their ledger as the API serves them, always inside one organization.
+`orgs.py` uses `creator_summary`, so this module must not import `orgs.py`."""
+
+import sqlite3
+from datetime import date, datetime, timedelta
+
+from app.models.schemas import (
+    Cooldown,
+    CreatorMetrics,
+    CreatorProfile,
+    CreatorSummary,
+    Exposure,
+    Handles,
+)
+
+DEFAULT_COOLDOWN_DAYS = 60
+RECENT_POSTS = 10
+
+
+def _day(value: str) -> date:
+    return date.fromisoformat(value[:10])
+
+
+def active_cooldowns(
+    conn: sqlite3.Connection, org_id: int, creator_id: int | None, today: date
+) -> list[Cooldown]:
+    """Per creator and brand, from its latest `paid_ad`: the brand's catalog cooldown (60 days
+    if the brand is not in the catalog) from the post date. Active while `days_left >= 0`."""
+    sql = (
+        "SELECT b.id, b.creator_id, c.name AS creator_name, b.brand, b.category, b.posted_at,"
+        " s.cooldown_days"
+        " FROM brand_exposures b JOIN creators c ON c.id = b.creator_id"
+        " LEFT JOIN sponsor_catalog s ON s.org_id = c.org_id AND s.brand = b.brand"
+        " WHERE c.org_id = ? AND b.exposure_type = 'paid_ad'"
+    )
+    params: list[int] = [org_id]
+    if creator_id is not None:
+        sql += " AND b.creator_id = ?"
+        params.append(creator_id)
+    rows = conn.execute(sql + " ORDER BY b.posted_at DESC, b.id DESC", params).fetchall()
+    seen: set[tuple[int, str]] = set()
+    cooldowns: list[Cooldown] = []
+    for row in rows:
+        key = (row["creator_id"], row["brand"])
+        if key in seen:
+            continue
+        seen.add(key)
+        started = _day(row["posted_at"])
+        days = row["cooldown_days"] if row["cooldown_days"] is not None else DEFAULT_COOLDOWN_DAYS
+        ends = started + timedelta(days=days)
+        days_left = (ends - today).days
+        if days_left >= 0:
+            cooldowns.append(
+                Cooldown(
+                    creator_id=row["creator_id"],
+                    creator_name=row["creator_name"],
+                    brand=row["brand"],
+                    category=row["category"],
+                    started_at=started,
+                    ends_at=ends,
+                    days_left=days_left,
+                    exposure_id=row["id"],
+                )
+            )
+    return sorted(cooldowns, key=lambda c: (c.ends_at, c.creator_id, c.brand))
+
+
+def creator_summary(conn: sqlite3.Connection, creator_id: int, today: date) -> CreatorSummary:
+    row = conn.execute(
+        "SELECT c.*, e.name AS entity_name,"
+        " (SELECT COUNT(*) FROM brand_exposures b"
+        "   WHERE b.creator_id = c.id AND b.exposure_type = 'paid_ad') AS paid_exposures_count"
+        " FROM creators c LEFT JOIN entities e ON e.id = c.entity_id WHERE c.id = ?",
+        (creator_id,),
+    ).fetchone()
+    return CreatorSummary(
+        id=row["id"],
+        name=row["name"],
+        entity_id=row["entity_id"],
+        entity_name=row["entity_name"],
+        is_roster=bool(row["is_roster"]),
+        handles=Handles(
+            youtube_channel_id=row["youtube_channel_id"],
+            youtube_handle=row["youtube_handle"],
+            tiktok_handle=row["tiktok_handle"],
+            instagram_handle=row["instagram_handle"],
+        ),
+        avatar_url=row["avatar_url"],
+        median_views_10=row["median_views_10"],
+        comments_to_views=row["comments_to_views"],
+        default_cpm_eur=row["default_cpm_eur"],
+        audience_source=row["audience_source"],
+        index_status=row["index_status"],
+        index_error=row["index_error"],
+        paid_exposures_count=row["paid_exposures_count"],
+        active_cooldowns_count=len(active_cooldowns(conn, row["org_id"], creator_id, today)),
+    )
+
+
+def list_creator_summaries(
+    conn: sqlite3.Connection, org_id: int, is_roster: bool | None, today: date
+) -> list[CreatorSummary]:
+    """The org's creators, roster first, then by name."""
+    sql = "SELECT id FROM creators WHERE org_id = ?"
+    params: list[int] = [org_id]
+    if is_roster is not None:
+        sql += " AND is_roster = ?"
+        params.append(int(is_roster))
+    rows = conn.execute(sql + " ORDER BY is_roster DESC, name COLLATE NOCASE, id", params)
+    return [creator_summary(conn, r["id"], today) for r in rows.fetchall()]
+
+
+def list_exposures(
+    conn: sqlite3.Connection, org_id: int, creator_id: int, media_base: str
+) -> list[Exposure]:
+    """The creator's ledger rows with their post, newest first. `media_base` is the app's
+    base URL, ending in `/`."""
+    rows = conn.execute(
+        "SELECT b.*, c.name AS creator_name, ci.platform, ci.url AS post_url, ci.external_id"
+        " FROM brand_exposures b JOIN creators c ON c.id = b.creator_id"
+        " JOIN content_items ci ON ci.id = b.content_item_id"
+        " WHERE c.org_id = ? AND b.creator_id = ?"
+        " ORDER BY b.posted_at DESC, b.id DESC",
+        (org_id, creator_id),
+    ).fetchall()
+    return [
+        Exposure(
+            id=r["id"],
+            creator_id=r["creator_id"],
+            creator_name=r["creator_name"],
+            content_item_id=r["content_item_id"],
+            brand=r["brand"],
+            category=r["category"],
+            exposure_type=r["exposure_type"],
+            platform=r["platform"],
+            post_url=r["post_url"],
+            external_id=r["external_id"],
+            posted_at=r["posted_at"],
+            timestamp_sec=r["timestamp_sec"],
+            evidence_url=r["evidence_url"] or r["post_url"],
+            evidence_frame_url=(
+                media_base + r["evidence_frame_path"] if r["evidence_frame_path"] else None
+            ),
+            matched_text=r["matched_text"],
+            confidence=r["confidence"],
+        )
+        for r in rows
+    ]
+
+
+def posts_per_week(conn: sqlite3.Connection, creator_id: int) -> float | None:
+    """(n − 1) posts per span over the 10 most recent dated posts, in weeks. `None` with fewer
+    than 2 posts or a zero span."""
+    rows = conn.execute(
+        "SELECT posted_at FROM content_items WHERE creator_id = ? AND posted_at IS NOT NULL"
+        " ORDER BY posted_at DESC LIMIT ?",
+        (creator_id, RECENT_POSTS),
+    ).fetchall()
+    if len(rows) < 2:
+        return None
+    newest = datetime.fromisoformat(rows[0]["posted_at"])
+    oldest = datetime.fromisoformat(rows[-1]["posted_at"])
+    span_days = (newest - oldest).total_seconds() / 86400
+    if span_days <= 0:
+        return None
+    return round((len(rows) - 1) / (span_days / 7), 1)
+
+
+def get_creator_profile(
+    conn: sqlite3.Connection, org_id: int, creator_id: int, media_base: str, today: date
+) -> CreatorProfile | None:
+    """`None` when the creator is not in the org."""
+    row = conn.execute(
+        "SELECT tone_summary FROM creators WHERE id = ? AND org_id = ?", (creator_id, org_id)
+    ).fetchone()
+    if row is None:
+        return None
+    summary = creator_summary(conn, creator_id, today)
+    count = conn.execute(
+        "SELECT COUNT(*) FROM content_items WHERE creator_id = ?", (creator_id,)
+    ).fetchone()[0]
+    return CreatorProfile(
+        creator=summary,
+        metrics=CreatorMetrics(
+            median_views_10=summary.median_views_10,
+            comments_to_views=summary.comments_to_views,
+            posts_per_week=posts_per_week(conn, creator_id),
+            content_items_count=count,
+        ),
+        # Audiences arrive with 2c (#39): never mock data here.
+        estimated_audience=None,
+        verified_audience=None,
+        tone_summary=row["tone_summary"],
+        exposures=list_exposures(conn, org_id, creator_id, media_base),
+        cooldowns=active_cooldowns(conn, org_id, creator_id, today),
+    )

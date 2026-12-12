@@ -211,6 +211,13 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
 # table, so a database made earlier gets them through `ALTER TABLE` instead.
 ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("content_items", "hashtags_json", "TEXT NOT NULL DEFAULT '[]'"),
+    ("brand_exposures", "detector", "TEXT"),
+)
+
+# Created after `_ensure_columns`, because they may index an added column.
+INDEXES = (
+    "CREATE UNIQUE INDEX IF NOT EXISTS ux_exposure_detector"
+    " ON brand_exposures (content_item_id, brand, detector)",
 )
 
 
@@ -224,4 +231,6 @@ def _ensure_columns(conn: sqlite3.Connection) -> None:
 def create_tables(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
     _ensure_columns(conn)
+    for ddl in INDEXES:
+        conn.execute(ddl)
     conn.commit()
