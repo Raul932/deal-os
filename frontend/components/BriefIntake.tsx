@@ -41,7 +41,17 @@ export function BriefIntake() {
   const router = useRouter();
   const briefId = useId();
 
-  useEffect(() => () => abortRef.current?.abort(), []);
+  // With cacheComponents a hidden page keeps its state, so leaving it must also release the
+  // lock and the steps: coming back (or Back from the offer) shows a fresh, usable form.
+  useEffect(
+    () => () => {
+      abortRef.current?.abort();
+      runningRef.current = false;
+      setRunning(false);
+      setSteps([]);
+    },
+    [],
+  );
 
   async function run() {
     if (!form || runningRef.current || !canRun(form)) return;
@@ -61,7 +71,14 @@ export function BriefIntake() {
       router.push(`/offers/${offerId}`);
     } catch (error) {
       if (controller.signal.aborted) return;
-      setRunError(briefErrorMessage(error));
+      const message = briefErrorMessage(error);
+      // A failure can arrive with no event for the step that was running: stop its spinner.
+      setSteps((current) =>
+        current.map((step) =>
+          step.status === "running" ? { ...step, status: "error", detail: step.detail ?? message } : step,
+        ),
+      );
+      setRunError(message);
       runningRef.current = false;
       setRunning(false);
     }
@@ -278,7 +295,7 @@ function BriefFields({ form, disabled = false, onBrand, onBrief, onCompetitors }
         />
         <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
           <BookOpen aria-hidden className="size-3.5" />
-          {SOURCE_NOTE[form.competitorSource](form)}
+          {form.competitorsEdited ? "Edited by you" : SOURCE_NOTE[form.competitorSource](form)}
         </p>
       </div>
     </section>

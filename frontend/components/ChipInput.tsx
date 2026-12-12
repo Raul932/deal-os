@@ -88,6 +88,7 @@ export function ChipInput({
           setInvalid(false);
         }}
         onKeyDown={onKeyDown}
+        onBlur={commit}
         className={cn(
           "h-11 w-full rounded-lg border border-input bg-transparent px-3 text-sm placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50",
           invalid && "border-destructive",

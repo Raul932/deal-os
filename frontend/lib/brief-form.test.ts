@@ -77,6 +77,16 @@ describe("findSponsor", () => {
   });
 });
 
+describe("foldName like the backend fold", () => {
+  it("matches sharp s, final sigma and combining marks the way casefold does", () => {
+    const catalog = [sponsor(9, "Straße", ["X"]), sponsor(10, "ΟΔΥΣΣΕΥΣ", ["Y"])];
+    expect(findSponsor(catalog, "STRASSE")?.id).toBe(9);
+    expect(findSponsor(catalog, "Οδυσσευς")?.id).toBe(10);
+    expect(findSponsor(catalog, "  TIMISOREANA ")).toBeNull();
+    expect(findSponsor(CATALOG, "TIMISOREANA")?.id).toBe(4);
+  });
+});
+
 describe("formFromParse", () => {
   it("fills competitors from the catalog", () => {
     const form = formFromParse(parsed(), CATALOG);
@@ -176,8 +186,12 @@ describe("runRequest", () => {
     const form = withCompetitors(formFromParse(parsed(), null), ["Coca-Cola"]);
     expect(runRequest(form).competitors).toEqual(["Coca-Cola"]);
   });
-  it("sends an empty list for a brand the catalog does not know", () => {
-    expect(runRequest(formFromParse(parsed({ brand: "Glovo" }), CATALOG)).competitors).toEqual([]);
+  it("leaves competitors to the backend for a brand the catalog does not know", () => {
+    expect(runRequest(formFromParse(parsed({ brand: "Glovo" }), CATALOG)).competitors).toBeNull();
+  });
+  it("sends an empty list when the user removed every chip", () => {
+    const form = withCompetitors(formFromParse(parsed({ brand: "Glovo" }), CATALOG), []);
+    expect(runRequest(form).competitors).toEqual([]);
   });
 });
 

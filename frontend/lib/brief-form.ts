@@ -34,7 +34,9 @@ export interface BriefForm {
 
 /** Case- and diacritic-insensitive form of a name, as `fold` in `services/orgs.py`. */
 export function foldName(name: string): string {
-  return name.trim().normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+  // Python casefold(): upper-then-lower maps ß to ss and final sigma to sigma, which
+  // toLowerCase() alone does not. Only nonspacing marks go, like `combining()`.
+  return name.trim().normalize("NFKD").replace(/\p{Mn}/gu, "").toUpperCase().toLowerCase();
 }
 
 /**
@@ -111,10 +113,11 @@ export function canRun(form: BriefForm): boolean {
 
 /**
  * The body of `POST /api/briefs/run`. `competitors: null` lets the backend use its catalog:
- * only when the catalog could not be read here and the user never touched the chips.
+ * whenever the chips did not come from the catalog here and the user never touched them, so
+ * a brand match this form misses never overrides the backend with an empty list.
  */
 export function runRequest(form: BriefForm): BriefRunRequest {
-  const useBackendCatalog = form.competitorSource === "catalog-unavailable" && !form.competitorsEdited;
+  const useBackendCatalog = form.competitorSource !== "catalog" && !form.competitorsEdited;
   return { brief: form.brief, competitors: useBackendCatalog ? null : [...form.competitors] };
 }
 

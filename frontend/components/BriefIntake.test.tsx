@@ -1,3 +1,4 @@
+import { Activity } from "react";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -132,6 +133,14 @@ describe("BriefIntake: parse and edit", () => {
   });
 });
 
+function Toggle({ show }: { show: boolean }) {
+  return (
+    <Activity mode={show ? "visible" : "hidden"}>
+      <BriefIntake />
+    </Activity>
+  );
+}
+
 const EVENTS = eventsFixture as RunEvent[];
 
 interface RunCall {
@@ -265,6 +274,67 @@ describe("BriefIntake: run", () => {
     expect(signal.aborted).toBe(false);
     unmount();
     expect(signal.aborted).toBe(true);
+  });
+});
+
+describe("BriefIntake: run failures and hidden pages", () => {
+  it("stops the spinner of a running step when the run fails without a step error", async () => {
+    const run = deferredRun();
+    await parsed();
+    await userEvent.click(screen.getByRole("button", { name: "Run" }));
+    run.emit(EVENTS[0]);
+    expect(screen.getAllByTestId("step-spinner")).toHaveLength(1);
+    await run.reject(new RunError("The run took longer than 60 s"));
+    expect(screen.queryByTestId("step-spinner")).not.toBeInTheDocument();
+    const rows = within(screen.getByRole("list", { name: "Run progress" })).getAllByRole("listitem");
+    expect(rows[0]).toHaveTextContent("Failed");
+  });
+
+  it("unlocks the form when the page is hidden mid-run and shown again (Activity)", async () => {
+    const run = deferredRun();
+    const { rerender } = render(<Toggle show />);
+    await parse();
+    await screen.findByRole("textbox", { name: "Brand" });
+    await userEvent.click(screen.getByRole("button", { name: "Run" }));
+    expect(screen.getByRole("button", { name: /Running/ })).toBeDisabled();
+    const { signal } = run.call();
+    rerender(<Toggle show={false} />);
+    expect(signal.aborted).toBe(true);
+    rerender(<Toggle show />);
+    expect(screen.getByRole("button", { name: "Run" })).toBeEnabled();
+    expect(screen.getByRole("textbox", { name: "Brand" })).toBeEnabled();
+    expect(screen.queryByRole("list", { name: "Run progress" })).not.toBeInTheDocument();
+  });
+
+  it("unlocks the form after a successful run once the page is hidden and shown again", async () => {
+    streamRun.mockResolvedValue(1);
+    const { rerender } = render(<Toggle show />);
+    await parse();
+    await screen.findByRole("textbox", { name: "Brand" });
+    await userEvent.click(screen.getByRole("button", { name: "Run" }));
+    expect(push).toHaveBeenCalledWith("/offers/1");
+    rerender(<Toggle show={false} />);
+    rerender(<Toggle show />);
+    expect(screen.getByRole("button", { name: "Run" })).toBeEnabled();
+  });
+});
+
+describe("BriefIntake: chip drafts and the competitor note", () => {
+  it("commits a typed competitor when the field loses focus, so Run sends it", async () => {
+    streamRun.mockResolvedValue(1);
+    await parsed();
+    await userEvent.type(screen.getByRole("textbox", { name: "Add to Competitors" }), "Sprite");
+    await userEvent.click(screen.getByRole("button", { name: "Run" }));
+    const [, options] = streamRun.mock.calls[0] as [string, RunCall];
+    expect(options.body.competitors).toEqual(["Coca-Cola", "Fanta", "Sprite"]);
+  });
+
+  it("says the competitors are edited once the user changes them", async () => {
+    get.mockImplementation(() => fail(500, { detail: "boom" }));
+    await parsed();
+    await userEvent.type(screen.getByRole("textbox", { name: "Add to Competitors" }), "Fanta{Enter}");
+    expect(screen.getByText("Edited by you")).toBeInTheDocument();
+    expect(screen.queryByText(/the run will use the catalog/)).not.toBeInTheDocument();
   });
 });
 
