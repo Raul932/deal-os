@@ -16,6 +16,7 @@ from app.services.transcripts import (
     fetch_captions,
     get_transcript,
     load_demo_creators,
+    youtube_captions,
 )
 
 
@@ -240,3 +241,29 @@ def test_demo_mode_miss_is_an_error(data: Path, monkeypatch: pytest.MonkeyPatch)
     outcome = get_transcript("v1", demo=True, sources=sources(http, Downloads()))
     assert outcome.status == "error"
     assert outcome.note is not None and "DEMO_MODE" in outcome.note
+
+
+def test_network_error_is_blocked_not_a_crash(monkeypatch: pytest.MonkeyPatch) -> None:
+    import requests
+    from youtube_transcript_api import YouTubeTranscriptApi
+
+    def fetch(self: object, video_id: str, languages: Sequence[str] = ("en",)) -> object:
+        raise requests.ConnectionError("Failed to resolve 'www.youtube.com'")
+
+    monkeypatch.setattr(YouTubeTranscriptApi, "fetch", fetch)
+    with pytest.raises(TranscriptBlockedError, match="ConnectionError"):
+        youtube_captions("abc", ["ro", "en"])
+
+
+@pytest.mark.parametrize("name", ["AgeRestricted", "VideoUnplayable", "InvalidVideoId"])
+def test_permanent_video_states_are_no_captions(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    import youtube_transcript_api as yta
+    from youtube_transcript_api import YouTubeTranscriptApi
+
+    error_type = getattr(yta, name)
+
+    def fetch(self: object, video_id: str, languages: Sequence[str] = ("en",)) -> object:
+        raise error_type.__new__(error_type)
+
+    monkeypatch.setattr(YouTubeTranscriptApi, "fetch", fetch)
+    assert youtube_captions("abc", ["ro", "en"]) is None

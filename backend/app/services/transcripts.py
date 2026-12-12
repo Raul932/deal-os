@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Literal, cast
 
 import httpx2
+import requests
 import yaml
 
 from app.config import BACKEND_ROOT, data_dir
@@ -56,21 +57,34 @@ CaptionFetcher = Callable[[str, Sequence[str]], JsonValue]
 
 def youtube_captions(video_id: str, languages: Sequence[str]) -> JsonValue:
     """The real fetcher: `{"language", "lines": [{"start", "text"}]}`, or `None` when the video
-    has no captions in `languages`. Raises `TranscriptBlockedError` when YouTube blocks it."""
+    has no captions in `languages` or cannot be read at all (age-restricted, unplayable).
+    Raises `TranscriptBlockedError` when YouTube blocks the request or the network fails."""
     from youtube_transcript_api import (
+        AgeRestricted,
         CouldNotRetrieveTranscript,
+        InvalidVideoId,
         NoTranscriptFound,
         TranscriptsDisabled,
         VideoUnavailable,
+        VideoUnplayable,
         YouTubeTranscriptApi,
     )
 
     try:
         fetched = YouTubeTranscriptApi().fetch(video_id, languages=list(languages))
-    except (TranscriptsDisabled, NoTranscriptFound, VideoUnavailable):
+    except (
+        TranscriptsDisabled,
+        NoTranscriptFound,
+        VideoUnavailable,
+        VideoUnplayable,
+        AgeRestricted,
+        InvalidVideoId,
+    ):  # states of the video itself, not a block: retrying will not help
         return None
     except CouldNotRetrieveTranscript as error:
         raise TranscriptBlockedError(type(error).__name__) from None
+    except requests.RequestException as error:  # network down or DNS: retry on the next run
+        raise TranscriptBlockedError(f"network: {type(error).__name__}") from None
     return {
         "language": fetched.language_code,
         "lines": [{"start": float(s.start), "text": s.text} for s in fetched.snippets],
