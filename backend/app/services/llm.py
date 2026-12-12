@@ -28,8 +28,6 @@ GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta"
 DEFAULT_FAST_MODEL = "gemini-3.8-flash"
 DEFAULT_STRONG_MODEL = "claude-opus-5-5"
 CLAUDE_MAX_TOKENS = 16000
-CLAUDE_TIMEOUT_S = 60.0
-CLAUDE_MAX_RETRIES = 1
 CLAUDE_FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 
@@ -165,9 +163,7 @@ class ClaudeClient:
     def _client(self) -> anthropic.Anthropic:
         if self._sdk is None:
             try:
-                self._sdk = anthropic.Anthropic(
-                    timeout=CLAUDE_TIMEOUT_S, max_retries=CLAUDE_MAX_RETRIES
-                )
+                self._sdk = anthropic.Anthropic()
             except anthropic.AnthropicError:
                 raise LlmConfigError("ANTHROPIC_API_KEY is not set") from None
         return self._sdk
@@ -247,20 +243,23 @@ def _retry_text(user: str, answer: str, error: ValueError) -> str:
 
 
 def _validated(
-    prompt: str, user: str, schema: type[M], generate: Callable[[str], str]
+    prompt: str, user: str, parse: Callable[[str], BaseModel], generate: Callable[[str], str]
 ) -> JsonValue:
-    """Asks with `user`, validates, and retries once with the validation error."""
+    """Asks with `user`, parses, and retries once with the error. `parse` raises `ValueError`
+    (a `ValidationError` is one) to reject an answer."""
     answer = generate(user)
     try:
-        parsed = schema.model_validate_json(answer)
-    except ValidationError as error:
+        parsed = parse(answer)
+    except ValueError as error:
         answer = generate(_retry_text(user, answer, error))
         try:
-            parsed = schema.model_validate_json(answer)
-        except ValidationError as second:
+            parsed = parse(answer)
+        except ValueError as second:
+            errors = (
+                f" ({second.error_count()} errors)" if isinstance(second, ValidationError) else ""
+            )
             raise LlmValidationError(
-                f"{prompt}: the model's answer failed validation twice "
-                f"({second.error_count()} errors)"
+                f"{prompt}: the model's answer failed validation twice{errors}"
             ) from None
     return cast(JsonValue, parsed.model_dump(mode="json"))
 
@@ -291,23 +290,9 @@ def call_llm(
         return parsed
 
     def fetch() -> JsonValue:
-        answer = model.generate(system, user, json_schema)
-        try:
-            parsed = parse(answer)
-        except ValueError as error:  # a ValidationError is a ValueError
-            answer = model.generate(system, _retry_text(user, answer, error), json_schema)
-            try:
-                parsed = parse(answer)
-            except ValueError as second:
-                errors = (
-                    f" ({second.error_count()} errors)"
-                    if isinstance(second, ValidationError)
-                    else ""
-                )
-                raise LlmValidationError(
-                    f"{prompt}: the model's answer failed validation twice{errors}"
-                ) from None
-        return cast(JsonValue, parsed.model_dump(mode="json"))
+        return _validated(
+            prompt, user, parse, lambda text: model.generate(system, text, json_schema)
+        )
 
     request: dict[str, JsonValue] = {
         "model": model.model_id,
@@ -346,7 +331,7 @@ def call_vision_llm(
         return _validated(
             prompt,
             user,
-            schema,
+            schema.model_validate_json,
             lambda text: model.generate_vision(system, text, json_schema, pictures),
         )
 
