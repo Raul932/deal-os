@@ -179,7 +179,7 @@ def test_load_paid_posts_reads_only_the_org_and_paid_rows(
     posts = load_paid_posts(conn, org.id)
     assert {p.creator_id for p in posts} == {selly}
     assert len(posts) == 2
-    assert all(p.views == 0 for p in posts)
+    assert all(p.views is None for p in posts)  # unknown stays unknown
     assert sorted(p.day.month for p in posts) == [11, 12]
 
 
@@ -236,11 +236,11 @@ def test_campaign_facts(conn: sqlite3.Connection, org: Organization) -> None:
     assert draft.exposure_ids == sorted(ids)
 
 
-def test_spend_falls_back_to_post_median_and_null_views_count_zero(
+def test_spend_falls_back_to_post_median_and_unknown_views_are_left_out(
     conn: sqlite3.Connection, org: Organization
 ) -> None:
     assert creator_spend(None, None, [10_000, 0], CFG) == creator_price(5_000, 8)
-    assert creator_spend(None, None, [], CFG) == 0.0
+    assert creator_spend(None, None, [], CFG) is None  # unknown, never 0
     c = creator(conn, org, "Cezar", None)
     d = creator(conn, org, "Dana", 50_000)
     paid(conn, c, 9, 10_000)
@@ -248,7 +248,7 @@ def test_spend_falls_back_to_post_median_and_null_views_count_zero(
     paid(conn, d, 4, None)
     draft = describe_campaign(conn, org.id, only_cluster(conn, org), CFG)
     assert draft.total_views == 10_000
-    assert draft.est_spend_eur == offer_total([creator_price(5_000, 8), creator_price(50_000, 10)])
+    assert draft.est_spend_eur == offer_total([creator_price(10_000, 8), creator_price(50_000, 10)])
 
 
 def test_category_comes_from_catalog(conn: sqlite3.Connection, org: Organization) -> None:
@@ -677,8 +677,37 @@ def test_real_views_and_unknown_followers_are_not_estimated(
     instagram_paid(conn, ana, 2, None, story=False)
     by_creator = {p.creator_id: p for p in load_paid_posts(conn, org.id)}
     assert (by_creator[gina].views, by_creator[gina].views_estimated) == (42_000, False)
-    assert (by_creator[ana].views, by_creator[ana].views_estimated) == (0, False)
+    assert (by_creator[ana].views, by_creator[ana].views_estimated) == (None, False)
     assert not describe_campaign(conn, org.id, only_cluster(conn, org), CFG).views_estimated
+
+
+def test_instagram_campaign_with_no_views_shows_spend_unknown(
+    conn: sqlite3.Connection, org: Organization
+) -> None:  # review I3
+    wolt_catalog(conn, org)
+    gina = creator(conn, org, "Gina", None)  # no follower count: nothing to estimate from
+    ana = creator(conn, org, "Ana", None)
+    instagram_paid(conn, gina, 3, None, story=False)
+    instagram_paid(conn, ana, 2, None, story=True)
+    draft = describe_campaign(conn, org.id, only_cluster(conn, org), CFG)
+    assert (draft.total_views, draft.est_spend_eur, draft.views_estimated) == (None, None, False)
+    assert [c.views for c in draft.creators] == [None, None]
+    opps = score_opportunities(conn, org.id, [draft], [], TODAY, CFG)
+    assert {o.kind: o.est_budget_eur for o in opps}["same_brand"] is None
+    from app.services.radar import list_campaigns, list_opportunities, save_scan
+
+    save_scan(conn, org.id, [draft], opps)
+    [saved] = list_campaigns(conn, org.id, "http://test/")
+    assert (saved.total_views, saved.est_spend_eur) == (None, None)
+    assert all(o.est_budget_eur is None for o in list_opportunities(conn, org.id))
+
+
+def test_a_fixed_fee_creator_keeps_a_price_without_views(
+    conn: sqlite3.Connection, org: Organization
+) -> None:  # review I3
+    from app.services.creators import CreatorTerms
+
+    assert creator_spend(None, None, [], CFG, CreatorTerms(15000.0, (), {})) == 15000.0
 
 
 def test_same_brand_why_now_on_one_day(conn: sqlite3.Connection, org: Organization) -> None:

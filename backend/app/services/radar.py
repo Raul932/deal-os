@@ -32,8 +32,8 @@ class CampaignDraft:
     creators: list[CampaignCreator]  # ordered by views desc, then name
     first_seen: date
     last_seen: date
-    total_views: int
-    est_spend_eur: float
+    total_views: int | None  # None: no post has known views
+    est_spend_eur: float | None  # None: the spend is unknown, never 0
     exposure_ids: list[int]  # sorted
     angle_summary: str = ""
     key_messages: list[str] = field(default_factory=list[str])
@@ -51,7 +51,7 @@ class OpportunityDraft:
     budget_tier: BudgetTier
     score: float
     why_now: str
-    est_budget_eur: float
+    est_budget_eur: float | None  # the campaign's spend; None when unknown
     campaign_brand_is_partner: bool
     kind: OpportunityKind = "competitor"  # same_brand: pitch the campaign brand itself (#114)
 
@@ -161,7 +161,7 @@ def save_scan(
                     o.budget_tier,
                     o.score,
                     o.why_now,
-                    o.est_budget_eur,
+                    o.est_budget_eur or 0.0,  # unknown is read back from the campaign
                     int(o.campaign_brand_is_partner),
                     o.kind,
                 ),
@@ -201,8 +201,8 @@ def _campaign_from_row(
         creators=campaign_creators(row),
         first_seen=row["first_seen"],
         last_seen=row["last_seen"],
-        total_views=row["total_views"] or 0,
-        est_spend_eur=row["est_spend_eur"] or 0.0,
+        total_views=row["total_views"],
+        est_spend_eur=row["est_spend_eur"],
         est_spend_is_estimate=True,
         views_estimated=bool(row["views_estimated"]),
         angle_summary=row["angle_summary"] or "",
@@ -238,7 +238,8 @@ def get_campaign(
 
 
 _OPPORTUNITY_SELECT = (
-    "SELECT o.*, c.brand AS campaign_brand FROM opportunities o"
+    "SELECT o.*, c.brand AS campaign_brand, c.est_spend_eur AS campaign_spend"
+    " FROM opportunities o"
     " JOIN campaigns c ON c.id = o.campaign_id"
     " WHERE o.org_id = ? AND c.org_id = ? AND c.is_current = 1"
 )
@@ -256,7 +257,7 @@ def _opportunity_from_row(conn: sqlite3.Connection, r: sqlite3.Row) -> Opportuni
         budget_tier=r["budget_tier"],
         score=r["score"],
         why_now=r["why_now"],
-        est_budget_eur=r["est_budget_eur"],
+        est_budget_eur=None if r["campaign_spend"] is None else r["est_budget_eur"],
         kind=r["kind"],
         contact=best_contact(conn, r["org_id"], r["brand"]),
     )

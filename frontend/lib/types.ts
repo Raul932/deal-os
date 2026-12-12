@@ -1298,7 +1298,7 @@ export interface components {
             /** Creators */
             creators: components["schemas"]["CampaignCreator"][];
             /** Est Spend Eur */
-            est_spend_eur: number;
+            est_spend_eur: number | null;
             /**
              * Est Spend Is Estimate
              * @default true
@@ -1321,7 +1321,7 @@ export interface components {
              */
             last_seen: string;
             /** Total Views */
-            total_views: number;
+            total_views: number | null;
             /** Views Estimated */
             views_estimated?: boolean | null;
         };
@@ -1336,7 +1336,7 @@ export interface components {
             /** Name */
             name: string;
             /** Views */
-            views: number;
+            views: number | null;
         };
         /** CastMember */
         CastMember: {
@@ -2145,7 +2145,7 @@ export interface components {
             category: string;
             contact?: components["schemas"]["BrandContact"] | null;
             /** Est Budget Eur */
-            est_budget_eur: number;
+            est_budget_eur: number | null;
             /** Id */
             id: number;
             /** Is Active */

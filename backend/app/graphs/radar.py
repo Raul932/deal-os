@@ -73,7 +73,7 @@ class PaidPost:
     brand: str
     category: str
     day: date
-    views: int
+    views: int | None  # None: unknown, never 0 (#114)
     is_roster: bool = False  # the creator is ours; a roster-only cluster is never a campaign
     views_estimated: bool = False  # Instagram views from followers × reach rate (#114)
 
@@ -96,15 +96,16 @@ class Cluster:
         return self.posts[-1].day
 
 
-def _post_views(row: sqlite3.Row, cfg: PricingConfig | None) -> tuple[int, bool]:
+def _post_views(row: sqlite3.Row, cfg: PricingConfig | None) -> tuple[int | None, bool]:
     """The post's views, and whether they are an estimate: an Instagram item without views
-    gets followers × reach rate when the creator's follower count is known (#114)."""
+    gets followers × reach rate when the creator's follower count is known (#114). Without
+    either the views are unknown (`None`), never 0."""
     if row["views"]:
         return row["views"], False
     followers = row["instagram_followers"]
     if row["platform"] == "instagram" and followers:
         return estimated_post_views(followers, bool(row["is_story"]), cfg), True
-    return 0, False
+    return (0 if row["views"] == 0 else None), False
 
 
 def load_paid_posts(
@@ -180,15 +181,20 @@ def creator_spend(
     terms: CreatorTerms = NO_TERMS,
     category: str | None = None,
     is_partner: bool = False,
-) -> float:
+) -> float | None:
     """The creator's price for this brand, the same as in an offer (`price_creator`: their
     base × the category multiplier × the partner factor). The views are the creator's median
-    views; with no `median_views_10`, the median views of their campaign posts (0 when there
-    are none)."""
+    views; with no `median_views_10`, the median views of their campaign posts. `None` when the
+    price depends on views and there are none (no fixed base fee, no median, no known post
+    views): an unknown price, never 0."""
     if median_views_10 is not None:
         views = median_views_10
+    elif post_views:
+        views = int(statistics.median(post_views))
+    elif terms.base_fee_eur is not None:
+        views = 0  # a fixed base fee does not depend on views
     else:
-        views = int(statistics.median(post_views)) if post_views else 0
+        return None
     brand = BrandPricing(category, is_partner)
     return price_creator(views, default_cpm_eur, terms, brand, cfg).price_eur
 
@@ -198,9 +204,11 @@ def describe_campaign(
 ) -> CampaignDraft:
     """A cluster's facts: creators with their views, first and last day, total views and the
     estimated spend (each creator's price, counted once per creator, summed)."""
-    views_by_creator: dict[int, list[int]] = {}
+    views_by_creator: dict[int, list[int]] = {}  # known views only
     for p in cluster.posts:
-        views_by_creator.setdefault(p.creator_id, []).append(p.views)
+        known = views_by_creator.setdefault(p.creator_id, [])
+        if p.views is not None:
+            known.append(p.views)
     ids = sorted(views_by_creator)
     marks = ",".join("?" * len(ids))
     rows: dict[int, sqlite3.Row] = {
@@ -219,11 +227,11 @@ def describe_campaign(
                 name=rows[cid]["name"],
                 avatar_url=rows[cid]["avatar_url"],
                 is_roster=bool(rows[cid]["is_roster"]),
-                views=sum(views_by_creator[cid]),
+                views=sum(views_by_creator[cid]) if views_by_creator[cid] else None,
             )
             for cid in ids
         ),
-        key=lambda c: (-c.views, c.name),
+        key=lambda c: (-(c.views or 0), c.name),
     )
     sponsor = find_sponsor(conn, org_id, cluster.brand)
     if sponsor is not None:
@@ -231,7 +239,7 @@ def describe_campaign(
     else:
         counts = Counter(p.category for p in cluster.posts)
         category = min(counts, key=lambda c: (-counts[c], c))
-    spend = offer_total(
+    prices = [
         creator_spend(
             rows[cid]["median_views_10"],
             rows[cid]["default_cpm_eur"],
@@ -242,14 +250,20 @@ def describe_campaign(
             bool(sponsor and sponsor.is_ecosystem_partner),
         )
         for cid in ids
-    )
+    ]
+    known_prices = [x for x in prices if x is not None]
+    spend = offer_total(known_prices) if known_prices else None  # None: spend unknown
     return CampaignDraft(
         brand=cluster.brand,
         category=category,
         creators=creators,
         first_seen=cluster.first_day,
         last_seen=cluster.last_day,
-        total_views=sum(p.views for p in cluster.posts),
+        total_views=(
+            sum(v for p in cluster.posts if (v := p.views) is not None)
+            if any(p.views is not None for p in cluster.posts)
+            else None
+        ),
         est_spend_eur=spend,
         exposure_ids=sorted(i for p in cluster.posts for i in p.exposure_ids),
         views_estimated=any(p.views_estimated for p in cluster.posts),
@@ -419,7 +433,7 @@ def score_opportunities(
     campaign brand outside the catalog gives no competitors. A competitor outside the catalog
     gets the campaign's category and tier `mid`. Active: a paid post of the competitor within
     `opportunity_active_days`."""
-    max_views = max((d.total_views for d in drafts), default=0)
+    max_views = max((d.total_views or 0 for d in drafts), default=0)
     recent = {
         fold(p.brand) for p in paid if 0 <= (today - p.day).days <= cfg.opportunity_active_days
     } | recent_paid_brands(conn, org_id, today, cfg)
@@ -435,7 +449,7 @@ def score_opportunities(
                 is_active=True,
                 budget_tier=own_tier,
                 score=opportunity_score(
-                    draft.total_views, max_views, own_tier, (today - draft.last_seen).days, cfg
+                    draft.total_views or 0, max_views, own_tier, (today - draft.last_seen).days, cfg
                 ),
                 why_now=_same_brand_why_now(draft),
                 est_budget_eur=draft.est_spend_eur,
@@ -467,7 +481,7 @@ def score_opportunities(
                     category=category,
                     is_active=active,
                     budget_tier=tier,
-                    score=opportunity_score(draft.total_views, max_views, tier, days, cfg),
+                    score=opportunity_score(draft.total_views or 0, max_views, tier, days, cfg),
                     why_now=_why_now(draft, brand, active, cfg),
                     est_budget_eur=draft.est_spend_eur,
                     campaign_brand_is_partner=sponsor.is_ecosystem_partner,
@@ -625,7 +639,7 @@ class CounterBrief:
     request: BriefRunRequest  # the synthetic brief and the competitor chips
     campaign_id: int
     rival: str  # the campaign brand
-    est_spend_eur: float
+    est_spend_eur: float | None  # None: the campaign's spend is unknown
     blocked: dict[int, Finding]  # creator id → forced hard_block finding
     same_brand: bool = False  # a pitch to the campaign brand itself (#114)
 
@@ -667,7 +681,7 @@ def _counter_target(
         )
     }
     weighted = [
-        (audience, c.views)
+        (audience, c.views or 0)
         for c in creators
         if (audience := audiences.get(c.creator_id)) is not None
     ]
@@ -690,7 +704,8 @@ def build_counter_brief(
     if opportunity is None or campaign is None:
         raise LookupError(f"Opportunity {opportunity_id} not found")
     rival: str = campaign["brand"]
-    spend: float = campaign["est_spend_eur"] or 0.0
+    known_spend: float | None = campaign["est_spend_eur"]
+    spend = known_spend or 0.0
     creators = campaign_creators(campaign)
     bands, countries = _counter_target(conn, org_id, creators)
     angle = (campaign["angle_summary"] or "").strip()
@@ -729,7 +744,7 @@ def build_counter_brief(
         request=BriefRunRequest(brief=brief, competitors=chips),
         campaign_id=campaign["id"],
         rival=rival,
-        est_spend_eur=spend,
+        est_spend_eur=known_spend,
         blocked=blocked,
     )
 
@@ -748,7 +763,8 @@ def _same_brand_brief(
     this brand, which is affinity, not a conflict, so no one is blocked; the inbound audit
     still blocks roster creators who promoted its competitors."""
     brand: str = campaign["brand"]
-    spend: float = campaign["est_spend_eur"] or 0.0
+    known_spend: float | None = campaign["est_spend_eur"]
+    spend = known_spend or 0.0
     objectives = [f"Continue {brand}'s creator campaign with new faces"]
     angle = (campaign["angle_summary"] or "").strip()
     if angle:
@@ -772,7 +788,7 @@ def _same_brand_brief(
         request=BriefRunRequest(brief=brief, competitors=chips),
         campaign_id=campaign["id"],
         rival=brand,
-        est_spend_eur=spend,
+        est_spend_eur=known_spend,
         blocked={},
         same_brand=True,
     )
@@ -788,6 +804,10 @@ COUNTER_STEPS = (
 
 def _eur(amount: float) -> str:
     return f"€{amount:,.2f}"
+
+
+def _spend(amount: float | None) -> str:
+    return "unknown" if amount is None else f"est. {_eur(amount)}"
 
 
 class _CounterFirstStep:
@@ -819,11 +839,11 @@ class _CounterFirstStep:
         if self.counter.same_brand:
             return (
                 f"{brief.brand}'s next wave · budget {_eur(brief.budget_eur or 0.0)}"
-                f" (campaign spend est. {_eur(self.counter.est_spend_eur)})"
+                f" (campaign spend {_spend(self.counter.est_spend_eur)})"
             )
         return (
             f"{brief.brand} vs {self.counter.rival} · budget {_eur(brief.budget_eur or 0.0)}"
-            f" (rival spend est. {_eur(self.counter.est_spend_eur)})"
+            f" (rival spend {_spend(self.counter.est_spend_eur)})"
             f" · {len(self.counter.blocked)} rival creators blocked"
         )
 

@@ -136,7 +136,7 @@ def campaign_source(
         facts["total_views"] = fmt_int(campaign.total_views)
     if campaign.est_spend_eur:
         facts["estimated_competitor_spend_eur"] = fmt_eur(campaign.est_spend_eur)
-    if opportunity is not None:
+    if opportunity is not None and opportunity.est_budget_eur is not None:
         facts["budget_eur"] = fmt_eur(opportunity.est_budget_eur)
     return PitchSource(facts, campaign_evidence_bullets(campaign))
 

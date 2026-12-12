@@ -581,8 +581,15 @@
             "type": "array"
           },
           "est_spend_eur": {
-            "title": "Est Spend Eur",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Est Spend Eur"
           },
           "est_spend_is_estimate": {
             "default": true,
@@ -618,8 +625,15 @@
             "type": "string"
           },
           "total_views": {
-            "title": "Total Views",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Views"
           },
           "views_estimated": {
             "anyOf": [
@@ -675,8 +689,15 @@
             "type": "string"
           },
           "views": {
-            "title": "Views",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Views"
           }
         },
         "required": [
@@ -894,6 +915,7 @@
         "type": "object"
       },
       "ContactStatusUpdate": {
+        "additionalProperties": false,
         "properties": {
           "status": {
             "enum": [
@@ -3004,8 +3026,15 @@
             ]
           },
           "est_budget_eur": {
-            "title": "Est Budget Eur",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Est Budget Eur"
           },
           "id": {
             "title": "Id",

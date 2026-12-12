@@ -830,7 +830,7 @@ class CampaignCreator(BaseModel):
     name: str
     avatar_url: str | None = None
     is_roster: bool
-    views: int
+    views: int | None  # None: unknown, not 0
 
 
 class CampaignSummary(BaseModel):
@@ -847,8 +847,8 @@ class Campaign(BaseModel):
     creators: list[CampaignCreator]
     first_seen: date
     last_seen: date
-    total_views: int
-    est_spend_eur: float
+    total_views: int | None  # None: no post has known views
+    est_spend_eur: float | None  # None: the spend is unknown, not €0
     est_spend_is_estimate: bool = True
     views_estimated: bool | None = None  # Instagram views from followers × reach rate (#114)
     angle_summary: str
@@ -918,7 +918,7 @@ class Opportunity(BaseModel):
     budget_tier: BudgetTier
     score: float
     why_now: str
-    est_budget_eur: float
+    est_budget_eur: float | None  # the campaign's estimated spend; None when unknown
     # same_brand: pitch the campaign brand itself; competitor: pitch a rival of it (#114).
     kind: OpportunityKind = "competitor"
     # The brand's best contact that is not opted out or bounced; None when there is none.
