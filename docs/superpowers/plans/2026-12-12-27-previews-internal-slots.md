@@ -222,3 +222,16 @@ Flow: load the slot joined to its production with `org_id` (or 404). Then 409 if
 - `pnpm check` green (ruff, pyright strict, pytest, contract).
 - Script A analyzed live: the festival is in scene 3 and the catalog track in scene 6, each `is_internal`.
 - One approved slot: a Hero preview in under 20 s, the watermark visible at its URL, the file in `data/media/previews/`, its path in `preview_paths_json`. The second request is instant (`cached=True`). The duration is posted on #27.
+
+---
+
+## Changes made during the build
+
+- **`image_gen` dependency added in Task 2**, not Task 3, so the `use_image` test fixture has a dependency to override. The autouse `no_real_llm` fixture replaces `images.image_client` with a client that fails the test.
+- **A deleted preview file is regenerated from `data/cache/images`.** The model is not asked again (`test_preview_regenerates_missing_file` asserts one model call, not two). The raw image is stamped again; a stamped image is never stamped twice.
+- **`media_base` is a required argument** of `slot_from_row`, `production_slots`, `get_analysis`, `get_slot`, `update_slot`, `query_vault`, `list_vault` and `run_analyze`. Every route passes `str(request.base_url)`.
+- **The `place_internal` step runs after `price_slots`**, before `save_slots`, so sponsor and internal slots are saved in one transaction. If the placement call fails (LLM error or a demo-mode cache miss), the step's detail says `internal slots skipped: …` and the sponsor slots are still saved.
+- **Internal slots are kept out of `list_vault`** as well as `query_vault` and publishing.
+- **The contract test case for the preview route** is now a real-route case (404 for an unknown slot). The fake-backed tests are in `test_previews.py`.
+- **`internal_assets.yaml` has placeholder entries** for one catalog track and one cameo (Raul's call). Replace them with real ones before the demo.
+- **Live check, Script A for `global-records-group`** (production 4, 2026-12-12): `place_internal` placed 3 internal slots in 30.6 s for the whole analysis. They were Beach, Please! in scene 3, the placeholder track in scene 6 and the placeholder cameo in scene 6.
