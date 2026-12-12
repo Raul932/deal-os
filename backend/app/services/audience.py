@@ -1,0 +1,124 @@
+"""Who watches a creator: an audience estimated by the LLM from top YouTube comments, stored
+as aggregates only (shares, confidence, sentiment), never anything about one commenter."""
+
+import json
+import re
+import sqlite3
+from collections.abc import Sequence
+from typing import Self
+
+from pydantic import ValidationError, model_validator
+
+from app.models.schemas import Audience, AudienceEstimate, AudienceSource
+from app.services.llm import ModelClient, call_llm
+from app.services.youtube import Comment
+
+AGE_BANDS: tuple[str, ...] = ("13-17", "18-24", "25-34", "35+")
+SAMPLE_SIZE = 300
+COMMENT_CHARS = 300
+AGE_SUM_RANGE = (0.95, 1.05)
+COUNTRY_KEY = re.compile(r"^(?:[A-Za-z]{2}|OTHER)$")
+
+
+class CheckedAudienceEstimate(AudienceEstimate):
+    """`AudienceEstimate` with its ranges checked, so a bad answer triggers the retry."""
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        ages = self.age_band_shares
+        if not ages or not set(ages) <= set(AGE_BANDS):
+            raise ValueError(f"age_band_shares keys must be among {', '.join(AGE_BANDS)}")
+        low, high = AGE_SUM_RANGE
+        if not low <= sum(ages.values()) <= high:
+            raise ValueError("age_band_shares must sum to 1")
+        bad_countries = [k for k in self.country_shares if not COUNTRY_KEY.match(k)]
+        if bad_countries:
+            raise ValueError(f"country_shares keys must be ISO-2 codes or OTHER: {bad_countries}")
+        for name, shares in (
+            ("age_band_shares", ages),
+            ("country_shares", self.country_shares),
+            ("language_mix", self.language_mix),
+        ):
+            if any(not 0 <= v <= 1 for v in shares.values()):
+                raise ValueError(f"{name} values must be between 0 and 1")
+        if not 0 <= self.confidence <= 1:
+            raise ValueError("confidence must be between 0 and 1")
+        if not -1 <= self.sentiment <= 1:
+            raise ValueError("sentiment must be between -1 and 1")
+        return self
+
+
+def sample_comments(comments_by_video: Sequence[Sequence[Comment]]) -> list[str]:
+    """Up to `SAMPLE_SIZE` comment texts, round-robin over the videos (in the order given,
+    newest first): every video's top comment, then every second one, and so on. Whitespace is
+    collapsed and each text is cut to `COMMENT_CHARS`. Deterministic, so the LLM cache hits."""
+    sample: list[str] = []
+    depth = max((len(v) for v in comments_by_video), default=0)
+    for rank in range(depth):
+        for video in comments_by_video:
+            if rank < len(video):
+                sample.append(" ".join(video[rank].text.split())[:COMMENT_CHARS])
+                if len(sample) == SAMPLE_SIZE:
+                    return sample
+    return sample
+
+
+def _normalised_ages(shares: dict[str, float]) -> dict[str, float]:
+    """Shares rounded to 4 places that sum to 1; the remainder goes to the largest band."""
+    scaled = {band: round(shares[band], 4) for band in AGE_BANDS if band in shares}
+    largest = max(scaled, key=lambda band: scaled[band])
+    rest = sum(v for band, v in scaled.items() if band != largest)
+    scaled[largest] = round(1 - rest, 4)
+    return scaled
+
+
+def estimate_audience(comments: Sequence[str], *, client: ModelClient | None = None) -> Audience:
+    """One fast-tier call over the comment sample. Raises `LlmValidationError` when the answer
+    fails the checks twice."""
+    user = "Comments:\n" + "\n".join(f"- {c}" for c in comments)
+    estimate = call_llm("audience_estimate", user, CheckedAudienceEstimate, client=client)
+    return Audience(
+        source="estimated",
+        age_band_shares=_normalised_ages(estimate.age_band_shares),
+        country_shares={k.upper(): v for k, v in estimate.country_shares.items()},
+        language_mix=estimate.language_mix,
+        sentiment=estimate.sentiment,
+        confidence=estimate.confidence,
+    )
+
+
+def store_estimate(conn: sqlite3.Connection, creator_id: int, audience: Audience) -> None:
+    """Writes the estimate and its age and country shares. A verified audience keeps
+    `audience_source = 'verified'`."""
+    conn.execute(
+        "UPDATE creators SET estimated_audience_json = ?, audience_age_json = ?,"
+        " diaspora_json = ?, audience_source = CASE WHEN verified_audience_json IS NULL"
+        " THEN 'estimated' ELSE audience_source END WHERE id = ?",
+        (
+            audience.model_dump_json(),
+            json.dumps(audience.age_band_shares),
+            json.dumps(audience.country_shares),
+            creator_id,
+        ),
+    )
+    conn.commit()
+
+
+def parse_audience(raw: str | None, source: AudienceSource) -> Audience | None:
+    """A stored audience column, or None when it is empty or unreadable."""
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+        if not isinstance(data, dict):
+            return None
+        return Audience.model_validate({**data, "source": source})
+    except (ValueError, ValidationError):
+        return None
+
+
+def creator_audience(row: sqlite3.Row) -> Audience | None:
+    """The creator's audience: verified first, else the estimate, else None."""
+    return parse_audience(row["verified_audience_json"], "verified") or parse_audience(
+        row["estimated_audience_json"], "estimated"
+    )

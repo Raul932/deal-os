@@ -12,6 +12,7 @@ from app.models.schemas import (
     Exposure,
     Handles,
 )
+from app.services.audience import parse_audience
 
 DEFAULT_COOLDOWN_DAYS = 60
 RECENT_POSTS = 10
@@ -183,7 +184,9 @@ def get_creator_profile(
 ) -> CreatorProfile | None:
     """`None` when the creator is not in the org."""
     row = conn.execute(
-        "SELECT tone_summary FROM creators WHERE id = ? AND org_id = ?", (creator_id, org_id)
+        "SELECT tone_summary, estimated_audience_json, verified_audience_json FROM creators"
+        " WHERE id = ? AND org_id = ?",
+        (creator_id, org_id),
     ).fetchone()
     if row is None:
         return None
@@ -199,9 +202,8 @@ def get_creator_profile(
             posts_per_week=posts_per_week(conn, creator_id),
             content_items_count=count,
         ),
-        # Audiences arrive with 2c (#39): never mock data here.
-        estimated_audience=None,
-        verified_audience=None,
+        estimated_audience=parse_audience(row["estimated_audience_json"], "estimated"),
+        verified_audience=parse_audience(row["verified_audience_json"], "verified"),
         tone_summary=row["tone_summary"],
         exposures=list_exposures(conn, org_id, creator_id, media_base),
         cooldowns=active_cooldowns(conn, org_id, creator_id, today),
