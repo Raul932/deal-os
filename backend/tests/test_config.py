@@ -110,3 +110,10 @@ def test_future_stars_config() -> None:
     assert fs.window_posts * 2 <= fs.min_posts
     assert fs.weights.growth + fs.weights.cadence + fs.weights.engagement == pytest.approx(1.0)
     assert set(fs.restricted_categories) <= set(EXCLUSION_CATEGORIES)
+
+
+def test_future_stars_discovery_config() -> None:
+    fs = load_pricing().future_stars
+    assert fs.discovery.youtube_max_searches * 100 <= 1000  # at most a tenth of the daily quota
+    assert fs.seeds.tiktok_hashtags and fs.seeds.tiktok_queries and fs.seeds.youtube_queries
+    assert not any(tag.startswith("#") for tag in fs.seeds.tiktok_hashtags)

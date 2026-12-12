@@ -42,8 +42,9 @@ class _Tier2(BaseModel):
 
 @dataclass(frozen=True)
 class Deal:
-    """One saved offer, as the Vault sees it. `status_at` is the time of its last status
-    change (ISO text), or its creation time when the status never changed."""
+    """One saved offer, as the Vault sees it. `status_at` is the time it last became a live
+    candidate for a slot: its last status change or restore (ISO text), or its creation time
+    when neither happened. `restored` says that the last of those was a restore."""
 
     offer_id: int
     brand: str
@@ -53,6 +54,7 @@ class Deal:
     slot_ids: tuple[int, ...]
     asset_keys: tuple[str, ...]
     status_at: str
+    restored: bool = False
 
 
 def _tier2(offer_id: int, raw: str | None) -> _Tier2:
@@ -70,8 +72,10 @@ def org_deals(conn: sqlite3.Connection, org_id: int) -> list[Deal]:
     cannot be read lists no slot and no asset."""
     rows = conn.execute(
         "SELECT o.id, o.brand, o.status, o.created_at, o.archived_at, o.tier2_json,"
-        " (SELECT e.at FROM offer_events e WHERE e.offer_id = o.id AND e.kind = 'status'"
-        "  ORDER BY e.id DESC LIMIT 1) AS status_at"
+        " (SELECT e.at FROM offer_events e WHERE e.offer_id = o.id"
+        "  AND e.kind IN ('status', 'restored') ORDER BY e.id DESC LIMIT 1) AS status_at,"
+        " (SELECT e.kind FROM offer_events e WHERE e.offer_id = o.id"
+        "  AND e.kind IN ('status', 'restored') ORDER BY e.id DESC LIMIT 1) AS last_kind"
         " FROM offers o WHERE o.org_id = ? ORDER BY o.id DESC",
         (org_id,),
     ).fetchall()
@@ -88,6 +92,7 @@ def org_deals(conn: sqlite3.Connection, org_id: int) -> list[Deal]:
                 slot_ids=tuple(dict.fromkeys(s.id for s in tier2.slots)),
                 asset_keys=tuple(dict.fromkeys(a.id for a in tier2.internal_assets)),
                 status_at=row["status_at"] or row["created_at"],
+                restored=row["last_kind"] == "restored",
             )
         )
     return deals
@@ -120,7 +125,10 @@ def slot_deals(
     """For each slot, the live deals that list it, in the order of `deals`. Archived deals are
     left out. A Sent or Won deal that was not released is a candidate. With a Won candidate
     the slot is sold to the one whose status changed first (then the lowest offer id) and no
-    other deal holds it; otherwise every Sent candidate reserves it."""
+    other deal holds it; otherwise every Sent candidate reserves it. A Won deal that was
+    restored from the archive is only a buyer when no other candidate has held the slot since
+    before its restore: it never takes a slot from a deal that got it while it was archived,
+    and shows hold "none" instead."""
     by_slot: dict[int, list[Deal]] = {}
     for deal in deals:
         if deal.archived:
@@ -134,7 +142,18 @@ def slot_deals(
             for d in listed
             if d.status in HOLDING and (slot_id, d.offer_id) not in released
         }
-        won = [d for d in candidates.values() if d.status == "won"]
+        won = [
+            d
+            for d in candidates.values()
+            if d.status == "won"
+            and not (
+                d.restored
+                and any(
+                    o.offer_id != d.offer_id and o.status_at < d.status_at
+                    for o in candidates.values()
+                )
+            )
+        ]
         buyer = min(won, key=lambda d: (d.status_at, d.offer_id)).offer_id if won else None
         refs: list[DealRef] = []
         for deal in listed:
@@ -197,6 +216,19 @@ def sync_slot_statuses(conn: sqlite3.Connection, org_id: int) -> None:
         f"UPDATE placement_slots SET status = ? WHERE id = ? AND status IN ({marks})",
         [(wanted, slot_id, *INVENTORY) for wanted, slot_id in changes],
     )
+
+
+def sync_all(conn: sqlite3.Connection) -> None:
+    """Syncs the slots of every organization and commits. Safe to run again: it only writes
+    what differs, so a second run changes nothing. Run at startup, so deals that were Sent or
+    Won before holds existed (#136) hold their slots."""
+    try:
+        for row in conn.execute("SELECT id FROM organizations").fetchall():
+            sync_slot_statuses(conn, row["id"])
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
 
 
 def release(

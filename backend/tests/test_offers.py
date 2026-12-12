@@ -316,11 +316,36 @@ def test_same_brief_folds_and_budget_splits(conn: sqlite3.Connection, org: Organ
     assert rows[1].budget_eur == 5000
 
 
+def test_a_different_under18_limit_or_cooldown_is_another_brief(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    base = sample_offer()
+    limited = base.model_copy(
+        update={"parsed_brief": base.parsed_brief.model_copy(update={"max_under18_share": 0.1})}
+    )
+    save_offer(conn, org.id, base)
+    save_offer(conn, org.id, limited)
+    save_offer(conn, org.id, base.model_copy(update={"cooldown_days": 30}))
+    rows = list_offers(conn, org.id)
+    assert len(rows) == 3
+    assert all(row.earlier_runs == [] for row in rows)
+
+
 def test_list_row_has_counts_and_total(conn: sqlite3.Connection, org: Organization) -> None:
     saved = save_offer(conn, org.id, sample_offer())
     [row] = list_offers(conn, org.id)
     assert (row.id, row.status, row.total_eur, row.budget_eur) == (saved.id, "draft", 2500.0, 4000)
     assert (row.included_count, row.blocked_count) == (1, 1)
+
+
+def test_the_offer_carries_its_saved_total(conn: sqlite3.Connection, org: Organization) -> None:
+    saved = save_offer(conn, org.id, sample_offer())
+    offer = get_offer(conn, org.id, saved.id)
+    assert offer is not None and offer.current_total == 2500.0
+    off = update_offer(
+        conn, org.id, saved.id, OfferPatch(edits={2: CreatorEdit(included=True)}), NOW
+    )
+    assert off is not None and off.current_total == current_total(off) == 4500.0
 
 
 def test_archive_hides_every_run_of_the_brief(conn: sqlite3.Connection, org: Organization) -> None:

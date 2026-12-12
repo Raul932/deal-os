@@ -1,0 +1,89 @@
+[
+  {
+    "id": 1,
+    "name": "Ana Popescu (mock)",
+    "platform": "tiktok",
+    "handles": {
+      "youtube_channel_id": null,
+      "youtube_handle": null,
+      "tiktok_handle": "@ana.popescu.mock",
+      "instagram_handle": null
+    },
+    "avatar_url": null,
+    "followers": 42000,
+    "country": "RO",
+    "romanian_by": "country",
+    "status": "new",
+    "note": null,
+    "first_seen": "2026-12-10",
+    "last_seen": "2026-12-12",
+    "reasons": [
+      {
+        "source": "tiktok_search",
+        "subject": "vlog romania",
+        "evidence_url": "https://example.com/tiktok/@ana.popescu.mock/video/7447000000000000002",
+        "seen_on": "2026-12-12"
+      },
+      {
+        "source": "tiktok_hashtag",
+        "subject": "romania",
+        "evidence_url": "https://example.com/tiktok/@ana.popescu.mock/video/7447000000000000001",
+        "seen_on": "2026-12-10"
+      }
+    ]
+  },
+  {
+    "id": 2,
+    "name": "Mihai Joacă (mock)",
+    "platform": "youtube",
+    "handles": {
+      "youtube_channel_id": "UCmockmihaijoaca000000",
+      "youtube_handle": "@mihaijoaca.mock",
+      "tiktok_handle": null,
+      "instagram_handle": null
+    },
+    "avatar_url": null,
+    "followers": 18500,
+    "country": "RO",
+    "romanian_by": "country",
+    "status": "shortlisted",
+    "note": "Gaming, fast growth: contact this week",
+    "first_seen": "2026-12-11",
+    "last_seen": "2026-12-11",
+    "reasons": [
+      {
+        "source": "youtube_search",
+        "subject": "gaming romania",
+        "evidence_url": "https://example.com/youtube/mockMihai01",
+        "seen_on": "2026-12-11"
+      }
+    ]
+  },
+  {
+    "id": 3,
+    "name": "Cristi Râde (mock)",
+    "platform": "youtube",
+    "handles": {
+      "youtube_channel_id": "UCmockcristirade000000",
+      "youtube_handle": "@cristirade.mock",
+      "tiktok_handle": null,
+      "instagram_handle": null
+    },
+    "avatar_url": null,
+    "followers": null,
+    "country": null,
+    "romanian_by": "language",
+    "status": "new",
+    "note": null,
+    "first_seen": "2026-12-12",
+    "last_seen": "2026-12-12",
+    "reasons": [
+      {
+        "source": "youtube_trending",
+        "subject": "trending",
+        "evidence_url": "https://example.com/youtube/mockCristi01",
+        "seen_on": "2026-12-12"
+      }
+    ]
+  }
+]

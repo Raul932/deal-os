@@ -212,6 +212,24 @@ REAL_CASES: list[Case] = [
     ),
     # The Vault: tested in test_vault_api.py. Empty on the empty database.
     Case("GET", "/api/vault", "/api/vault", 200, None, params={"category": "soft_drinks"}),
+    # The Vault overview, price change and release: tested in test_vault_overview.py.
+    Case("GET", "/api/vault/overview", "/api/vault/overview", 200, None),
+    Case(
+        "PATCH",
+        "/api/vault/slots/1",
+        "/api/vault/slots/{slot_id}",
+        404,
+        None,
+        json={"value_eur": 100},
+    ),
+    Case(
+        "POST",
+        "/api/vault/slots/1/release",
+        "/api/vault/slots/{slot_id}/release",
+        404,
+        None,
+        json={"offer_id": 1},
+    ),
     # The suggestion calls the LLM: tested with a fake in test_sponsors_api.py.
     Case("POST", "/api/sponsors/suggest", "/api/sponsors/suggest", 422, None, json={"brand": " "}),
     # Market Radar: an empty database scans to zero counts and an empty feed.
@@ -224,6 +242,27 @@ REAL_CASES: list[Case] = [
     # has no outside creators, so the run makes no LLM call and both answer empty lists.
     Case("GET", "/api/radar/future-stars", "/api/radar/future-stars", 200, None),
     Case("POST", "/api/radar/future-stars/run", "/api/radar/future-stars/run", 200, None),
+    # Future Stars discovery: tested in test_prospects.py and test_radar_api.py. Without keys
+    # the run only adds notes; prospect 999 is not in the empty test database → 404.
+    Case("POST", "/api/radar/future-stars/discover", "/api/radar/future-stars/discover", 200, None),
+    Case(
+        "GET", "/api/radar/future-stars/prospects", "/api/radar/future-stars/prospects", 200, None
+    ),
+    Case(
+        "POST",
+        "/api/radar/future-stars/prospects/999/shortlist",
+        "/api/radar/future-stars/prospects/{prospect_id}/shortlist",
+        404,
+        None,
+        json={},
+    ),
+    Case(
+        "POST",
+        "/api/radar/future-stars/prospects/999/dismiss",
+        "/api/radar/future-stars/prospects/{prospect_id}/dismiss",
+        404,
+        None,
+    ),
     # Pitches: tested in test_pitches_api.py. Offer 1 is not in the empty test database → 404.
     Case("POST", "/api/pitches", "/api/pitches", 404, None, json={"offer_id": 1}),
     # SSE: the Live URL Analyzer's run is tested in test_analyze_url_api.py.
@@ -297,9 +336,9 @@ def declared_operations() -> set[tuple[str, str]]:
     }
 
 
-def test_the_contract_has_52_operations_and_each_one_has_a_test() -> None:  # AC 1
+def test_the_contract_has_59_operations_and_each_one_has_a_test() -> None:  # AC 1
     covered = {(c.method, c.template) for c in JSON_CASES + REAL_CASES} | UNSCOPED
-    assert declared_operations() == covered and len(covered) == 52
+    assert declared_operations() == covered and len(covered) == 59
 
 
 def test_operation_ids_are_unique_function_names() -> None:  # Decision 9

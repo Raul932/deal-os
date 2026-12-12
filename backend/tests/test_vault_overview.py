@@ -173,3 +173,24 @@ def test_release_route(
     # Released, the slot can change again.
     r = client.patch(slot_url(slot), json={"value_eur": 5200}, headers=org_headers)
     assert r.status_code == 200
+
+
+def test_price_bounds(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    slot = add_slot(conn, add_production(conn, org.id, "Film A"), "soft_drinks")
+    conn.commit()
+    bodies = (
+        '{"value_eur": 50000000}',
+        '{"value_eur": Infinity}',
+        '{"value_eur": NaN}',
+        '{"value_eur": 0}',
+        '{"value_eur": -1}',
+    )
+    for raw in bodies:
+        r = client.patch(
+            slot_url(slot),
+            content=raw,
+            headers={**org_headers, "Content-Type": "application/json"},
+        )
+        assert r.status_code == 422, raw

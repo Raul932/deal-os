@@ -260,7 +260,11 @@ def test_asset_deals_list_live_deals_without_a_hold(
     conn: sqlite3.Connection, org: Organization
 ) -> None:
     offer = deal(conn, org.id, [], "sent")
-    tier2 = '{"creators": [], "slots": [], "internal_assets": [{"id": "owned-event-nibiru"}]}'
+    asset = (
+        '{"id": "owned-event-nibiru", "kind": "owned_event", "name": "Nibiru", "description": "d",'
+        ' "price_eur": 1000}'
+    )
+    tier2 = '{"creators": [], "slots": [], "internal_assets": [' + asset + '], "total_eur": 0}'
     conn.execute("UPDATE offers SET tier2_json = ? WHERE id = ?", (tier2, offer))
     conn.commit()
     by_key = holds.asset_deals(holds.org_deals(conn, org.id))
@@ -269,3 +273,54 @@ def test_asset_deals_list_live_deals_without_a_hold(
     ]
     assert update_offer(conn, org.id, offer, OfferPatch(archived=True), at(11))
     assert holds.asset_deals(holds.org_deals(conn, org.id)) == {}
+
+
+def test_sync_all_backfills_deals_that_were_sent_or_won_before(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    sent_slot, won_slot, free_slot = (one_slot(conn, org.id) for _ in range(3))
+    sent = deal(conn, org.id, [sent_slot], "sent", brand="Pepsi")
+    won = deal(conn, org.id, [won_slot], "won", brand="Fanta")
+    deal(conn, org.id, [free_slot], "draft", brand="Sprite")
+    # The state before #136: the deals have their statuses, the slots were never synced.
+    conn.execute("UPDATE placement_slots SET status = 'published'")
+    conn.commit()
+    holds.sync_all(conn)
+    assert status_of(conn, sent_slot) == "reserved"
+    assert status_of(conn, won_slot) == "sold"
+    assert status_of(conn, free_slot) == "published"
+    assert refs(conn, org.id, won_slot) == {won: ("sold", False)}
+    assert refs(conn, org.id, sent_slot) == {sent: ("reserved", False)}
+    holds.sync_all(conn)  # a second run changes nothing
+    assert [status_of(conn, s) for s in (sent_slot, won_slot, free_slot)] == [
+        "reserved",
+        "sold",
+        "published",
+    ]
+
+
+def test_restored_won_deal_does_not_take_the_slot_from_a_later_buyer(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    slot = one_slot(conn, org.id)
+    first = deal(conn, org.id, [slot], "won", brand="Pepsi", now=at(9))
+    assert update_offer(conn, org.id, first, OfferPatch(archived=True), at(10))
+    assert status_of(conn, slot) == "published"
+    second = deal(conn, org.id, [slot], "won", brand="Fanta", now=at(11))
+    assert status_of(conn, slot) == "sold"
+    assert update_offer(conn, org.id, first, OfferPatch(archived=False), at(12))
+    assert refs(conn, org.id, slot) == {second: ("sold", False), first: ("none", False)}
+    assert status_of(conn, slot) == "sold"
+    # Once the other deal is lost, the restored deal gets the slot back.
+    set_status(conn, org.id, second, "lost", at(13))
+    assert refs(conn, org.id, slot) == {second: ("none", False), first: ("sold", False)}
+
+
+def test_restored_won_deal_regains_a_slot_nobody_else_holds(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    slot = one_slot(conn, org.id)
+    offer = deal(conn, org.id, [slot], "won", now=at(9))
+    assert update_offer(conn, org.id, offer, OfferPatch(archived=True), at(10))
+    assert update_offer(conn, org.id, offer, OfferPatch(archived=False), at(11))
+    assert status_of(conn, slot) == "sold"

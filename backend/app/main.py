@@ -17,6 +17,7 @@ from app.config import load_pricing
 from app.models.db import connect, create_tables
 from app.services.analysis_runs import sweep_interrupted_runs
 from app.services.cache import demo_mode
+from app.services.holds import sync_all
 from app.services.indexing import sweep_interrupted
 from app.services.vectors import warm_embedding_model
 
@@ -71,6 +72,7 @@ async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
     conn = connect()
     try:
         create_tables(conn)
+        sync_all(conn)  # deals Sent or Won before the Vault held slots (#136)
         sweep_interrupted(conn)
         sweep_interrupted_runs(conn)
     finally:
