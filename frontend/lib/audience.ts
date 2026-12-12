@@ -1,0 +1,51 @@
+/**
+ * How an audience reads on screen: shares as whole percents, the top age band and country as
+ * chips, and where the audience came from (verified, or an estimate with its confidence).
+ */
+import type { components } from "./types";
+
+export type Audience = components["schemas"]["Audience"];
+
+/** The backend's age bands, in display order. */
+export const AGE_BANDS = ["13-17", "18-24", "25-34", "35+"] as const;
+
+export function formatShare(share: number): string {
+  return `${Math.round(share * 100)}%`;
+}
+
+/** `"18-24"` → `"18–24"`. */
+export function bandLabel(band: string): string {
+  return band.replace("-", "–");
+}
+
+/** Largest share first; equal shares by key, so the order never flickers. */
+export function sortedShares(shares: Record<string, number> | null | undefined): [string, number][] {
+  return Object.entries(shares ?? {}).sort(([ka, a], [kb, b]) => b - a || ka.localeCompare(kb));
+}
+
+/** Up to two chips: the top age band, then the top country. */
+export function audienceChips(audience: Audience): string[] {
+  const chips: string[] = [];
+  const [band] = sortedShares(audience.age_band_shares);
+  if (band) chips.push(`${bandLabel(band[0])} · ${formatShare(band[1])}`);
+  const [country] = sortedShares(audience.country_shares);
+  if (country) chips.push(`${country[0]} ${formatShare(country[1])}`);
+  return chips;
+}
+
+export type ConfidenceLevel = "High" | "Medium" | "Low";
+
+export function confidenceLevel(confidence: number | null | undefined): ConfidenceLevel | null {
+  if (confidence === null || confidence === undefined) return null;
+  if (confidence >= 0.7) return "High";
+  if (confidence >= 0.4) return "Medium";
+  return "Low";
+}
+
+export function sourceLabel(audience: Audience): string {
+  if (audience.source === "verified") {
+    return audience.verified_via === "import" ? "Verified (imported)" : "Verified audience";
+  }
+  const level = confidenceLevel(audience.confidence);
+  return level ? `Estimated · ${level} confidence` : "Estimated";
+}

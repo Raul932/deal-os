@@ -8,6 +8,7 @@ import {
   type LedgerBadgeSpec,
 } from "@/lib/creators";
 import { LEDGER_TONE } from "@/lib/ledger-tone";
+import { AudienceChips } from "./AudienceChips";
 import { CreatorAvatar } from "./CreatorAvatar";
 
 /** A roster or watchlist creator in the Creators list; the whole card opens the profile. */
@@ -36,6 +37,8 @@ export function CreatorCard({ creator }: { creator: CreatorSummary }) {
         <Metric value={formatViews(creator.median_views_10)} caption="median views, last 10" />
         <Metric value={formatEngagement(creator.comments_to_views)} caption="comments per view" />
       </dl>
+
+      <AudienceChips audience={creator.audience} />
 
       <ul className="flex flex-wrap gap-2">
         {cardBadges(creator).map((badge) => (

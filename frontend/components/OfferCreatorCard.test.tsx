@@ -88,4 +88,15 @@ describe("OfferCreatorCard", () => {
     await userEvent.click(screen.getByRole("button", { name: /Hard Block/ }));
     expect(await screen.findByRole("dialog")).toHaveTextContent("Coca-Cola");
   });
+
+  it("shows the creator's audience", () => {
+    editable(TUDOR);
+    expect(screen.getByText("Estimated · High confidence")).toBeInTheDocument();
+    expect(screen.getByText("RO 82%")).toBeInTheDocument();
+  });
+
+  it("shows no audience chips without an audience", () => {
+    editable({ ...TUDOR, audience: null });
+    expect(screen.queryByRole("list", { name: "Audience" })).toBeNull();
+  });
 });
