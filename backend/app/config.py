@@ -135,6 +135,20 @@ class FutureStarsConfig(BaseModel):
     discovery: FutureStarsDiscovery
 
 
+class SelectionConfig(BaseModel):
+    """How many creators a brief run picks (#131): with no number on the brief, the good fits
+    (match score at least `good_fit_min`), best first, at most `max_creators`; with no good fit,
+    the top `fallback_creators`. `high_cpm_ratio`: a creator whose CPM is this many times the
+    offer's or more is flagged (shown, never used to pick)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    max_creators: int = Field(ge=1)
+    good_fit_min: float = Field(ge=0, le=1)
+    fallback_creators: int = Field(ge=1)
+    high_cpm_ratio: float = Field(gt=0)
+
+
 class PricingConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -158,6 +172,7 @@ class PricingConfig(BaseModel):
     watchlist_non_creator_words: list[str]
     brand_factor: BrandFactorConfig
     future_stars: FutureStarsConfig
+    selection: SelectionConfig
 
     @model_validator(mode="after")
     def _factor_categories_exist(self) -> Self:

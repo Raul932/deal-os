@@ -12,7 +12,7 @@ import threading
 import time
 from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequence
 from contextlib import closing
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, TypedDict
 
@@ -29,6 +29,7 @@ from app.models.db import connect
 from app.models.schemas import (
     Audience,
     AudienceSource,
+    BenchReason,
     BriefRunRequest,
     CompetitorExpansion,
     Exposure,
@@ -561,14 +562,50 @@ class PricedCandidate:
     cpm_eur: float
     price_eur: float
     build: PriceBuild | None = None
+    bench_reason: BenchReason | None = None  # set on a benched candidate (#131)
 
 
 @dataclass
 class Tier1Pick:
     picked: list[PricedCandidate]
     blocked: list[PricedCandidate]  # hard_block, with their findings and evidence
-    over_budget: list[PricedCandidate]
+    benched: list[PricedCandidate]  # not picked, each with its `bench_reason`
     total_eur: float  # offer_total of picked
+    note: str | None = None  # no strong fit, or fewer than the brief wanted
+
+
+NO_STRONG_FIT = "No strong fit: these are the closest"
+
+
+def _walk(
+    priced: Sequence[PricedCandidate],
+    budget_eur: float,
+    limit: int,
+    good_fit_min: float | None,
+    fallback: bool = False,
+) -> Tier1Pick:
+    """One greedy pass in rank order. `good_fit_min` None makes every candidate eligible. A
+    fallback pass benches everyone it does not pick as `weak_fit`."""
+    pick = Tier1Pick([], [], [], 0.0)
+    for p in priced:
+        if p.audit.severity == "hard_block":
+            pick.blocked.append(p)
+            continue
+        eligible = good_fit_min is None or p.candidate.match_score >= good_fit_min
+        total = offer_total([*(x.price_eur for x in pick.picked), p.price_eur])
+        if eligible and len(pick.picked) < limit and total <= budget_eur:
+            pick.picked.append(p)
+            pick.total_eur = total
+            continue
+        reason: BenchReason = (
+            "weak_fit"
+            if fallback or not eligible
+            else "not_needed"
+            if len(pick.picked) >= limit
+            else "over_budget"
+        )
+        pick.benched.append(replace(p, bench_reason=reason))
+    return pick
 
 
 def select_tier1(
@@ -578,28 +615,43 @@ def select_tier1(
     cfg: PricingConfig | None = None,
     *,
     brand: BrandPricing = NO_BRAND,
+    wanted: int | None = None,
 ) -> Tier1Pick:
-    """Greedy in rank order: a hard-blocked creator is set aside, anyone else is added while
-    the offer total stays within budget; one who does not fit is skipped and the walk goes
-    on. A candidate with no audit raises KeyError: never clean by default."""
+    """Greedy in rank order (#131): a hard-blocked creator is set aside; anyone else is picked
+    while the list is short of its limit, they are eligible and the offer total stays within
+    budget; the others are benched with the first reason that applies: `weak_fit` (not
+    eligible), `not_needed` (the list is full), `over_budget`.
+
+    With `wanted` (the brief's number) the limit is that number and everyone is eligible; when
+    fewer fit, the pick says so. Without it, only good fits (match score at least
+    `selection.good_fit_min`) are eligible, at most `selection.max_creators`; when no candidate
+    is a good fit, the top `selection.fallback_creators` are picked with the note "No strong
+    fit: these are the closest". A candidate with no audit raises KeyError: never clean by
+    default."""
     cfg = cfg or load_pricing()
-    pick = Tier1Pick([], [], [], 0.0)
+    sel = cfg.selection
+    priced: list[PricedCandidate] = []
     for candidate in candidates:
         audit = audits[candidate.creator_id]
         price = price_creator(
             candidate.median_views_10, candidate.default_cpm_eur, candidate.terms, brand, cfg
         )
-        priced = PricedCandidate(candidate, audit, price.cpm_eur, price.price_eur, price.build)
-        if audit.severity == "hard_block":
-            pick.blocked.append(priced)
-            continue
-        total = offer_total([*(p.price_eur for p in pick.picked), priced.price_eur])
-        if total <= budget_eur:
-            pick.picked.append(priced)
-            pick.total_eur = total
-        else:
-            pick.over_budget.append(priced)
-    return pick
+        priced.append(
+            PricedCandidate(candidate, audit, price.cpm_eur, price.price_eur, price.build)
+        )
+    if wanted is not None:
+        pick = _walk(priced, budget_eur, wanted, None)
+        if len(pick.picked) < wanted:
+            pick.note = (
+                f"Only {len(pick.picked)} of the {wanted} creators wanted fit this brief and budget"
+            )
+        return pick
+    open_ = [p for p in priced if p.audit.severity != "hard_block"]
+    if open_ and all(p.candidate.match_score < sel.good_fit_min for p in open_):
+        pick = _walk(priced, budget_eur, sel.fallback_creators, None, fallback=True)
+        pick.note = NO_STRONG_FIT
+        return pick
+    return _walk(priced, budget_eur, sel.max_creators, sel.good_fit_min)
 
 
 @dataclass
@@ -838,7 +890,8 @@ def assemble_offer(
     brand_fits: Mapping[int, BrandFit] | None = None,
 ) -> Offer:
     """The offer before it is saved (id 0, no share token). Tier 1 holds the picked creators
-    then the ones over budget, each in rank order; `excluded` holds the hard-blocked ones, the
+    then the benched ones with their `bench_reason`, each in rank order, and the pick's note
+    is the offer's `selection_note`; `excluded` holds the hard-blocked ones, the
     brief's exclusion hits, the creators who refuse the category, then the creators
     over the brief's under-18 limit. Tier 1's total
     is the sum of the included prices, to the cent. Tier 2 holds Tier 1's creators plus the
@@ -848,7 +901,7 @@ def assemble_offer(
     none. Every creator carries the model's brand fit and reason when it has one: a candidate
     its own, any other creator the one in `brand_fits`."""
     ids = [
-        *(p.candidate.creator_id for p in (*tier1.picked, *tier1.over_budget, *tier1.blocked)),
+        *(p.candidate.creator_id for p in (*tier1.picked, *tier1.benched, *tier1.blocked)),
         *(x.excluded.creator_id for x in exclusions),
         *(x.excluded.creator_id for x in audience_exclusions),
         *(x.refused.creator_id for x in refusals),
@@ -886,6 +939,7 @@ def assemble_offer(
             pricing_mode=p.build.mode if p.build else "cpm",
             price_build=p.build,
             **fit_of(c.creator_id, c.brand_fit),
+            bench_reason=p.bench_reason,
         )
 
     def from_exclusion(x: PricedExclusion) -> OfferCreator:
@@ -971,7 +1025,7 @@ def assemble_offer(
 
     creators = [
         *(from_pick(p, True) for p in tier1.picked),
-        *(from_pick(p, False) for p in tier1.over_budget),
+        *(from_pick(p, False) for p in tier1.benched),
     ]
     total = offer_total(c.price_eur for c in creators if c.included)
     return Offer(
@@ -1000,6 +1054,7 @@ def assemble_offer(
         ],
         share_token="",
         source_campaign_id=source_campaign_id,
+        selection_note=tier1.note,
     )
 
 
@@ -1271,7 +1326,12 @@ def _select_node(state: InboundState) -> Update:
     budget = _budget(state["brief"])
     cfg = state["price_cfg"]
     tier1 = select_tier1(
-        state["match"].candidates, state["audits"], budget, cfg, brand=state["pricing"]
+        state["match"].candidates,
+        state["audits"],
+        budget,
+        cfg,
+        brand=state["pricing"],
+        wanted=state["brief"].creators_wanted,
     )
     tier2 = select_tier2(
         tier1.total_eur,
@@ -1289,11 +1349,18 @@ def _select_detail(state: InboundState, update: Update) -> str:
     tier2: Tier2Pick = update["tier2"]
     tracks = sum(a.kind == "music_sync" for a in tier2.internal_assets)
     events = len(tier2.internal_assets) - tracks
+    benched = {
+        reason: sum(p.bench_reason == reason for p in tier1.benched)
+        for reason in ("over_budget", "weak_fit", "not_needed")
+    }
     return (
-        f"{len(tier1.picked)} in Tier 1 · {len(tier1.over_budget)} over budget"
-        f" · {len(tier1.blocked)} hard-blocked"
+        f"{len(tier1.picked)} in Tier 1 · {benched['over_budget']} over budget"
+        + (f" · {benched['weak_fit']} weak fits" if benched["weak_fit"] else "")
+        + (f" · {benched['not_needed']} not needed" if benched["not_needed"] else "")
+        + f" · {len(tier1.blocked)} hard-blocked"
         f" · Tier 2: {len(tier2.slots)} slots, {events} events"
         + (f", {tracks} tracks" if tracks else "")
+        + (f" · {tier1.note}" if tier1.note else "")
     )
 
 

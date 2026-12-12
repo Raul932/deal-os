@@ -23,5 +23,7 @@ Fields:
 - exclusions: short normalized tags, such as alcohol, gambling, explicit_language, crypto,
   driving, minors_on_screen, competitor_deals.
 - timeline: the period or deadline as written, or null.
+- creators_wanted: the number of creators the brief asks for, as an integer ("5 creatori",
+  "five influencers" → 5), or null when it names none. Never infer it from the budget.
 
 Catalog categories: {categories}

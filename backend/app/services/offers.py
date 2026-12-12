@@ -75,7 +75,8 @@ def save_offer(conn: sqlite3.Connection, org_id: int, offer: Offer) -> Offer:
     cur = conn.execute(
         "INSERT INTO offers (org_id, source, brand, category, competitors_json, cooldown_days,"
         " excluded_json, source_campaign_id, parsed_brief_json, tier1_json, tier2_json,"
-        " total_eur, share_token, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " total_eur, share_token, created_at, selection_note)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             org_id,
             offer.source,
@@ -91,6 +92,7 @@ def save_offer(conn: sqlite3.Connection, org_id: int, offer: Offer) -> Offer:
             offer.tier1.total_eur,
             token,
             offer.created_at.isoformat(),
+            offer.selection_note,
         ),
     )
     conn.commit()
@@ -142,6 +144,7 @@ def _offer(row: sqlite3.Row) -> Offer:
         edits=_EDITS.validate_json(row["edits_json"]),
         updated_at=row["updated_at"],
         archived_at=row["archived_at"],
+        selection_note=row["selection_note"],
     )
 
 

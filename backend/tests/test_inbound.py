@@ -9,6 +9,7 @@ from app.graphs.inbound import (
     Candidate,
     CreatorAudit,
     PricedCandidate,
+    Tier1Pick,
     asking_brand,
     audit_exposures,
     expand_competitors,
@@ -38,9 +39,11 @@ from app.services.cache import JsonValue
 from app.services.creators import active_cooldowns
 from app.services.detection import Brand, BrandTerm
 from app.services.ledger import detect_visual_creator
+from app.services.offers import get_offer, save_offer
 from app.services.orgs import add_creator, add_sponsor, create_org, suggest_sponsor
 from app.services.severity import AskingBrand
 from tests.test_ledger import COKE_TILE_4, FakeTools
+from tests.test_offers import sample_offer
 from tests.test_sponsors_api import BRAUN, ScriptedClient
 
 
@@ -571,7 +574,8 @@ def test_tier1_adds_in_score_order_within_budget() -> None:
     cands = [_candidate(1, 30_000), _candidate(2, 50_000), _candidate(3, 40_000)]
     pick = select_tier1(cands, {i: _audit(i) for i in (1, 2, 3)}, 800)
     assert _ids(pick.picked) == [1, 2]
-    assert _ids(pick.over_budget) == [3]
+    assert _ids(pick.benched) == [3]
+    assert pick.benched[0].bench_reason == "over_budget"
     assert [p.price_eur for p in pick.picked] == [300.0, 500.0]
     assert pick.total_eur == 800.0
 
@@ -580,7 +584,7 @@ def test_tier1_skips_and_continues() -> None:
     cands = [_candidate(1, 70_000), _candidate(2, 50_000), _candidate(3, 10_000)]
     pick = select_tier1(cands, {i: _audit(i) for i in (1, 2, 3)}, 850)
     assert _ids(pick.picked) == [1, 3]
-    assert _ids(pick.over_budget) == [2]
+    assert _ids(pick.benched) == [2]
     assert pick.total_eur == 800.0
 
 
@@ -600,6 +604,141 @@ def test_tier1_zero_budget_and_missing_audit() -> None:
     assert pick.total_eur == 0.0
     with pytest.raises(KeyError):
         select_tier1([_candidate(1, 10_000)], {}, 1000)
+
+
+# --- The selection rule and creators wanted (#131) ---------------------------------------
+
+
+def _cand(cid: int, score: float, price: float) -> Candidate:
+    """Priced at `price`: 1000 views × a CPM of `price`."""
+    return Candidate(cid, f"C{cid}", 1000, price, score, ScoreParts())
+
+
+def _pick(cands: Sequence[Candidate], budget: float, wanted: int | None) -> Tier1Pick:
+    audits = {c.creator_id: _audit(c.creator_id) for c in cands}
+    return select_tier1(cands, audits, budget, wanted=wanted)
+
+
+def _select(scores: Sequence[float], price: float, wanted: int | None = None) -> Tier1Pick:
+    """Creators 1, 2, ... ranked in the given order, one price, a budget of 100 000."""
+    cands = [_cand(i, score, price) for i, score in enumerate(scores, start=1)]
+    return _pick(cands, 100_000.0, wanted)
+
+
+def _select_prices(prices: Sequence[float], budget: float, wanted: int | None = None) -> Tier1Pick:
+    """Creators 1, 2, ... ranked in the given order, each a good fit, at the given prices."""
+    cands = [_cand(i, 0.9 - i / 100, price) for i, price in enumerate(prices, start=1)]
+    return _pick(cands, budget, wanted)
+
+
+def test_good_fits_only_at_most_six() -> None:
+    scores = [0.9, 0.8, 0.7, 0.65, 0.62, 0.61, 0.60, 0.5]
+    pick = _select(scores, price=1000.0)
+    assert [p.candidate.creator_id for p in pick.picked] == [1, 2, 3, 4, 5, 6]
+    assert [(p.candidate.creator_id, p.bench_reason) for p in pick.benched] == [
+        (7, "not_needed"),
+        (8, "weak_fit"),
+    ]
+    assert pick.note is None
+
+
+def test_no_strong_fit_takes_the_top_three() -> None:
+    pick = _select([0.55, 0.5, 0.4, 0.3], price=1000.0)
+    assert [p.candidate.creator_id for p in pick.picked] == [1, 2, 3]
+    assert pick.benched[0].bench_reason == "weak_fit"
+    assert pick.note == "No strong fit: these are the closest"
+
+
+def test_good_fits_stay_within_the_budget() -> None:
+    pick = _select_prices([60_000.0, 50_000.0, 30_000.0], budget=100_000.0)
+    assert [p.candidate.creator_id for p in pick.picked] == [1, 3]
+    assert [(p.candidate.creator_id, p.bench_reason) for p in pick.benched] == [(2, "over_budget")]
+
+
+def test_a_blocked_creator_is_not_a_fallback() -> None:
+    cands = [_cand(1, 0.9, 1000.0), _cand(2, 0.4, 1000.0)]
+    audits = {1: _audit(1, "hard_block"), 2: _audit(2)}
+    pick = select_tier1(cands, audits, 100_000.0)
+    assert _ids(pick.blocked) == [1]
+    assert _ids(pick.picked) == [2]
+    assert pick.note == "No strong fit: these are the closest"
+
+
+def test_no_candidates_no_note() -> None:
+    pick = select_tier1([], {}, 1000.0)
+    assert (pick.picked, pick.benched, pick.note) == ([], [], None)
+
+
+def test_wanted_five_ignores_the_good_fit_line() -> None:
+    pick = _select([0.9, 0.5, 0.4, 0.3, 0.2, 0.1], price=1000.0, wanted=5)
+    assert len(pick.picked) == 5 and pick.benched[0].bench_reason == "not_needed"
+
+
+def test_wanted_three_skips_the_one_over_budget() -> None:
+    pick = _select_prices([30000.0, 30000.0, 5000.0, 5000.0], budget=40000.0, wanted=3)
+    assert [p.candidate.creator_id for p in pick.picked] == [1, 3, 4]
+    assert pick.benched[0].bench_reason == "over_budget" and pick.note is None
+
+
+def test_wanted_five_with_three_that_fit_says_so() -> None:
+    pick = _select_prices([10000.0, 10000.0, 10000.0, 50000.0, 50000.0], budget=30000.0, wanted=5)
+    assert pick.note == "Only 3 of the 5 creators wanted fit this brief and budget"
+
+
+def test_parse_reads_creators_wanted(conn: sqlite3.Connection, org: Organization) -> None:
+    fake = FakeClient(_brief(creators_wanted=5))
+    brief = parse_brief(conn, org.id, "Căutăm 5 creatori pentru Pepsi", client=fake)
+    assert brief.creators_wanted == 5
+    assert "creators_wanted" in fake.calls[0][0]  # the prompt asks for it
+
+
+def test_parse_without_a_number_leaves_it_empty(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    brief = parse_brief(conn, org.id, "brief", client=FakeClient(_brief()))
+    assert brief.creators_wanted is None
+
+
+def test_old_offer_loads_without_bench_reason(conn: sqlite3.Connection, org: Organization) -> None:
+    saved = save_offer(conn, org.id, sample_offer())
+    tier1 = json.loads(saved.tier1.model_dump_json())
+    for creator in tier1["creators"]:
+        for key in ("bench_reason", "brand_fit", "brand_fit_reason"):
+            del creator[key]
+        del creator["score_parts"]["brand_fit"]
+    brief = json.loads(saved.parsed_brief.model_dump_json())
+    del brief["creators_wanted"]
+    conn.execute(
+        "UPDATE offers SET tier1_json = ?, parsed_brief_json = ?, selection_note = NULL"
+        " WHERE id = ?",
+        (json.dumps(tier1), json.dumps(brief), saved.id),
+    )
+    conn.commit()
+    offer = get_offer(conn, org.id, saved.id)
+    assert offer is not None
+    benched = [c for c in offer.tier1.creators if not c.included]
+    assert benched and all(c.bench_reason is None for c in benched)
+    assert all(c.brand_fit is None for c in offer.tier1.creators)
+    assert offer.selection_note is None and offer.parsed_brief.creators_wanted is None
+
+
+def test_selection_note_and_bench_reasons_are_saved(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    base = sample_offer()
+    creators = [
+        c if c.included else c.model_copy(update={"bench_reason": "weak_fit"})
+        for c in base.tier1.creators
+    ]
+    tier1 = base.tier1.model_copy(update={"creators": creators})
+    offer = base.model_copy(
+        update={"tier1": tier1, "selection_note": "No strong fit: these are the closest"}
+    )
+    saved = save_offer(conn, org.id, offer)
+    loaded = get_offer(conn, org.id, saved.id)
+    assert loaded is not None
+    assert loaded.selection_note == "No strong fit: these are the closest"
+    assert [c.bench_reason for c in loaded.tier1.creators if not c.included] == ["weak_fit"]
 
 
 # --- Match score v2: audience fit and the under-18 limit (#17) ---------------------------

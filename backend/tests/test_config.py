@@ -9,7 +9,7 @@ from app.config import PRICING_PATH, data_dir, db_path, load_pricing
 from app.services.severity import EXCLUSION_CATEGORIES
 
 
-def test_pricing_yaml_has_the_twenty_keys() -> None:
+def test_pricing_yaml_has_the_twenty_one_keys() -> None:
     raw = cast(dict[str, Any], yaml.safe_load(PRICING_PATH.read_text(encoding="utf-8")))
     assert set(raw) == {
         "creator_cpm_eur",
@@ -32,6 +32,7 @@ def test_pricing_yaml_has_the_twenty_keys() -> None:
         "brand_factor",
         "instagram_reach_rate",
         "future_stars",
+        "selection",
     }
 
 
@@ -111,6 +112,16 @@ def test_future_stars_config() -> None:
     assert fs.window_posts * 2 <= fs.min_posts
     assert fs.weights.growth + fs.weights.cadence + fs.weights.engagement == pytest.approx(1.0)
     assert set(fs.restricted_categories) <= set(EXCLUSION_CATEGORIES)
+
+
+def test_selection_config() -> None:
+    s = load_pricing().selection
+    assert (s.max_creators, s.good_fit_min, s.fallback_creators, s.high_cpm_ratio) == (
+        6,
+        0.6,
+        3,
+        3.0,
+    )
 
 
 def test_future_stars_discovery_config() -> None:

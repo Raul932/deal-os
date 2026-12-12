@@ -2556,6 +2556,17 @@
           "parsed_brief": {
             "$ref": "#/components/schemas/ParsedBrief"
           },
+          "selection_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selection Note"
+          },
           "share_token": {
             "title": "Share Token",
             "type": "string"
@@ -2666,6 +2677,22 @@
               }
             ],
             "title": "Avatar Url"
+          },
+          "bench_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "over_budget",
+                  "weak_fit",
+                  "not_needed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bench Reason"
           },
           "brand_fit": {
             "anyOf": [
@@ -3539,6 +3566,19 @@
               }
             ],
             "title": "Category"
+          },
+          "creators_wanted": {
+            "anyOf": [
+              {
+                "maximum": 50.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Creators Wanted"
           },
           "exclusions": {
             "items": {
