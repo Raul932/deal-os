@@ -1,0 +1,155 @@
+import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import eventsFixture from "../../contracts/mocks/events_analyze_url.json";
+import type { AnalyzeUrlEvent, AnalyzeUrlOptions, UrlAnalysis } from "@/lib/analyze-url";
+import { ApiError } from "@/lib/api";
+import { RunError } from "@/lib/sse";
+import { UrlAnalyzerDrawer } from "./UrlAnalyzerDrawer";
+
+const analyzeUrl = vi.fn<(url: string, options: AnalyzeUrlOptions) => Promise<UrlAnalysis>>();
+vi.mock("@/lib/analyze-url", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/analyze-url")>();
+  return { ...actual, analyzeUrl: (url: string, options: AnalyzeUrlOptions) => analyzeUrl(url, options) };
+});
+
+const EVENTS = eventsFixture as AnalyzeUrlEvent[];
+const ANALYSIS = EVENTS[EVENTS.length - 1].result as UrlAnalysis;
+const LINK = "https://www.youtube.com/watch?v=abc";
+
+/** Replays the fixture's events, then resolves with its result. */
+async function replay(_url: string, { onEvent }: AnalyzeUrlOptions) {
+  for (const e of EVENTS) onEvent?.(e);
+  return ANALYSIS;
+}
+
+beforeEach(() => {
+  analyzeUrl.mockImplementation(replay);
+});
+afterEach(() => vi.clearAllMocks());
+
+function open() {
+  return render(<UrlAnalyzerDrawer open onOpenChange={vi.fn()} />);
+}
+
+async function submit(text = LINK) {
+  const field = screen.getByRole("textbox", { name: "Video link" });
+  await userEvent.clear(field);
+  await userEvent.type(field, text);
+  await userEvent.click(screen.getByRole("button", { name: "Analyze" }));
+}
+
+describe("UrlAnalyzerDrawer", () => {
+  it("shows the mock-data note, the field and the Analyze button", () => {
+    open();
+    const dialog = screen.getByRole("dialog", { name: "Live URL Analyzer" });
+    expect(within(dialog).getByText("Mock data")).toBeInTheDocument();
+    expect(within(dialog).getByRole("textbox", { name: "Video link" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Analyze" })).toBeInTheDocument();
+  });
+
+  it("rejects text that is not a link without calling the backend", async () => {
+    open();
+    await submit("hello");
+    expect(screen.getByRole("alert")).toHaveTextContent("Paste a full link, starting with https://");
+    expect(analyzeUrl).not.toHaveBeenCalled();
+  });
+
+  it("runs, shows progress, then the result", async () => {
+    let finish: (analysis: UrlAnalysis) => void = () => {};
+    analyzeUrl.mockImplementation((_url, { onEvent }) => {
+      for (const e of EVENTS) onEvent?.(e);
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    });
+    open();
+    await submit();
+    expect(analyzeUrl).toHaveBeenCalledWith(LINK, expect.anything());
+    expect(within(screen.getByRole("list", { name: "Run progress" })).getByText("Save exposures")).toBeInTheDocument();
+    await act(async () => finish(ANALYSIS));
+    expect(screen.getByRole("list", { name: "Detected brands" })).toBeInTheDocument();
+    expect(screen.getByText(/^Analyzed in \d+ s$/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Analyze another link" })).toBeInTheDocument();
+  });
+
+  it("disables the form while running", async () => {
+    analyzeUrl.mockImplementation(() => new Promise(() => {}));
+    open();
+    await submit();
+    expect(screen.getByRole("button", { name: "Analyzing…" })).toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "Video link" })).toBeDisabled();
+  });
+
+  it("shows the backend message on a bad link and can run again", async () => {
+    const detail = "Only YouTube and TikTok links are supported.";
+    analyzeUrl.mockRejectedValueOnce(new ApiError(422, { detail }));
+    open();
+    await submit("https://example.com/x");
+    expect(await screen.findByRole("alert")).toHaveTextContent(detail);
+    const field = screen.getByRole("textbox", { name: "Video link" });
+    expect(field).toHaveValue("https://example.com/x");
+    expect(field).toBeEnabled();
+
+    await submit();
+    expect(await screen.findByRole("list", { name: "Detected brands" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("keeps progress visible when a step fails", async () => {
+    analyzeUrl.mockImplementation(async (_url, { onEvent }) => {
+      onEvent?.({ step: "fetch_transcript", status: "running", detail: "Fetching" });
+      throw new RunError("Transcript unavailable");
+    });
+    open();
+    await submit();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Transcript unavailable");
+    expect(within(screen.getByRole("list", { name: "Run progress" })).getByText("Fetch transcript")).toBeInTheDocument();
+  });
+
+  it("aborts the run on unmount and ignores its late events", async () => {
+    let signal: AbortSignal | undefined;
+    let late: AnalyzeUrlOptions["onEvent"];
+    analyzeUrl.mockImplementation((_url, options) => {
+      signal = options.signal;
+      late = options.onEvent;
+      return new Promise(() => {});
+    });
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { unmount } = open();
+    await submit();
+    unmount();
+    expect(signal?.aborted).toBe(true);
+    act(() => late?.({ step: "late", status: "running", detail: "" }));
+    expect(error).not.toHaveBeenCalled();
+    error.mockRestore();
+  });
+
+  it("cannot start a second run while one is going", async () => {
+    analyzeUrl.mockImplementation(() => new Promise(() => {}));
+    open();
+    await submit();
+    await userEvent.keyboard("{Enter}");
+    expect(analyzeUrl).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the result when closed and reopened", async () => {
+    const { rerender } = open();
+    await submit();
+    await screen.findByRole("list", { name: "Detected brands" });
+    rerender(<UrlAnalyzerDrawer open={false} onOpenChange={vi.fn()} />);
+    rerender(<UrlAnalyzerDrawer open onOpenChange={vi.fn()} />);
+    expect(await screen.findByRole("list", { name: "Detected brands" })).toBeInTheDocument();
+    expect(analyzeUrl).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes back to an empty form with Analyze another link", async () => {
+    open();
+    await submit();
+    await userEvent.click(await screen.findByRole("button", { name: "Analyze another link" }));
+    expect(screen.getByRole("textbox", { name: "Video link" })).toHaveValue("");
+    expect(screen.queryByRole("list", { name: "Detected brands" })).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Video link" })).toHaveFocus();
+  });
+});
