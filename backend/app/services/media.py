@@ -4,6 +4,7 @@ so the cover is downloaded once, while the URL is fresh, and served from disk af
 import os
 import re
 import subprocess
+import sys
 import tempfile
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -83,3 +84,44 @@ def download_cover(
     except (httpx2.HTTPError, httpx2.InvalidURL, OSError):
         return None
     return rel
+
+
+def video_rel_path(external_id: str) -> str:
+    return f"media/tiktok/{post_key('tiktok', external_id)}.mp4"
+
+
+def download_video(external_id: str, url: str, run: Runner = run_tool) -> Path | None:
+    """The TikTok MP4 on disk, fetched once with yt-dlp, or `None` (slideshow, deleted post,
+    demo mode, network). The file is its own cache. Never raises."""
+    path = data_dir() / video_rel_path(external_id)
+    if path.is_file():
+        return path
+    if demo_mode():
+        return None
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_name(f"{path.stem}.part.mp4")
+    args = [
+        sys.executable,
+        "-m",
+        "yt_dlp",
+        "--no-playlist",
+        "--no-progress",
+        "--quiet",
+        "--no-warnings",
+        "-f",
+        "b[ext=mp4]/b",
+        "-o",
+        str(part),
+        url,
+    ]
+    try:
+        result = run(args)
+        if result.returncode != 0 or not part.is_file() or part.stat().st_size == 0:
+            return None
+        os.replace(part, path)
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    finally:
+        part.unlink(missing_ok=True)
+        part.with_name(f"{part.name}.part").unlink(missing_ok=True)
+    return path
