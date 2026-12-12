@@ -149,6 +149,7 @@ function creator(id: number, index_status: CreatorSummary["index_status"]): Crea
     active_cooldowns_count: 0,
     is_premium: false,
     refused_categories: [],
+    category_factors: {},
   };
 }
 

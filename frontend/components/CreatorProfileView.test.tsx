@@ -46,6 +46,7 @@ const profile: CreatorProfile = {
     active_cooldowns_count: 1,
     is_premium: false,
     refused_categories: [],
+    category_factors: {},
   },
   metrics: {
     median_views_10: 950000,
@@ -76,6 +77,16 @@ const profile: CreatorProfile = {
       exposure_id: 7,
     },
   ],
+  pricing: {
+    mode: "cpm",
+    base_eur: 13300,
+    cpm_eur: 14,
+    tier_cpm_eur: 14,
+    other_factor: 1,
+    partner_factor: 0.9,
+    listed: [],
+    categories: [],
+  },
 };
 
 const ok = (data: unknown) => ({ data, response: { ok: true, status: 200 } });

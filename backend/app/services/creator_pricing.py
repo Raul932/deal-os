@@ -3,14 +3,16 @@ Every figure comes from `pricing.py`; this module picks the inputs: the creator'
 (`CreatorTerms`), the brand asking and the organization's pricing config."""
 
 import sqlite3
+from collections.abc import Sequence
 from dataclasses import dataclass
 
-from app.config import PricingConfig, load_pricing
-from app.models.schemas import PriceBuild
-from app.services.creators import CreatorTerms
+from app.config import PricingConfig, load_categories, load_pricing
+from app.models.schemas import CategoryPrice, CreatorPricing, CreatorPricingDraft, PriceBuild
+from app.services.creators import CreatorTerms, check_rules
 from app.services.orgs import find_sponsor
 from app.services.pricing import (
     category_part,
+    cents,
     creator_cpm,
     effective_cpm,
     offer_price,
@@ -85,3 +87,93 @@ def price_creator(
     if base_cpm is not None and factor * partner == 1:
         return CreatorPrice(base_cpm, price, build)
     return CreatorPrice(effective_cpm(price, median_views_10), price, build)
+
+
+def pricing_view(
+    views: int | None,
+    default_cpm_eur: float | None,
+    terms: CreatorTerms,
+    extra: Sequence[str],
+    cfg: PricingConfig,
+) -> CreatorPricing:
+    """The pricing editor's view of one creator: the base, and one row per category that has
+    a rule (the organization's own defaults, the creator's own multipliers and refusals) or
+    that the editor added (`extra`), in categories.yaml order. Prices carry no partner
+    discount. A views × CPM creator with no median views yet has no base and no prices."""
+    categories = load_categories()
+    tier_cpm = creator_cpm(views, None, cfg) if views is not None else None
+    if terms.base_fee_eur is not None:
+        cpm: float | None = None
+        base: float | None = terms.base_fee_eur
+        base_eur = base
+    else:
+        cpm = default_cpm_eur if default_cpm_eur is not None else tier_cpm
+        base = views / 1000 * cpm if views is not None and cpm is not None else None
+        base_eur = cents(base) if base is not None else None
+
+    factors = cfg.brand_factor
+    wanted = {
+        *factors.by_category,
+        *terms.category_factors,
+        *terms.refused_categories,
+        *extra,
+    }
+    listed: list[CategoryPrice] = []
+    for category in categories:
+        if category not in wanted:
+            continue
+        refused = category in terms.refused_categories
+        own = terms.category_factors.get(category)
+        factor, _ = category_part(category, terms.category_factors, cfg)
+        listed.append(
+            CategoryPrice(
+                category=category,
+                default_factor=factors.by_category.get(category, factors.default),
+                own_factor=own,
+                refused=refused,
+                price_eur=None if refused or base is None else offer_price(base, factor, 1.0),
+            )
+        )
+    return CreatorPricing(
+        mode="premium" if terms.base_fee_eur is not None else "cpm",
+        base_eur=base_eur,
+        cpm_eur=cpm,
+        tier_cpm_eur=tier_cpm,
+        other_factor=factors.default,
+        partner_factor=factors.ecosystem_partner,
+        listed=listed,
+        categories=list(categories),
+    )
+
+
+def preview_pricing(
+    conn: sqlite3.Connection, org_id: int, creator_id: int, draft: CreatorPricingDraft
+) -> CreatorPricing | None:
+    """The pricing view for unsaved rules, on the creator's stored median views. Saves
+    nothing. None for a creator outside the organization. Raises ValueError for an unknown
+    category, a category both refused and multiplied, or a base fee on without a fee."""
+    row = conn.execute(
+        "SELECT median_views_10 FROM creators WHERE id = ? AND org_id = ?", (creator_id, org_id)
+    ).fetchone()
+    if row is None:
+        return None
+    if draft.is_premium and draft.base_fee_eur is None:
+        raise ValueError("A premium creator needs a base fee above 0")
+    refused = list(dict.fromkeys(draft.refused_categories))
+    check_rules(refused, draft.category_factors)
+    known = load_categories()
+    for name in draft.extra_categories:
+        if name not in known:
+            raise ValueError(f"Unknown category: {name}")
+    terms = CreatorTerms(
+        draft.base_fee_eur if draft.is_premium else None,
+        tuple(refused),
+        dict(draft.category_factors),
+    )
+    return pricing_view(
+        row["median_views_10"],
+        draft.default_cpm_eur,
+        terms,
+        draft.extra_categories,
+        org_pricing(conn, org_id),
+    )

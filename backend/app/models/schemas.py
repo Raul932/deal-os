@@ -263,6 +263,42 @@ class WatchReason(BaseModel):
     seen_on: date
 
 
+class CategoryPrice(BaseModel):
+    """One row of the pricing editor: a category and the creator's price for a brand in it,
+    with no partner discount."""
+
+    category: str
+    default_factor: float  # the organization's multiplier for this category
+    own_factor: float | None = None
+    refused: bool = False
+    price_eur: float | None = None  # None when refused or when there is no base
+
+
+class CreatorPricing(BaseModel):
+    """A creator's pricing rules and the prices they give, as the pricing editor shows them.
+    Every figure comes from `pricing.py`."""
+
+    mode: PricingMode
+    base_eur: float | None  # None: views × CPM and no median views yet
+    cpm_eur: float | None  # cpm mode: the CPM in use (own, else the tier's)
+    tier_cpm_eur: float | None  # the tier's CPM, for the placeholder; None without views
+    other_factor: float  # the organization's default for all other categories
+    partner_factor: float
+    listed: list[CategoryPrice]  # org defaults ∪ own ∪ refused ∪ extra, categories.yaml order
+    categories: list[str]  # every shared category
+
+
+class CreatorPricingDraft(BaseModel):
+    """Unsaved pricing rules, for the editor's preview. Nothing is saved."""
+
+    is_premium: bool
+    base_fee_eur: float | None = Field(default=None, gt=0, le=1_000_000, allow_inf_nan=False)
+    default_cpm_eur: float | None = Field(default=None, gt=0, le=1000, allow_inf_nan=False)
+    refused_categories: list[str] = []
+    category_factors: dict[str, Factor] = {}
+    extra_categories: list[str] = []  # rows the editor added that have no rule yet
+
+
 class CreatorProfile(BaseModel):
     creator: CreatorSummary
     metrics: CreatorMetrics
@@ -272,6 +308,7 @@ class CreatorProfile(BaseModel):
     exposures: list[Exposure]
     cooldowns: list[Cooldown]
     watch_reasons: list[WatchReason] = []
+    pricing: CreatorPricing
 
 
 # --- Watchlist ---------------------------------------------------------------------------

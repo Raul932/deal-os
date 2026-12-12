@@ -9,11 +9,14 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Re
 from app.api.deps import CurrentOrg, Db, csv_text, index_deps, youtube_http_errors
 from app.models.schemas import (
     CreatorCreate,
+    CreatorPricing,
+    CreatorPricingDraft,
     CreatorProfile,
     CreatorSummary,
     CreatorUpdate,
     ImportCounts,
 )
+from app.services.creator_pricing import preview_pricing
 from app.services.creators import (
     NameTakenError,
     creator_summary,
@@ -149,3 +152,18 @@ def update_creator(
     if creator is None:
         raise HTTPException(404, "Creator not found")
     return creator
+
+
+@router.post("/creators/{creator_id}/pricing/preview", response_model=CreatorPricing)
+def preview_creator_pricing(
+    creator_id: int, body: CreatorPricingDraft, conn: Db, org: CurrentOrg
+) -> CreatorPricing:
+    """The prices that unsaved pricing rules would give, on the creator's stored views, for
+    the pricing editor. Saves nothing."""
+    try:
+        pricing = preview_pricing(conn, org.id, creator_id, body)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+    if pricing is None:
+        raise HTTPException(404, "Creator not found")
+    return pricing

@@ -872,3 +872,148 @@ def test_patch_unknown_agency_is_422(
     assert r.status_code == 422
     assert r.json()["detail"] == "Unknown own brand"
     assert _summary(client, world, world.selly)["entity_id"] is None
+
+
+# --- The pricing editor's view and preview (#117) ----------------------------------------
+
+
+def _set_views(conn: sqlite3.Connection, creator_id: int, views: int | None) -> None:
+    conn.execute("UPDATE creators SET median_views_10 = ? WHERE id = ?", (views, creator_id))
+    conn.commit()
+
+
+def _preview(client: TestClient, world: World, body: object, creator: int | None = None):
+    return client.post(
+        f"/api/creators/{creator or world.selly}/pricing/preview",
+        json=body,
+        headers=_h(world.org_a),
+    )
+
+
+def test_profile_pricing_lists_rules_and_defaults(client: TestClient, world: World) -> None:
+    body = {
+        "is_premium": True,
+        "base_fee_eur": 25000,
+        "category_factors": {"betting": 5},
+        "refused_categories": ["spirits"],
+    }
+    assert _patch(client, world, body).status_code == 200
+    p = client.get(f"/api/creators/{world.selly}", headers=_h(world.org_a)).json()["pricing"]
+    rows = {r["category"]: r for r in p["listed"]}
+    assert [r["category"] for r in p["listed"]] == ["energy_drinks", "beer", "betting", "spirits"]
+    assert (rows["betting"]["own_factor"], rows["betting"]["price_eur"]) == (5.0, 125000.0)
+    assert rows["betting"]["default_factor"] == 1.8
+    assert (rows["beer"]["default_factor"], rows["beer"]["price_eur"]) == (1.4, 35000.0)
+    assert rows["beer"]["own_factor"] is None
+    assert rows["energy_drinks"]["price_eur"] == 28750.0
+    assert (rows["spirits"]["refused"], rows["spirits"]["price_eur"]) == (True, None)
+    assert (p["mode"], p["base_eur"], p["other_factor"], p["partner_factor"]) == (
+        "premium",
+        25000.0,
+        1.0,
+        0.9,
+    )
+    assert p["cpm_eur"] is None
+    assert len(p["categories"]) == 25
+
+
+def test_profile_pricing_of_a_cpm_creator(
+    conn: sqlite3.Connection, client: TestClient, world: World
+) -> None:
+    _set_views(conn, world.selly, 200000)
+    p = client.get(f"/api/creators/{world.selly}", headers=_h(world.org_a)).json()["pricing"]
+    rows = {r["category"]: r for r in p["listed"]}
+    assert (p["mode"], p["base_eur"], p["cpm_eur"], p["tier_cpm_eur"]) == (
+        "cpm",
+        2000.0,
+        10.0,
+        10.0,
+    )
+    assert rows["betting"]["price_eur"] == 3600.0
+
+
+def test_preview_prices_a_draft_and_saves_nothing(
+    conn: sqlite3.Connection, client: TestClient, world: World
+) -> None:
+    _set_views(conn, world.selly, 200000)
+    before = client.get(f"/api/creators/{world.selly}", headers=_h(world.org_a)).json()
+    draft = {"is_premium": False, "category_factors": {"betting": 2}, "extra_categories": ["cars"]}
+    r = _preview(client, world, draft)
+    assert r.status_code == 200, r.text
+    p = r.json()
+    rows = {row["category"]: row for row in p["listed"]}
+    assert (p["mode"], p["cpm_eur"]) == ("cpm", 10.0)
+    assert (rows["betting"]["own_factor"], rows["betting"]["price_eur"]) == (2.0, 4000.0)
+    assert (rows["cars"]["default_factor"], rows["cars"]["price_eur"]) == (1.0, 2000.0)
+    assert [row["category"] for row in p["listed"]] == ["energy_drinks", "beer", "betting", "cars"]
+    after = client.get(f"/api/creators/{world.selly}", headers=_h(world.org_a)).json()
+    assert after == before
+
+
+def test_preview_uses_the_drafts_own_cpm(
+    conn: sqlite3.Connection, client: TestClient, world: World
+) -> None:
+    _set_views(conn, world.selly, 200000)
+    p = _preview(client, world, {"is_premium": False, "default_cpm_eur": 12.5}).json()
+    assert (p["cpm_eur"], p["tier_cpm_eur"], p["base_eur"]) == (12.5, 10.0, 2500.0)
+
+
+def test_preview_base_fee_draft(client: TestClient, world: World) -> None:
+    p = _preview(
+        client, world, {"is_premium": True, "base_fee_eur": 25000, "category_factors": {"beer": 3}}
+    ).json()
+    rows = {row["category"]: row for row in p["listed"]}
+    assert (p["mode"], p["base_eur"], p["cpm_eur"]) == ("premium", 25000.0, None)
+    assert rows["beer"]["price_eur"] == 75000.0
+
+
+def test_preview_without_views_has_no_prices(
+    conn: sqlite3.Connection, client: TestClient, world: World
+) -> None:  # Review Focus 1
+    _set_views(conn, world.selly, None)
+    r = _preview(client, world, {"is_premium": False, "category_factors": {"betting": 2}})
+    assert r.status_code == 200, r.text
+    p = r.json()
+    assert (p["base_eur"], p["cpm_eur"], p["tier_cpm_eur"]) == (None, None, None)
+    assert p["listed"] and all(row["price_eur"] is None for row in p["listed"])
+    profile = client.get(f"/api/creators/{world.selly}", headers=_h(world.org_a))
+    assert profile.status_code == 200
+    assert profile.json()["pricing"]["base_eur"] is None
+
+
+@pytest.mark.parametrize(
+    ("draft", "detail"),
+    [
+        ({"is_premium": False, "refused_categories": ["casino"]}, "Unknown category: casino"),
+        ({"is_premium": False, "category_factors": {"casino": 2}}, "Unknown category: casino"),
+        ({"is_premium": False, "extra_categories": ["casino"]}, "Unknown category: casino"),
+        (
+            {
+                "is_premium": False,
+                "refused_categories": ["betting"],
+                "category_factors": {"betting": 5},
+            },
+            "betting cannot be both refused and have its own multiplier",
+        ),
+        ({"is_premium": True}, "A premium creator needs a base fee above 0"),
+    ],
+)
+def test_preview_bad_draft_is_422(
+    client: TestClient, world: World, draft: dict[str, object], detail: str
+) -> None:
+    r = _preview(client, world, draft)
+    assert r.status_code == 422
+    assert r.json()["detail"] == detail
+
+
+@pytest.mark.parametrize("factors", [{"betting": 0}, {"betting": 11}])
+def test_preview_multiplier_out_of_range_is_422(
+    client: TestClient, world: World, factors: dict[str, float]
+) -> None:
+    r = _preview(client, world, {"is_premium": False, "category_factors": factors})
+    assert r.status_code == 422
+
+
+def test_preview_other_orgs_creator_is_404(client: TestClient, world: World) -> None:
+    r = _preview(client, world, {"is_premium": False}, creator=world.other)
+    assert r.status_code == 404

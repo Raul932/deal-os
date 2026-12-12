@@ -356,10 +356,11 @@ def get_creator_profile(
     conn: sqlite3.Connection, org_id: int, creator_id: int, media_base: str, today: date
 ) -> CreatorProfile | None:
     """`None` when the creator is not in the org."""
+    # Imported here: creator_pricing imports this module (and orgs, which imports it too).
+    from app.services.creator_pricing import org_pricing, pricing_view
+
     row = conn.execute(
-        "SELECT tone_summary, estimated_audience_json, verified_audience_json FROM creators"
-        " WHERE id = ? AND org_id = ?",
-        (creator_id, org_id),
+        "SELECT * FROM creators WHERE id = ? AND org_id = ?", (creator_id, org_id)
     ).fetchone()
     if row is None:
         return None
@@ -381,6 +382,13 @@ def get_creator_profile(
         exposures=list_exposures(conn, org_id, creator_id, media_base),
         cooldowns=active_cooldowns(conn, org_id, creator_id, today),
         watch_reasons=watch_reasons_for(conn, org_id, creator_id),
+        pricing=pricing_view(
+            row["median_views_10"],
+            row["default_cpm_eur"],
+            creator_terms(row),
+            (),
+            org_pricing(conn, org_id),
+        ),
     )
 
 
