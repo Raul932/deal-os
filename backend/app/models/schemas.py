@@ -998,6 +998,7 @@ class Campaign(BaseModel):
     est_spend_eur: float | None  # None: the spend is unknown, not €0
     est_spend_is_estimate: bool = True
     views_estimated: bool | None = None  # Instagram views from followers × reach rate (#114)
+    spend_is_floor: bool = False  # no creator price known: the budget-tier floor (#158)
     angle_summary: str
     key_messages: list[str]
     evidence: list[Exposure]
@@ -1080,6 +1081,9 @@ class Opportunity(BaseModel):
     kind: OpportunityKind = "competitor"
     # The brand's best contact that is not opted out or bounced; None when there is none.
     contact: BrandContact | None = None
+    # The score's six parts (#158); empty for rows saved before #158.
+    score_parts: list[ScorePart] = []
+    budget_is_floor: bool = False  # est_budget_eur is the budget-tier floor (#158)
 
 
 class PitchRequest(BaseModel):

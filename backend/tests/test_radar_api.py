@@ -53,6 +53,8 @@ def test_scan_then_feed(
     scores = [o["score"] for o in opps]
     assert len(opps) == 3 and scores == sorted(scores, reverse=True)
     assert all(o["campaign_id"] == found["id"] for o in opps)
+    assert all(len(o["score_parts"]) == 6 and "budget_is_floor" in o for o in opps)  # #158
+    assert found["spend_is_floor"] is False
 
 
 def test_feed_is_org_scoped(

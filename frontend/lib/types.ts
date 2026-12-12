@@ -1490,6 +1490,11 @@ export interface components {
              * Format: date
              */
             last_seen: string;
+            /**
+             * Spend Is Floor
+             * @default false
+             */
+            spend_is_floor: boolean;
             /** Total Views */
             total_views: number | null;
             /** Views Estimated */
@@ -2301,6 +2306,11 @@ export interface components {
             /** Brand */
             brand: string;
             /**
+             * Budget Is Floor
+             * @default false
+             */
+            budget_is_floor: boolean;
+            /**
              * Budget Tier
              * @enum {string}
              */
@@ -2328,6 +2338,11 @@ export interface components {
             kind: "same_brand" | "competitor";
             /** Score */
             score: number;
+            /**
+             * Score Parts
+             * @default []
+             */
+            score_parts: components["schemas"]["ScorePart"][];
             /** Why Now */
             why_now: string;
         };
@@ -2918,6 +2933,28 @@ export interface components {
             original_lines: string[];
             /** Subtle Lines */
             subtle_lines: string[];
+        };
+        /**
+         * ScorePart
+         * @description One part of an opportunity's score (#158): `value` 0..1, `points` = weight × value.
+         */
+        ScorePart: {
+            /**
+             * Estimated
+             * @default false
+             */
+            estimated: boolean;
+            /**
+             * Key
+             * @enum {string}
+             */
+            key: "recency" | "paid_posts" | "creators" | "views" | "budget_tier" | "contact";
+            /** Label */
+            label: string;
+            /** Points */
+            points: number;
+            /** Value */
+            value: number;
         };
         /** ScoreParts */
         ScoreParts: {

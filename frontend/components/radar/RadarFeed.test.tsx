@@ -80,7 +80,7 @@ describe("RadarFeed", () => {
   it("shows each opportunity's score and whether it advertises now", async () => {
     await renderFeed();
     const glovo = screen.getByRole("heading", { level: 3, name: "Glovo" }).closest("li")!;
-    expect(within(glovo).getByText("Score 91%")).toBeInTheDocument();
+    expect(within(glovo).getByText("Score 76%")).toBeInTheDocument();
     expect(within(glovo).getByText("Not advertising now")).toBeInTheDocument();
     const orange = screen.getByRole("heading", { level: 3, name: "Orange" }).closest("li")!;
     expect(within(orange).getByText("Active now")).toBeInTheDocument();
