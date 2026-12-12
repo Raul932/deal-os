@@ -10,7 +10,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from app.config import Factor
+from app.config import MAX_BRAND_FACTOR
 
 IndexStatus = Literal["pending", "indexing", "ready", "failed"]
 Platform = Literal["youtube", "tiktok", "instagram"]
@@ -167,6 +167,10 @@ class CreatorSummary(BaseModel):
     category_factors: dict[str, float] = {}  # the creator's own multiplier per category
 
 
+# A creator's own category multiplier: 0.01 to the shared maximum (the editor says so).
+OwnFactor = Annotated[float, Field(ge=0.01, le=MAX_BRAND_FACTOR, allow_inf_nan=False)]
+
+
 class CreatorUpdate(BaseModel):
     """A creator's details and pricing rules. A field that is not sent keeps the stored
     value. `entity_id` and `default_cpm_eur` sent as null are cleared (read
@@ -181,7 +185,7 @@ class CreatorUpdate(BaseModel):
     base_fee_eur: float | None = Field(default=None, gt=0, le=1_000_000, allow_inf_nan=False)
     default_cpm_eur: float | None = Field(default=None, gt=0, le=1000, allow_inf_nan=False)
     refused_categories: list[str] | None = None
-    category_factors: dict[str, Factor] | None = None
+    category_factors: dict[str, OwnFactor] | None = None
 
 
 class CreatorCreate(BaseModel):
@@ -299,7 +303,7 @@ class CreatorPricingDraft(BaseModel):
     base_fee_eur: float | None = Field(default=None, gt=0, le=1_000_000, allow_inf_nan=False)
     default_cpm_eur: float | None = Field(default=None, gt=0, le=1000, allow_inf_nan=False)
     refused_categories: list[str] = []
-    category_factors: dict[str, Factor] = {}
+    category_factors: dict[str, OwnFactor] = {}
     extra_categories: list[str] = []  # rows the editor added that have no rule yet
 
 

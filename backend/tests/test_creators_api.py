@@ -865,6 +865,14 @@ def test_patch_unchanged_name_with_a_case_twin_is_200(
     assert r.status_code == 409
 
 
+def test_multiplier_below_one_hundredth_is_422(client: TestClient, world: World) -> None:
+    for bad in (0.0001, 0.009, 0, -1):
+        assert _patch(client, world, {"category_factors": {"betting": bad}}).status_code == 422
+        r = _preview(client, world, {"is_premium": False, "category_factors": {"betting": bad}})
+        assert r.status_code == 422
+    assert _patch(client, world, {"category_factors": {"betting": 0.01}}).status_code == 200
+
+
 def test_patch_unknown_field_is_422(client: TestClient, world: World) -> None:
     r = _patch(client, world, {"category_factor": {"betting": 5}})
     assert r.status_code == 422

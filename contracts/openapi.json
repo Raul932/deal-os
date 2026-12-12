@@ -986,8 +986,8 @@
           },
           "category_factors": {
             "additionalProperties": {
-              "exclusiveMinimum": 0.0,
               "maximum": 10.0,
+              "minimum": 0.01,
               "type": "number"
             },
             "default": {},
@@ -1312,8 +1312,8 @@
             "anyOf": [
               {
                 "additionalProperties": {
-                  "exclusiveMinimum": 0.0,
                   "maximum": 10.0,
+                  "minimum": 0.01,
                   "type": "number"
                 },
                 "type": "object"
