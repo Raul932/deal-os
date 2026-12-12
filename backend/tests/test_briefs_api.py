@@ -98,8 +98,10 @@ class RecordingClient(FakeClient):
     def __init__(self) -> None:
         super().__init__()
         self.users: list[str] = []
+        self.schemas: list[dict[str, JsonValue]] = []
 
     def generate(self, system: str, user: str, schema: dict[str, JsonValue]) -> str:
+        self.schemas.append(schema)
         self.users.append(user)
         return super().generate(system, user, schema)
 
@@ -134,8 +136,9 @@ def test_parse_pdf_equals_pasted_text(
     assert from_pdf.status_code == 200, from_pdf.text
     assert from_text.status_code == 200, from_text.text
     assert from_pdf.json() == from_text.json()
-    # The second request hit the LLM cache: both sent the same normalised text.
-    assert fake.users == [normalize_text(BRIEF5)]
+    # The PDF's text is whitespace-normalised; pasted text goes to the model as typed, so
+    # a brief cached before PDF upload existed still hits the cache.
+    assert fake.users == [normalize_text(BRIEF5), BRIEF5]
 
 
 def test_parse_text_and_pdf_concatenates(
@@ -180,3 +183,52 @@ def test_parse_pdf_without_text_is_422(
     r = client.post("/api/briefs/parse", headers=org_headers, files=pdf_file(blank_pdf()))
     assert r.status_code == 422
     assert r.json()["detail"] == "The PDF has no text layer (is it scanned?)"
+
+
+def test_parse_empty_file_part_with_text_is_ignored(
+    client: TestClient, org_headers: dict[str, str], use_llm: list[ModelClient]
+) -> None:
+    fake = RecordingClient()
+    use_llm.append(fake)
+    r = client.post(
+        "/api/briefs/parse",
+        headers=org_headers,
+        data={"text": BRIEF5},
+        files={"file": ("", b"", "application/octet-stream")},
+    )
+    assert r.status_code == 200, r.text
+    assert fake.users == [BRIEF5]
+
+
+def test_parse_empty_file_part_alone_is_400(
+    client: TestClient, org_headers: dict[str, str]
+) -> None:
+    r = client.post(
+        "/api/briefs/parse", headers=org_headers, files={"file": ("", b"", "application/pdf")}
+    )
+    assert r.status_code == 400
+
+
+def test_parse_truncated_pdf_is_not_a_500(
+    client: TestClient, org_headers: dict[str, str], use_llm: list[ModelClient]
+) -> None:
+    use_llm.append(FakeClient())
+    data = make_pdf(BRIEF5)
+    r = client.post(
+        "/api/briefs/parse", headers=org_headers, files=pdf_file(data[: len(data) // 2])
+    )
+    assert r.status_code in (415, 422), r.text
+
+
+def test_parse_keeps_the_models_request_and_reads_the_under18_limit(
+    client: TestClient, org_headers: dict[str, str], use_llm: list[ModelClient]
+) -> None:
+    fake = RecordingClient()
+    use_llm.append(fake)
+    text = "Target: adults. Audience under 18 must be below 10%."
+    r = client.post("/api/briefs/parse", headers=org_headers, data={"text": text})
+    assert r.status_code == 200, r.text
+    assert r.json()["max_under18_share"] == 0.1
+    # The model's schema is unchanged from before #17, so cached briefs keep their key.
+    assert "max_under18_share" not in fake.schemas[0]["properties"]  # type: ignore[operator]
+    assert fake.users == [text]

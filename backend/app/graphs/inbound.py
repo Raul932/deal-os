@@ -16,11 +16,13 @@ from langgraph.graph import END, START, StateGraph  # pyright: ignore[reportMiss
 from langgraph.graph.state import (  # pyright: ignore[reportMissingTypeStubs]
     CompiledStateGraph,
 )
+from pydantic import BaseModel, create_model
 
 from app.config import PricingConfig, load_pricing
 from app.graphs.events import Update, step, stream_events
 from app.models.db import connect
 from app.models.schemas import (
+    Audience,
     AudienceSource,
     BriefRunRequest,
     CompetitorExpansion,
@@ -38,6 +40,7 @@ from app.services import offers
 from app.services.audience import (
     AUDIENCE_FIT_WEIGHT,
     MOMENTUM_WEIGHT,
+    UNDER18_HARD_CONFIDENCE,
     UNKNOWN_FIT,
     audience_fit,
     brief_under18_limit,
@@ -51,7 +54,6 @@ from app.services.creators import (
 )
 from app.services.llm import ModelClient, call_llm
 from app.services.orgs import catalog_categories, find_sponsor, fold, suggest_sponsor
-from app.services.pdf import normalize_text
 from app.services.pricing import creator_cpm, creator_price, offer_total
 from app.services.severity import (
     SAFETY_HARD_CONFIDENCE,
@@ -101,20 +103,51 @@ def _states_euro_budget(text: str, budget: float) -> bool:
     return False
 
 
+# The model's schema is `ParsedBrief` without the under-18 limit: the request, and so the LLM
+# cache key of every cached brief, stays unchanged.
+_LlmBrief: type[BaseModel] = create_model(  # pyright: ignore[reportCallIssue, reportUnknownVariableType]
+    "ParsedBrief",
+    **{  # pyright: ignore[reportArgumentType]
+        name: (info.annotation, info)
+        for name, info in ParsedBrief.model_fields.items()
+        if name != "max_under18_share"
+    },
+)
+
+_UNDER18_LIMIT = re.compile(
+    r"(?:under[\s-]?18|below 18|minors)[^.%\d]{0,60}?"
+    r"(?:below|under|less than|at most|no more than|max(?:imum)?(?: of)?|up to|<=?|≤)\s*"
+    r"(\d{1,3}(?:[.,]\d+)?)\s*%",
+    re.IGNORECASE,
+)
+
+
+def _under18_limit_in(text: str) -> float | None:
+    """The under-18 share the brief caps ("Audience under 18 must be below 10%" → 0.1)."""
+    match = _UNDER18_LIMIT.search(text)
+    if match is None:
+        return None
+    value = float(match.group(1).replace(",", ".")) / 100
+    return value if 0 <= value <= 1 else None
+
+
 def parse_brief(
     conn: sqlite3.Connection, org_id: int, text: str, *, client: ModelClient | None = None
 ) -> ParsedBrief:
     """Parses brief text with the fast tier. A brand found in the catalog takes the catalog's
     spelling and category; otherwise a category outside the catalog becomes null. A budget the
-    text does not state in euros becomes null. Whitespace is collapsed first."""
-    text = normalize_text(text)
+    text does not state in euros becomes null. A pattern, not the model, reads the under-18
+    limit, so the model's request and its cache key stay as they were."""
     categories = catalog_categories(conn, org_id)
-    brief = call_llm(
+    answer: BaseModel = call_llm(
         "parse_brief",
         text,
-        ParsedBrief,
+        _LlmBrief,
         client=client,
         variables={"categories": ", ".join(categories) or "(none)"},
+    )
+    brief = ParsedBrief.model_validate(
+        {**answer.model_dump(), "max_under18_share": _under18_limit_in(text)}
     )
     sponsor = find_sponsor(conn, org_id, brief.brand) if brief.brand else None
     if sponsor is not None:
@@ -243,6 +276,8 @@ class Candidate:
     default_cpm_eur: float | None
     match_score: float
     score_parts: ScoreParts
+    audience: Audience | None = None
+    notes: tuple[str, ...] = ()  # Soft Warning texts from the audience check
 
 
 @dataclass(frozen=True)
@@ -263,6 +298,7 @@ class AudienceExclusion:
     limit: float
     source: AudienceSource
     confidence: float | None
+    audience: Audience | None = None
 
 
 @dataclass
@@ -351,20 +387,32 @@ def match_creators(
 
     audiences = {r["id"]: creator_audience(r) for r in indexed if r["id"] not in hits}
     over_limit: list[AudienceExclusion] = []
+    notes: dict[int, tuple[str, ...]] = {}
     if under18_limit is not None:
         for r in indexed:
+            if r["id"] in hits:
+                continue
             audience = audiences.get(r["id"])
-            if audience is not None and under18_share(audience) > under18_limit:
-                over_limit.append(
-                    AudienceExclusion(
-                        r["id"],
-                        r["name"],
-                        under18_share(audience),
-                        under18_limit,
-                        audience.source,
-                        audience.confidence,
-                    )
+            share = under18_share(audience) if audience is not None else None
+            if audience is None or share is None:
+                notes[r["id"]] = ("Under-18 share unknown (no audience data)",)
+            elif share > under18_limit:
+                exclusion = AudienceExclusion(
+                    r["id"],
+                    r["name"],
+                    share,
+                    under18_limit,
+                    audience.source,
+                    audience.confidence,
+                    audience,
                 )
+                if (
+                    audience.source == "verified"
+                    or (audience.confidence or 0.0) >= UNDER18_HARD_CONFIDENCE
+                ):
+                    over_limit.append(exclusion)
+                else:  # a low-confidence estimate only warns, like safety_risk below 0.8
+                    notes[r["id"]] = (under18_reason(exclusion) + ": low confidence",)
     out = set(hits) | {x.creator_id for x in over_limit}
     pool = [r for r in indexed if r["id"] not in out]
     activity = {r["id"]: recent_posts_per_week(conn, r["id"], today) for r in pool}
@@ -391,6 +439,8 @@ def match_creators(
                 default_cpm_eur=r["default_cpm_eur"],
                 match_score=score,
                 score_parts=ScoreParts(audience_fit=fit, engagement_momentum=momentum),
+                audience=audiences[r["id"]],
+                notes=notes.get(r["id"], ()),
             )
         )
     candidates.sort(key=lambda c: (-c.match_score, c.name.casefold(), c.creator_id))
@@ -614,6 +664,10 @@ def assemble_offer(
     def from_pick(p: PricedCandidate, included: bool) -> OfferCreator:
         c = p.candidate
         avatar, entity = profiles.get(c.creator_id, (None, None))
+        findings = sorted(
+            [*p.audit.findings, *(Finding(severity="soft_warning", reason=n) for n in c.notes)],
+            key=finding_order,
+        )
         return OfferCreator(
             creator_id=c.creator_id,
             name=c.name,
@@ -621,8 +675,9 @@ def assemble_offer(
             entity_name=entity,
             match_score=c.match_score,
             score_parts=c.score_parts,
-            severity=p.audit.severity,
-            findings=p.audit.findings,
+            severity=creator_severity(findings),
+            findings=findings,
+            audience=c.audience,
             median_views_10=c.median_views_10,
             cpm_eur=p.cpm_eur,
             price_eur=p.price_eur,
@@ -670,6 +725,7 @@ def assemble_offer(
             score_parts=ScoreParts(),
             severity="hard_block",
             findings=[hit, *(audit.findings if audit else [])],
+            audience=e.audience,
             median_views_10=x.median_views_10,
             cpm_eur=x.cpm_eur,
             price_eur=x.price_eur,

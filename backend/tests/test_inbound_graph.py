@@ -512,7 +512,7 @@ def test_offer_lists_audience_exclusion(conn: sqlite3.Connection, org: Organizat
         age_band_shares={"13-17": 0.34, "18-24": 0.66},
         country_shares={"RO": 1.0},
         language_mix={"ro": 1.0},
-        confidence=0.7,
+        confidence=0.9,
     )
     store_estimate(conn, ids["Alpha"], teen)
     events = collect(org.id, run_request(budget_eur=40000, max_under18_share=0.10))
@@ -524,7 +524,8 @@ def test_offer_lists_audience_exclusion(conn: sqlite3.Connection, org: Organizat
     [alpha] = [c for c in offer.excluded if c.creator_id == ids["Alpha"]]
     assert (alpha.severity, alpha.included, alpha.match_score) == ("hard_block", False, 0.0)
     assert alpha.findings[0].reason == (
-        "Under-18 audience 34% (estimated, confidence 0.70) is above the brief's 10% limit"
+        "Under-18 audience 34% (estimated, confidence 0.90) is above the brief's 10% limit"
     )
     assert alpha.findings[0].exposure is None
+    assert alpha.audience is not None and alpha.audience.source == "estimated"
     assert alpha.price_eur == creator_price(100_000, 10.0)

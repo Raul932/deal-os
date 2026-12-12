@@ -12,6 +12,7 @@ from app.graphs import inbound
 from app.models.schemas import BriefRunRequest, ParsedBrief, RunEvent
 from app.services import pdf
 from app.services.llm import ModelClient
+from app.services.pdf import normalize_text
 
 router = APIRouter(tags=["briefs"])
 
@@ -26,17 +27,19 @@ def parse_brief(
 ) -> ParsedBrief:
     """Multipart: brief text, a PDF file, or both (then the text comes first). Errors: 400 with
     neither, 415 for a file that is not a PDF, 413 over 10 MB, 422 for a PDF without text."""
-    if not text and file is None:
+    data = file.file.read(pdf.MAX_PDF_BYTES + 1) if file is not None else b""
+    if not data and not text:  # an empty file part (a blank form input) is no file
         raise HTTPException(400, "Send text or a file")
-    parts = [text] if text else []
-    if file is not None:
-        parts.append(_upload_text(file))
+    if not data:
+        brief_text = text or ""  # pasted text goes to the model as typed
+    else:
+        # PDF text is whitespace-normalised, and so is any pasted text sent with it
+        brief_text = normalize_text(" ".join([*([text] if text else []), _pdf_text(data)]))
     with llm_http_errors():
-        return inbound.parse_brief(conn, org.id, " ".join(parts), client=llm)
+        return inbound.parse_brief(conn, org.id, brief_text, client=llm)
 
 
-def _upload_text(file: UploadFile) -> str:
-    data = file.file.read(pdf.MAX_PDF_BYTES + 1)
+def _pdf_text(data: bytes) -> str:
     if not pdf.is_pdf(data):
         raise HTTPException(415, "Upload a PDF")
     if len(data) > pdf.MAX_PDF_BYTES:

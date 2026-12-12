@@ -23,8 +23,5 @@ Fields:
 - exclusions: short normalized tags, such as alcohol, gambling, explicit_language, crypto,
   driving, minors_on_screen, competitor_deals.
 - timeline: the period or deadline as written, or null.
-- max_under18_share: the largest share of the audience that may be under 18, as a number
-  between 0 and 1, only when the brief states it ("audience under 18 must be below 10%" → 0.1).
-  Otherwise null.
 
 Catalog categories: {categories}

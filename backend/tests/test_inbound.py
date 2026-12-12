@@ -584,14 +584,16 @@ def test_tier1_zero_budget_and_missing_audit() -> None:
 # --- Match score v2: audience fit and the under-18 limit (#17) ---------------------------
 
 
-def _audience(ages: dict[str, float], source: str = "estimated") -> Audience:
+def _audience(
+    ages: dict[str, float], source: str = "estimated", confidence: float = 0.9
+) -> Audience:
     return Audience.model_validate(
         {
             "source": source,
             "age_band_shares": ages,
             "country_shares": {"RO": 1.0},
             "language_mix": {"ro": 1.0},
-            "confidence": 0.7,
+            "confidence": confidence,
         }
     )
 
@@ -642,7 +644,7 @@ def test_match_under18_limit_excludes(conn: sqlite3.Connection, org: Organizatio
     assert [c.name for c in result.candidates] == ["Adult"]
     [x] = result.audience_excluded
     assert (x.creator_id, x.name, x.under18_share, x.limit) == (teen, "Teen", 0.34, 0.10)
-    assert (x.source, x.confidence) == ("estimated", 0.7)
+    assert (x.source, x.confidence) == ("estimated", 0.9)
     # Adult is now the only one in the pool, so its momentum is the best: 1.0.
     assert result.candidates[0].score_parts.engagement_momentum == 1.0
     assert match_creators(conn, org.id, [], TODAY).audience_excluded == []
@@ -655,3 +657,52 @@ def test_match_unknown_audience_not_excluded_by_limit(
     result = match_creators(conn, org.id, [], TODAY, under18_limit=0.10)
     assert [(c.name, c.score_parts.audience_fit) for c in result.candidates] == [("Mystery", None)]
     assert result.audience_excluded == []
+
+
+def test_match_low_confidence_estimate_is_a_soft_warning_not_a_block(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    teen = _indexed(conn, org.id, "Teen", 0.002, 5)
+    store_estimate(conn, teen, _audience({"13-17": 0.11, "18-24": 0.89}, confidence=0.1))
+    result = match_creators(conn, org.id, [], TODAY, under18_limit=0.10)
+    assert result.audience_excluded == []
+    [c] = result.candidates
+    assert c.audience is not None and c.audience.source == "estimated"
+    [note] = c.notes
+    assert "11%" in note and "low confidence" in note
+
+
+def test_match_verified_audience_blocks_whatever_the_confidence(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    teen = _indexed(conn, org.id, "Teen", 0.002, 5)
+    conn.execute(
+        "UPDATE creators SET verified_audience_json = ?, audience_source = 'verified' WHERE id = ?",
+        (_audience({"13-17": 0.3, "18-24": 0.7}, "verified", 0.1).model_dump_json(), teen),
+    )
+    assert [
+        x.name
+        for x in match_creators(conn, org.id, [], TODAY, under18_limit=0.10).audience_excluded
+    ] == ["Teen"]
+
+
+def test_match_missing_13_17_band_is_unknown_with_a_warning(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    cid = _indexed(conn, org.id, "NoBand", 0.001, 3)
+    conn.execute(
+        "UPDATE creators SET verified_audience_json = ?, audience_source = 'verified' WHERE id = ?",
+        (_audience({"18-24": 0.6, "25-34": 0.4}, "verified").model_dump_json(), cid),
+    )
+    result = match_creators(conn, org.id, [], TODAY, under18_limit=0.10)
+    assert result.audience_excluded == []
+    assert result.candidates[0].notes == ("Under-18 share unknown (no audience data)",)
+
+
+def test_match_unknown_audience_warns_only_when_a_limit_applies(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    _indexed(conn, org.id, "Mystery", 0.001, 3)
+    assert match_creators(conn, org.id, [], TODAY).candidates[0].notes == ()
+    limited = match_creators(conn, org.id, [], TODAY, under18_limit=0.10)
+    assert limited.candidates[0].notes == ("Under-18 share unknown (no audience data)",)

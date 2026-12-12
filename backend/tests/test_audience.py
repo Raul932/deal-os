@@ -257,7 +257,9 @@ def test_index_audience_one_failure_does_not_stop_others(
         client=FakeClient(),
     )
     assert reports[0].estimated is False
-    assert reports[0].error == "commentThreads returned 500"
+    assert reports[0].error == (
+        "Ana-v1: commentThreads returned 500; Ana-v0: commentThreads returned 500"
+    )
     assert (reports[1].estimated, reports[1].error) == (True, None)
     ana = conn.execute("SELECT * FROM creators WHERE id = ?", (rows[0]["id"],)).fetchone()
     assert ana["index_status"] == "ready"
@@ -341,7 +343,8 @@ def test_audience_fit_empty_country_shares_ignores_countries() -> None:
 
 def test_under18_share() -> None:
     assert under18_share(HAND) == 0.2
-    assert under18_share(HAND.model_copy(update={"age_band_shares": {"18-24": 1.0}})) == 0.0
+    # no "13-17" band: unknown, never 0%
+    assert under18_share(HAND.model_copy(update={"age_band_shares": {"18-24": 1.0}})) is None
 
 
 def _brief(brand: str | None, limit: float | None = None) -> ParsedBrief:
@@ -378,3 +381,76 @@ def test_brief_under18_limit(conn: sqlite3.Connection, org: Organization) -> Non
     assert brief_under18_limit(conn, org.id, _brief("Revolut")) is None
     assert brief_under18_limit(conn, org.id, _brief("Nobody Knows")) is None
     assert brief_under18_limit(conn, org.id, _brief(None)) is None
+
+
+def test_estimate_missing_age_band_retries() -> None:
+    missing = dict(ESTIMATE, age_band_shares={"18-24": 0.6, "25-34": 0.4})
+    fake = FakeClient(missing, ESTIMATE)
+    audience = estimate_audience(["salut"], client=fake)
+    assert len(fake.users) == 2
+    assert "13-17" in audience.age_band_shares
+
+
+def test_estimate_country_or_language_sum_off_retries() -> None:
+    for field in ("country_shares", "language_mix"):
+        bad: dict[str, JsonValue] = {**ESTIMATE, field: {"RO": 0.9, "IT": 0.4, "OTHER": 0.2}}
+        fake = FakeClient(bad, ESTIMATE)
+        estimate_audience([f"salut {field}"], client=fake)  # own text: own cache key
+        assert len(fake.users) == 2, field
+
+
+def test_audience_fit_is_clamped_to_one() -> None:
+    over = HAND.model_copy(update={"country_shares": {"RO": 0.9, "IT": 0.4, "OTHER": 0.2}})
+    assert audience_fit(over, [], ["RO", "IT"]) == 1.0
+
+
+def test_store_estimate_never_overwrites_verified_columns(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    cid = _creator(conn, org)
+    conn.execute(
+        "UPDATE creators SET verified_audience_json = ?, audience_source = 'verified',"
+        " audience_age_json = ?, diaspora_json = ? WHERE id = ?",
+        (VERIFIED.model_dump_json(), '{"18-24": 1.0}', '{"RO": 1.0}', cid),
+    )
+    store_estimate(conn, cid, estimate_audience(["salut"], client=FakeClient()))
+    row = _row(conn, cid)
+    assert json.loads(row["audience_age_json"]) == {"18-24": 1.0}
+    assert json.loads(row["diaspora_json"]) == {"RO": 1.0}
+    assert Audience.model_validate_json(row["estimated_audience_json"]).source == "estimated"
+
+
+def test_index_audience_chroma_failure_keeps_the_estimate(
+    conn: sqlite3.Connection, org: Organization, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def boom(*args: object, **kwargs: object) -> int:
+        raise RuntimeError("no embedding model")
+
+    monkeypatch.setattr("app.services.audience.upsert_comments", boom)
+    row = with_videos(conn, org, "Ana", 1)
+    [report] = index_audience(
+        conn, [row], FakeYouTube(), collection=_collection(tmp_path), client=FakeClient()
+    )
+    assert report.estimated is True
+    assert report.error is not None and "no embedding model" in report.error
+    assert creator_audience(_row(conn, row["id"])) is not None
+
+
+def test_index_audience_one_failing_video_keeps_the_rest(
+    conn: sqlite3.Connection, org: Organization, tmp_path: Path
+) -> None:
+    row = with_videos(conn, org, "Ana", 2)
+    youtube = FakeYouTube()
+    original = youtube.top_comments
+
+    def flaky(video_id: str, limit: int = 100) -> list[Comment]:
+        if video_id == "Ana-v0":
+            raise YouTubeError("commentThreads returned 500")
+        return original(video_id, limit)
+
+    youtube.top_comments = flaky  # type: ignore[method-assign]
+    [report] = index_audience(
+        conn, [row], youtube, collection=_collection(tmp_path), client=FakeClient()
+    )
+    assert (report.estimated, report.comments) == (True, 3)
+    assert report.error == "Ana-v0: commentThreads returned 500"

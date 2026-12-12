@@ -16,8 +16,9 @@ from app.models.schemas import Audience, AudienceEstimate, ParsedBrief
 from app.services.creators import parse_audience
 from app.services.llm import ModelClient, call_llm
 from app.services.orgs import find_sponsor
+from app.services.severity import SAFETY_HARD_CONFIDENCE
 from app.services.vectors import upsert_comments
-from app.services.youtube import Comment, YouTubeClient
+from app.services.youtube import Comment, YouTubeClient, YouTubeError
 
 AGE_BANDS: tuple[str, ...] = ("13-17", "18-24", "25-34", "35+")
 SAMPLE_SIZE = 300
@@ -32,11 +33,17 @@ class CheckedAudienceEstimate(AudienceEstimate):
     @model_validator(mode="after")
     def _check(self) -> Self:
         ages = self.age_band_shares
-        if not ages or not set(ages) <= set(AGE_BANDS):
-            raise ValueError(f"age_band_shares keys must be among {', '.join(AGE_BANDS)}")
+        if set(ages) != set(AGE_BANDS):
+            raise ValueError(f"age_band_shares needs exactly the keys {', '.join(AGE_BANDS)}")
         low, high = AGE_SUM_RANGE
         if not low <= sum(ages.values()) <= high:
             raise ValueError("age_band_shares must sum to 1")
+        for name, shares in (
+            ("country_shares", self.country_shares),
+            ("language_mix", self.language_mix),
+        ):
+            if shares and not low <= sum(shares.values()) <= high:
+                raise ValueError(f"{name} must sum to 1")
         bad_countries = [k for k in self.country_shares if not COUNTRY_KEY.match(k)]
         if bad_countries:
             raise ValueError(f"country_shares keys must be ISO-2 codes or OTHER: {bad_countries}")
@@ -94,12 +101,16 @@ def estimate_audience(comments: Sequence[str], *, client: ModelClient | None = N
 
 
 def store_estimate(conn: sqlite3.Connection, creator_id: int, audience: Audience) -> None:
-    """Writes the estimate and its age and country shares. A verified audience keeps
-    `audience_source = 'verified'`."""
+    """Writes the estimate. The age and country columns and `audience_source` change only for
+    a creator without a verified audience: verified data is never overwritten by an
+    estimate."""
+    unverified = "verified_audience_json IS NULL"
     conn.execute(
-        "UPDATE creators SET estimated_audience_json = ?, audience_age_json = ?,"
-        " diaspora_json = ?, audience_source = CASE WHEN verified_audience_json IS NULL"
-        " THEN 'estimated' ELSE audience_source END WHERE id = ?",
+        "UPDATE creators SET estimated_audience_json = ?,"
+        f" audience_age_json = CASE WHEN {unverified} THEN ? ELSE audience_age_json END,"
+        f" diaspora_json = CASE WHEN {unverified} THEN ? ELSE diaspora_json END,"
+        f" audience_source = CASE WHEN {unverified} THEN 'estimated' ELSE audience_source END"
+        " WHERE id = ?",
         (
             audience.model_dump_json(),
             json.dumps(audience.age_band_shares),
@@ -155,14 +166,22 @@ def _fetch_and_estimate(
     youtube: YouTubeClient, video_ids: Sequence[str], client: ModelClient | None
 ) -> _Fetched:
     """Runs on a worker thread: network only, no database."""
-    comments = [youtube.top_comments(video_id) for video_id in video_ids]
+    comments: list[list[Comment]] = []
+    errors: list[str] = []
+    for video_id in video_ids:
+        try:
+            comments.append(youtube.top_comments(video_id))
+        except YouTubeError as error:  # one failing video never loses the others
+            errors.append(f"{video_id}: {_error_text(error)}")
     fetched = _Fetched(comments)
+    if errors:
+        fetched.error = "; ".join(errors)
     sample = sample_comments(comments)
     if sample:
         try:
             fetched.audience = estimate_audience(sample, client=client)
         except Exception as error:  # one creator's LLM failure never stops the run
-            fetched.error = _error_text(error)
+            fetched.error = "; ".join(filter(None, [fetched.error, _error_text(error)]))
     return fetched
 
 
@@ -188,12 +207,18 @@ def index_audience(
             reports.append(report)
             try:
                 fetched = future.result()
-                flat = [c for video in fetched.comments for c in video]
-                report.comments = upsert_comments(collection, row["id"], flat)
+                report.error = fetched.error
                 if fetched.audience is not None:
+                    # stored first: a Chroma failure must not lose the computed estimate
                     store_estimate(conn, row["id"], fetched.audience)
                     report.estimated = True
-                report.error = fetched.error
+                flat = [c for video in fetched.comments for c in video]
+                try:
+                    report.comments = upsert_comments(collection, row["id"], flat)
+                except Exception as error:  # the estimate is already stored
+                    report.error = "; ".join(
+                        filter(None, [report.error, f"comments not indexed: {_error_text(error)}"])
+                    )
             except Exception as error:  # one creator's failure never stops the run
                 report.error = _error_text(error)
     return reports
@@ -201,6 +226,7 @@ def index_audience(
 
 # --- Audience fit and the under-18 limit in the match score ------------------------------
 
+UNDER18_HARD_CONFIDENCE = SAFETY_HARD_CONFIDENCE  # as safety_risk: below it, a Soft Warning
 AUDIENCE_FIT_WEIGHT = 0.40
 MOMENTUM_WEIGHT = 0.25
 UNKNOWN_FIT = 0.5  # no audience data: neither rewarded nor punished
@@ -229,11 +255,12 @@ def audience_fit(
         if target_countries and audience.country_shares
         else 1.0
     )
-    return round(ages * countries, 4)
+    return round(min(1.0, max(0.0, ages * countries)), 4)
 
 
-def under18_share(audience: Audience) -> float:
-    return audience.age_band_shares.get("13-17", 0.0)
+def under18_share(audience: Audience) -> float | None:
+    """The "13-17" share; None (unknown, never 0%) when the audience has no such band."""
+    return audience.age_band_shares.get("13-17")
 
 
 def brief_under18_limit(conn: sqlite3.Connection, org_id: int, brief: ParsedBrief) -> float | None:

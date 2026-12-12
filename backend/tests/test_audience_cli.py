@@ -55,7 +55,7 @@ def test_cli_exit_1_on_a_creator_error(
     with_videos(conn, demo, "Bad", 1)
     assert audience_cli.main(["Ana", "Bad"]) == 1
     out = capsys.readouterr().out
-    assert "Bad: FAILED: commentThreads returned 500" in out
+    assert "Bad: FAILED: Bad-v0: commentThreads returned 500" in out
 
 
 @pytest.mark.usefixtures("cli")

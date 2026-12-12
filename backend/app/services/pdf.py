@@ -25,5 +25,5 @@ def pdf_text(data: bytes) -> str:
     try:
         with pymupdf.open(stream=data, filetype="pdf") as doc:
             return "\n".join(str(page.get_text()) for page in doc)  # pyright: ignore[reportUnknownArgumentType, reportUnknownMemberType, reportUnknownVariableType]
-    except (pymupdf.FileDataError, RuntimeError, ValueError) as error:
+    except Exception as error:  # MuPDF raises its own error classes on damaged files
         raise PdfError(str(error)) from None
