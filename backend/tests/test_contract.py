@@ -91,6 +91,14 @@ REAL_CASES: list[Case] = [
     ),
     Case(
         "POST",
+        "/api/creators/1/pricing/preview",
+        "/api/creators/{creator_id}/pricing/preview",
+        404,
+        None,
+        json={"is_premium": False},
+    ),
+    Case(
+        "POST",
         "/api/briefs/parse",
         "/api/briefs/parse",
         200,
@@ -267,9 +275,9 @@ def declared_operations() -> set[tuple[str, str]]:
     }
 
 
-def test_the_contract_has_43_operations_and_each_one_has_a_test() -> None:  # AC 1
+def test_the_contract_has_45_operations_and_each_one_has_a_test() -> None:  # AC 1
     covered = {(c.method, c.template) for c in JSON_CASES + REAL_CASES} | UNSCOPED
-    assert declared_operations() == covered and len(covered) == 44
+    assert declared_operations() == covered and len(covered) == 45
 
 
 def test_operation_ids_are_unique_function_names() -> None:  # Decision 9

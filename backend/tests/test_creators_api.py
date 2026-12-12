@@ -852,6 +852,39 @@ def test_patch_same_name_other_case_on_itself_is_200(client: TestClient, world: 
     assert r.status_code == 200 and r.json()["name"] == "SELLY"
 
 
+def test_patch_unchanged_name_with_a_case_twin_is_200(
+    conn: sqlite3.Connection, client: TestClient, world: World
+) -> None:
+    conn.execute("UPDATE creators SET name = 'Ana' WHERE id = ?", (world.selly,))
+    conn.execute("UPDATE creators SET name = 'ana' WHERE id = ?", (world.watcher,))
+    conn.commit()
+    r = _patch(client, world, {"name": "Ana", "is_roster": False})
+    assert r.status_code == 200 and r.json()["name"] == "Ana"
+    # A real rename onto a case twin is still a 409.
+    r = _patch(client, world, {"name": "ANA"})
+    assert r.status_code == 409
+
+
+def test_multiplier_below_one_hundredth_is_422(client: TestClient, world: World) -> None:
+    for bad in (0.0001, 0.009, 0, -1):
+        assert _patch(client, world, {"category_factors": {"betting": bad}}).status_code == 422
+        r = _preview(client, world, {"is_premium": False, "category_factors": {"betting": bad}})
+        assert r.status_code == 422
+    assert _patch(client, world, {"category_factors": {"betting": 0.01}}).status_code == 200
+
+
+def test_patch_unknown_field_is_422(client: TestClient, world: World) -> None:
+    r = _patch(client, world, {"category_factor": {"betting": 5}})
+    assert r.status_code == 422
+    assert r.json()["detail"][0]["type"] == "extra_forbidden"
+
+
+def test_preview_unknown_field_is_422(client: TestClient, world: World) -> None:
+    r = _preview(client, world, {"is_premium": False, "refused_category": ["betting"]})
+    assert r.status_code == 422
+    assert r.json()["detail"][0]["type"] == "extra_forbidden"
+
+
 def test_patch_clears_cpm_and_agency_with_null(
     conn: sqlite3.Connection, client: TestClient, world: World
 ) -> None:

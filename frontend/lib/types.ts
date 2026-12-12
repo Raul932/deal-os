@@ -1270,7 +1270,7 @@ export interface components {
          * CreatorUpdate
          * @description A creator's details and pricing rules. A field that is not sent keeps the stored
          *     value. `entity_id` and `default_cpm_eur` sent as null are cleared (read
-         *     `model_fields_set`); null on any other field keeps it.
+         *     `model_fields_set`); null on any other field keeps it. An unknown field is a 422.
          */
         CreatorUpdate: {
             /** Base Fee Eur */
