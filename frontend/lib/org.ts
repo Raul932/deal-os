@@ -29,3 +29,13 @@ export function setOrgId(orgId: string | null): void {
       ? `${ORG_COOKIE}=; ${attributes}; Max-Age=0`
       : `${ORG_COOKIE}=${encodeURIComponent(orgId)}; ${attributes}; Max-Age=${ONE_YEAR_SECONDS}`;
 }
+
+/**
+ * Load the app afresh after the selected organization changed. A soft `router.refresh()`
+ * would keep client state and the cached pages kept for back/forward, which still hold the
+ * previous organization's data. Pass a path to land there instead of reloading in place.
+ */
+export function reloadForOrg(path?: string): void {
+  if (path) window.location.assign(path);
+  else window.location.reload();
+}

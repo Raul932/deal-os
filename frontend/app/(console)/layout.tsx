@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { ConsoleTopBar } from "@/components/ConsoleTopBar";
+import { OrgGate } from "@/components/OrgGate";
 import { Sidebar, SidebarNav } from "@/components/Sidebar";
 import { TopBar } from "@/components/TopBar";
 
@@ -12,10 +13,15 @@ export default function ConsoleLayout({ children }: LayoutProps<"/">) {
       </Suspense>
       <div className="flex min-w-0 flex-1 flex-col">
         {/* The org name comes from GET /api/orgs and the request's cookie, so it streams in. */}
-        <Suspense fallback={<TopBar orgName={null} />}>
+        <Suspense fallback={<TopBar orgs={[]} currentOrgId={null} />}>
           <ConsoleTopBar />
         </Suspense>
-        <main className="flex-1 overflow-y-auto px-8 py-8">{children}</main>
+        <main className="flex-1 overflow-y-auto px-8 py-8">
+          {/* No org selected, or one that is gone: the first-run screen replaces the workspace. */}
+          <Suspense fallback={null}>
+            <OrgGate>{children}</OrgGate>
+          </Suspense>
+        </main>
       </div>
     </div>
   );

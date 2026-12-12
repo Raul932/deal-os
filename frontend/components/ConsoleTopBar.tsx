@@ -1,11 +1,10 @@
 import { io } from "next/cache";
-import { ApiError, BackendUnreachableError, unwrap } from "@/lib/api";
-import { serverApi } from "@/lib/api.server";
+import { ApiError, BackendUnreachableError } from "@/lib/api";
 import { getServerOrgId } from "@/lib/org.server";
-import { orgNameFor } from "@/lib/org-name";
+import { getServerOrgs } from "@/lib/orgs.server";
 import { TopBar } from "./TopBar";
 
-/** The top bar with the selected organization's name from `GET /api/orgs`. */
+/** The top bar with the organizations from `GET /api/orgs` and the selected one. */
 export async function ConsoleTopBar() {
   const orgId = await getServerOrgId();
   // The backend call is request-time IO (and openapi-fetch uses Math.random): keep it out
@@ -13,7 +12,7 @@ export async function ConsoleTopBar() {
   await io();
   // Backend down or answering 5xx: the console still renders; the bar just has no org name.
   // Anything else (4xx, bugs in the client middleware) is a real fault: let it surface.
-  const orgs = await unwrap(serverApi.GET("/api/orgs")).catch((error: unknown) => {
+  const orgs = await getServerOrgs().catch((error: unknown) => {
     if (
       error instanceof BackendUnreachableError ||
       (error instanceof ApiError && error.status >= 500)
@@ -23,5 +22,5 @@ export async function ConsoleTopBar() {
     }
     throw error;
   });
-  return <TopBar orgName={orgNameFor(orgs, orgId)} />;
+  return <TopBar orgs={orgs} currentOrgId={orgId} />;
 }

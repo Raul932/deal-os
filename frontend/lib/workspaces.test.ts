@@ -2,13 +2,14 @@ import { describe, expect, it } from "vitest";
 import { WORKSPACES, activeWorkspace } from "./workspaces";
 
 describe("WORKSPACES", () => {
-  it("lists the five workspaces in sidebar order", () => {
+  it("lists the workspaces in sidebar order, Setup last", () => {
     expect(WORKSPACES.map((w) => w.href)).toEqual([
       "/deal-room",
       "/radar",
       "/script-to-sponsors",
       "/vault",
       "/creators",
+      "/setup",
     ]);
     expect(WORKSPACES.map((w) => w.label)).toEqual([
       "Deal Room",
@@ -16,6 +17,7 @@ describe("WORKSPACES", () => {
       "Script-to-Sponsors",
       "Inventory Vault",
       "Creators",
+      "Setup",
     ]);
   });
 });
@@ -23,6 +25,9 @@ describe("WORKSPACES", () => {
 describe("activeWorkspace", () => {
   it("matches an exact route", () => {
     expect(activeWorkspace("/radar")).toBe("/radar");
+  });
+  it("matches Setup", () => {
+    expect(activeWorkspace("/setup")).toBe("/setup");
   });
   it("matches a nested route", () => {
     expect(activeWorkspace("/creators/abc")).toBe("/creators");
