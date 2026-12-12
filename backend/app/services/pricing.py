@@ -13,7 +13,9 @@ multiplier x partner discount) is mirrored by `offerPriceCents`, for the fee edi
 the saved total comes from the backend (`current_total`). A change to `offer_price` must update
 `offerPriceCents` and the shared cases in both test files. `package_total` (with
 `deliverable_unit`) is mirrored by `packageTotalCents`, so a changed deliverable quantity
-reprices the card at once (#131); the same rule holds for it."""
+reprices the card at once (#131); the same rule holds for it. `apply_terms` is mirrored by
+`applyTermsCents`, so a deal term set on the deal page reprices every creator at once (#131);
+`term_lines` by `termLines` in `frontend/lib/deal-terms.ts` (same labels, same order)."""
 
 import math
 from collections.abc import Iterable, Mapping
@@ -135,6 +137,32 @@ def package_total(price_eur: float, lines: Iterable[tuple[float, int]]) -> float
     )
     total = sum(units, Decimal(0))
     return float(total.quantize(Decimal("0.01"), ROUND_HALF_UP))
+
+
+def term_lines(
+    exclusivity: str, usage_rights: bool, peak_season: bool, cfg: PricingConfig | None = None
+) -> list[tuple[str, float]]:
+    """The deal terms that are set (#131), as (label, factor) in this order: exclusivity
+    ("Exclusivity, 3 months"), usage rights, peak season. "none" sets no exclusivity."""
+    terms = (cfg or load_pricing()).deal_terms
+    lines: list[tuple[str, float]] = []
+    if exclusivity != "none":
+        label = f"Exclusivity, {exclusivity.replace('_', ' ')}"
+        lines.append((label, terms.exclusivity[exclusivity]))
+    if usage_rights:
+        lines.append(("Usage rights", terms.usage_rights))
+    if peak_season:
+        lines.append(("Peak season", terms.peak_season))
+    return lines
+
+
+def apply_terms(amount_eur: float, factors: Iterable[float]) -> float:
+    """The amount × every term factor (#131), multiplied in exact decimals and rounded to cents
+    half-up once. No factors returns the amount."""
+    exact = Decimal(repr(amount_eur))
+    for factor in factors:
+        exact *= Decimal(repr(factor))
+    return float(exact.quantize(Decimal("0.01"), ROUND_HALF_UP))
 
 
 def effective_cpm(price_eur: float, median_views_10: int) -> float:

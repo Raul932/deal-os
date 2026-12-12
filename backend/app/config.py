@@ -180,6 +180,18 @@ class DeliverablesConfig(BaseModel):
         return self
 
 
+class DealTermsConfig(BaseModel):
+    """Deal-term surcharges (#131): the factor of each exclusivity length, of usage rights (the
+    brand may run the content as paid ads) and of peak season (Q4). The factors of the terms
+    set on a deal multiply every creator's price."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    exclusivity: dict[str, Factor]
+    usage_rights: Factor
+    peak_season: Factor
+
+
 class PricingConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -205,6 +217,7 @@ class PricingConfig(BaseModel):
     future_stars: FutureStarsConfig
     selection: SelectionConfig
     deliverables: DeliverablesConfig
+    deal_terms: DealTermsConfig
 
     @model_validator(mode="after")
     def _factor_categories_exist(self) -> Self:
