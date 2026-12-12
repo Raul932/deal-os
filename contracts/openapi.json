@@ -4283,6 +4283,7 @@
     },
     "/api/pitches": {
       "post": {
+        "description": "A pitch for exactly one of `offer_id` or `campaign_id`. A campaign is pitched to\n`brand`, or else to its best-scoring opportunity. 404 for another org's offer or campaign;\n503 without an LLM key, 502 when the model's draft fails twice.",
         "operationId": "create_pitch",
         "parameters": [
           {
@@ -4713,6 +4714,7 @@
     },
     "/api/radar/cooldowns": {
       "get": {
+        "description": "Roster creators whose last paid exposure plus the brand's cooldown ends in the next\n30 days (today included), soonest first.",
         "operationId": "list_cooldowns",
         "parameters": [
           {

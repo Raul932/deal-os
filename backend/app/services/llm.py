@@ -28,6 +28,8 @@ GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta"
 DEFAULT_FAST_MODEL = "gemini-3.8-flash"
 DEFAULT_STRONG_MODEL = "claude-opus-5-5"
 CLAUDE_MAX_TOKENS = 16000
+CLAUDE_TIMEOUT_S = 60.0
+CLAUDE_MAX_RETRIES = 1
 CLAUDE_FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 
@@ -163,7 +165,9 @@ class ClaudeClient:
     def _client(self) -> anthropic.Anthropic:
         if self._sdk is None:
             try:
-                self._sdk = anthropic.Anthropic()
+                self._sdk = anthropic.Anthropic(
+                    timeout=CLAUDE_TIMEOUT_S, max_retries=CLAUDE_MAX_RETRIES
+                )
             except anthropic.AnthropicError:
                 raise LlmConfigError("ANTHROPIC_API_KEY is not set") from None
         return self._sdk

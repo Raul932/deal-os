@@ -127,8 +127,10 @@ def use_llm() -> Iterator[list[ModelClient]]:
     """Set `use_llm.append(fake)`; the route gets the last one."""
     clients: list[ModelClient] = []
     app.dependency_overrides[fast_llm] = lambda: clients[-1]
+    app.dependency_overrides[strong_llm] = lambda: clients[-1]
     yield clients
     app.dependency_overrides.pop(fast_llm, None)
+    app.dependency_overrides.pop(strong_llm, None)
 
 
 @pytest.fixture
