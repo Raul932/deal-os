@@ -1,0 +1,59 @@
+import pytest
+
+from app.services.pricing import (
+    cast_reach_factor,
+    cents,
+    creator_cpm,
+    creator_price,
+    creator_tier,
+    offer_total,
+    slot_price,
+)
+
+
+def test_creator_price_by_tier() -> None:
+    cases = [
+        (30_000, "micro", 8, 240.00),
+        (85_000, "mid", 10, 850.00),
+        (600_000, "top", 14, 8_400.00),
+    ]
+    for views, tier, cpm, price in cases:
+        assert creator_tier(views) == tier
+        assert creator_cpm(views, None) == cpm
+        assert creator_price(views, creator_cpm(views, None)) == price
+
+
+def test_tier_boundaries() -> None:
+    assert creator_tier(49_999) == "micro"
+    assert creator_tier(50_000) == "mid"
+    assert creator_tier(499_999) == "mid"
+    assert creator_tier(500_000) == "top"
+
+
+def test_creator_own_cpm_wins_and_rounds_half_up() -> None:
+    cpm = creator_cpm(1_234_567, 12.5)
+    assert cpm == 12.5
+    assert creator_price(1_234_567, cpm) == 15_432.09  # 15432.0875
+    assert cents(0.125) == 0.13
+    assert cents(2.675) == 2.68
+
+
+def test_slot_price() -> None:
+    assert cast_reach_factor(2_000_000) == 1.5
+    assert slot_price("film", "hero", 2_000_000) == 36_000.00
+
+
+def test_slot_price_reach_factor_is_capped() -> None:
+    assert cast_reach_factor(6_000_000) == 2.0
+    assert slot_price("youtube_show", "prop", 6_000_000) == 10_000.00
+    assert cast_reach_factor(None) == 1.0
+    assert slot_price("music_video", "subtle", None) == 3_000.00
+
+
+def test_offer_total() -> None:
+    assert offer_total([850.00, 15_432.09, 36_000.00]) == 52_282.09
+
+
+def test_unknown_production_type_raises_key_error() -> None:
+    with pytest.raises(KeyError):
+        slot_price("podcast", "hero", None)

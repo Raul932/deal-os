@@ -1,0 +1,65 @@
+"""Every euro figure in the app comes from here, from `config/pricing.yaml`. Pure functions, no
+I/O beyond reading the config. Results are rounded to cents half-up; the frontend's
+`lib/pricing.ts` rounds the same way (`Math.round(x * 100) / 100` on positive values)."""
+
+from collections.abc import Iterable
+from decimal import ROUND_HALF_UP, Decimal
+
+from app.config import PricingConfig, load_pricing
+
+
+def cents(x: float) -> float:
+    """Rounds to cents, half-up, on the decimal value as written (2.675 → 2.68)."""
+    return float(Decimal(repr(x)).quantize(Decimal("0.01"), ROUND_HALF_UP))
+
+
+def creator_tier(median_views_10: int, cfg: PricingConfig | None = None) -> str:
+    """micro below `mid`, mid below `top`, top from `top` (creator_tier_min_views)."""
+    bounds = (cfg or load_pricing()).creator_tier_min_views
+    if median_views_10 >= bounds["top"]:
+        return "top"
+    if median_views_10 >= bounds["mid"]:
+        return "mid"
+    return "micro"
+
+
+def creator_cpm(
+    median_views_10: int, default_cpm_eur: float | None, cfg: PricingConfig | None = None
+) -> float:
+    """The creator's own CPM if set, otherwise the CPM of their tier."""
+    if default_cpm_eur is not None:
+        return default_cpm_eur
+    cfg = cfg or load_pricing()
+    return cfg.creator_cpm_eur.by_tier[creator_tier(median_views_10, cfg)]
+
+
+def creator_price(median_views_10: int, cpm_eur: float) -> float:
+    return cents(median_views_10 / 1000 * cpm_eur)
+
+
+def cast_reach_factor(cast_median_views: int | None, cfg: PricingConfig | None = None) -> float:
+    """1 + per_million_median_views × cast views / 1e6, capped at `max`. No cast gives 1.0."""
+    if cast_median_views is None:
+        return 1.0
+    reach = (cfg or load_pricing()).cast_reach_factor
+    return min(1 + reach.per_million_median_views * cast_median_views / 1_000_000, reach.max)
+
+
+def slot_price(
+    production_type: str,
+    integration_level: str,
+    cast_median_views: int | None,
+    cfg: PricingConfig | None = None,
+) -> float:
+    """slot_base_eur[type] × integration_multiplier[level] × cast reach factor. An unknown
+    type or level raises KeyError."""
+    cfg = cfg or load_pricing()
+    base = cfg.slot_base_eur[production_type]
+    multiplier = cfg.integration_multiplier[integration_level]
+    return cents(base * multiplier * cast_reach_factor(cast_median_views, cfg))
+
+
+def offer_total(prices: Iterable[float]) -> float:
+    """The exact decimal sum of the prices, rounded to cents half-up."""
+    total = sum((Decimal(repr(p)) for p in prices), Decimal(0))
+    return float(total.quantize(Decimal("0.01"), ROUND_HALF_UP))

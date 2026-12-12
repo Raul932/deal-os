@@ -6,3 +6,5 @@ cast_reach_factor: { per_million_median_views: 0.25, max: 2.0 }
 tier2_budget_multiplier: 2.2
 campaign_gap_days: 21
 campaign_min_creators: 2
+# creator tier by median views of the last 10 posts: micro below mid, mid below top, top from top
+creator_tier_min_views: { mid: 50000, top: 500000 }
