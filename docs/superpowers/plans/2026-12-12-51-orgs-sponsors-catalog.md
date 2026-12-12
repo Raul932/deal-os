@@ -137,17 +137,17 @@ def suggest_sponsor(brand: str, *, client: ModelClient | None = None) -> Competi
 def llm_http_errors() -> Iterator[None]
 ```
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - `test_categories.py::test_shared_list_is_the_seed_categories`: `set(load_categories()) == {r["category"] for r in csv rows of seed/brands.csv}` and `len(load_categories()) == 18`.
   - `test_sponsors_api.py`, with a `FakeClient` returning the JSON for `{"category": "beauty", "competitors": ["Philips", "Braun", "Remington"], "adjacent_categories": ["beauty", "ecommerce", "toys"], "cooldown_days": 60, "name_variants": ["braun", "Braun Romania"]}`:
     - `test_suggest_returns_a_cleaned_expansion`: `POST /api/sponsors/suggest {"brand": "Braun"}` → 200 with `category == "beauty"`, `competitors == ["Philips", "Remington"]`, `adjacent_categories == ["ecommerce"]` and `name_variants == ["Braun", "Braun Romania"]`.
     - `test_suggest_retries_an_unlisted_category_then_502s`: the fake answers `category: "furniture"` twice → 502. The fake saw 2 calls, and the second user text contains `"failed validation"`.
     - `test_suggest_blank_brand_is_422_without_llm`: `{"brand": "  "}` → 422 `"Type a brand name"`, with 0 calls on the fake.
     - `test_suggest_llm_errors_map`: `LlmConfigError` → 503, `LlmError` → 502.
-- [ ] **Step 2:** `uv run pytest tests/test_categories.py tests/test_sponsors_api.py -q`. Expected: FAIL.
-- [ ] **Step 3:** Implement Decisions 1–3 and 8. `briefs.parse_brief` switches to `llm_http_errors()`, and `test_briefs_api.py` still passes unchanged. In `test_contract.py`, move `POST /api/sponsors/suggest` from `JSON_CASES` to `REAL_CASES`.
-- [ ] **Step 4:** `uv run pytest -q && uv run pyright && uv run ruff check`. Expected: PASS.
-- [ ] **Step 5:** Commit: `Suggest a sponsor from its name, on a shared category list (#51)`.
+- [x] **Step 2:** `uv run pytest tests/test_categories.py tests/test_sponsors_api.py -q`. Expected: FAIL.
+- [x] **Step 3:** Implement Decisions 1–3 and 8. `briefs.parse_brief` switches to `llm_http_errors()`, and `test_briefs_api.py` still passes unchanged. In `test_contract.py`, move `POST /api/sponsors/suggest` from `JSON_CASES` to `REAL_CASES`.
+- [x] **Step 4:** `uv run pytest -q && uv run pyright && uv run ruff check`. Expected: PASS.
+- [x] **Step 5:** Commit: `Suggest a sponsor from its name, on a shared category list (#51)`.
 
 ### Task 3: Own brands and the setup status (AC 1, AC 2, AC 7)
 
@@ -161,17 +161,17 @@ def delete_entity(conn, org_id: int, entity_id: int) -> bool   # False = not in 
 def setup_status(conn, org_id: int) -> SetupStatus             # assumes the org exists
 ```
 
-- [ ] **Step 1: Failing tests** (in `test_entities_api.py`):
+- [x] **Step 1: Failing tests** (in `test_entities_api.py`):
   - `test_entities_crud_in_the_header_org`: POST `{"name": "Vidra Productions", "kind": "production_company"}` → 201 with that body plus an id. GET lists it. A second POST with the same name → 409 `"Vidra Productions already exists"`. DELETE → 204, then GET → `[]`.
   - `test_entities_are_org_scoped`: an entity in org B is not in org A's GET. DELETE with org A's header → 404, and the row still exists.
   - `test_delete_entity_in_use_is_409`: a creator with that `entity_id` → 409 `"Selly Media Network is still used by 1 creators and 0 productions"`, and the row stays.
   - `test_bad_kind_is_422`: `kind: "brand"` → 422.
   - `test_setup_status_matches_the_database`: in org A, 2 entities, 3 creators (one `ready`, one `indexing`, one `pending` through `UPDATE`) and 2 sponsors; org B has 1 of each. `GET /api/orgs/{A}` == `SetupStatus(organization=A, entities_count=2, creators_count=3, sponsors_count=2, creators_indexing=2)`.
   - `test_endpoints_use_the_seed_functions` (AC 7): `app.api.orgs.create_org is scripts.seed_org.create_org` and `app.api.entities.add_entity is scripts.seed_org.add_entity`. Task 4 adds the sponsor check.
-- [ ] **Step 2:** Run. Expected: FAIL.
-- [ ] **Step 3:** Implement Decisions 6 and 7. In `test_contract.py`, move `GET /api/orgs/{org_id}` and the three entity cases to `REAL_CASES`.
-- [ ] **Step 4:** `uv run pytest -q && uv run pyright`. Expected: PASS.
-- [ ] **Step 5:** Commit: `Own brands and the setup status per organization (#51)`.
+- [x] **Step 2:** Run. Expected: FAIL.
+- [x] **Step 3:** Implement Decisions 6 and 7. In `test_contract.py`, move `GET /api/orgs/{org_id}` and the three entity cases to `REAL_CASES`.
+- [x] **Step 4:** `uv run pytest -q && uv run pyright`. Expected: PASS.
+- [x] **Step 5:** Commit: `Own brands and the setup status per organization (#51)`.
 
 ### Task 4: The sponsor catalog (AC 5)
 
@@ -188,17 +188,17 @@ def delete_sponsor(conn, org_id: int, sponsor_id: int) -> bool
 ```
 `add_sponsor` also raises `UnknownCategoryError` (Decision 1).
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - `test_sponsor_crud_stores_the_partner_flag`: POST `{"brand": "Braun", "category": "beauty", "competitors": ["Philips"], "is_ecosystem_partner": true, "name_variants": ["Braun"]}` → 201 with `is_ecosystem_partner is True`. GET lists it. PATCH `{"cooldown_days": 90}` → 200, with 90 and every other field unchanged. DELETE → 204, then GET → `[]`.
   - `test_duplicate_brand_is_409`: "Pepsi" exists; POST "pépsi" → 409 `"pépsi is already in the catalog"`. PATCH renaming another sponsor to "PEPSI" → 409.
   - `test_unknown_category_is_422`: POST `category: "furniture"` → 422 `"Unknown category: furniture"`. So is PATCH `adjacent_categories: ["toys"]`.
   - `test_sponsors_are_org_scoped`: org B's sponsor is not in org A's GET. PATCH or DELETE of it with org A's header → 404, and it is unchanged.
   - In `test_entities_api.py::test_endpoints_use_the_seed_functions`, add `app.api.sponsors.add_sponsor is app.services.orgs.add_sponsor` (it is the function `import_sponsors_csv` calls for `seed_org.py`).
   - `test_orgs_service.py::test_import_skips_unknown_category`: a CSV row with category `furniture` → `skipped == 1`, with errors `["row 1: unknown category furniture"]`.
-- [ ] **Step 2:** Run. Expected: FAIL.
-- [ ] **Step 3:** Implement Decision 5 without the rerun (Task 5 adds it). Run the full suite. If any existing test saves a category outside the list, change it to a listed one (`soft_drinks`, `food_delivery`...). In `test_contract.py`, move the GET, POST, PATCH and DELETE sponsor cases to `REAL_CASES`. Leave `/api/sponsors/import` as a stub.
-- [ ] **Step 4:** `uv run pytest -q && uv run pyright`. Expected: PASS.
-- [ ] **Step 5:** Commit: `The sponsor catalog per organization, with the partner flag (#51)`.
+- [x] **Step 2:** Run. Expected: FAIL.
+- [x] **Step 3:** Implement Decision 5 without the rerun (Task 5 adds it). Run the full suite. If any existing test saves a category outside the list, change it to a listed one (`soft_drinks`, `food_delivery`...). In `test_contract.py`, move the GET, POST, PATCH and DELETE sponsor cases to `REAL_CASES`. Leave `/api/sponsors/import` as a stub.
+- [x] **Step 4:** `uv run pytest -q && uv run pyright`. Expected: PASS.
+- [x] **Step 5:** Commit: `The sponsor catalog per organization, with the partner flag (#51)`.
 
 ### Task 5: Saving a sponsor reruns Layer 1 (AC 6)
 
@@ -210,16 +210,16 @@ def redetect_org(conn, org_id: int, *, http: httpx2.Client | None = None) -> lis
     # loads org_brands + disclosures once, detect_creator for every creator of the org (ORDER BY id)
 ```
 
-- [ ] **Step 1: Failing tests.** Seed: org A has a creator with `youtube_post("y1", title="Vlog cu Braun #ad")` and an existing Layer 1 run (nothing found). Org B has the same post on its own creator.
+- [x] **Step 1: Failing tests.** Seed: org A has a creator with `youtube_post("y1", title="Vlog cu Braun #ad")` and an existing Layer 1 run (nothing found). Org B has the same post on its own creator.
   - `test_saving_a_sponsor_puts_old_posts_in_the_ledger`: POST Braun (`name_variants: ["Braun Romania"]`) → org A's `brand_exposures` has one `layer1_text` row with brand `Braun`, `paid_ad`, and `evidence_url` = the post URL. Org B has none.
   - `test_a_variant_alone_is_matched`: the post says "Braun Romania #ad" and the sponsor is "Braun Ro" with variant "Braun Romania" → a row with brand `Braun Ro`.
   - `test_rename_moves_the_rows`: PATCH `brand: "Braun Romania"` with no variants, on a post naming only "Braun" → the `Braun` row is gone and no `Braun Romania` row is written.
   - `test_delete_prunes_only_layer1`: insert a `detector = 'layer2_audio'` Braun row on the same post. DELETE Braun → the `layer1_text` row is gone and the `layer2_audio` row stays.
   - `test_ledger.py::test_redetect_org_covers_every_creator_in_the_org_only`: two creators in A and one in B → returns 2 reports.
-- [ ] **Step 2:** Run. Expected: FAIL.
-- [ ] **Step 3:** Implement `redetect_org`. Call it in the POST, PATCH and DELETE routes after the service call succeeds.
-- [ ] **Step 4:** `uv run pytest -q && uv run pyright`. Expected: PASS.
-- [ ] **Step 5:** Commit: `Rerun Layer 1 over the organization's posts when the catalog changes (#51)`.
+- [x] **Step 2:** Run. Expected: FAIL.
+- [x] **Step 3:** Implement `redetect_org`. Call it in the POST, PATCH and DELETE routes after the service call succeeds.
+- [x] **Step 4:** `uv run pytest -q && uv run pyright`. Expected: PASS.
+- [x] **Step 5:** Commit: `Rerun Layer 1 over the organization's posts when the catalog changes (#51)`.
 
 ### Task 6: An unknown brand in a brief gets competitors (AC 4)
 
@@ -230,20 +230,20 @@ def redetect_org(conn, org_id: int, *, http: httpx2.Client | None = None) -> lis
 **Consumes:** `suggest_sponsor` (Task 2); #11's `InboundState`, `run_inbound` and the `expand_competitors` node.
 **Produces:** `expand_competitors(conn, org_id, brand, *, client: ModelClient | None = None) -> CompetitorExpansion | None`. `InboundState` gains `llm: ModelClient`, and `run_inbound(..., llm: ModelClient)`.
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - `test_expand_known_brand_makes_no_llm_call`: "Pepsi" in the catalog → the catalog values, and a fake that raises `AssertionError` is never called.
   - `test_expand_unknown_brand_uses_the_suggestion`: "Braun" not in the catalog, with Task 2's fake → `competitors == ["Philips", "Remington"]`, the same as `suggest_sponsor("Braun", client=fake)`.
   - `test_run_unknown_brand_gets_competitors` (graph or endpoint): a brief for Braun, where one creator has a `paid_ad` for Philips 5 days old → the `expand_competitors` `done` detail ends with `" · suggested by the model: not in the catalog"`, the offer's `competitors == ["Philips", "Remington"]`, and that creator is `hard_block` in `excluded`.
   - `test_run_llm_failure_at_expand_ends_the_stream`: the fake raises `LlmError("Gemini rate limit: try again in a minute")` → the last event is `{step: "expand_competitors", status: "error"}` and no offer is saved.
   - Update #11's tests that run an unknown brand (for example the fresh-org run) to inject a fake. No test may reach `client_for`.
-- [ ] **Step 2:** Run. Expected: FAIL.
-- [ ] **Step 3:** Implement Decision 4. `run_brief` gets `llm: Annotated[ModelClient, Depends(fast_llm)]`.
-- [ ] **Step 4:** `uv run pytest -q && uv run pyright && uv run ruff check`. Expected: PASS.
-- [ ] **Step 5:** Commit: `Suggest competitors for a brief brand that is not in the catalog (#51)`.
+- [x] **Step 2:** Run. Expected: FAIL.
+- [x] **Step 3:** Implement Decision 4. `run_brief` gets `llm: Annotated[ModelClient, Depends(fast_llm)]`.
+- [x] **Step 4:** `uv run pytest -q && uv run pyright && uv run ruff check`. Expected: PASS.
+- [x] **Step 5:** Commit: `Suggest competitors for a brief brand that is not in the catalog (#51)`.
 
 ### Task 7: Real data, acceptance and PR (Done when, AC 1–8)
 
-- [ ] **Step 1:** Start the backend (`uv run uvicorn app.main:app` in `backend/`) on the real database. Check each item with `curl` and `X-Org-Id: 1`:
+- [x] **Step 1:** Start the backend (`uv run uvicorn app.main:app` in `backend/`) on the real database. Check each item with `curl` and `X-Org-Id: 1`:
   - `GET /api/orgs/1` equals the counts from a read-only SQL query on `data/deal_os.db`
   - `POST /api/sponsors/suggest {"brand":"Braun"}` (real Gemini) → a category from the list, competitors and variants
   - before the save: `GET /api/creators/{Costi Max id}` has no Braun exposure
@@ -251,7 +251,7 @@ def redetect_org(conn, org_id: int, *, http: httpx2.Client | None = None) -> lis
   - a parsed brief for Braun through `POST /api/briefs/run` → `expand_competitors` uses the catalog entry (no "suggested" note)
   - `DELETE` Braun → the exposure is gone (the demo data is back as seeded). Run the Braun brief again → the "suggested by the model" note appears and the offer has competitors
   - `POST /api/orgs {"name":"Setup Check Agency"}` → add and delete an own brand, add a sponsor; org 1's `GET /api/sponsors` and `/api/entities` do not show them
-- [ ] **Step 2:** Paste the outputs into the spec under "Real runs". `pnpm check` from the repo root is green, and `pnpm types` gives no diff. Commit: `Record the #51 setup endpoints on real data (#51)`.
+- [x] **Step 2:** Paste the outputs into the spec under "Real runs". `pnpm check` from the repo root is green, and `pnpm types` gives no diff. Commit: `Record the #51 setup endpoints on real data (#51)`.
 - [ ] **Step 3:** Tick #51's checklist and acceptance criteria with a targeted edit (`gh issue view 51 --json body`, then `gh issue edit 51 --body-file`). Never run `fresh-repo/create-issues.mjs`. Update this plan if the work changed it.
 - [ ] **Step 4:** If #11 has merged, rebase per Global Constraints. Push and run `gh pr create` with "Closes #51", the real-run outputs, and a note for Marcu (#53):
   - the 18 categories, and 422 `"Unknown category: x"` for anything else
@@ -260,6 +260,19 @@ def redetect_org(conn, org_id: int, *, http: httpx2.Client | None = None) -> lis
   - suggest errors: 502 or 503 with a readable `detail`
   - no contract change
 - [ ] **Step 5:** `gh pr checks --watch`. Fix any red check on the branch. When all are green, **stop and report the PR link**: the review pipeline merges.
+
+## Build changes
+
+What the build did differently from the tasks above, with the reason.
+
+- **Rebased first.** #11 finished locally (`be/11-run-endpoint-offer` at `2c98396`, PR #71) before Task 2, so this branch was rebased onto it then rather than before Task 6.
+- **Seed fix (Task 2).** `seed/brands.csv` had `Moxy Bucharest Old Town` with adjacent category `travel`, which is not one of the 18. The category check made the seed import skip it, so `travel` was dropped from that row. No catalog brand is in `travel`, so it matched nothing.
+- **Suggest is org-scoped (Task 2).** `POST /api/sponsors/suggest` takes `X-Org-Id` (unused by the call) like every other scoped route, so the contract test's 400/404 checks hold. Its contract case sends a blank brand (422), so it never calls the LLM.
+- **`use_llm` moved to `conftest.py`**, shared by the brief and sponsor tests. A new autouse guard there replaces `client_for` with a client that fails the test, so no test can reach Gemini.
+- **Blank brand on POST and PATCH `/api/sponsors` → 422 `"Type a brand name"`** (Task 4), the same text as the suggestion.
+- **The expand step's detail (Task 6)** says `from the model` instead of `from the catalog` when the brand was suggested, then appends the note: `5 competitors from the model: … · 60-day cooldown · suggested by the model: not in the catalog`.
+- **`scripts/audit.py`** gets the suggestion for an unknown brand too (it calls `expand_competitors`), and labels the brand with `find_sponsor` rather than by whether an expansion came back.
+- **Route function names kept** (`list_entities`, `delete_entity`, `list_sponsors`) so the OpenAPI operation ids and `frontend/lib/types.ts` do not change.
 
 ## AC trace
 

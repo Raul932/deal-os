@@ -32,7 +32,7 @@ def suggest_sponsor(
     org: CurrentOrg,
     llm: Annotated[ModelClient, Depends(fast_llm)],
 ) -> CompetitorExpansion:
-    """The model's catalog entry for a brand, for the user to edit before saving."""
+    # The model's catalog entry for a brand, for the user to edit before saving.
     if not body.brand.strip():
         raise HTTPException(422, "Type a brand name")
     with llm_http_errors():
@@ -40,7 +40,7 @@ def suggest_sponsor(
 
 
 @router.get("/sponsors", response_model=list[Sponsor])
-def get_sponsors(org: CurrentOrg, conn: Db) -> list[Sponsor]:
+def list_sponsors(org: CurrentOrg, conn: Db) -> list[Sponsor]:
     return orgs.list_sponsors(conn, org.id)
 
 

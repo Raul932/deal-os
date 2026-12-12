@@ -74,4 +74,41 @@ What's true today (found while planning):
 
 ## Real runs
 
-(Filled in by Task 7.)
+2026-12-12, backend on `be/51-orgs-sponsors-catalog` (port 8051), the shared `data/deal_os.db`, real Gemini (fast tier), `X-Org-Id: 1`.
+
+**AC 1: setup status matches the database.** A read-only SQL query on `data/deal_os.db` gives org 1: entities 3, creators 27, sponsors 68, creators `pending`/`indexing` 20. `GET /api/orgs/1`:
+
+```json
+{"organization":{"id":1,"name":"Global Records Group","slug":"global-records-group","created_at":"2026-12-12T08:47:27.536739Z"},"entities_count":3,"creators_count":27,"sponsors_count":68,"creators_indexing":20}
+```
+
+**AC 3: suggestion for a brand outside the seed.** `POST /api/sponsors/suggest {"brand":"Braun"}`:
+
+```json
+{"category":"beauty","competitors":["Philips","Remington","Rowenta","BaByliss","Dyson"],"adjacent_categories":[],"cooldown_days":60,"name_variants":["Braun","Braun Romania","Braun Beauty","Braun Silk-expert","Braun Silk-epil","Braun Series","braunro"]}
+```
+
+**AC 6: saving reruns Layer 1, and the old post enters the ledger.** Costi Max (creator 21) before the save: only `eMAG paid_ad` on `https://www.tiktok.com/@costimax23/video/7714680447741054230` (2026-12-02T12:20:27Z). `POST /api/sponsors` with the suggestion, `cooldown_days` changed to 90 by hand → `201` in 3.1 s (the Layer 1 rerun over org 1 included). After it, the same post has two rows:
+
+```
+('Braun', 'paid_ad', 'https://www.tiktok.com/@costimax23/video/7714680447741054230', '2026-12-02T12:20:27Z')
+('eMAG',  'paid_ad', 'https://www.tiktok.com/@costimax23/video/7714680447741054230', '2026-12-02T12:20:27Z')
+```
+
+**AC 4: a brief for Braun.** `POST /api/briefs/run` (budget €20,000, beauty, RO) with Braun in the catalog, `expand_competitors` done:
+
+```
+5 competitors from the catalog: Philips, Remington, Rowenta, BaByliss, Dyson · 90-day cooldown
+```
+
+`DELETE /api/sponsors/69` → `204`. Costi Max's post is back to `eMAG` only, so the demo data is as seeded (68 sponsors). The same brief again:
+
+```
+5 competitors from the model: Philips, Remington, Rowenta, BaByliss, Dyson · 60-day cooldown · suggested by the model: not in the catalog
+```
+
+Offer 5 has `competitors == ['Philips', 'Remington', 'Rowenta', 'BaByliss', 'Dyson']`. No org 1 creator has a paid post for those brands, so `excluded` is empty. The runs saved offers 4 and 5 in org 1.
+
+**AC 2, AC 5: a new organization.** `POST /api/orgs {"name":"Setup Check Agency"}` → id 3. In org 3: an own brand "Check Label" created (201) and deleted (204), a sponsor "Check Brand" (coffee) saved (201), a sponsor in `furniture` → `422 {"detail":"Unknown category: furniture"}`. `GET /api/orgs/3` → entities 0, creators 0, sponsors 1. Org 1's `GET /api/sponsors` and `GET /api/entities` contain no "Check" row, and `DELETE /api/entities/4` (org 3's id) with `X-Org-Id: 1` → `404`. Org 3 stays in the shared database.
+
+**AC 8.** `pnpm check` from the repo root: ruff and pyright clean, 391 backend tests, 89 frontend tests, the build compiles. `pnpm types` gives no diff.

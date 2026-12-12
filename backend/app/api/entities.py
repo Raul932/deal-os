@@ -5,14 +5,15 @@ from fastapi import APIRouter, HTTPException, Response
 
 from app.api.deps import CurrentOrg, Db
 from app.models.schemas import Entity, EntityCreate
-from app.services.orgs import EntityInUseError, add_entity, delete_entity, list_entities
+from app.services import orgs
+from app.services.orgs import EntityInUseError, add_entity
 
 router = APIRouter(tags=["entities"])
 
 
 @router.get("/entities", response_model=list[Entity])
-def get_entities(org: CurrentOrg, conn: Db) -> list[Entity]:
-    return list_entities(conn, org.id)
+def list_entities(org: CurrentOrg, conn: Db) -> list[Entity]:
+    return orgs.list_entities(conn, org.id)
 
 
 @router.post("/entities", status_code=201, response_model=Entity)
@@ -24,9 +25,9 @@ def create_entity(body: EntityCreate, org: CurrentOrg, conn: Db) -> Entity:
 
 
 @router.delete("/entities/{entity_id}", status_code=204)
-def remove_entity(entity_id: int, org: CurrentOrg, conn: Db) -> Response:
+def delete_entity(entity_id: int, org: CurrentOrg, conn: Db) -> Response:
     try:
-        found = delete_entity(conn, org.id, entity_id)
+        found = orgs.delete_entity(conn, org.id, entity_id)
     except EntityInUseError as error:
         raise HTTPException(
             409,
