@@ -35,7 +35,8 @@ export interface paths {
         put?: never;
         /**
          * Parse Brief
-         * @description Multipart: brief text, a file (PDF from #18), or both. Text is required for now.
+         * @description Multipart: brief text, a PDF file, or both (then the text comes first). Errors: 400 with
+         *     neither, 415 for a file that is not a PDF, 413 over 10 MB, 422 for a PDF without text.
          */
         post: operations["parse_brief"];
         delete?: never;
