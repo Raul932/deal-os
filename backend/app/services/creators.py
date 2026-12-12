@@ -115,42 +115,49 @@ def list_creator_summaries(
     return [creator_summary(conn, r["id"], today) for r in rows.fetchall()]
 
 
+EXPOSURE_SELECT = (
+    "SELECT b.*, c.name AS creator_name, ci.platform, ci.url AS post_url, ci.external_id"
+    " FROM brand_exposures b JOIN creators c ON c.id = b.creator_id"
+    " JOIN content_items ci ON ci.id = b.content_item_id"
+)
+"""A ledger row with its creator and post, for `exposure_from_row`. Add the WHERE clause."""
+
+
+def exposure_from_row(r: sqlite3.Row, media_base: str) -> Exposure:
+    """Maps an `EXPOSURE_SELECT` row. `media_base` is the app's base URL, ending in `/`."""
+    return Exposure(
+        id=r["id"],
+        creator_id=r["creator_id"],
+        creator_name=r["creator_name"],
+        content_item_id=r["content_item_id"],
+        brand=r["brand"],
+        category=r["category"],
+        exposure_type=r["exposure_type"],
+        platform=r["platform"],
+        post_url=r["post_url"],
+        external_id=r["external_id"],
+        posted_at=r["posted_at"],
+        timestamp_sec=r["timestamp_sec"],
+        evidence_url=r["evidence_url"] or r["post_url"],
+        evidence_frame_url=(
+            media_base + r["evidence_frame_path"] if r["evidence_frame_path"] else None
+        ),
+        matched_text=r["matched_text"],
+        confidence=r["confidence"],
+    )
+
+
 def list_exposures(
     conn: sqlite3.Connection, org_id: int, creator_id: int, media_base: str
 ) -> list[Exposure]:
     """The creator's ledger rows with their post, newest first. `media_base` is the app's
     base URL, ending in `/`."""
     rows = conn.execute(
-        "SELECT b.*, c.name AS creator_name, ci.platform, ci.url AS post_url, ci.external_id"
-        " FROM brand_exposures b JOIN creators c ON c.id = b.creator_id"
-        " JOIN content_items ci ON ci.id = b.content_item_id"
-        " WHERE c.org_id = ? AND b.creator_id = ?"
-        " ORDER BY b.posted_at DESC, b.id DESC",
+        EXPOSURE_SELECT
+        + " WHERE c.org_id = ? AND b.creator_id = ? ORDER BY b.posted_at DESC, b.id DESC",
         (org_id, creator_id),
     ).fetchall()
-    return [
-        Exposure(
-            id=r["id"],
-            creator_id=r["creator_id"],
-            creator_name=r["creator_name"],
-            content_item_id=r["content_item_id"],
-            brand=r["brand"],
-            category=r["category"],
-            exposure_type=r["exposure_type"],
-            platform=r["platform"],
-            post_url=r["post_url"],
-            external_id=r["external_id"],
-            posted_at=r["posted_at"],
-            timestamp_sec=r["timestamp_sec"],
-            evidence_url=r["evidence_url"] or r["post_url"],
-            evidence_frame_url=(
-                media_base + r["evidence_frame_path"] if r["evidence_frame_path"] else None
-            ),
-            matched_text=r["matched_text"],
-            confidence=r["confidence"],
-        )
-        for r in rows
-    ]
+    return [exposure_from_row(r, media_base) for r in rows]
 
 
 def posts_per_week(conn: sqlite3.Connection, creator_id: int) -> float | None:
