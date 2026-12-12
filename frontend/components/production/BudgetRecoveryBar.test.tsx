@@ -10,7 +10,6 @@ vi.mock("@/lib/api", async (importOriginal) => ({
 const refresh = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 
-import { parseBudget } from "./BudgetEditor";
 import { BudgetRecoveryBar } from "./BudgetRecoveryBar";
 
 const saved = () => Promise.resolve({ data: {}, response: new Response(null, { status: 200 }) });
@@ -99,16 +98,5 @@ describe("BudgetRecoveryBar", () => {
     await userEvent.type(screen.getByLabelText("Production budget (€)"), "{Escape}");
     expect(screen.queryByLabelText("Production budget (€)")).toBeNull();
     expect(patch).not.toHaveBeenCalled();
-  });
-});
-
-describe("parseBudget", () => {
-  it("reads euros, ignoring spaces, commas and the sign", () => {
-    expect(parseBudget("€250,000")).toEqual({ ok: true, value: 250000 });
-    expect(parseBudget(" 1 500.5 ")).toEqual({ ok: true, value: 1500.5 });
-  });
-
-  it("refuses empty, zero, negative and words", () => {
-    for (const text of ["", "0", "-5", "lots"]) expect(parseBudget(text).ok).toBe(false);
   });
 });

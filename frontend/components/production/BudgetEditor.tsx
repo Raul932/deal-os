@@ -5,18 +5,9 @@ import { useState, useTransition, type FormEvent, type KeyboardEvent } from "rea
 
 import { ErrorNote } from "@/components/BriefIntake";
 import { Button } from "@/components/ui/button";
+import { parseBudget } from "@/lib/budget";
 import { updateProduction } from "@/lib/production-update";
 import { actionErrorMessage } from "@/lib/setup";
-
-/** The typed budget in euros, or why it is not one. Spaces, commas and "€" are ignored. */
-export function parseBudget(text: string): { ok: true; value: number } | { ok: false; error: string } {
-  const cleaned = text.replace(/[\s,€]/g, "");
-  const value = Number(cleaned);
-  if (cleaned === "" || !Number.isFinite(value) || value <= 0) {
-    return { ok: false, error: "Enter a budget above €0" };
-  }
-  return { ok: true, value };
-}
 
 /**
  * The production budget, typed in euros (#116). Enter or Save sends it; "Remove budget" clears

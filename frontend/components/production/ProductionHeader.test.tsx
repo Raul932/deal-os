@@ -2,7 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import entitiesFixture from "../../../contracts/mocks/entities.json";
-import raw from "../../../contracts/mocks/production_analysis.json";
+import { productionAnalysis } from "@/lib/test/production-analysis";
 import type { ProductionAnalysis } from "@/lib/production";
 import type { Entity } from "@/lib/setup";
 
@@ -19,7 +19,7 @@ vi.mock("@/lib/production-runs", () => ({ useProductionRuns: () => ({ refresh: r
 import { ProductionHeader } from "./ProductionHeader";
 
 type Production = ProductionAnalysis["production"];
-const production = (raw as ProductionAnalysis).production;
+const production = productionAnalysis.production;
 const entities = entitiesFixture as Entity[];
 const saved = () => Promise.resolve({ data: {}, response: new Response(null, { status: 200 }) });
 

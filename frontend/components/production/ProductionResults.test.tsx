@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import creators from "../../../contracts/mocks/creators.json";
 import entities from "../../../contracts/mocks/entities.json";
-import raw from "../../../contracts/mocks/production_analysis.json";
+import { productionAnalysis } from "@/lib/test/production-analysis";
 import type { ProductionAnalysis } from "@/lib/production";
 
 const get = vi.fn();
@@ -15,7 +15,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 
 import { ProductionResults } from "./ProductionResults";
 
-const fixture = raw as ProductionAnalysis;
+const fixture = productionAnalysis;
 const roster = creators.filter((c) => c.is_roster);
 const ok = (data: unknown) => ({ data, response: { ok: true, status: 200 } });
 

@@ -1,6 +1,6 @@
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import raw from "../../../contracts/mocks/production_analysis.json";
+import { productionAnalysis } from "@/lib/test/production-analysis";
 import type { ProductionAnalysis } from "@/lib/production";
 
 const get = vi.fn();
@@ -18,7 +18,7 @@ import { RunningAnalysis, RunStatusLine } from "./RunningAnalysis";
 
 type Production = ProductionAnalysis["production"];
 type Run = Production["run"];
-const fixture = raw as ProductionAnalysis;
+const fixture = productionAnalysis;
 const ok = (data: unknown, status = 200) => Promise.resolve({ data, response: new Response(null, { status }) });
 
 const RUNNING: Run = {

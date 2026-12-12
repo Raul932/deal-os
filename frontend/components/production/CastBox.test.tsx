@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import creators from "../../../contracts/mocks/creators.json";
-import raw from "../../../contracts/mocks/production_analysis.json";
+import { productionAnalysis } from "@/lib/test/production-analysis";
 import type { CreatorSummary } from "@/lib/creators";
 import type { ProductionAnalysis, Slot } from "@/lib/production";
 
@@ -19,7 +19,7 @@ vi.mock("@/lib/production-runs", () => ({ useProductionRuns: () => ({ refresh: r
 import { blockedBrands, CAST_EXPLAINER, CastBox, withMember, type CastSuggestion } from "./CastBox";
 
 type Production = ProductionAnalysis["production"];
-const fixture = raw as ProductionAnalysis;
+const fixture = productionAnalysis;
 const base = creators[0] as CreatorSummary;
 const roster: CreatorSummary[] = [
   { ...base, id: 7, name: "Theo Zeciu", median_views_10: 129937 },

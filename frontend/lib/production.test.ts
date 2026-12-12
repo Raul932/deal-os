@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import raw from "../../contracts/mocks/production_analysis.json";
+import { productionAnalysis } from "@/lib/test/production-analysis";
 import {
   budgetSentence,
   diffLines,
@@ -7,10 +7,9 @@ import {
   formatEurWhole,
   playedBy,
   slotsByScene,
-  type ProductionAnalysis,
 } from "./production";
 
-const fixture = raw as ProductionAnalysis;
+const fixture = productionAnalysis;
 
 describe("budgetSentence", () => {
   it("writes the backend's budget_recovery for the fixture, as sent", () => {
