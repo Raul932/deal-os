@@ -89,6 +89,12 @@ export async function CreatorProfileView({ params }: { params: Promise<{ id: str
         </dl>
       </Region>
 
+      {creator.content_profile && (
+        <Region id="content-profile" title="Content profile">
+          <p className="max-w-prose text-sm leading-relaxed text-pretty">{creator.content_profile}</p>
+        </Region>
+      )}
+
       <AudienceSection audience={profile.verified_audience ?? profile.estimated_audience ?? null} />
 
       {cooldowns.length > 0 && (

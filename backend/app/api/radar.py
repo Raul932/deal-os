@@ -16,11 +16,14 @@ from app.api.deps import CurrentOrg, Db, fast_llm, index_deps, llm_http_errors
 from app.config import load_pricing
 from app.graphs import radar
 from app.models.schemas import (
+    AdWallItem,
     Campaign,
     CheckImport,
     CheckQueue,
     Cooldown,
     FutureStars,
+    LeadConfirmRequest,
+    LeadDismissRequest,
     Opportunity,
     Prospect,
     ProspectDiscovery,
@@ -32,11 +35,17 @@ from app.models.schemas import (
 )
 from app.services import future_stars, prospect_checks, prospects
 from app.services import radar as radar_store
+from app.services.ad_wall import list_ad_wall
 from app.services.creators import expiring_cooldowns
 from app.services.future_stars import load_future_stars
 from app.services.indexing import IndexDeps
 from app.services.llm import ModelClient
-from app.services.radar_leads import list_leads
+from app.services.radar_leads import (
+    LeadNotFoundError,
+    confirm_leads,
+    dismiss_leads,
+    list_leads,
+)
 
 router = APIRouter(tags=["radar"])
 
@@ -62,8 +71,40 @@ def list_opportunities(org: CurrentOrg, conn: Db) -> list[Opportunity]:
 @router.get("/radar/leads", response_model=list[RadarLead])
 def list_radar_leads(org: CurrentOrg, conn: Db, request: Request) -> list[RadarLead]:
     """Unconfirmed leads: watchlist creators' suspected ads with no paid label, per brand,
-    newest first (#114). Read only: they never reach the audit, Build or a pitch."""
+    newest first (#114). A creator's stories for the brand on one day are one row (#161).
+    They never reach the audit, Build or a pitch until a rep confirms them."""
     return list_leads(conn, org.id, creators_api.today(), str(request.base_url), load_pricing())
+
+
+LEAD_NOT_FOUND = "Lead not found"
+
+
+@router.post("/radar/leads/confirm", status_code=204)
+def confirm_radar_leads(body: LeadConfirmRequest, org: CurrentOrg, conn: Db) -> None:
+    """Writes the lead's items to the ledger as paid ads by the rep, with the note; the next
+    scan clusters them into a campaign (#161). 404, and nothing written, when an item is not
+    a current lead of the org."""
+    try:
+        confirm_leads(conn, org.id, body.content_item_ids, body.note)
+    except LeadNotFoundError:
+        raise HTTPException(404, LEAD_NOT_FOUND) from None
+
+
+@router.post("/radar/leads/dismiss", status_code=204)
+def dismiss_radar_leads(body: LeadDismissRequest, org: CurrentOrg, conn: Db) -> None:
+    """Hides the lead's items, also after a re-import (#161). 404, and nothing written, when
+    an item is not a current lead of the org."""
+    try:
+        dismiss_leads(conn, org.id, body.content_item_ids)
+    except LeadNotFoundError:
+        raise HTTPException(404, LEAD_NOT_FOUND) from None
+
+
+@router.get("/radar/ads-this-week", response_model=list[AdWallItem])
+def list_ads_this_week(org: CurrentOrg, conn: Db, request: Request) -> list[AdWallItem]:
+    """Every outside creator's paid post and story of the last 7 days (today included),
+    newest first, with the current campaign that holds it (#165). Read only."""
+    return list_ad_wall(conn, org.id, creators_api.today(), str(request.base_url))
 
 
 @router.get("/radar/cooldowns", response_model=list[Cooldown])
@@ -170,9 +211,9 @@ def dismiss_prospect(prospect_id: int, org: CurrentOrg, conn: Db) -> Prospect:
 
 @router.post("/radar/future-stars/checks/queue", response_model=CheckQueue)
 def prepare_profile_checks(org: CurrentOrg, conn: Db) -> CheckQueue:
-    """Writes the next prospects for the Chrome profile check session to
-    `imports/chrome/prospect_checks/queue.json` and returns them: the first ones in list order
-    that are not dismissed and not checked yet. Overwrites the file."""
+    """Writes the next prospects for the Chrome profile check session to the organisation's
+    `imports/chrome/prospect_checks/<org id>/queue.json` and returns them: the first ones in list
+    order that are not dismissed and not checked yet. Overwrites the file."""
     return prospect_checks.write_queue(conn, org.id, datetime.now(UTC))
 
 

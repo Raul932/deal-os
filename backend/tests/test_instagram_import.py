@@ -155,3 +155,23 @@ def test_ad_decision_and_brand_kept() -> None:  # #114
     )
     [plain] = parse_items([{**item, "adDecision": None}])
     assert plain.ad_decision is None
+
+
+def _reel(**counts: int | None) -> dict[str, JsonValue]:
+    item: dict[str, JsonValue] = {
+        "shortCode": "Reel1",
+        "url": "https://www.instagram.com/reel/Reel1/",
+        "timestamp": "2026-12-10T10:00:00.000Z",
+    }
+    item.update(counts)
+    return item
+
+
+def test_reel_plays_used_when_no_view_count() -> None:  # #158
+    [post] = parse_items([_reel(videoViewCount=None, videoPlayCount=12000)])
+    assert post.views == 12000
+
+
+def test_view_count_wins_over_plays() -> None:  # #158
+    [post] = parse_items([_reel(videoViewCount=9000, videoPlayCount=12000)])
+    assert post.views == 9000

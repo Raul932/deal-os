@@ -14,7 +14,7 @@ from app.config import FutureStarsConfig, FutureStarsSeeds, load_pricing
 from app.models.db import connect, create_tables
 from app.models.schemas import Organization, Platform, ProspectDiscovery
 from app.services.content import IngestedPost
-from app.services.influencers_club import IcCreator
+from app.services.influencers_club import IcCreator, IcPage
 from app.services.orgs import create_org
 from app.services.prospects import (
     ProspectFound,
@@ -716,12 +716,46 @@ def test_discover_ic_error_noted(conn: sqlite3.Connection, org: Organization) ->
 
 
 @pytest.mark.usefixtures("data")
-def test_discover_ic_runs_after_deadline(conn: sqlite3.Connection, org: Organization) -> None:
+def test_discover_ic_skipped_after_deadline(conn: sqlite3.Connection, org: Organization) -> None:
     net = Network({})
     result = _run(conn, org, net, _cfg(hashtags=[]), IC_KEY, deadline_s=0)
     assert "youtube_search 'vlog' not run: run limit reached" in result.notes
     assert "youtube_trending 'trending' not run: run limit reached" in result.notes
-    assert any(r.source == "influencers_club" for p in result.prospects for r in p.reasons)
+    assert "Influencers.club tiktok, instagram, youtube not run: run limit reached" in result.notes
+    assert net.ic_requests == 0
+    assert not any(r.source == "influencers_club" for p in result.prospects for r in p.reasons)
+
+
+@pytest.mark.usefixtures("data")
+def test_discover_ic_reads_cached_pages_after_deadline(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    net = Network({})
+    cfg = _cfg(hashtags=[], youtube_queries=[])
+    _run(conn, org, net, cfg, IC_KEY)
+    calls = net.ic_requests
+    result = _run(conn, org, net, cfg, IC_KEY, deadline_s=0)
+    assert net.ic_requests == calls  # cached pages cost nothing
+    assert not any(n.startswith("Influencers.club") and "run limit" in n for n in result.notes)
+
+
+@pytest.mark.usefixtures("data")
+def test_discover_ic_call_timeout_is_bounded_by_time_left(
+    conn: sqlite3.Connection, org: Organization, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[float] = []
+
+    def fake_fetch(*args: Any, timeout_s: float, **kwargs: Any) -> IcPage:
+        seen.append(timeout_s)
+        return IcPage([], None, None, cached=False)
+
+    monkeypatch.setattr("app.services.prospects.fetch_page", fake_fetch)
+    net = Network({})
+    _run(conn, org, net, _cfg(hashtags=[], youtube_queries=[]), IC_KEY, deadline_s=5)
+    assert seen and all(0 < t <= 5 for t in seen)
+    seen.clear()
+    _run(conn, org, net, _cfg(hashtags=[], youtube_queries=[]), IC_KEY, deadline_s=500)
+    assert seen and all(t == 20.0 for t in seen)
 
 
 @pytest.mark.usefixtures("data")

@@ -11,9 +11,12 @@ from app.graphs.production import (
     CastReach,
     SceneSafety,
     SegmentHeadings,
+    _batch_schema,  # pyright: ignore[reportPrivateUsage]
+    batch_text,
     batches,
     detect_opportunities,
     load_cast_reach,
+    load_categories,
     price_opportunities,
     split_scenes,
 )
@@ -26,7 +29,7 @@ from app.models.schemas import (
     SceneOpportunity,
 )
 from app.services.cache import JsonValue
-from app.services.llm import LlmError, LlmValidationError, load_prompt
+from app.services.llm import LlmError, LlmValidationError, call_llm, load_prompt
 from app.services.orgs import add_creator, create_org
 from app.services.scenes import split_by_headings
 
@@ -275,7 +278,7 @@ def test_detect_drops_unknown_category_and_foreign_scene() -> None:
 
 
 def test_detect_sorts_by_scene_then_fit() -> None:
-    weak = spot(1, ["Am comandat mic dejun din aplicație."], fit_score=4)
+    weak = spot(1, ["Am comandat mic dejun din aplicație."], category="cars", fit_score=4)
     phone = spot(1, ["Ecranul e spart în"], category="smartphones", fit_score=7)
     chips = spot(4, ["Anda împinge un cărucior."], category="grocery_retail", fit_score=9)
     detection = detect_opportunities(SCENES_A, client=BatchFake([chips, weak, phone, FOOD]))
@@ -437,3 +440,70 @@ def test_the_split_request_is_unchanged_so_cached_outlines_still_hit() -> None:
     fake = FakeClient(segments([1, 2, 3, 4, 5, 6]))
     split_scenes(SCRIPT_B, client=fake)
     assert [c[0] for c in fake.calls] == [load_prompt("split_scenes")]
+
+
+def test_opportunity_prompt_has_the_rubric() -> None:
+    """The fit score follows a written scale, so scores spread instead of all landing on 9."""
+    text = load_prompt("scene_opportunities", categories="food_delivery, tickets")
+    for band in ("9-10", "7-8", "5-6", "3-4", "1-2"):
+        assert band in text
+    assert "in English" in text
+    assert "Prefer 1-2 strong spots" not in text
+    assert "food_delivery, tickets" in text
+
+
+def test_detect_keeps_one_spot_per_category_in_a_scene() -> None:
+    """Slots are keyed by (scene, category): the best score stays, the first of a tie."""
+    lines = ["Am comandat mic dejun din aplicație."]
+    low = spot(1, lines, fit_score=5)
+    high = spot(1, lines, fit_score=9, fit_reason="Named in the dialogue.")
+    tie_a = spot(1, lines, category="smartphones", fit_score=6, fit_reason="First.")
+    tie_b = spot(1, lines, category="smartphones", fit_score=6, fit_reason="Second.")
+    fake = BatchFake([low, high, tie_a, tie_b])
+    first = detect_opportunities(SCENES_A, client=fake)
+    again = detect_opportunities(SCENES_A, client=BatchFake([high, low, tie_a, tie_b]))
+    one = [o for o in first.opportunities if o.scene_number == 1]
+    assert sorted((o.category, o.fit_score) for o in one) == [
+        ("food_delivery", 9),
+        ("smartphones", 6),
+    ]
+    assert [o.fit_reason for o in one if o.category == "smartphones"] == ["First."]
+    assert first.dropped == 2
+    assert sorted((o.category, o.fit_score) for o in again.opportunities) == sorted(
+        (o.category, o.fit_score) for o in one
+    )
+    assert again.dropped == 2
+
+
+def _legacy_key_warm(monkeypatch: pytest.MonkeyPatch) -> list[Scene]:
+    """Caches each batch under the pre-#192 prompt, then turns DEMO_MODE on."""
+    categories = load_categories()
+    for group in batches(SCENES_A):
+        numbers = [s.scene_number for s in group]
+        planted = [FOOD] if 1 in numbers else []
+        warm = BatchFake(planted)
+        call_llm(
+            "scene_opportunities",
+            batch_text(group),
+            _batch_schema(numbers),
+            client=warm,
+            variables={"categories": ", ".join(categories)},
+            prompt_file="scene_opportunities_legacy",
+        )
+    monkeypatch.setenv("DEMO_MODE", "1")
+    return SCENES_A
+
+
+def test_detect_demo_mode_replays_the_legacy_prompt_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    scenes = _legacy_key_warm(monkeypatch)
+    fake = BatchFake([])
+    detection = detect_opportunities(scenes, client=fake)
+    assert fake.users == []  # the replay made no call
+    assert [o.scene_number for o in detection.opportunities] == [1]
+    assert detection.failed_scenes == ()
+
+
+def test_detect_demo_mode_full_miss_is_a_handled_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DEMO_MODE", "1")
+    with pytest.raises(LlmError):
+        detect_opportunities(SCENES_A, client=BatchFake([]))

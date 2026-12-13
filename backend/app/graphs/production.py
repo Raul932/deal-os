@@ -240,15 +240,31 @@ def _call_batch(
 ) -> OpportunityBatch | None:
     """The model's answer for a batch. A transient `LlmError` (429, timeout) is retried after a
     short wait; None when the batch still fails (or the answer never validates)."""
+    schema = _batch_schema([s.scene_number for s in batch])
+    variables = {"categories": ", ".join(categories)}
     for attempt in range(1, BATCH_TRIES + 1):
         try:
-            return call_llm(
-                "scene_opportunities",
-                batch_text(batch),
-                _batch_schema([s.scene_number for s in batch]),
-                client=client,
-                variables={"categories": ", ".join(categories)},
-            )
+            try:
+                return call_llm(
+                    "scene_opportunities",
+                    batch_text(batch),
+                    schema,
+                    client=client,
+                    variables=variables,
+                )
+            except CacheMissError:
+                # DEMO_MODE: an analysis cached before the fit rubric (#192) was asked with the
+                # old prompt. Replay it; without one the batch fails like any LLM failure.
+                return call_llm(
+                    "scene_opportunities",
+                    batch_text(batch),
+                    schema,
+                    client=client,
+                    variables=variables,
+                    prompt_file="scene_opportunities_legacy",
+                )
+        except CacheMissError:
+            return None  # not cached in DEMO_MODE: retrying cannot help
         except LlmValidationError:
             return None  # call_llm already retried the answer once
         except LlmError:
@@ -281,7 +297,15 @@ def _detect_batch(
             )
         )
     safe = {a.scene_number: s for a, s in zip(analyses, batch, strict=True) if not a.safety_flag}
-    kept = [o for o in answer.opportunities if _is_valid(o, safe.get(o.scene_number), categories)]
+    valid = [o for o in answer.opportunities if _is_valid(o, safe.get(o.scene_number), categories)]
+    # One spot per category per scene (slots are keyed by it): the best score wins, the first
+    # of equal scores stays.
+    best: dict[tuple[int, str], SceneOpportunity] = {}
+    for o in valid:
+        top = best.get((o.scene_number, o.category))
+        if top is None or o.fit_score > top.fit_score:
+            best[(o.scene_number, o.category)] = o
+    kept = [o for o in valid if best[(o.scene_number, o.category)] is o]
     return analyses, kept, len(answer.opportunities) - len(kept)
 
 
@@ -456,7 +480,9 @@ def cast_conflict_check(
     ids = sorted(set(creator_ids))
     if not ids:
         return result
-    catalog = list(sponsors) if sponsors is not None else list_sponsors(conn, org_id)
+    catalog = (
+        list(sponsors) if sponsors is not None else list_sponsors(conn, org_id, with_roster=False)
+    )
     marks = ", ".join("?" * len(ids))
     rows = conn.execute(
         EXPOSURE_SELECT + f" WHERE c.org_id = ? AND b.creator_id IN ({marks})"
@@ -770,7 +796,7 @@ def _price_detail(state: ProductionState, update: Update) -> str:
 
 def _conflicts_node(state: ProductionState) -> Update:
     with closing(connect()) as conn:
-        sponsors = list_sponsors(conn, state["org_id"])
+        sponsors = list_sponsors(conn, state["org_id"], with_roster=False)
         conflicts = cast_conflict_check(
             conn,
             state["org_id"],

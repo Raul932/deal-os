@@ -32,6 +32,7 @@ const INNA: CreatorSummary = {
   default_cpm_eur: null,
   refused_categories: [],
   category_factors: {},
+  platforms: [],
 };
 
 function pricing(betting: Partial<CreatorPricing["listed"][number]> = {}): CreatorPricing {

@@ -34,6 +34,11 @@ class LlmError(RuntimeError):
     """An LLM call failed. Messages name the provider and status only, never a key."""
 
 
+class LlmQuotaError(LlmError):
+    """The provider answered 429: the rate limit or the daily quota is used up. Callers that
+    make many calls stop at the first one instead of asking again."""
+
+
 class LlmConfigError(LlmError):
     """The API key for the tier is not set."""
 
@@ -64,11 +69,19 @@ class GeminiClient:
     """Gemini `generateContent` over REST, with structured JSON output."""
 
     def __init__(
-        self, model_id: str, api_key: str | None, http: httpx2.Client | None = None
+        self,
+        model_id: str,
+        api_key: str | None,
+        http: httpx2.Client | None = None,
+        *,
+        thinking_level: str | None = None,
     ) -> None:
+        """`thinking_level` ("low", "high"): None leaves it to the model, which thinks by
+        default; "low" cut a whole-transcript call from 9.6-16 s to 2.8 s (#183)."""
         self._model = model_id
         self._key = api_key
         self._http = http or httpx2.Client(timeout=60)
+        self.thinking_level = thinking_level
 
     @property
     def model_id(self) -> str:
@@ -90,14 +103,17 @@ class GeminiClient:
     def _send(self, system: str, parts: list[JsonValue], schema: dict[str, JsonValue]) -> str:
         if not self._key:
             raise LlmConfigError("GEMINI_API_KEY is not set")
+        config: dict[str, JsonValue] = {
+            "temperature": 0,
+            "responseMimeType": "application/json",
+            "responseJsonSchema": schema,
+        }
+        if self.thinking_level:
+            config["thinkingConfig"] = {"thinkingLevel": self.thinking_level}
         body: dict[str, JsonValue] = {
             "systemInstruction": {"parts": [{"text": system}]},
             "contents": [{"role": "user", "parts": parts}],
-            "generationConfig": {
-                "temperature": 0,
-                "responseMimeType": "application/json",
-                "responseJsonSchema": schema,
-            },
+            "generationConfig": config,
         }
         try:
             response = self._http.post(
@@ -108,7 +124,7 @@ class GeminiClient:
         except httpx2.HTTPError as error:
             raise LlmError(f"Gemini request failed: {type(error).__name__}") from None
         if response.status_code == 429:
-            raise LlmError("Gemini rate limit: try again in a minute")
+            raise LlmQuotaError("Gemini rate limit: try again in a minute")
         if response.status_code >= 300:
             raise LlmError(f"Gemini returned {response.status_code}")
         try:
@@ -205,7 +221,7 @@ class ClaudeClient:
         except anthropic.AuthenticationError:
             raise LlmConfigError("ANTHROPIC_API_KEY is not set or invalid") from None
         except anthropic.RateLimitError:
-            raise LlmError("Claude rate limit: try again in a minute") from None
+            raise LlmQuotaError("Claude rate limit: try again in a minute") from None
         except anthropic.APIStatusError as error:
             raise LlmError(f"Claude returned {error.status_code}") from None
         except anthropic.APIConnectionError:
@@ -229,13 +245,19 @@ def _shared_http() -> httpx2.Client:
     return httpx2.Client(timeout=60)
 
 
-def client_for(tier: Tier) -> ModelClient:
-    """The client for a tier. A missing key surfaces at `generate`, not here."""
+def client_for(tier: Tier, *, thinking_level: str | None = None) -> ModelClient:
+    """The client for a tier. A missing key surfaces at `generate`, not here.
+    `thinking_level` applies to the fast tier (Gemini) only."""
     load_env()
     if tier == "strong":
         return ClaudeClient(os.environ.get("CLAUDE_STRONG_MODEL") or DEFAULT_STRONG_MODEL)
     model = os.environ.get("GEMINI_FAST_MODEL") or DEFAULT_FAST_MODEL
-    return GeminiClient(model, os.environ.get("GEMINI_API_KEY") or None, _shared_http())
+    return GeminiClient(
+        model,
+        os.environ.get("GEMINI_API_KEY") or None,
+        _shared_http(),
+        thinking_level=thinking_level,
+    )
 
 
 def vision_client_for(tier: Tier) -> VisionClient:
@@ -292,13 +314,16 @@ def call_llm(
     variables: Mapping[str, str] | None = None,
     refresh: bool = False,
     check: Callable[[M], None] | None = None,
+    prompt_file: str | None = None,
 ) -> M:
     """Asks the model for a `schema` instance. One retry on a validation failure; only a valid
     answer is cached. `check` runs after the schema validation: it raises `ValueError` to
     reject an answer, which then retries and is not cached; an older cached answer that fails
-    it is asked for again. `DEMO_MODE=1` with a cache miss raises `CacheMissError`."""
+    it is asked for again. `DEMO_MODE=1` with a cache miss raises `CacheMissError`.
+    `prompt_file` reads the system prompt from another file while the cache key keeps `prompt`:
+    it rebuilds the request an older version of the prompt cached (a DEMO_MODE fallback)."""
     model = client or client_for(tier)
-    system = load_prompt(prompt, **dict(variables or {}))
+    system = load_prompt(prompt_file or prompt, **dict(variables or {}))
     json_schema = cast(dict[str, JsonValue], schema.model_json_schema())
 
     def parse(answer: str) -> M:

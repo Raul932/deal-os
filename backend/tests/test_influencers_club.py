@@ -176,6 +176,39 @@ def test_http_error_raises(data: Path, cfg: FutureStarsInfluencersClub) -> None:
     assert len(seen) == 2  # the error answer was not cached
 
 
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"error": "insufficient credits"},
+        {"accounts": None, "credits_left": 0},
+        {"accounts": "none"},
+        ["not", "a", "dict"],
+    ],
+)
+def test_answer_without_accounts_is_not_cached(
+    data: Path, cfg: FutureStarsInfluencersClub, answer: Any
+) -> None:
+    seen: list[httpx2.Request] = []
+    for _ in range(2):
+        with pytest.raises(InfluencersClubError) as error:
+            fetch_page("tiktok", cfg, 0, KEY, client(answer, seen=seen))
+        assert "no accounts" in str(error.value)
+    assert len(seen) == 2
+    assert not (data / "cache").exists() or not any((data / "cache").rglob("*.json"))
+
+
+def test_empty_accounts_list_is_cached(data: Path, cfg: FutureStarsInfluencersClub) -> None:
+    page = fetch_page("tiktok", cfg, 0, KEY, client({"accounts": [], "total": 0}))
+    assert page.creators == []
+    assert fetch_page("tiktok", cfg, 0, KEY, failing_client()).cached is True
+
+
+def test_call_timeout_is_passed(data: Path, cfg: FutureStarsInfluencersClub) -> None:
+    seen: list[httpx2.Request] = []
+    fetch_page("tiktok", cfg, 0, KEY, client(fixture("tiktok"), seen=seen), timeout_s=3.5)
+    assert seen[0].extensions["timeout"]["read"] == 3.5
+
+
 def test_bad_json_raises(data: Path, cfg: FutureStarsInfluencersClub) -> None:
     def handler(request: httpx2.Request) -> httpx2.Response:
         return httpx2.Response(200, content=b"not json")

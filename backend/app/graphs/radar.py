@@ -5,6 +5,7 @@ competitor of a campaign brand becomes a ranked opportunity. The step functions 
 import asyncio
 import itertools
 import json
+import logging
 import math
 import re
 import sqlite3
@@ -23,7 +24,7 @@ from langgraph.graph.state import (  # pyright: ignore[reportMissingTypeStubs]
 )
 from pydantic import model_validator
 
-from app.config import PricingConfig
+from app.config import SCORE_PART_KEYS, PricingConfig, ScorePartKey
 from app.graphs import inbound
 from app.graphs.events import StepFailed, Update, step, stream_events
 from app.models.db import connect
@@ -38,18 +39,22 @@ from app.models.schemas import (
     ParsedBrief,
     RunEvent,
     ScanCounts,
+    ScorePart,
 )
 from app.services.audience import combined_target, creator_audience
+from app.services.brand_contacts import best_contact
 from app.services.cache import CacheMissError, JsonValue, cached
+from app.services.catalog_suggestions import import_suggestions_file, suggest_for_brands
 from app.services.creator_pricing import BrandPricing, org_pricing, price_creator
 from app.services.creators import NO_TERMS, CreatorTerms, creator_terms, local_day
 from app.services.llm import LlmValidationError, ModelClient, call_llm
 from app.services.offers import find_radar_offer
-from app.services.orgs import find_sponsor, fold
+from app.services.orgs import catalog_by_id, find_sponsor, fold, match_sponsor
 from app.services.pricing import (
     counter_budget,
     estimated_post_views,
     offer_total,
+    spend_floor,
 )
 from app.services.radar import (
     CampaignDraft,
@@ -112,7 +117,9 @@ def load_paid_posts(
     conn: sqlite3.Connection, org_id: int, cfg: PricingConfig | None = None
 ) -> list[PaidPost]:
     """Every `paid_ad` post of the org's creators (roster and watchlist), one per post and
-    brand. Ledger rows without a content item are left out: a campaign is made of posts."""
+    brand. Ledger rows without a content item are left out: a campaign is made of posts. A
+    ledger brand the catalog knows (an account handle that is a name variant, #162) is named
+    by its catalog brand."""
     rows = conn.execute(
         "SELECT b.id, b.content_item_id, b.creator_id, b.brand, b.category, b.posted_at,"
         " ci.views, ci.platform, ci.is_story, c.is_roster, c.instagram_followers"
@@ -123,9 +130,15 @@ def load_paid_posts(
         " ORDER BY b.id",
         (org_id,),
     ).fetchall()
+    sponsors = catalog_by_id(conn, org_id)
+    names: dict[str, str] = {}
     grouped: dict[tuple[int, str], list[sqlite3.Row]] = {}
     for row in rows:
-        grouped.setdefault((row["content_item_id"], row["brand"]), []).append(row)
+        raw: str = row["brand"]
+        if raw not in names:
+            sponsor = match_sponsor(sponsors, raw)
+            names[raw] = sponsor.brand if sponsor else raw
+        grouped.setdefault((row["content_item_id"], names[raw]), []).append(row)
     posts: list[PaidPost] = []
     for (item, brand), group in grouped.items():
         first = group[0]
@@ -203,7 +216,8 @@ def describe_campaign(
     conn: sqlite3.Connection, org_id: int, cluster: Cluster, cfg: PricingConfig
 ) -> CampaignDraft:
     """A cluster's facts: creators with their views, first and last day, total views and the
-    estimated spend (each creator's price, counted once per creator, summed)."""
+    estimated spend (each creator's price, counted once per creator, summed; with no known
+    price, the floor of the brand's budget tier, marked `spend_is_floor`; #158)."""
     views_by_creator: dict[int, list[int]] = {}  # known views only
     for p in cluster.posts:
         known = views_by_creator.setdefault(p.creator_id, [])
@@ -252,7 +266,9 @@ def describe_campaign(
         for cid in ids
     ]
     known_prices = [x for x in prices if x is not None]
-    spend = offer_total(known_prices) if known_prices else None  # None: spend unknown
+    # No creator price known: the floor of the brand's budget tier, shown as a floor (#158)
+    tier: BudgetTier = sponsor.budget_tier if sponsor else "mid"
+    spend = offer_total(known_prices) if known_prices else spend_floor(tier, cfg)
     return CampaignDraft(
         brand=cluster.brand,
         category=category,
@@ -267,6 +283,8 @@ def describe_campaign(
         est_spend_eur=spend,
         exposure_ids=sorted(i for p in cluster.posts for i in p.exposure_ids),
         views_estimated=any(p.views_estimated for p in cluster.posts),
+        post_count=len(cluster.posts),
+        spend_is_floor=not known_prices,
     )
 
 
@@ -363,19 +381,82 @@ def summarize_campaign(source: str, brand: str, client: ModelClient) -> Campaign
     return CampaignSummary(angle=answer.angle, key_messages=answer.key_messages)
 
 
-def opportunity_score(
-    campaign_views: int,
-    max_views: int,
-    budget_tier: BudgetTier,
+SCORE_PART_LABEL: dict[ScorePartKey, str] = {
+    "recency": "Recency",
+    "paid_posts": "Paid posts",
+    "creators": "Creators",
+    "views": "Views",
+    "budget_tier": "Budget tier",
+    "contact": "Contact found",
+}
+
+
+def _part_values(
+    post_count: int,
+    creator_count: int,
+    total_views: int | None,
     days_since_last_post: int,
+    budget_tier: BudgetTier,
+    has_contact: bool,
     cfg: PricingConfig,
-) -> float:
-    """campaign views / max views × budget-tier weight × e^(−days since the last post / decay
-    days), to 4 decimals. 0 when no campaign of the scan has views."""
-    if max_views == 0:
-        return 0.0
-    decay = math.exp(-days_since_last_post / cfg.opportunity_decay_days)
-    return round(campaign_views / max_views * cfg.budget_tier_weight[budget_tier] * decay, 4)
+) -> dict[ScorePartKey, float]:
+    s = cfg.opportunity_score
+    views = (
+        min(math.log10(1 + total_views) / math.log10(1 + s.views_reference), 1.0)
+        if total_views
+        else 0.0
+    )
+    return {
+        "recency": math.exp(-max(days_since_last_post, 0) / cfg.opportunity_decay_days),
+        "paid_posts": min(post_count / s.paid_posts_cap, 1.0),
+        "creators": min(creator_count / s.creators_cap, 1.0),
+        "views": views,
+        "budget_tier": cfg.budget_tier_weight[budget_tier],
+        "contact": 1.0 if has_contact else 0.0,
+    }
+
+
+def score_parts(
+    *,
+    post_count: int,
+    creator_count: int,
+    total_views: int | None,
+    views_estimated: bool,
+    days_since_last_post: int,
+    budget_tier: BudgetTier,
+    has_contact: bool,
+    cfg: PricingConfig,
+) -> list[ScorePart]:
+    """The six parts of an opportunity's score (#158), in `SCORE_PART_KEYS` order. Each value is
+    0..1 and its points are weight × value; unknown views give the views part 0, never a zero
+    score."""
+    values = _part_values(
+        post_count,
+        creator_count,
+        total_views,
+        days_since_last_post,
+        budget_tier,
+        has_contact,
+        cfg,
+    )
+    weights = cfg.opportunity_score.weights
+    return [
+        ScorePart(
+            key=key,
+            label=SCORE_PART_LABEL[key],
+            value=round(values[key], 4),
+            points=round(weights[key] * values[key], 4),
+            estimated=key == "views" and views_estimated and bool(total_views),
+            unknown=key == "views" and not total_views,
+        )
+        for key in SCORE_PART_KEYS
+    ]
+
+
+def opportunity_score(parts: Sequence[ScorePart], cfg: PricingConfig) -> float:
+    """Σ weight × part value, to 4 decimals (#158). Weights come from `pricing.yaml`."""
+    weights = cfg.opportunity_score.weights
+    return round(sum(weights[p.key] * p.value for p in parts), 4)
 
 
 def _days(draft: CampaignDraft) -> str:
@@ -433,14 +514,27 @@ def score_opportunities(
     campaign brand outside the catalog gives no competitors. A competitor outside the catalog
     gets the campaign's category and tier `mid`. Active: a paid post of the competitor within
     `opportunity_active_days`."""
-    max_views = max((d.total_views or 0 for d in drafts), default=0)
     recent = {
         fold(p.brand) for p in paid if 0 <= (today - p.day).days <= cfg.opportunity_active_days
     } | recent_paid_brands(conn, org_id, today, cfg)
     found: list[OpportunityDraft] = []
+
+    def parts_for(draft: CampaignDraft, brand: str, tier: BudgetTier) -> list[ScorePart]:
+        return score_parts(
+            post_count=draft.post_count,
+            creator_count=len(draft.creators),
+            total_views=draft.total_views,
+            views_estimated=draft.views_estimated,
+            days_since_last_post=(today - draft.last_seen).days,
+            budget_tier=tier,
+            has_contact=best_contact(conn, org_id, brand) is not None,
+            cfg=cfg,
+        )
+
     for index, draft in enumerate(drafts):
         sponsor = find_sponsor(conn, org_id, draft.brand)
         own_tier: BudgetTier = sponsor.budget_tier if sponsor else "mid"
+        own_parts = parts_for(draft, draft.brand, own_tier)
         found.append(
             OpportunityDraft(
                 campaign_index=index,
@@ -448,9 +542,8 @@ def score_opportunities(
                 category=draft.category,
                 is_active=True,
                 budget_tier=own_tier,
-                score=opportunity_score(
-                    draft.total_views or 0, max_views, own_tier, (today - draft.last_seen).days, cfg
-                ),
+                score=opportunity_score(own_parts, cfg),
+                score_parts=own_parts,
                 why_now=_same_brand_why_now(draft),
                 est_budget_eur=draft.est_spend_eur,
                 campaign_brand_is_partner=False,
@@ -473,7 +566,7 @@ def score_opportunities(
             tier: BudgetTier = rival.budget_tier if rival else "mid"
             names = (rival.brand, *rival.name_variants) if rival else (brand,)
             active = any(fold(n) in recent for n in names)
-            days = (today - draft.last_seen).days
+            rival_parts = parts_for(draft, brand, tier)
             found.append(
                 OpportunityDraft(
                     campaign_index=index,
@@ -481,7 +574,8 @@ def score_opportunities(
                     category=category,
                     is_active=active,
                     budget_tier=tier,
-                    score=opportunity_score(draft.total_views or 0, max_views, tier, days, cfg),
+                    score=opportunity_score(rival_parts, cfg),
+                    score_parts=rival_parts,
                     why_now=_why_now(draft, brand, active, cfg),
                     est_budget_eur=draft.est_spend_eur,
                     campaign_brand_is_partner=sponsor.is_ecosystem_partner,
@@ -490,7 +584,16 @@ def score_opportunities(
     return sorted(found, key=lambda o: (-o.score, o.campaign_index, o.brand))
 
 
-STEPS = ("cluster_campaigns", "summarize_campaigns", "score_opportunities", "save_scan")
+log = logging.getLogger(__name__)
+
+
+STEPS = (
+    "cluster_campaigns",
+    "summarize_campaigns",
+    "score_opportunities",
+    "save_scan",
+    "suggest_sponsors",
+)
 
 
 class RadarState(TypedDict):
@@ -507,6 +610,8 @@ class RadarState(TypedDict):
     opportunities: list[OpportunityDraft]
     counts: ScanCounts
     save: bool
+    # read from the Chrome file, rows of it skipped, made by the model, failed, left for later
+    suggested: tuple[int, int, int, int, int]
 
 
 def _in_window(paid: Sequence[PaidPost], today: date, cfg: PricingConfig) -> list[PaidPost]:
@@ -575,14 +680,47 @@ def _save_detail(state: RadarState, update: Update) -> str:
     return f"{verb} {counts.campaigns} campaigns and {counts.opportunities} opportunities"
 
 
+def _suggest_node(state: RadarState) -> Update:
+    """Catalog suggestions (#162), only when the scan saves: the Chrome research file, then the
+    model for each campaign brand that is outside the catalog and that no suggestion covers. A
+    model error skips the brand and never fails the scan."""
+    if not state["save"]:
+        return {"suggested": (0, 0, 0, 0, 0)}
+    with closing(connect()) as conn:
+        warnings: list[str] = []
+        imported = import_suggestions_file(conn, state["org_id"], warnings)
+        for warning in warnings:
+            log.warning("catalog suggestions file (org %s): %s", state["org_id"], warning)
+        run = suggest_for_brands(
+            conn,
+            state["org_id"],
+            [d.brand for d in state["drafts"]],
+            state["llm"],
+            state["today"],
+        )
+    return {"suggested": (imported, len(warnings), run.made, run.failed, run.capped)}
+
+
+def _suggest_detail(state: RadarState, update: Update) -> str:
+    if not state["save"]:
+        return "skipped (dry run)"
+    imported, skipped, made, failed, capped = update["suggested"]
+    text = f"{imported} catalog suggestions read, {made} new from the model"
+    for count, label in ((skipped, "rows skipped"), (failed, "failed"), (capped, "left for later")):
+        text += f", {count} {label}" if count else ""
+    return text
+
+
 def build_radar_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
-    """cluster_campaigns → summarize_campaigns → score_opportunities → save_scan."""
+    """cluster_campaigns → summarize_campaigns → score_opportunities → save_scan →
+    suggest_sponsors."""
     graph = StateGraph(RadarState)
     nodes = [
         step("cluster_campaigns", _cluster_node, _cluster_detail),
         step("summarize_campaigns", _summarize_node, _summarize_detail),
         step("score_opportunities", _score_node, _score_detail),
         step("save_scan", _save_node, _save_detail),
+        step("suggest_sponsors", _suggest_node, _suggest_detail),
     ]
     for name, node in zip(STEPS, nodes, strict=True):
         graph.add_node(name, node)  # pyright: ignore[reportUnknownMemberType]
@@ -642,6 +780,7 @@ class CounterBrief:
     est_spend_eur: float | None  # None: the campaign's spend is unknown
     blocked: dict[int, Finding]  # creator id → forced hard_block finding
     same_brand: bool = False  # a pitch to the campaign brand itself (#114)
+    spend_is_floor: bool = False  # est_spend_eur is the budget-tier floor, not a measured spend
 
 
 def _counter_chips(conn: sqlite3.Connection, org_id: int, brand: str, rival: str) -> list[str]:
@@ -745,6 +884,7 @@ def build_counter_brief(
         campaign_id=campaign["id"],
         rival=rival,
         est_spend_eur=known_spend,
+        spend_is_floor=bool(campaign["spend_is_floor"]),
         blocked=blocked,
     )
 
@@ -789,6 +929,7 @@ def _same_brand_brief(
         campaign_id=campaign["id"],
         rival=brand,
         est_spend_eur=known_spend,
+        spend_is_floor=bool(campaign["spend_is_floor"]),
         blocked={},
         same_brand=True,
     )
@@ -806,8 +947,13 @@ def _eur(amount: float) -> str:
     return f"€{amount:,.2f}"
 
 
-def _spend(amount: float | None) -> str:
-    return "unknown" if amount is None else f"est. {_eur(amount)}"
+def _spend(amount: float | None, is_floor: bool = False) -> str:
+    """A spend for a detail line. A budget-tier floor is never worded as a measured spend."""
+    if amount is None:
+        return "unknown"
+    if is_floor:
+        return f"at least {_eur(amount)} (budget-tier floor estimate)"
+    return f"est. {_eur(amount)}"
 
 
 class _CounterFirstStep:
@@ -836,14 +982,15 @@ class _CounterFirstStep:
     def detail(self, state: inbound.InboundState, update: Update) -> str:
         assert self.counter is not None
         brief: ParsedBrief = update["brief"]
+        spend = _spend(self.counter.est_spend_eur, self.counter.spend_is_floor)
         if self.counter.same_brand:
             return (
                 f"{brief.brand}'s next wave · budget {_eur(brief.budget_eur or 0.0)}"
-                f" (campaign spend {_spend(self.counter.est_spend_eur)})"
+                f" (campaign spend {spend})"
             )
         return (
             f"{brief.brand} vs {self.counter.rival} · budget {_eur(brief.budget_eur or 0.0)}"
-            f" (rival spend {_spend(self.counter.est_spend_eur)})"
+            f" (rival spend {spend})"
             f" · {len(self.counter.blocked)} rival creators blocked"
         )
 

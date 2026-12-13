@@ -7,11 +7,18 @@ float `Math.round(x * 100) / 100` gives 1.00 for 1.005). A change here must upda
 `frontend/lib/pricing.ts` and `frontend/lib/pricing.test.ts` too.
 
 The pricing-rule functions (`category_part`, `category_factor`, `partner_factor`,
-`brand_factor`, `premium_price`, `effective_cpm`) are not mirrored in `frontend/lib/pricing.ts`:
-the frontend shows the price and build-up the backend sent. `offer_price` (base x category
-multiplier x partner discount) is mirrored by `offerPriceCents`, for the fee editor preview only:
+`brand_factor`, `premium_price`) are not mirrored in `frontend/lib/pricing.ts`: the frontend
+shows the price and build-up the backend sent. `effective_cpm` is mirrored by
+`effectiveCpmCents` and `is_high_cpm` by `isHighCpm`, so the projected views and the offer CPM
+move at once when a creator is switched or repriced (#131); the same rule holds for them.
+`offer_price` (base x category multiplier x partner discount) is mirrored by
+`offerPriceCents`, for the fee editor preview only:
 the saved total comes from the backend (`current_total`). A change to `offer_price` must update
-`offerPriceCents` and the shared cases in both test files."""
+`offerPriceCents` and the shared cases in both test files. `package_total` (with
+`deliverable_unit`) is mirrored by `packageTotalCents`, so a changed deliverable quantity
+reprices the card at once (#131); the same rule holds for it. `apply_terms` is mirrored by
+`applyTermsCents`, so a deal term set on the deal page reprices every creator at once (#131);
+`term_lines` by `termLines` in `frontend/lib/deal-terms.ts` (same labels, same order)."""
 
 import math
 from collections.abc import Iterable, Mapping
@@ -111,11 +118,124 @@ def premium_price(
     )
 
 
+def format_share(fmt: str, main_platform: str | None, cfg: PricingConfig | None = None) -> float:
+    """A deliverable format's share of the creator's price (#131): 1.0 for the main format of
+    the creator's main platform (what the price buys), else the format's configured share."""
+    deliverables = (cfg or load_pricing()).deliverables
+    if main_platform is not None and deliverables.main.get(main_platform) == fmt:
+        return 1.0
+    return deliverables.formats[fmt].share
+
+
+def deliverable_unit(price_eur: float, share: float) -> float:
+    """One deliverable's price: the creator's price × the format's share, to cents half-up."""
+    return offer_price(price_eur, share, 1.0)
+
+
+def package_total(price_eur: float, lines: Iterable[tuple[float, int]]) -> float:
+    """A creator's package (#131): Σ quantity × `deliverable_unit(price, share)` over the
+    (share, quantity) lines, exact, to cents. `[(1.0, 1)]`, the default package, is the price."""
+    units = (
+        Decimal(repr(deliverable_unit(price_eur, share))) * quantity for share, quantity in lines
+    )
+    total = sum(units, Decimal(0))
+    return float(total.quantize(Decimal("0.01"), ROUND_HALF_UP))
+
+
+def term_factor_map(
+    exclusivity: str,
+    usage_rights: bool,
+    peak_season: bool,
+    saved: Mapping[str, float] | None = None,
+    cfg: PricingConfig | None = None,
+) -> dict[str, float]:
+    """The factor of each set deal term (#131), keyed "exclusivity", "usage_rights",
+    "peak_season", in that order. A factor in `saved` (saved with the deal) wins over the
+    config's, so a changed config never reprices a deal that has them."""
+    terms = (cfg or load_pricing()).deal_terms
+    saved = saved or {}
+    factors: dict[str, float] = {}
+    if exclusivity != "none":
+        factors["exclusivity"] = saved.get("exclusivity", terms.exclusivity[exclusivity])
+    if usage_rights:
+        factors["usage_rights"] = saved.get("usage_rights", terms.usage_rights)
+    if peak_season:
+        factors["peak_season"] = saved.get("peak_season", terms.peak_season)
+    return factors
+
+
+def term_lines(
+    exclusivity: str,
+    usage_rights: bool,
+    peak_season: bool,
+    cfg: PricingConfig | None = None,
+    saved: Mapping[str, float] | None = None,
+) -> list[tuple[str, float]]:
+    """The deal terms that are set (#131), as (label, factor) in this order: exclusivity
+    ("Exclusivity, 3 months"), usage rights, peak season. "none" sets no exclusivity."""
+    factors = term_factor_map(exclusivity, usage_rights, peak_season, saved, cfg)
+    labels = {
+        "exclusivity": f"Exclusivity, {exclusivity.replace('_', ' ')}",
+        "usage_rights": "Usage rights",
+        "peak_season": "Peak season",
+    }
+    return [(labels[key], factor) for key, factor in factors.items()]
+
+
+def apply_terms(amount_eur: float, factors: Iterable[float]) -> float:
+    """The amount × every term factor (#131), multiplied in exact decimals and rounded to cents
+    half-up once. No factors returns the amount."""
+    exact = Decimal(repr(amount_eur))
+    for factor in factors:
+        exact *= Decimal(repr(factor))
+    return float(exact.quantize(Decimal("0.01"), ROUND_HALF_UP))
+
+
 def effective_cpm(price_eur: float, median_views_10: int) -> float:
     """The CPM a price works out to over the creator's median views, in cents. 0.0 without views."""
     if median_views_10 <= 0:
         return 0.0
     return cents(price_eur / median_views_10 * 1000)
+
+
+def package_posts(quantities: Iterable[int]) -> int:
+    """The posts a creator's package buys (#131): the sum of its deliverable quantities, each
+    deliverable counting as one post whatever its format. A package with none (the standard
+    package) is 1 post."""
+    return max(sum(q for q in quantities if q > 0), 1)
+
+
+def package_views(median_views_10: int, posts: int) -> int:
+    """A creator's projected views (#131): the median views per post × the posts in its package.
+    0 without views (unknown stays unknown: the CPM then says None, never divides by 0)."""
+    if median_views_10 <= 0:
+        return 0
+    return median_views_10 * posts
+
+
+def projected_views(views: Iterable[int]) -> int:
+    """An offer's projected views (#131): the sum of its included creators' package views."""
+    return sum(views)
+
+
+def offer_cpm(total_eur: float, views: int) -> float | None:
+    """The offer's CPM (#131): the creators' total over the projected views, in cents. None
+    without views."""
+    if views <= 0:
+        return None
+    return effective_cpm(total_eur, views)
+
+
+def is_high_cpm(
+    creator_cpm: float, offer_cpm: float | None, cfg: PricingConfig | None = None
+) -> bool:
+    """A creator's CPM is high for the reach (#131) at `selection.high_cpm_ratio` × the offer's
+    CPM or more. Shown only: it never picks, prices or orders a creator. False with no offer CPM."""
+    if offer_cpm is None:
+        return False
+    ratio = (cfg or load_pricing()).selection.high_cpm_ratio
+    # Exact decimals, so 3 × 27.86 is 83.58 and not 83.58000000000001 (the mirror agrees).
+    return Decimal(repr(creator_cpm)) >= Decimal(repr(ratio)) * Decimal(repr(offer_cpm))
 
 
 def cast_reach_factor(cast_median_views: int | None, cfg: PricingConfig | None = None) -> float:
@@ -181,3 +301,9 @@ def counter_budget(spend_eur: float, cfg: PricingConfig | None = None) -> float:
             return cents(step)
     top = steps[-1]
     return cents(math.ceil(spend_eur / top) * top)
+
+
+def spend_floor(tier: str, cfg: PricingConfig | None = None) -> float:
+    """A Radar campaign's spend estimate when none of its creators has a known price (#158):
+    the floor of the campaign brand's budget tier. Shown as a floor, never as a measured spend."""
+    return cents((cfg or load_pricing()).radar_spend_floor_eur[tier])

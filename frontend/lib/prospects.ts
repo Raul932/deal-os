@@ -164,43 +164,6 @@ export function groupReasons(reasons: ProspectReason[]): ReasonGroup[] {
   return [...groups.values()];
 }
 
-const CONTENT_STYLE_LABEL: Record<NonNullable<ProfileCheck["content_style"]>, string> = {
-  talks: "Talks to camera",
-  performs: "Performs a skill",
-  personal: "Personal posts",
-  edits: "Edits to music",
-  unclear: "Unclear",
-};
-
-/** What the check's posts show, or null when the content style was not checked. */
-export function contentStyleLabel(style: ProfileCheck["content_style"]): string | null {
-  return style ? CONTENT_STYLE_LABEL[style] : null;
-}
-
-type AdRisk = NonNullable<ProfileCheck["ad_risks"]>[number];
-
-/** The same words the backend uses in its "Not ad-friendly" reason. */
-const AD_RISK_WORD: Record<AdRisk, string> = {
-  profanity: "profanity",
-  sexual: "sexual content",
-  violence: "violence",
-  drugs: "drugs",
-  alcohol_tobacco: "alcohol or tobacco",
-  gambling: "gambling",
-  politics: "politics",
-  hate: "hate",
-  dangerous: "dangerous stunts",
-  shock: "shock content",
-};
-
-/** "Yes" when the check saw no ad risk, "No: <risks>" when it saw some, "Not checked" when
- * it did not look. */
-export function adFriendlyLabel(risks: ProfileCheck["ad_risks"]): string {
-  if (risks == null) return "Not checked";
-  if (risks.length === 0) return "Yes";
-  return `No: ${risks.map((r) => AD_RISK_WORD[r]).join(", ")}`;
-}
-
 /** The day of a check as the session wrote it ("2026-12-13T01:05+02:00" is 13 Dec), never
  * shifted to UTC. */
 export function checkedOn(iso: string): string {

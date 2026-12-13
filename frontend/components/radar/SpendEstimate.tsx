@@ -4,7 +4,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { SPEND_FORMULA } from "@/lib/radar";
 
 /** The campaign's spend estimate; hover or focus shows how it is computed. */
-export function SpendEstimate({ label }: { label: string }) {
+export function SpendEstimate({ label, note = SPEND_FORMULA }: { label: string; note?: string }) {
   return (
     <TooltipProvider delay={300}>
       <Tooltip>
@@ -18,7 +18,7 @@ export function SpendEstimate({ label }: { label: string }) {
         >
           {label}
         </TooltipTrigger>
-        <TooltipContent className="max-w-xs">{SPEND_FORMULA}</TooltipContent>
+        <TooltipContent className="max-w-xs">{note}</TooltipContent>
       </Tooltip>
     </TooltipProvider>
   );

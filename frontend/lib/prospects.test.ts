@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { formatPostedAt } from "./exposure";
 import {
-  adFriendlyLabel,
   checkedOn,
   checkProgress,
-  contentStyleLabel,
   discoverySummary,
   formatRatio,
   foundBy,
@@ -278,48 +276,5 @@ describe("checkedOn", () => {
   it("keeps the day the session wrote, whatever the offset", () => {
     expect(checkedOn("2026-12-13T01:05:00+02:00")).toBe(formatPostedAt("2026-12-13"));
     expect(checkedOn("2026-12-12T23:30:00Z")).toBe(formatPostedAt("2026-12-12"));
-  });
-});
-
-describe("contentStyleLabel", () => {
-  it("names each content style", () => {
-    expect(contentStyleLabel("talks")).toBe("Talks to camera");
-    expect(contentStyleLabel("performs")).toBe("Performs a skill");
-    expect(contentStyleLabel("personal")).toBe("Personal posts");
-    expect(contentStyleLabel("edits")).toBe("Edits to music");
-    expect(contentStyleLabel("unclear")).toBe("Unclear");
-  });
-
-  it("is null when the style was not checked", () => {
-    expect(contentStyleLabel(null)).toBeNull();
-    expect(contentStyleLabel(undefined)).toBeNull();
-  });
-});
-
-describe("adFriendlyLabel", () => {
-  it("is Yes when the check saw no risk", () => {
-    expect(adFriendlyLabel([])).toBe("Yes");
-  });
-
-  it("names the risks in readable words", () => {
-    expect(adFriendlyLabel(["profanity", "alcohol_tobacco", "dangerous"])).toBe(
-      "No: profanity, alcohol or tobacco, dangerous stunts",
-    );
-    expect(
-      adFriendlyLabel([
-        "sexual",
-        "violence",
-        "drugs",
-        "gambling",
-        "politics",
-        "hate",
-        "shock",
-      ]),
-    ).toBe("No: sexual content, violence, drugs, gambling, politics, hate, shock content");
-  });
-
-  it("is Not checked when the check did not look", () => {
-    expect(adFriendlyLabel(null)).toBe("Not checked");
-    expect(adFriendlyLabel(undefined)).toBe("Not checked");
   });
 });

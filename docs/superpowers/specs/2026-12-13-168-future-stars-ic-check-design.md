@@ -213,19 +213,13 @@ screenshot gives `null`, and the check is still stored.
     min_views_ratio: 0.05         # median views / followers
 ```
 - **Rejected** if any of these is true: `found` false, `private` true, `accountKind` is
-  `brand`, `fan_page` or `repost_page`, or `romanian` false. Added 13 Dec (see Calls made
-  during the build): `contentStyle` is `personal` ("Posts personal photos and clips, not
-  content a brand pays for") or `edits` ("Posts edits set to music, with no voice of its
-  own"); or `adRisks` lists one risk or more ("Not ad-friendly: <risks in plain words>").
+  `brand`, `fan_page` or `repost_page`, or `romanian` false.
 - **Doubtful** if any of these is true (Emanuel, 13 Dec: the first two):
   `accountKind` is `unclear` or null; the check saw too little, meaning `romanian` is null and
   no post was read (reason: "The check saw too little: probably a login wall");
   |seen − stored| / stored > 0.25; fewer than 3 posts
   dated in the last 30 days (from `checkedAt`'s date); or the median views of the posts that
-  have a view count divided by the followers seen is under 0.05. Added 13 Dec:
-  `contentStyle` is null ("Content style not checked yet") or `unclear` ("Content style
-  unclear: not sure the creator talks or performs"); `adRisks` is null ("Ad-friendliness not
-  checked yet"). `talks`, `performs` and an empty `adRisks` add nothing.
+  have a view count divided by the followers seen is under 0.05.
 - **Confirmed**: none of the above. Confirmed always means the session saw a person.
 - A null value skips its own numeric rule, never counts as 0. If no post has a date, the 30-day rule is
   skipped. If no post has views, or followers are unknown, the ratio rule is skipped. With no
@@ -315,14 +309,3 @@ schema and contract → screen → prompt → real-data run.
 - The live database had an older `star_prospect_reasons` key (one reason per post), which
   crashed Discover. `create_tables` now rebuilds such a table, keeping the newest row of each
   (prospect, source, subject).
-- Content style (Emanuel, 13 Dec): the user saw Confirmed accounts that only post selfies,
-  photo slideshows or music edits, and a brand does not pay for those. The check now records
-  `contentStyle` (`talks`, `performs`, `personal`, `edits`, `unclear`) and a reason.
-  `personal` and `edits` are Rejected; `unclear` or not checked is Doubtful. Chrome cannot
-  hear audio, so `talks` rests on what is visible: a face to camera, captions, a person
-  speaking.
-- Ad-friendly check (Emanuel, 13 Dec): a talent agency signs only ad-friendly creators. The
-  check records `adRisks`, a list of profanity, sexual, violence, drugs, alcohol_tobacco,
-  gambling, politics, hate, dangerous and shock, with a reason. Any risk seen rejects; an
-  empty list adds nothing; null is Doubtful. Unknown risk names are dropped on import.
-  Chrome cannot hear audio, so profanity rests on captions, on-screen text and subtitles.

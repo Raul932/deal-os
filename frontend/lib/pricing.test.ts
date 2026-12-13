@@ -1,7 +1,20 @@
 import { describe, expect, it } from "vitest";
 
 import offer from "../../contracts/mocks/offer.json";
-import { cpmRange, creatorPriceCents, offerPriceCents, formatEur, offerTotalCents, toCents } from "./pricing";
+import {
+  applyTermsCents,
+  cpmRange,
+  creatorPriceCents,
+  effectiveCpmCents,
+  packagePosts,
+  packageViews,
+  isHighCpm,
+  offerPriceCents,
+  formatEur,
+  offerTotalCents,
+  packageTotalCents,
+  toCents,
+} from "./pricing";
 
 describe("pricing, ported from backend/app/services/pricing.py", () => {
   it("prices the three hand-calculated tiers like test_pricing.py", () => {
@@ -81,5 +94,83 @@ describe("offerPriceCents, the same cases as test_offer_price_matches_the_fronte
     [5000, 1.8, 0.9, 810_000], // a fee edit: fee × the run's multipliers
   ])("%d × %d × %d is %d cents", (base, category, partner, cents) => {
     expect(offerPriceCents(base, category, partner)).toBe(cents);
+  });
+});
+
+describe("packageTotalCents, the same cases as the deliverable tests in test_pricing.py", () => {
+  it("the default package costs the creator price", () => {
+    expect(packageTotalCents(3500, [{ share: 1, quantity: 1 }])).toBe(350000);
+  });
+
+  it("one more deliverable at a quarter", () => {
+    expect(
+      packageTotalCents(3500, [
+        { share: 1, quantity: 1 },
+        { share: 0.25, quantity: 1 },
+      ]),
+    ).toBe(437500);
+  });
+
+  it("rounds each unit before it multiplies", () => {
+    expect(packageTotalCents(333.33, [{ share: 0.25, quantity: 1 }])).toBe(8333);
+    expect(
+      packageTotalCents(333.33, [
+        { share: 1, quantity: 1 },
+        { share: 0.25, quantity: 3 },
+      ]),
+    ).toBe(58332);
+  });
+});
+
+describe("applyTermsCents, the same cases as the deal-term tests in test_pricing.py", () => {
+  it("gives the issue's figures", () => {
+    expect(applyTermsCents(3500, [1.3])).toBe(455000);
+    expect(applyTermsCents(3500, [1.3, 1.3])).toBe(591500);
+    expect(applyTermsCents(3500, [1.3, 1.3, 1.2])).toBe(709800);
+    expect(applyTermsCents(3500, [])).toBe(350000);
+  });
+
+  it("rounds once", () => {
+    expect(applyTermsCents(583.32, [1.3, 1.2])).toBe(90998); // 909.9792
+  });
+
+  it("is offerPriceCents with two factors", () => {
+    expect(applyTermsCents(33.35, [1.5, 1])).toBe(offerPriceCents(33.35, 1.5, 1));
+  });
+});
+
+describe("effectiveCpmCents and isHighCpm, the same cases as the reach tests in test_pricing.py", () => {
+  it("gives the offer CPM over the projected views", () => {
+    // 100,000 + 40,000 projected views at €3,900.00
+    expect(effectiveCpmCents(390000, 140_000)).toBe(2786); // 27.857…
+    expect(effectiveCpmCents(0, 0)).toBeNull();
+  });
+
+  it("gives €25.00 for €3,500.00 over 140,000 views", () => {
+    expect(effectiveCpmCents(350000, 140_000)).toBe(2500);
+  });
+
+  it("flags a creator at three times the offer CPM or more", () => {
+    expect(isHighCpm(44843, 10000, 3)).toBe(true);
+    expect(isHighCpm(30000, 10000, 3)).toBe(true); // exactly 3x counts
+    expect(isHighCpm(8358, 2786, 3)).toBe(true); // 3 × 27.86, exact
+    expect(isHighCpm(5688, 2425, 3)).toBe(false);
+    expect(isHighCpm(5000, null, 3)).toBe(false);
+  });
+});
+
+describe("packagePosts and packageViews, the same cases as test_package_posts_and_views", () => {
+  it("counts each deliverable as one post, and the standard package as one", () => {
+    expect(packagePosts([1])).toBe(1);
+    expect(packagePosts([2, 1])).toBe(3);
+    expect(packagePosts([])).toBe(1);
+    expect(packagePosts([0, 2])).toBe(2);
+  });
+
+  it("projects the median views per post times the posts, 0 without views", () => {
+    expect(packageViews(2_427, 3)).toBe(7_281);
+    expect(packageViews(0, 3)).toBe(0);
+    expect(effectiveCpmCents(3 * 3500, packageViews(2_427, 3))).toBe(effectiveCpmCents(3500, 2_427));
+    expect(effectiveCpmCents(10500, packageViews(0, 3))).toBeNull();
   });
 });

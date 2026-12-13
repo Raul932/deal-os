@@ -55,6 +55,8 @@ def test_scan_then_feed(
     scores = [o["score"] for o in opps]
     assert len(opps) == 3 and scores == sorted(scores, reverse=True)
     assert all(o["campaign_id"] == found["id"] for o in opps)
+    assert all(len(o["score_parts"]) == 6 and "budget_is_floor" in o for o in opps)  # #158
+    assert found["spend_is_floor"] is False
 
 
 def test_feed_is_org_scoped(
@@ -91,9 +93,12 @@ def test_scan_without_key_is_503(
         ("get", "/api/radar/campaigns"),
         ("get", "/api/radar/opportunities"),
         ("get", "/api/radar/cooldowns"),
+        ("get", "/api/radar/ads-this-week"),
         ("get", "/api/radar/future-stars"),
         ("post", "/api/radar/future-stars/run"),
         ("post", "/api/radar/opportunities/1/build"),
+        ("post", "/api/radar/leads/confirm"),
+        ("post", "/api/radar/leads/dismiss"),
     ],
 )
 def test_radar_routes_require_org_header(client: TestClient, method: str, path: str) -> None:
@@ -421,7 +426,7 @@ def test_checks_queue_and_import_routes(
     assert queue.status_code == 200
     body = queue.json()
     assert len(body["prospects"]) == 2
-    assert body["path"] == "imports/chrome/prospect_checks/queue.json"
+    assert body["path"] == f"imports/chrome/prospect_checks/{org.id}/queue.json"
     assert {p["handle"] for p in body["prospects"]} == {"ana", "bob"}
 
     imported = client.post("/api/radar/future-stars/checks/import", headers=org_headers)

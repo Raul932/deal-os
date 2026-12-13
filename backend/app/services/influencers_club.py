@@ -115,17 +115,24 @@ def fetch_page(
     page: int,
     key: str,
     http: httpx2.Client | None = None,
+    timeout_s: float = IC_TIMEOUT_S,
 ) -> IcPage:
     """One page of the search: from the disk cache when present, else one POST. Raises
     `InfluencersClubError` on an HTTP error, a failed call or a body that is not JSON; an
-    error is never cached."""
+    error, or an answer with no `accounts` list, is never cached. `timeout_s` is the timeout of
+    the call."""
     body = request_body(platform, cfg, page)
     was_cached = is_cached(platform, cfg, page)
 
     def fetch() -> JsonValue:
-        client = http or httpx2.Client(timeout=IC_TIMEOUT_S)
+        client = http or httpx2.Client(timeout=timeout_s)
         try:
-            response = client.post(IC_URL, headers={"Authorization": f"Bearer {key}"}, json=body)
+            response = client.post(
+                IC_URL,
+                headers={"Authorization": f"Bearer {key}"},
+                json=body,
+                timeout=timeout_s,
+            )
         except httpx2.HTTPError as error:
             raise InfluencersClubError(f"{platform}: {type(error).__name__}") from None
         if response.status_code >= 300:
@@ -134,6 +141,8 @@ def fetch_page(
             answer: JsonValue = response.json()
         except ValueError:
             raise InfluencersClubError(f"{platform}: the answer is not JSON") from None
+        if not isinstance(answer, dict) or not isinstance(answer.get("accounts"), list):
+            raise InfluencersClubError(f"{platform}: the answer has no accounts")
         return answer
 
     parsed = parse_page(platform, cached(NAMESPACE, body, fetch))

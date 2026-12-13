@@ -18,13 +18,17 @@ from app.services.orgs import (
     add_creator,
     add_entity,
     add_sponsor,
+    brand_key,
     create_org,
+    fold,
     get_org,
     get_org_by_slug,
     import_creators_csv,
     import_sponsors_csv,
     list_orgs,
+    list_sponsors,
     normalize_handle,
+    setup_status,
     slugify,
 )
 
@@ -268,3 +272,112 @@ def test_normalize_handle(
     value: str | None, site: Literal["youtube", "tiktok"], expected: str | None
 ) -> None:
     assert normalize_handle(value, site) == expected
+
+
+def test_fold_is_not_cached_but_brand_names_are() -> None:
+    # `fold` also folds whole scripts and transcripts: caching it would keep them in memory.
+    assert not hasattr(fold, "cache_info")
+    assert hasattr(brand_key, "cache_info")
+    assert fold("  Ñandú ") == "nandu"
+    assert brand_key("Coca-Cola") == brand_key("coca cola")
+
+
+# --- #182: roster sponsors ----------------------------------------------------------------
+
+
+def paid(conn: sqlite3.Connection, creator_id: int, brand: str, kind: str = "paid_ad") -> None:
+    """One ledger row for `brand`, written directly."""
+    conn.execute(
+        "INSERT INTO brand_exposures (creator_id, brand, category, exposure_type, posted_at)"
+        " VALUES (?, ?, 'soft_drinks', ?, '2026-12-01')",
+        (creator_id, brand, kind),
+    )
+    conn.commit()
+
+
+def market(conn: sqlite3.Connection, org: Organization, brand: str = "Pepsi") -> None:
+    add_sponsor(conn, org.id, SponsorCreate(brand=brand, category="soft_drinks"))
+
+
+def roster_brands(conn: sqlite3.Connection, org: Organization) -> list[str]:
+    return [s.brand for s in list_sponsors(conn, org.id, roster_only=True)]
+
+
+def test_market_brand_is_not_listed_until_a_roster_paid_post(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    market(conn, org)
+    assert roster_brands(conn, org) == []
+    roster, _ = add_creator(conn, org.id, CreatorCreate(name="Selly"))
+    paid(conn, roster.id, "Pepsi")
+    [s] = list_sponsors(conn, org.id, roster_only=True)
+    assert (s.brand, s.is_roster_sponsor, s.roster_paid_posts) == ("Pepsi", True, 1)
+
+
+def test_hand_added_sponsor_is_listed_with_no_exposure(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    add_sponsor(conn, org.id, SponsorCreate(brand="FOREO", category="beauty"), by_user=True)
+    [s] = list_sponsors(conn, org.id, roster_only=True)
+    assert (s.brand, s.is_roster_sponsor, s.roster_paid_posts) == ("FOREO", True, 0)
+
+
+def test_watchlist_paid_post_does_not_promote(conn: sqlite3.Connection, org: Organization) -> None:
+    market(conn, org)
+    watched, _ = add_creator(conn, org.id, CreatorCreate(name="Other", is_roster=False))
+    paid(conn, watched.id, "Pepsi")
+    assert roster_brands(conn, org) == []
+
+
+def test_other_org_roster_post_does_not_promote(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    market(conn, org)
+    other = create_org(conn, "Other Agency")
+    theirs, _ = add_creator(conn, other.id, CreatorCreate(name="Theirs"))
+    paid(conn, theirs.id, "Pepsi")
+    assert roster_brands(conn, org) == []
+
+
+def test_only_paid_ad_counts(conn: sqlite3.Connection, org: Organization) -> None:
+    market(conn, org)
+    roster, _ = add_creator(conn, org.id, CreatorCreate(name="Selly"))
+    paid(conn, roster.id, "Pepsi", "safety_risk")
+    paid(conn, roster.id, "Pepsi", "organic_visual")
+    assert roster_brands(conn, org) == []
+
+
+def test_seed_rerun_keeps_the_hand_mark(conn: sqlite3.Connection, org: Organization) -> None:
+    data = SponsorCreate(brand="Pepsi", category="soft_drinks")
+    add_sponsor(conn, org.id, data, by_user=True)
+    add_sponsor(conn, org.id, data)
+    assert roster_brands(conn, org) == ["Pepsi"]
+
+
+def test_hand_add_promotes_a_market_brand(conn: sqlite3.Connection, org: Organization) -> None:
+    market(conn, org)
+    sponsor, created = add_sponsor(
+        conn, org.id, SponsorCreate(brand="Pepsi", category="soft_drinks"), by_user=True
+    )
+    assert (created, sponsor.is_roster_sponsor) == (False, True)
+
+
+def test_csv_import_by_user_marks_rows(conn: sqlite3.Connection, org: Organization) -> None:
+    import_sponsors_csv(conn, org.id, "brand,category\nFOREO,beauty\n", by_user=True)
+    import_sponsors_csv(conn, org.id, "brand,category\nPepsi,soft_drinks\n")
+    assert roster_brands(conn, org) == ["FOREO"]
+
+
+def test_list_sponsors_default_returns_every_brand(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    market(conn, org)
+    add_sponsor(conn, org.id, SponsorCreate(brand="FOREO", category="beauty"), by_user=True)
+    marks = {s.brand: s.is_roster_sponsor for s in list_sponsors(conn, org.id)}
+    assert marks == {"FOREO": True, "Pepsi": False}
+
+
+def test_setup_status_counts_roster_sponsors(conn: sqlite3.Connection, org: Organization) -> None:
+    market(conn, org)
+    add_sponsor(conn, org.id, SponsorCreate(brand="FOREO", category="beauty"), by_user=True)
+    assert setup_status(conn, org.id).sponsors_count == 1

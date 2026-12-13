@@ -1,8 +1,17 @@
+import sqlite3
 from datetime import datetime
 from itertools import count
 
 from app.graphs.production import AffinityBrand, CastConflicts, sponsor_match
-from app.models.schemas import BlockedBrand, BudgetTier, Exposure, Sponsor
+from app.models.schemas import (
+    BlockedBrand,
+    BudgetTier,
+    Exposure,
+    Organization,
+    Sponsor,
+    SponsorCreate,
+)
+from app.services.orgs import add_sponsor, list_sponsors
 
 _ids = count(1)
 
@@ -121,3 +130,13 @@ def test_sponsor_match_blocks_only_their_category() -> None:
 
 def test_sponsor_match_empty_category() -> None:
     assert sponsor_match("telecom", CATALOG, CastConflicts()) == []
+
+
+def test_slot_suggestions_include_a_market_brand(  # #182 AC 4
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    add_sponsor(conn, org.id, SponsorCreate(brand="Pepsi", category="soft_drinks"))
+    sponsors = list_sponsors(conn, org.id)
+    assert not sponsors[0].is_roster_sponsor
+    result = sponsor_match("soft_drinks", sponsors, CastConflicts())
+    assert [b.brand for b in result] == ["Pepsi"]

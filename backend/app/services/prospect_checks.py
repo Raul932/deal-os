@@ -5,14 +5,6 @@ The session only reads the page. Every number and the verdict come from `judge`,
 thresholds in `future_stars.profile_check` in pricing.yaml. A null value is unknown: it skips
 its own rule and never counts as 0. The verdict is computed when a prospect is read, so a
 threshold change applies without a new import.
-
-The content style (13 Dec) says what the posts show. Personal photos and clips, and edits set
-to music, are Rejected: a brand does not pay for them. Chrome cannot hear audio, so "talks"
-rests on what is visible: a face to camera, captions, a person speaking.
-
-The ad risks (13 Dec) list what a brand would not put an ad next to. Any one seen rejects;
-an empty list is ad-friendly; null is not checked. Profanity rests on captions, on-screen
-text and subtitles, for the same reason.
 """
 
 import json
@@ -25,15 +17,15 @@ import tempfile
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import cast, get_args
+from typing import Literal, cast, get_args
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from app.config import FutureStarsConfig, FutureStarsProfileCheck, data_dir, load_pricing
 from app.models.schemas import (
     AccountKind,
-    AdRisk,
     CheckImport,
     CheckQueue,
-    ContentStyle,
     ProfileCheck,
     QueueItem,
     Verdict,
@@ -44,8 +36,6 @@ from app.services.import_files import read_json
 QUEUE_FILE = "queue.json"
 MEDIA_FOLDER = "prospect_checks"  # under data/media
 _ACCOUNT_KINDS: frozenset[str] = frozenset(get_args(AccountKind))
-_CONTENT_STYLES: frozenset[str] = frozenset(get_args(ContentStyle))
-_AD_RISKS: frozenset[str] = frozenset(get_args(AdRisk))
 _HANDLE_FIELD: dict[str, str] = {
     "tiktok": "tiktok_handle",
     "youtube": "youtube_handle",
@@ -61,22 +51,6 @@ REJECTED_KINDS: dict[AccountKind, str] = {
     "brand": "a brand",
     "fan_page": "a fan page",
     "repost_page": "a repost page",
-}
-REJECTED_STYLES: dict[ContentStyle, str] = {
-    "personal": "Posts personal photos and clips, not content a brand pays for",
-    "edits": "Posts edits set to music, with no voice of its own",
-}
-AD_RISK_WORDS: dict[AdRisk, str] = {
-    "profanity": "profanity",
-    "sexual": "sexual content",
-    "violence": "violence",
-    "drugs": "drugs",
-    "alcohol_tobacco": "alcohol or tobacco",
-    "gambling": "gambling",
-    "politics": "politics",
-    "hate": "hate",
-    "dangerous": "dangerous stunts",
-    "shock": "shock content",
 }
 SAW_TOO_LITTLE = "The check saw too little: probably a login wall"
 
@@ -101,10 +75,6 @@ class CheckFacts:
     account_kind_reason: str | None
     romanian: bool | None
     romanian_reason: str | None
-    content_style: ContentStyle | None
-    content_style_reason: str | None
-    ad_risks: tuple[AdRisk, ...] | None  # () is ad-friendly; None is not checked
-    ad_risks_reason: str | None
     posts: tuple[CheckPost, ...]
     screenshot_url: str | None
 
@@ -119,11 +89,6 @@ def _rejections(facts: CheckFacts) -> list[str]:
         reasons.append(f"The account is {REJECTED_KINDS[facts.account_kind]}, not a person")
     if facts.romanian is False:
         reasons.append("Not a Romanian creator")
-    if facts.content_style in REJECTED_STYLES:
-        reasons.append(REJECTED_STYLES[facts.content_style])
-    if facts.ad_risks:
-        words = ", ".join(AD_RISK_WORDS[r] for r in facts.ad_risks)
-        reasons.append(f"Not ad-friendly: {words}")
     return reasons
 
 
@@ -158,12 +123,6 @@ def judge(
         doubts: list[str] = []
         if facts.account_kind is None or facts.account_kind == "unclear":
             doubts.append("Account kind unclear: not sure it is a person")
-        if facts.content_style is None:
-            doubts.append("Content style not checked yet")
-        elif facts.content_style == "unclear":
-            doubts.append("Content style unclear: not sure the creator talks or performs")
-        if facts.ad_risks is None:
-            doubts.append("Ad-friendliness not checked yet")
         if facts.romanian is None and not facts.posts:
             doubts.append(SAW_TOO_LITTLE)
         if facts.followers is not None and stored_followers:
@@ -199,10 +158,6 @@ def judge(
         account_kind=facts.account_kind,
         account_kind_reason=facts.account_kind_reason,
         romanian_reason=facts.romanian_reason,
-        content_style=facts.content_style,
-        content_style_reason=facts.content_style_reason,
-        ad_risks=None if facts.ad_risks is None else list(facts.ad_risks),
-        ad_risks_reason=facts.ad_risks_reason,
         screenshot_url=facts.screenshot_url,
     )
 
@@ -210,9 +165,15 @@ def judge(
 # --- The queue file -------------------------------------------------------------------------
 
 
-def checks_dir() -> Path:
-    """The folder the Chrome session reads the queue from and writes its check files to."""
-    return data_dir() / "imports" / "chrome" / "prospect_checks"
+def checks_dir(org_id: int) -> Path:
+    """The organisation's own folder: `queue.json` for the Chrome session, plus `results/` (the
+    check files it writes), `screens/` (its screenshots) and `rejected/` (files the import
+    refused, moved aside so the session writes them again)."""
+    return data_dir() / "imports" / "chrome" / "prospect_checks" / str(org_id)
+
+
+def results_dir(org_id: int) -> Path:
+    return checks_dir(org_id) / "results"
 
 
 def _write_atomic(path: Path, text: str) -> None:
@@ -231,7 +192,8 @@ def write_queue(
     conn: sqlite3.Connection, org_id: int, now: datetime, cfg: FutureStarsConfig | None = None
 ) -> CheckQueue:
     """The first `queue_size` prospects in list order that are not dismissed, have no check and
-    have a handle on their own platform. Overwrites `queue.json`; the file is camelCase JSON."""
+    have a handle on their own platform (a YouTube channel id counts). Overwrites the org's
+    `queue.json`; the file is camelCase JSON."""
     from app.services.prospects import list_prospects, profile_url  # it imports this module
 
     cfg = cfg or load_pricing().future_stars
@@ -242,8 +204,10 @@ def write_queue(
         if p.status == "dismissed" or p.check is not None:
             continue
         handles = p.handles.model_dump()
-        handle = (handles.get(_HANDLE_FIELD[p.platform]) or "").strip().lstrip("@").strip()
-        url = profile_url(p.platform, {_HANDLE_FIELD[p.platform]: handle})
+        handle = _bare(handles.get(_HANDLE_FIELD[p.platform]))
+        if not handle and p.platform == "youtube":
+            handle = _bare(handles.get("youtube_channel_id"))  # the channel id stands in
+        url = profile_url(p.platform, handles)
         if not handle or url is None:
             continue
         items.append(
@@ -268,7 +232,7 @@ def write_queue(
             for i in items
         ],
     }
-    path = checks_dir() / QUEUE_FILE
+    path = checks_dir(org_id) / QUEUE_FILE
     _write_atomic(path, json.dumps(body, ensure_ascii=False, indent=2) + "\n")
     return CheckQueue(
         prepared_at=now, path=path.relative_to(data_dir()).as_posix(), prospects=items
@@ -292,6 +256,11 @@ def tiktok_posted_on(url: str) -> date | None:
     if uploaded < _TIKTOK_LAUNCH or uploaded > datetime.now(UTC) + timedelta(days=1):
         return None
     return uploaded.date()
+
+
+def _bare(handle: str | None) -> str | None:
+    text = (handle or "").strip().lstrip("@").strip()
+    return text or None
 
 
 def _bool(value: JsonValue) -> bool | None:
@@ -318,34 +287,95 @@ def _checked_at(value: JsonValue) -> datetime | None:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
-def _ad_risks(value: JsonValue) -> list[str] | None:
-    """The known risk names in the file's order, once each. None when the value is not a list:
-    the check did not look."""
-    if not isinstance(value, list):
+_AGO = re.compile(r"(\d+)\s*(second|minute|hour|day|week|month|year)s?\s+ago", re.IGNORECASE)
+_AGO_DAYS = {"second": 0, "minute": 0, "hour": 0, "day": 1, "week": 7, "month": 30, "year": 365}
+
+
+def posted_ago_to_date(text: str | None, checked_on: date) -> date | None:
+    """The date a relative text such as "2 weeks ago" names, counted back from the day of the
+    check. A month is 30 days and a year 365 (the page does not say more). None for text this
+    does not read ("yesterday", "Streamed live"): that post stays undated."""
+    match = _AGO.search(text or "")
+    if match is None:
         return None
-    risks: list[str] = []
-    for item in value:
-        if isinstance(item, str) and item in _AD_RISKS and item not in risks:
-            risks.append(item)
-    return risks
+    try:
+        return checked_on - timedelta(days=int(match.group(1)) * _AGO_DAYS[match.group(2).lower()])
+    except OverflowError:
+        return None
 
 
-def _posts(value: JsonValue) -> list[dict[str, JsonValue]]:
-    """The posts as stored: a TikTok post with no date gets the date from its video id."""
-    posts: list[dict[str, JsonValue]] = []
-    for item in as_list(value):
-        raw = as_dict(item)
-        url = as_str(raw.get("url")) or ""
-        posted = _date(raw.get("postedAt")) or tiktok_posted_on(url)
-        posts.append(
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, populate_by_name=False)
+
+
+class CheckFilePost(_Strict):
+    url: str
+    posted_at: str | None = Field(default=None, alias="postedAt")
+    posted_ago: str | None = Field(default=None, alias="postedAgo")  # the page's raw text
+    views: int | None = None
+    paid_label: bool | None = Field(default=None, alias="paidLabel")
+
+    @field_validator("posted_at")
+    @classmethod
+    def _iso_date(cls, value: str | None) -> str | None:
+        if value is not None and _date(value) is None:
+            raise ValueError("not a YYYY-MM-DD date")
+        return value
+
+
+class CheckFile(_Strict):
+    """One check file, as the Chrome session writes it. Any other field, or a value of another
+    type ("private": "true"), makes the file invalid."""
+
+    prospect_id: int = Field(alias="prospectId")
+    platform: Literal["tiktok", "youtube", "instagram"]
+    handle: str
+    profile_url: str | None = Field(default=None, alias="profileUrl")
+    checked_at: str = Field(alias="checkedAt")
+    found: bool
+    private: bool | None = None
+    followers: int | None = None
+    account_kind: AccountKind | None = Field(default=None, alias="accountKind")
+    account_kind_reason: str | None = Field(default=None, alias="accountKindReason")
+    romanian: bool | None = None
+    romanian_reason: str | None = Field(default=None, alias="romanianReason")
+    posts: list[CheckFilePost] = []
+    screenshot: str | None = None
+
+    @field_validator("checked_at")
+    @classmethod
+    def _iso_time(cls, value: str) -> str:
+        if _checked_at(value) is None:
+            raise ValueError("not an ISO 8601 time")
+        return value
+
+
+def _problem(error: ValidationError) -> str:
+    return "; ".join(
+        f"{'.'.join(str(part) for part in e['loc']) or 'file'}: {e['msg']}"
+        for e in error.errors(include_url=False)
+    )
+
+
+def _posts(posts: list[CheckFilePost], checked_on: date) -> list[dict[str, JsonValue]]:
+    """The posts as stored. A post's date is the one it gives, else the one in a TikTok video
+    id, else the one its relative text ("2 weeks ago") names from the day of the check."""
+    stored: list[dict[str, JsonValue]] = []
+    for raw in posts:
+        posted = (
+            _date(raw.posted_at)
+            or tiktok_posted_on(raw.url)
+            or posted_ago_to_date(raw.posted_ago, checked_on)
+        )
+        stored.append(
             {
-                "url": url,
+                "url": raw.url,
                 "postedAt": posted.isoformat() if posted else None,
-                "views": as_int(raw.get("views")),
-                "paidLabel": _bool(raw.get("paidLabel")),
+                "views": raw.views,
+                "paidLabel": raw.paid_label,
             }
         )
-    return posts
+    return stored
 
 
 def _file_name(value: JsonValue) -> str | None:
@@ -373,13 +403,13 @@ def _inside(base: Path, name: str) -> Path | None:
     return path
 
 
-def _copy_screenshot(value: JsonValue) -> str | None:
+def _copy_screenshot(org_id: int, value: JsonValue) -> str | None:
     """The screenshot's path under the data folder (`media/prospect_checks/<name>`) once copied
     there, or None: no name, an unsafe name or no such file. Never raises."""
     name = _file_name(value)
     if name is None:
         return None
-    source = _inside(checks_dir() / "screens", name)
+    source = _inside(checks_dir(org_id) / "screens", name)
     target_dir = data_dir() / "media" / MEDIA_FOLDER
     target = _inside(target_dir, name)
     if source is None or target is None or not source.is_file():
@@ -392,37 +422,46 @@ def _copy_screenshot(value: JsonValue) -> str | None:
     return f"media/{MEDIA_FOLDER}/{name}"
 
 
+def _prospect_handles(row: sqlite3.Row) -> set[str]:
+    """The prospect's own handle on its platform, bare and lower case. A YouTube prospect may
+    also be named by its channel id."""
+    names = [row[_HANDLE_FIELD[row["platform"]]]]
+    if row["platform"] == "youtube":
+        names.append(row["youtube_channel_id"])
+    return {bare.lower() for name in names if (bare := _bare(name))}
+
+
 def _import_one(conn: sqlite3.Connection, org_id: int, path: Path, warnings: list[str]) -> bool:
     """Stores one check file. False, with a warning, when it is skipped."""
     data = read_json(path, warnings)
     if data is None:
         return False
-    body = as_dict(data)
 
     def skip(reason: str) -> bool:
         warnings.append(f"{path.name}: {reason}, skipped")
         return False
 
-    prospect_id = as_int(body.get("prospectId"))
-    if prospect_id is None:
-        return skip("no prospectId")
+    try:
+        body = CheckFile.model_validate(data, strict=True)
+    except ValidationError as error:
+        return skip(_problem(error))
+    prospect_id = body.prospect_id
     row = conn.execute(
-        "SELECT platform, status FROM star_prospects WHERE id = ? AND org_id = ?",
+        "SELECT platform, status, youtube_channel_id, youtube_handle, tiktok_handle,"
+        " instagram_handle FROM star_prospects WHERE id = ? AND org_id = ?",
         (prospect_id, org_id),
     ).fetchone()
     if row is None:
         return skip(f"prospect {prospect_id} is not a prospect of this organisation")
     if row["status"] == "dismissed":
         return skip(f"prospect {prospect_id} is dismissed")
-    platform = as_str(body.get("platform"))
-    if platform != row["platform"]:
-        return skip(f"platform {platform} is not the prospect's platform ({row['platform']})")
-    checked_at = _checked_at(body.get("checkedAt"))
-    if checked_at is None:
-        return skip("checkedAt is missing or not an ISO 8601 time")
-    found = _bool(body.get("found"))
-    if found is None:
-        return skip("found is not true or false")
+    if body.platform != row["platform"]:
+        return skip(f"platform {body.platform} is not the prospect's platform ({row['platform']})")
+    if (_bare(body.handle) or "").lower() not in _prospect_handles(row):
+        return skip(f"handle {body.handle} is not the handle of prospect {prospect_id}")
+    checked_at = _checked_at(body.checked_at)
+    if checked_at is None:  # the model checked it
+        return skip("checkedAt is not an ISO 8601 time")
     stored = conn.execute(
         "SELECT checked_at FROM star_prospect_checks WHERE prospect_id = ?", (prospect_id,)
     ).fetchone()
@@ -430,53 +469,53 @@ def _import_one(conn: sqlite3.Connection, org_id: int, path: Path, warnings: lis
         stored_at = _checked_at(stored["checked_at"])
         if stored_at is not None and checked_at < stored_at:
             return skip(f"older than the stored check of {stored['checked_at']}")
-    kind = as_str(body.get("accountKind"))
-    style = as_str(body.get("contentStyle"))
-    risks = _ad_risks(body.get("adRisks"))
     conn.execute(
         "INSERT INTO star_prospect_checks (prospect_id, checked_at, found, private, followers,"
-        " account_kind, account_kind_reason, romanian, romanian_reason, content_style,"
-        " content_style_reason, ad_risks_json, ad_risks_reason, posts_json, screenshot_rel)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        " account_kind, account_kind_reason, romanian, romanian_reason, posts_json,"
+        " screenshot_rel) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         " ON CONFLICT(prospect_id) DO UPDATE SET checked_at = excluded.checked_at,"
         " found = excluded.found, private = excluded.private, followers = excluded.followers,"
         " account_kind = excluded.account_kind,"
         " account_kind_reason = excluded.account_kind_reason, romanian = excluded.romanian,"
-        " romanian_reason = excluded.romanian_reason, content_style = excluded.content_style,"
-        " content_style_reason = excluded.content_style_reason,"
-        " ad_risks_json = excluded.ad_risks_json, ad_risks_reason = excluded.ad_risks_reason,"
-        " posts_json = excluded.posts_json,"
+        " romanian_reason = excluded.romanian_reason, posts_json = excluded.posts_json,"
         " screenshot_rel = excluded.screenshot_rel",
         (
             prospect_id,
             checked_at.isoformat(),
-            found,
-            body.get("private") is True,  # null on a login wall: not seen as private
-            as_int(body.get("followers")),
-            kind if kind in _ACCOUNT_KINDS else None,
-            as_str(body.get("accountKindReason")),
-            _bool(body.get("romanian")),
-            as_str(body.get("romanianReason")),
-            style if style in _CONTENT_STYLES else None,
-            as_str(body.get("contentStyleReason")),
-            None if risks is None else json.dumps(risks),
-            as_str(body.get("adRisksReason")),
-            json.dumps(_posts(body.get("posts")), ensure_ascii=False),
-            _copy_screenshot(body.get("screenshot")),
+            body.found,
+            body.private is True,  # null on a login wall: not seen as private
+            body.followers,
+            body.account_kind,
+            body.account_kind_reason,
+            body.romanian,
+            body.romanian_reason,
+            json.dumps(_posts(body.posts, checked_at.date()), ensure_ascii=False),
+            _copy_screenshot(org_id, body.screenshot),
         ),
     )
     return True
 
 
+def _move_aside(org_id: int, path: Path) -> bool:
+    """Moves a refused file to `rejected/`, so the session no longer finds it in `results/` and
+    checks the prospect again. False when the move fails."""
+    target = checks_dir(org_id) / "rejected"
+    try:
+        target.mkdir(parents=True, exist_ok=True)
+        os.replace(path, target / path.name)
+    except OSError:
+        return False
+    return True
+
+
 def import_checks(conn: sqlite3.Connection, org_id: int) -> CheckImport:
-    """Reads every check file in `checks_dir()` except the queue. A file is skipped with a
-    warning when it is not JSON, names a prospect that is not this org's or is dismissed, has
-    another platform, has no valid `checkedAt` or `found`, or is older than the stored check.
-    A newer check replaces the stored one."""
-    folder = checks_dir()
-    files = (
-        sorted(p for p in folder.glob("*.json") if p.name != QUEUE_FILE) if folder.is_dir() else []
-    )
+    """Reads every check file in the organisation's `results/` folder. A file is skipped with a
+    warning when it is not valid (a field of the wrong type, an unknown field), names a prospect
+    that is not this org's or is dismissed, has another platform or another handle than the
+    prospect, or is older than the stored check. A skipped file is moved to `rejected/`, so the
+    session checks that prospect again. A newer check replaces the stored one."""
+    folder = results_dir(org_id)
+    files = sorted(folder.glob("*.json")) if folder.is_dir() else []
     warnings: list[str] = []
     loaded = skipped = 0
     for path in files:
@@ -484,6 +523,8 @@ def import_checks(conn: sqlite3.Connection, org_id: int) -> CheckImport:
             loaded += 1
         else:
             skipped += 1
+            if _move_aside(org_id, path) and warnings:
+                warnings[-1] += " (moved to rejected/)"
     conn.commit()
     return CheckImport(loaded=loaded, skipped=skipped, warnings=warnings)
 
@@ -518,8 +559,6 @@ def load_check(
     )
     kind = row["account_kind"]
     romanian = row["romanian"]
-    style = row["content_style"]
-    risks = None if row["ad_risks_json"] is None else _ad_risks(json.loads(row["ad_risks_json"]))
     facts = CheckFacts(
         checked_at=checked_at,
         found=bool(row["found"]),
@@ -529,10 +568,6 @@ def load_check(
         account_kind_reason=row["account_kind_reason"],
         romanian=None if romanian is None else bool(romanian),
         romanian_reason=row["romanian_reason"],
-        content_style=cast(ContentStyle, style) if style in _CONTENT_STYLES else None,
-        content_style_reason=row["content_style_reason"],
-        ad_risks=None if risks is None else tuple(cast(list[AdRisk], risks)),
-        ad_risks_reason=row["ad_risks_reason"],
         posts=posts,
         screenshot_url=f"/{row['screenshot_rel']}" if row["screenshot_rel"] else None,
     )

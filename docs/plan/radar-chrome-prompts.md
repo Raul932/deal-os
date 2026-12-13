@@ -91,8 +91,10 @@ YOUR JOB: Instagram. Session name for the discovery file: ig.
       and write an item to ROOT\apify\instagram\<handle>.json (merge by shortCode):
       {"shortCode", "url", "caption", "ownerUsername", "coauthors": [accounts],
        "hashtags": [no #], "timestamp": ISO, "videoViewCount": number|null,
-       "commentsCount": number|null, "paidPartnershipLabel": true|false,
-      (write videoViewCount and commentsCount when Instagram shows them: reels show plays)
+       "videoPlayCount": number|null, "commentsCount": number|null,
+       "paidPartnershipLabel": true|false,
+      (write videoViewCount and commentsCount when Instagram shows them; for every reel,
+      write videoPlayCount: the play count Instagram shows on the reel, as an exact number)
        "isSponsored": false, "adDecision": "paid|suspected|none", "adReason": "..."}
       For "paid": also ROOT\chrome\instagram\screens\<shortCode>.png showing the label, and
       a discovery row (found_via "artist").
@@ -124,6 +126,7 @@ YOUR JOB: TikTok, then YouTube. Session name for the discovery file: tt.
       ROOT\apify\tiktok\<handle>.json (merge by id):
       {"id", "webVideoUrl", "text", "hashtags": [{"name": "..."}], "createTimeISO",
        "playCount", "commentCount", "isSponsored": true|false,
+       (playCount is required whenever TikTok shows it: it is public on every video)
        "authorMeta": {"name": "handle"}, "videoMeta": {"coverUrl": null},
        "adDecision": "paid|suspected|none", "adReason": "..."}
       For "paid": also the screenshot and a discovery row (found_via "artist").
@@ -151,21 +154,30 @@ rows may have arrived), plus each of their competitors from
 C:\Users\Emanuel Marcu\Documents\Github\deal-os\backend\seed\brands.csv.
 Start with the Priority A categories of the targets file.
 
-For each brand, look in this order and stop when you have a good one:
-1) the brand's own Romanian website: contact, press ("presă"), marketing, partnerships,
-   "colaborări", "sponsorizări" pages;
-2) the brand's Instagram business profile "Email" / "Contact" button;
-3) the brand's agency page, if the brand names its agency.
-A named person only if the company itself publishes the name with that role. Never use
-LinkedIn. Never guess an address from a pattern. Never fill a form or send anything.
+For each brand, look in this order and stop when you have a good one. An email beats a
+contact form, and a contact form beats a phone number:
+1) the brand's own Romanian website: contact, marketing, partnerships, "colaborări",
+   "sponsorizări" pages;
+2) the brand's Instagram business profile: the "Email" button (shown in the Instagram app),
+   else its "Contact" button;
+3) the brand's agency page, if the brand names its agency;
+4) press and media pages: "presă", "media", "newsroom", press releases and their contact
+   footer;
+5) the agency credited in the brand's posts or in the press (e.g. "campanie realizată de");
+6) the parent company's marketing or PR contact, when the brand has none of its own.
+A named person only if the company itself publishes the name with that role.
+Never use LinkedIn. Never guess an address from a pattern.
+Never fill a form or send anything.
 
 Write ROOT\chrome\contacts\brands.json (merge by brand + value):
 {"brand": "name as in brands.csv, or as tagged", "handles": ["brand's Instagram/TikTok
  accounts, no @"], "value": "email, phone or contact-form URL",
- "kind": "generic|person|agency", "sourceUrl": "the page where you saw it",
+ "channel": "email|form|phone", "kind": "generic|person|agency",
+ "sourceUrl": "the page where you saw it",
  "foundAt": "YYYY-MM-DD"}
 
-REPORT at the end: brands with a contact (and kind), brands with no public contact.
+REPORT at the end: brands with a contact (with channel and kind), brands with no public
+contact.
 ```
 
 ## Backfill: follower counts (run once, about 5 minutes)
@@ -191,12 +203,14 @@ Follow the shared rules above, except AD DECISION, WHAT TO SAVE and the login-wa
 
 YOUR JOB: profile checks for Future Stars. You only read pages. Code makes the verdict.
 
-FOLDER = ROOT\chrome\prospect_checks
+FOLDER = ROOT\chrome\prospect_checks\<org id>  (the folder the app reports as the queue path;
+         the person running you gives the org id)
 
 1) Read FOLDER\queue.json. It has "prospects": a list of {"prospectId", "platform",
    "handle", "profileUrl", "followersStored"}. Do the prospects in the list order.
-2) Before each prospect, look for FOLDER\<platform>-<handle in lower case>.json. If the
-   file exists, the prospect is done: go to the next one.
+2) Before each prospect, look for FOLDER\results\<platform>-<handle in lower case>.json. If
+   the file exists, the prospect is done: go to the next one. (A file the app refused is
+   moved to FOLDER\rejected, so a prospect with no file in results is yours to check.)
 3) Open "profileUrl". Do not log in. Do not follow, like, comment or send a message.
    - If the page says the account does not exist: write the file with found=false and
      null for all other values.
@@ -207,13 +221,15 @@ FOLDER = ROOT\chrome\prospect_checks
 4) Read the follower count in the profile header. Write the exact number
    ("1.2M" = 1200000, "85.4K" = 85400).
 5) Read the 12 newest posts (not pinned posts). For each post write:
-   {"url", "postedAt": "YYYY-MM-DD" or null, "views": number or null,
-    "paidLabel": true, false or null}
+   {"url", "postedAt": "YYYY-MM-DD" or null, "postedAgo": text or null,
+    "views": number or null, "paidLabel": true, false or null}
+   Use no other field names. Numbers are numbers and true/false are booleans, not text.
    Read as much as you can from the profile grid. Do not open posts only to read views.
    - TikTok: read the views from the grid. Do not open videos to get the date: write
      "postedAt": null. The backend gets the date from the video link.
-   - YouTube: open the Videos tab. Read the views and the date ("2 weeks ago") from the
-     list. Calculate the YYYY-MM-DD date from today's date.
+   - YouTube: open the Videos tab. Read the views and the date text from the list. Write the
+     text exactly as the page shows it in "postedAgo" (for example "2 weeks ago") and write
+     "postedAt": null. Do not calculate a date: the backend does it from "checkedAt".
    - Instagram: open the Reels tab and read the plays from the grid as "views". To get
      dates, open the posts from newest to oldest. Stop opening posts when a post is older
      than 30 days. Write "postedAt": null for the posts you did not open.
@@ -225,49 +241,13 @@ FOLDER = ROOT\chrome\prospect_checks
    cannot tell). Write the reason in one sentence in "accountKindReason".
 7) Decide "romanian" from the bio, the captions and the spoken language: true, false, or
    null if you cannot tell. Write the reason in one sentence in "romanianReason".
-7b) Decide "contentStyle": what a brand would get from this creator. Open the 3 newest
-   videos (not pinned). Look at several frames of each, the on-screen text, the subtitles
-   and the caption. You cannot hear audio: decide only from what you can see.
-   "talks"    : in most of these videos the creator speaks to the camera or over the
-                video (a face that speaks to the camera in several frames, subtitles or
-                auto-captions of their own speech, or a caption that quotes what they say).
-   "performs" : the creator shows a skill on camera: music, dance, art, cooking, sport,
-                acted comedy sketches.
-   "personal" : selfies, photo slideshows, outfit, trip or day-in-my-life clips with no
-                format and no speech.
-   "edits"    : montages or clips (of cars, games, other people, scenery) set to music,
-                with no voice of their own.
-   "unclear"  : you cannot tell, or the videos mix the kinds with no main kind.
-   Write the reason in one sentence in "contentStyleReason". Name what you saw.
-   For an account that is not found or is private, write null for both.
-7c) Decide "adRisks": is this creator safe for a brand to put its name next to? Use the
-   same videos, plus the bio and the 12 newest captions. Write a list with each risk you
-   saw at least once (empty list [] when you saw none):
-   "profanity" : swear words or vulgar language in captions, on-screen text or subtitles
-   "sexual"    : nudity, sexual acts or strongly sexual poses or jokes
-   "violence"  : fights, weapons, threats, blood
-   "drugs"     : illegal drugs, or drug use shown as fun
-   "alcohol_tobacco" : drinking, smoking or vaping shown as the point of the post
-   "gambling"  : betting, casino, or crypto or "get rich" schemes promoted
-   "politics"  : political campaigning, a party or a politician promoted or attacked
-   "hate"      : insults or mockery of a group (ethnic, religious, gender, disability)
-   "dangerous" : dangerous stunts or challenges that people could copy
-   "shock"     : gore, cruelty to animals, or content made only to shock
-   Be strict, but count only what you saw. A single beer at a dinner is not a risk.
-   Write in "adRisksReason" one sentence that names the post and what you saw, or
-   "No risk seen in the 3 videos and 12 captions" for an empty list.
-   For an account that is not found or is private, write null for both.
 8) Take one screenshot of the profile header (name, follower count, bio). Save it as
    FOLDER\screens\<platform>-<handle in lower case>.png.
-9) Write FOLDER\<platform>-<handle in lower case>.json:
+9) Write FOLDER\results\<platform>-<handle in lower case>.json:
    {"prospectId": number from the queue, "platform", "handle", "profileUrl",
-    "checkedAt": ISO 8601 with offset, "found": true|false, "private": true|false,
+    "checkedAt": ISO 8601 with offset, from the clock when you read the page, "found": true|false, "private": true|false,
     "followers": number|null, "accountKind": "...", "accountKindReason": "...",
     "romanian": true|false|null, "romanianReason": "...",
-    "contentStyle": "talks"|"performs"|"personal"|"edits"|"unclear"|null,
-    "contentStyleReason": "..." or null,
-    "adRisks": [zero or more of the risk names above] or null,
-    "adRisksReason": "..." or null,
     "posts": [up to 12 posts, newest first],
     "screenshot": "<platform>-<handle in lower case>.png" or null}
    Then go to the next prospect.

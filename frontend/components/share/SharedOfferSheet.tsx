@@ -1,5 +1,6 @@
 import { categoryLabel } from "@/lib/creator-pricing";
 import { formatViews } from "@/lib/creators";
+import { packageLine } from "@/lib/deliverables";
 import { formatEur, toCents } from "@/lib/pricing";
 import {
   audienceLine,
@@ -9,6 +10,9 @@ import {
   targetLine,
   type SharedOffer,
 } from "@/lib/share";
+import { ReachFigures } from "@/components/offer/ReachFigures";
+import { RoleChip } from "@/components/offer/RoleChip";
+import { STAGE_LABEL, servesStage } from "@/lib/funnel";
 import { PrintButton } from "./PrintButton";
 
 const TH = "px-2 py-2 text-left text-xs font-medium text-muted-foreground";
@@ -19,14 +23,20 @@ const eur = (x: number) => formatEur(toCents(x));
 
 /**
  * The offer as the client reads it and prints it: the included creators with their audience,
- * first concept and price, the Tier 1 total, the Tier 2 extras when there are any, and the
- * brand-safety line. No scores, findings, bench or blocked creators: the backend sends none.
+ * deliverables (the first concept under them) and price, the Tier 1 total with the projected views
+ * and offer CPM (#131), the deal terms in the
+ * prices when any is set (#131), the Tier 2 extras when there are any, and the
+ * brand-safety line. Each line carries its funnel role chip, marked when it serves the brief's
+ * stage (#131). Under each creator, the tracked link and the promo code when the deal has them
+ * (#131). No scores, findings, bench or blocked creators: the backend sends none.
  */
 export function SharedOfferSheet({ offer, autoPrint = false }: { offer: SharedOffer; autoPrint?: boolean }) {
   const target = targetLine(offer);
   const cooldown = cooldownLine(offer);
   const hasTier2 = offer.slots.length > 0 || offer.internal_assets.length > 0;
+  const terms = offer.term_lines ?? [];
   const about = [categoryLabel(offer.category), offer.timeline, target].filter(Boolean).join(" · ");
+  const stage = offer.objective_stage ?? null;
 
   return (
     <article
@@ -53,6 +63,13 @@ export function SharedOfferSheet({ offer, autoPrint = false }: { offer: SharedOf
         </p>
       )}
 
+      {stage ? (
+        <p className="keep-together">
+          <span className="text-muted-foreground">Funnel stage: </span>
+          {STAGE_LABEL[stage]}
+        </p>
+      ) : null}
+
       <section aria-labelledby="tier1-title" className="flex flex-col gap-2">
         <h2 id="tier1-title" className="text-base font-semibold">
           Creators
@@ -67,7 +84,7 @@ export function SharedOfferSheet({ offer, autoPrint = false }: { offer: SharedOf
                 Audience
               </th>
               <th scope="col" className={TH}>
-                Concept
+                Deliverables
               </th>
               <th scope="col" className={`${TH} text-right`}>
                 Price
@@ -94,19 +111,33 @@ export function SharedOfferSheet({ offer, autoPrint = false }: { offer: SharedOf
                       {creator.entity_name ? (
                         <p className="text-xs text-muted-foreground">{creator.entity_name}</p>
                       ) : null}
+                      <RoleChip role={creator.role} serves={servesStage(creator.role, stage)} className="mt-1" />
+                      {creator.link ? (
+                        <p className="mt-2 text-xs break-all">
+                          <span className="text-muted-foreground">Tracked link: </span>
+                          {creator.link}
+                        </p>
+                      ) : null}
+                      {creator.code ? (
+                        <p className="mt-1 text-xs">
+                          <span className="text-muted-foreground">Promo code: </span>
+                          <span className="font-mono">{creator.code}</span>
+                        </p>
+                      ) : null}
                     </td>
                     <td className={TD}>
                       <p className="tabular-nums">{formatViews(creator.median_views_10)} median views</p>
                       {audience ? <p className="text-xs text-muted-foreground">{audience}</p> : null}
                     </td>
                     <td className={TD}>
+                      <p>{packageLine(creator.deliverables ?? []) || "1 × Standard package"}</p>
                       {concept ? (
-                        <>
-                          <p>{concept.title}</p>
-                          {note ? <p className="text-xs text-muted-foreground">{note}</p> : null}
-                        </>
+                        <p className="text-xs text-muted-foreground">
+                          {concept.title}
+                          {note ? ` · ${note}` : null}
+                        </p>
                       ) : (
-                        <p className="text-muted-foreground">On request</p>
+                        <p className="text-xs text-muted-foreground">Concept on request</p>
                       )}
                     </td>
                     <td className={PRICE}>{eur(creator.price_eur)}</td>
@@ -126,7 +157,30 @@ export function SharedOfferSheet({ offer, autoPrint = false }: { offer: SharedOf
             </tr>
           </tfoot>
         </table>
+        <ReachFigures
+          projectedViews={offer.projected_views ?? 0}
+          cpmCents={offer.cpm_eur == null ? null : toCents(offer.cpm_eur)}
+          className="keep-together max-w-sm self-end"
+        />
       </section>
+
+      {terms.length > 0 && (
+        <section aria-labelledby="terms-title" className="keep-together flex flex-col gap-2">
+          <h2 id="terms-title" className="text-base font-semibold">
+            Terms included in the prices
+          </h2>
+          <ul className="flex flex-col gap-1">
+            {terms.map((t) => (
+              <li key={t.label} className="tabular-nums">
+                {t.label} × {t.factor}
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs text-muted-foreground">
+            Each term multiplies every creator&apos;s price. Slots and events are not surcharged.
+          </p>
+        </section>
+      )}
 
       {hasTier2 && (
         <section aria-labelledby="tier2-title" className="flex flex-col gap-2">
@@ -165,6 +219,7 @@ export function SharedOfferSheet({ offer, autoPrint = false }: { offer: SharedOf
                           {slot.scene_heading}
                           {slot.integration_level ? ` · ${slot.integration_level} placement` : ""}
                         </p>
+                        <RoleChip role={slot.role} serves={servesStage(slot.role, stage)} className="mt-1" />
                       </div>
                     </div>
                   </td>
@@ -178,6 +233,7 @@ export function SharedOfferSheet({ offer, autoPrint = false }: { offer: SharedOf
                     {asset.description ? (
                       <p className="text-xs text-muted-foreground">{asset.description}</p>
                     ) : null}
+                    <RoleChip role={asset.role} serves={servesStage(asset.role, stage)} className="mt-1" />
                   </td>
                   <td className={PRICE}>{eur(asset.price_eur)}</td>
                 </tr>

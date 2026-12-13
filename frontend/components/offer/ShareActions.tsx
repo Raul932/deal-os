@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, FileDown, Link2 } from "lucide-react";
+import { Check, FileDown, FileText, Link2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -13,8 +13,10 @@ type CopyState = { kind: "idle" } | { kind: "copied" } | { kind: "failed"; url: 
 /**
  * The deal page's client actions: copy the client link (`/share/{token}`), or open it with
  * `?print=1` to save it as a PDF. With unsaved edits both say the client sees the last save.
+ * "Contract draft" opens the printable draft built from the saved offer (`/contract/{id}`, #131),
+ * at every status.
  */
-export function ShareActions({ token, unsaved }: { token: string; unsaved: number }) {
+export function ShareActions({ offerId, token, unsaved }: { offerId: number; token: string; unsaved: number }) {
   const [copy, setCopy] = useState<CopyState>({ kind: "idle" });
   const path = `/share/${token}`;
 
@@ -39,6 +41,15 @@ export function ShareActions({ token, unsaved }: { token: string; unsaved: numbe
   // keeps its place; on a phone they wrap into the flow.
   return (
     <div className="relative flex flex-wrap items-center justify-end gap-2">
+      <a
+        href={`/contract/${offerId}`}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={buttonVariants({ variant: "outline", className: ACTION })}
+      >
+        <FileText aria-hidden className="size-4" />
+        Contract draft
+      </a>
       <a
         href={`${path}?print=1`}
         target="_blank"
