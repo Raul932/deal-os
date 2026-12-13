@@ -3835,20 +3835,14 @@ export interface components {
             id: number;
             /** Is Ecosystem Partner */
             is_ecosystem_partner: boolean;
-            /**
-             * Is Roster Sponsor
-             * @default false
-             */
-            is_roster_sponsor: boolean;
+            /** Is Roster Sponsor */
+            is_roster_sponsor?: boolean | null;
             /** Name Variants */
             name_variants: string[];
             /** Notes */
             notes?: string | null;
-            /**
-             * Roster Paid Posts
-             * @default 0
-             */
-            roster_paid_posts: number;
+            /** Roster Paid Posts */
+            roster_paid_posts?: number | null;
         };
         /** SponsorCreate */
         SponsorCreate: {

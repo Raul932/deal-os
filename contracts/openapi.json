@@ -7097,9 +7097,15 @@
             "type": "boolean"
           },
           "is_roster_sponsor": {
-            "default": false,
-            "title": "Is Roster Sponsor",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Roster Sponsor"
           },
           "name_variants": {
             "items": {
@@ -7120,9 +7126,15 @@
             "title": "Notes"
           },
           "roster_paid_posts": {
-            "default": 0,
-            "title": "Roster Paid Posts",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roster Paid Posts"
           }
         },
         "required": [
