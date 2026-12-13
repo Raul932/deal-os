@@ -6,7 +6,7 @@ import sqlite3
 from datetime import date, datetime
 
 from app.models.schemas import AdWallItem
-from app.services.brand_contacts import best_contact
+from app.services.brand_contacts import contact_checker
 from app.services.creators import EXPOSURE_SELECT, exposure_from_row, local_day
 
 AD_WALL_DAYS = 7
@@ -46,17 +46,14 @@ def list_ad_wall(
     recent = [r for r in rows if 0 <= (today - local_day(r["posted_at"])).days < AD_WALL_DAYS]
     recent.sort(key=lambda r: (_moment(r["posted_at"]), r["id"]), reverse=True)
     campaigns = _campaign_of(conn, org_id)
-    has_contact: dict[str, bool] = {}
+    has_contact = contact_checker(conn, org_id)
     items: list[AdWallItem] = []
     for r in recent:
-        brand: str = r["brand"]
-        if brand not in has_contact:
-            has_contact[brand] = best_contact(conn, org_id, brand) is not None
         items.append(
             AdWallItem(
                 exposure=exposure_from_row(r, media_base),
                 campaign_id=campaigns.get(r["id"]),
-                brand_has_contact=has_contact[brand],
+                brand_has_contact=has_contact(r["brand"]),
             )
         )
     return items

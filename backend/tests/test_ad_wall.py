@@ -8,10 +8,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api import creators as creators_api
-from app.models.schemas import AdWallItem, Organization
+from app.models.schemas import AdWallItem, Organization, SponsorCreate
 from app.services.ad_wall import list_ad_wall
-from app.services.brand_contacts import import_contacts
-from app.services.orgs import create_org
+from app.services.brand_contacts import best_contact, contact_checker, import_contacts
+from app.services.orgs import add_sponsor, create_org
 from tests.test_inbound import _creator  # pyright: ignore[reportPrivateUsage]
 
 TODAY = date(2026, 12, 13)
@@ -155,3 +155,35 @@ def test_route_is_org_scoped(
     assert items[0].exposure.evidence_frame_url.endswith("/media/frames/x.png")
     other = create_org(conn, "Other Org")
     assert client.get("/api/radar/ads-this-week", headers={"X-Org-Id": str(other.id)}).json() == []
+
+
+def test_contact_checker_agrees_with_best_contact(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    add_sponsor(
+        conn,
+        org.id,
+        SponsorCreate(brand="Coca-Cola", category="soft_drinks", name_variants=["Coke"]),
+    )
+    contact = {"kind": "generic", "sourceUrl": "https://x.ro/contact", "foundAt": "2026-12-12"}
+    import_contacts(
+        conn,
+        org.id,
+        [
+            {**contact, "brand": "Coca-Cola", "handles": [], "value": "hi@coke.ro"},
+            {**contact, "brand": "Borotalco", "handles": ["borotalco.ro"], "value": "a@b.ro"},
+            {**contact, "brand": "Gone", "handles": [], "value": "gone@x.ro"},
+        ],
+        [],
+    )
+    conn.execute("UPDATE brand_contacts SET status = 'opted_out' WHERE brand = 'Gone'")
+    conn.commit()
+    has = contact_checker(conn, org.id)
+    for brand in ["Coca-Cola", "Coke", "coca cola", "@borotalco.ro", "Borotalco", "Gone", "Pepsi"]:
+        assert has(brand) == (best_contact(conn, org.id, brand) is not None), brand
+    assert [has(b) for b in ["Coke", "@borotalco.ro", "Gone", "Pepsi"]] == [
+        True,
+        True,
+        False,
+        False,
+    ]
