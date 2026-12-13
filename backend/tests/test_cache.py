@@ -7,6 +7,7 @@ import pytest
 from app.config import REPO_ROOT, shared_root
 from app.services import cache
 from app.services.cache import CacheMissError, JsonValue, cached, request_key
+from app.services.cache import cache_root as real_cache_root
 
 
 @pytest.fixture(autouse=True)
@@ -90,32 +91,33 @@ def test_shared_root_is_main_checkout() -> None:
         assert shared_root().resolve() == REPO_ROOT.resolve()
 
 
-def test_shared_namespace_is_made_once_for_every_data_folder(
+def test_every_data_folder_shares_one_cache(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("IMAGE_STORE_DIR", str(tmp_path / "store"))
-    fetch = Counter("picture")
+    monkeypatch.setattr(cache, "cache_root", real_cache_root)
+    monkeypatch.setenv("CACHE_DIR", str(tmp_path / "shared"))
+    fetch = Counter("answer")
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "copy-a"))
-    assert cached("images", {"prompt": "p"}, fetch, shared=True) == "picture"
+    assert cached("llm", {"prompt": "p"}, fetch) == "answer"
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "copy-b"))
-    assert cached("images", {"prompt": "p"}, fetch, shared=True) == "picture"
+    assert cached("llm", {"prompt": "p"}, fetch) == "answer"
     assert fetch.calls == 1
-    assert len(list((tmp_path / "store" / "images").glob("*.json"))) == 1
-    assert not (tmp_path / "copy-a" / "cache" / "images").exists()
+    assert len(list((tmp_path / "shared" / "llm").glob("*.json"))) == 1
+    assert not (tmp_path / "copy-a" / "cache").exists()
 
 
-def test_shared_namespace_takes_a_picture_from_the_old_local_cache(
+def test_an_answer_in_the_old_local_cache_is_copied_not_fetched(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("IMAGE_STORE_DIR", str(tmp_path / "store"))
-    old = Counter("old picture")
-    cached("images", {"prompt": "p"}, old)  # written to this data folder's own cache
+    cached("images", {"prompt": "p"}, Counter("old picture"))  # this data folder's own cache
+    monkeypatch.setattr(cache, "cache_root", real_cache_root)
+    monkeypatch.setenv("CACHE_DIR", str(tmp_path / "shared"))
     fetch = Counter("new picture")
-    assert cached("images", {"prompt": "p"}, fetch, shared=True) == "old picture"
+    assert cached("images", {"prompt": "p"}, fetch) == "old picture"
     assert fetch.calls == 0
-    assert len(list((tmp_path / "store" / "images").glob("*.json"))) == 1
+    assert len(list((tmp_path / "shared" / "images").glob("*.json"))) == 1
 
 
-def test_image_store_defaults_to_the_main_checkout(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("IMAGE_STORE_DIR", raising=False)
-    assert cache.image_store_dir() == shared_root() / "data" / "image-store"
+def test_cache_root_defaults_to_the_main_checkout(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("CACHE_DIR", raising=False)
+    assert real_cache_root() == shared_root() / "data" / "cache"

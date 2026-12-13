@@ -19,11 +19,12 @@ from app.api.deps import (
     strong_llm,
     track_deps,
 )
+from app.config import data_dir
 from app.graphs.url_analysis import AnalyzeDeps
 from app.main import app
 from app.models.db import connect, create_tables
 from app.models.schemas import Organization
-from app.services import images, llm, vault_images
+from app.services import cache, images, llm, vault_images
 from app.services.cache import JsonValue
 from app.services.google_oauth import OAuthConfig
 from app.services.indexing import IndexDeps
@@ -68,11 +69,10 @@ class NoImages:
 
 
 @pytest.fixture(autouse=True)
-def own_image_store(
-    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Generated pictures go to the shared image store: each test gets its own, never the real."""
-    monkeypatch.setenv("IMAGE_STORE_DIR", str(tmp_path_factory.mktemp("image-store")))
+def cache_follows_data_dir(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The cache is shared through the main checkout (#219): in tests it stays in the test's own
+    data folder, never the real one."""
+    monkeypatch.setattr(cache, "cache_root", lambda: data_dir() / "cache")
 
 
 @pytest.fixture(autouse=True)
