@@ -366,13 +366,8 @@ function AdBrandCard({
             }}
           />
         ) : (
-          <button
-            type="button"
-            aria-label={`Add ${brand.brand} as roster sponsor`}
-            onClick={() => setAdding(true)}
-            className={cn(LINK, "w-fit")}
-          >
-            Add as roster sponsor
+          <button type="button" onClick={() => setAdding(true)} className={cn(LINK, "w-fit")}>
+            {`Add ${brand.brand} as roster sponsor`}
           </button>
         ))}
     </li>

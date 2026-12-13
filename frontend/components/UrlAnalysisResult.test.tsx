@@ -146,6 +146,8 @@ describe("UrlAnalysisResult: Ads", () => {
   it("offers Add as roster sponsor only on a roster post", () => {
     const { rerender } = show();
     expect(screen.getAllByRole("button", { name: "Add Brand X as roster sponsor" })).toHaveLength(1);
+    // Label in Name (WCAG 2.5.3): the visible text is the accessible name.
+    expect(screen.getByText("Add Brand X as roster sponsor")).toBeInTheDocument();
     rerender(<UrlAnalysisResult analysis={{ ...ANALYSIS, on_roster: false }} elapsedSec={null} />);
     expect(screen.queryByRole("button", { name: /as roster sponsor/ })).not.toBeInTheDocument();
   });
