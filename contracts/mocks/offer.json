@@ -106,19 +106,23 @@
         "formats": [
           {
             "format": "youtube_integration",
-            "share": 1.0
+            "share": 1.0,
+            "max_quantity": 10
           },
           {
             "format": "youtube_dedicated",
-            "share": 2.0
+            "share": 2.0,
+            "max_quantity": 10
           },
           {
             "format": "youtube_short",
-            "share": 0.25
+            "share": 0.25,
+            "max_quantity": 10
           },
           {
             "format": "tiktok_video",
-            "share": 0.5
+            "share": 0.5,
+            "max_quantity": 10
           }
         ],
         "deliverables": [
@@ -225,15 +229,18 @@
         "formats": [
           {
             "format": "tiktok_video",
-            "share": 1.0
+            "share": 1.0,
+            "max_quantity": 10
           },
           {
             "format": "instagram_reel",
-            "share": 0.5
+            "share": 0.5,
+            "max_quantity": 10
           },
           {
             "format": "instagram_story_set",
-            "share": 0.25
+            "share": 0.25,
+            "max_quantity": 10
           }
         ],
         "deliverables": [
@@ -343,15 +350,18 @@
         "formats": [
           {
             "format": "youtube_integration",
-            "share": 1.0
+            "share": 1.0,
+            "max_quantity": 10
           },
           {
             "format": "youtube_dedicated",
-            "share": 2.0
+            "share": 2.0,
+            "max_quantity": 10
           },
           {
             "format": "youtube_short",
-            "share": 0.25
+            "share": 0.25,
+            "max_quantity": 10
           }
         ],
         "deliverables": [
@@ -435,15 +445,18 @@
         "formats": [
           {
             "format": "tiktok_video",
-            "share": 0.5
+            "share": 0.5,
+            "max_quantity": 10
           },
           {
             "format": "instagram_reel",
-            "share": 1.0
+            "share": 1.0,
+            "max_quantity": 10
           },
           {
             "format": "instagram_story_set",
-            "share": 0.25
+            "share": 0.25,
+            "max_quantity": 10
           }
         ],
         "deliverables": [
@@ -515,15 +528,18 @@
         "formats": [
           {
             "format": "youtube_integration",
-            "share": 1.0
+            "share": 1.0,
+            "max_quantity": 10
           },
           {
             "format": "youtube_dedicated",
-            "share": 2.0
+            "share": 2.0,
+            "max_quantity": 10
           },
           {
             "format": "youtube_short",
-            "share": 0.25
+            "share": 0.25,
+            "max_quantity": 10
           }
         ],
         "deliverables": [
@@ -614,19 +630,23 @@
         "formats": [
           {
             "format": "youtube_integration",
-            "share": 1.0
+            "share": 1.0,
+            "max_quantity": 10
           },
           {
             "format": "youtube_dedicated",
-            "share": 2.0
+            "share": 2.0,
+            "max_quantity": 10
           },
           {
             "format": "youtube_short",
-            "share": 0.25
+            "share": 0.25,
+            "max_quantity": 10
           },
           {
             "format": "tiktok_video",
-            "share": 0.5
+            "share": 0.5,
+            "max_quantity": 10
           }
         ],
         "deliverables": [
@@ -733,15 +753,18 @@
         "formats": [
           {
             "format": "tiktok_video",
-            "share": 1.0
+            "share": 1.0,
+            "max_quantity": 10
           },
           {
             "format": "instagram_reel",
-            "share": 0.5
+            "share": 0.5,
+            "max_quantity": 10
           },
           {
             "format": "instagram_story_set",
-            "share": 0.25
+            "share": 0.25,
+            "max_quantity": 10
           }
         ],
         "deliverables": [
@@ -851,15 +874,18 @@
         "formats": [
           {
             "format": "youtube_integration",
-            "share": 1.0
+            "share": 1.0,
+            "max_quantity": 10
           },
           {
             "format": "youtube_dedicated",
-            "share": 2.0
+            "share": 2.0,
+            "max_quantity": 10
           },
           {
             "format": "youtube_short",
-            "share": 0.25
+            "share": 0.25,
+            "max_quantity": 10
           }
         ],
         "deliverables": [
@@ -943,15 +969,18 @@
         "formats": [
           {
             "format": "tiktok_video",
-            "share": 0.5
+            "share": 0.5,
+            "max_quantity": 10
           },
           {
             "format": "instagram_reel",
-            "share": 1.0
+            "share": 1.0,
+            "max_quantity": 10
           },
           {
             "format": "instagram_story_set",
-            "share": 0.25
+            "share": 0.25,
+            "max_quantity": 10
           }
         ],
         "deliverables": [
@@ -1023,15 +1052,18 @@
         "formats": [
           {
             "format": "youtube_integration",
-            "share": 1.0
+            "share": 1.0,
+            "max_quantity": 10
           },
           {
             "format": "youtube_dedicated",
-            "share": 2.0
+            "share": 2.0,
+            "max_quantity": 10
           },
           {
             "format": "youtube_short",
-            "share": 0.25
+            "share": 0.25,
+            "max_quantity": 10
           }
         ],
         "deliverables": [
@@ -1350,27 +1382,5 @@
     "assets": {
       "owned-event-beach-festival": "awareness"
     }
-  },
-  "landing_url": "https://example.com/mock/pepsi-max-zero",
-  "tracking": [
-    {
-      "creator_id": 2,
-      "name": "Tudor Pavel (mock)",
-      "code": "TUDORPAVEL1",
-      "link": "https://example.com/mock/pepsi-max-zero?utm_source=tudor-pavel-mock&utm_medium=creator&utm_campaign=pepsi-1"
-    },
-    {
-      "creator_id": 3,
-      "name": "Mara Stan (mock)",
-      "code": "MARASTANMO1",
-      "link": "https://example.com/mock/pepsi-max-zero?utm_source=mara-stan-mock&utm_medium=creator&utm_campaign=pepsi-1"
-    },
-    {
-      "creator_id": 4,
-      "name": "Vlad Dobre (mock)",
-      "code": "VLADDOBREM1",
-      "link": "https://example.com/mock/pepsi-max-zero?utm_source=vlad-dobre-mock&utm_medium=creator&utm_campaign=pepsi-1"
-    }
-  ],
-  "proofs": []
+  }
 }

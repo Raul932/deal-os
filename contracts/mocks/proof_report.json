@@ -1,19 +1,7 @@
 {
   "offer_id": 1,
   "creator_id": 2,
-  "url": "https://example.com/mock/youtube/post/30",
-  "platform": "youtube",
-  "checked_at": "2026-12-13T09:00:00Z",
-  "views": 656000,
-  "likes": 41000,
-  "comments": 120,
-  "projected_views": 820000,
-  "price_eur": 8200.0,
-  "actual_cpm_eur": 12.5,
-  "projected_cpm_eur": 10.0,
-  "link_found": false,
-  "code_found": true,
-  "tracking_quote": "Vara cu Pepsi Max. Codul TUDORPAVEL1 la checkout #ad [promo code]",
+  "url": "https://example.com/mock/post/9",
   "messages": [
     {
       "message": "Pepsi Max: gust maxim, zero zahăr",
@@ -25,16 +13,16 @@
   "disclosure_found": true,
   "disclosure_term": "#ad",
   "sponsor_sentiment": {
-    "comments": 40,
-    "positive": 0.6,
+    "comments": 120,
+    "positive": 0.58,
     "neutral": 0.3,
-    "negative": 0.1
+    "negative": 0.12
   },
   "creator_sentiment": {
-    "comments": 80,
-    "positive": 0.7,
-    "neutral": 0.2,
-    "negative": 0.1
+    "comments": 120,
+    "positive": 0.71,
+    "neutral": 0.22,
+    "negative": 0.07
   },
   "new_exposure": {
     "id": 30,
@@ -48,13 +36,10 @@
     "post_url": "https://example.com/mock/youtube/post/30",
     "external_id": "mock-30",
     "posted_at": "2026-12-10T18:00:00Z",
-    "timestamp_sec": null,
+    "timestamp_sec": 23,
     "evidence_url": "https://example.com/mock/youtube/post/30",
-    "evidence_frame_url": null,
-    "matched_text": "Proof run for the Pepsi deal #1",
-    "confidence": 1.0,
-    "in_catalog": true,
-    "is_story": false
-  },
-  "notes": []
+    "evidence_frame_url": "https://placehold.co/640x360?text=Pepsi+frame",
+    "matched_text": "#ad Pepsi Max",
+    "confidence": 0.98
+  }
 }

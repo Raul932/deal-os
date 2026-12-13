@@ -17,10 +17,10 @@ from app.graphs.url_analysis import AnalyzeDeps
 from app.models.db import connect
 from app.models.schemas import Organization
 from app.services import images
-from app.services.cache import CacheMissError, demo_mode
+from app.services.cache import CacheMissError
 from app.services.google_oauth import OAuthConfig, oauth_config
 from app.services.indexing import IndexDeps
-from app.services.ledger import AudioDeps, default_audio_deps
+from app.services.ledger import default_audio_deps
 from app.services.llm import (
     LlmConfigError,
     LlmError,
@@ -30,7 +30,6 @@ from app.services.llm import (
 )
 from app.services.media import run_analyzer_tool
 from app.services.orgs import YouTubeKeyMissingError, get_org
-from app.services.proof import ProofDeps
 from app.services.tiktok_apify import ANALYZER_TIMEOUT_S
 from app.services.transcripts import TranscriptSources, download_audio, youtube_captions
 from app.services.youtube import YouTubeClient, YouTubeError
@@ -89,12 +88,14 @@ DEMO_MISS = "This request is not cached in demo mode: re-warm the cache or turn 
 
 
 def index_deps() -> IndexDeps:
-    """The YouTube client (None without `YOUTUBE_API_KEY`) and the Apify token, from `.env`."""
+    """The YouTube client (None without `YOUTUBE_API_KEY`), the Apify token and the
+    Influencers.club key, from `.env`."""
     load_env()
     key = os.environ.get("YOUTUBE_API_KEY") or None
     return IndexDeps(
         youtube=YouTubeClient(key) if key else None,
         tiktok_token=os.environ.get("APIFY_TOKEN") or None,
+        influencers_club_key=os.environ.get("INFLUENCERS_CLUB_API_KEY") or None,
     )
 
 
@@ -129,22 +130,6 @@ def track_deps() -> TranscriptSources:
         downloader=download_audio,
         http=_track_http,
         groq_key=os.environ.get("GROQ_API_KEY") or None,
-    )
-
-
-def proof_deps() -> ProofDeps:
-    """The proof run's clients from `.env` (#131): YouTube with `refresh=True` (the post's
-    figures are read now, never from the cache; in DEMO_MODE the cache is all there is), the
-    Apify token, captions only (no Whisper, no vector store) and the fast-tier model for the
-    message and comment checks."""
-    load_env()
-    key = os.environ.get("YOUTUBE_API_KEY") or None
-    return ProofDeps(
-        youtube=YouTubeClient(key, refresh=not demo_mode()) if key else None,
-        tiktok_token=os.environ.get("APIFY_TOKEN") or None,
-        http=_analyze_http,
-        audio=AudioDeps(sources=track_deps(), collection=None),
-        llm=client_for("fast"),
     )
 
 

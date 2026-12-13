@@ -82,3 +82,20 @@ future_stars:
     youtube_max_searches: 5
     youtube_published_days: 30
     trending_results: 50
+  influencers_club:
+    platforms: [tiktok, instagram, youtube]
+    location: Romania             # the location classifier's exact string
+    followers_min: 1000
+    followers_max: 100000
+    growth_min_pct: 10            # an int: it is part of the cache key
+    growth_months: 3
+    page_size: 50                 # the API's maximum per request
+    max_creators_per_platform: 100
+    credit_floor: 0.5             # stop paging when the next page would go below this
+    credit_per_creator: 0.03
+  profile_check:
+    queue_size: 10
+    followers_tolerance: 0.25     # Doubtful when seen vs stored differ by more than this
+    min_posts_30d: 3
+    posts_window_days: 30
+    min_views_ratio: 0.05         # median views / followers

@@ -14,7 +14,9 @@ import {
   isHighCpm,
   offerPriceCents,
   offerTotalCents,
+  packagePosts,
   packageTotalCents,
+  packageViews,
   toCents,
 } from "./pricing";
 import type { components } from "./types";
@@ -338,7 +340,7 @@ export function totals(offer: Offer, state: OfferState, tier: Tier = 1): Totals 
     if (state.creators[id]?.included) {
       creatorsCents += priceCents(offer, state, id);
       includedCount += 1;
-      projectedViews += original(offer, id)?.median_views_10 ?? 0;
+      projectedViews += creatorViews(offer, state, id);
     }
   }
   let totalCents = tier === 2 ? creatorsCents + tier2ExtrasCents(offer) : creatorsCents;
@@ -367,13 +369,26 @@ export function totals(offer: Offer, state: OfferState, tier: Tier = 1): Totals 
 }
 
 /**
- * The CPM a creator's price on screen works out to over its median views (#131): "€35.00 CPM at
- * this price". Null for a creator with no views or not in the offer's editable creators.
+ * A creator's projected views (#131): the median views per post × the posts in the package on
+ * screen (the sum of its quantities, 1 for the standard package). 0 without views or for a
+ * creator not in the offer's editable creators.
+ */
+export function creatorViews(offer: Offer, state: OfferState, id: number): number {
+  const source = original(offer, id);
+  if (!source) return 0;
+  const quantities = state.creators[id]?.deliverables ?? runPackage(source);
+  const posts = packagePosts(packageLines(source, quantities).map((line) => line.quantity));
+  return packageViews(source.median_views_10, posts);
+}
+
+/**
+ * The CPM a creator's price on screen works out to over its package's projected views (#131):
+ * "€35.00 CPM at this price". Null for a creator with no views or not in the offer's editable
+ * creators.
  */
 export function creatorCpmCents(offer: Offer, state: OfferState, id: number): number | null {
-  const source = original(offer, id);
-  if (!source) return null;
-  return effectiveCpmCents(priceCents(offer, state, id), source.median_views_10);
+  if (!original(offer, id)) return null;
+  return effectiveCpmCents(priceCents(offer, state, id), creatorViews(offer, state, id));
 }
 
 /**

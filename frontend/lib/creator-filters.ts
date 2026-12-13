@@ -136,6 +136,35 @@ export function filterCreators(creators: readonly CreatorSummary[], f: CreatorFi
   );
 }
 
+/** What the tier and audience filters leave out or guess at. */
+export type FilterNotes = {
+  /** Creators the other filters let through that have no tier (no views yet). */
+  noTier: number;
+  /** Creators the other filters let through that have no age band (no audience). */
+  noAge: number;
+  /** Listed creators whose age band comes from an estimated audience, not a verified one. */
+  estimated: number;
+};
+
+export const NO_NOTES: FilterNotes = { noTier: 0, noAge: 0, estimated: 0 };
+
+/**
+ * Counts for the notes under the toolbar: creators the tier or audience filter drops because
+ * the field is unknown, and listed ones whose audience is only estimated. All zero while the
+ * tier and audience filters are off.
+ */
+export function filterNotes(creators: readonly CreatorSummary[], f: CreatorFilters): FilterNotes {
+  const rest = filterCreators(creators, { ...f, tier: null, age: null });
+  return {
+    noTier: f.tier === null ? 0 : rest.filter((c) => c.price_tier == null).length,
+    noAge: f.age === null ? 0 : rest.filter((c) => c.top_age_band == null).length,
+    estimated:
+      f.age === null
+        ? 0
+        : filterCreators(creators, f).filter((c) => c.audience?.source === "estimated").length,
+  };
+}
+
 function sortValue(c: CreatorSummary, sort: CreatorSort): number | null {
   const value = sort === "views" ? c.median_views_10 : c.comments_to_views;
   return value ?? null;

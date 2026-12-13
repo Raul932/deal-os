@@ -6,9 +6,6 @@ A deal is an offer. The run's tiers are never rewritten: saved edits are overrid
 editable Tier 1 creators, repriced here through `pricing`; the deal terms (#131), saved in
 `terms_json`, multiply every editable creator's price. The client's answer on the link (#131)
 is saved in `answer_json`; an accept sets the deal Won, and a Won deal takes no edits or terms.
-Its landing page (`landing_url`) may still be set: each included creator's promo code and
-tracked link are computed from it when the offer is read, and the proof reports of the creators'
-published posts (`proof_reports`, written by `services/proof.py`) are read with it.
 The "built" event is computed from the offer; the other events are rows of `offer_events`."""
 
 import hashlib
@@ -16,6 +13,7 @@ import json
 import secrets
 import sqlite3
 from collections.abc import Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from datetime import datetime
 
 from pydantic import TypeAdapter
@@ -27,7 +25,6 @@ from app.models.schemas import (
     ClientAnswer,
     ClientAnswerRequest,
     CreatorEdit,
-    CreatorTracking,
     DealTerms,
     Deliverable,
     DeliverableFormat,
@@ -43,7 +40,6 @@ from app.models.schemas import (
     OfferSummary,
     OfferTier,
     ParsedBrief,
-    ProofReport,
     SharedAudience,
     SharedConcept,
     SharedCreator,
@@ -54,7 +50,7 @@ from app.models.schemas import (
     TermLine,
     TermOptions,
 )
-from app.services import funnel, holds, pricing, tracking
+from app.services import funnel, holds, pricing
 from app.services.orgs import brand_key, fold
 from app.services.platforms import main_platform
 
@@ -68,8 +64,7 @@ _SOURCE_NAMES = {"brief": "a brief", "radar": "the Radar", "production": "a prod
 
 class EditError(ValueError):
     """Saved edits the offer cannot take: a creator that is not editable, a price of the
-    wrong kind, any edit or term on a Won deal, or a landing page that is not an http or https
-    link. Nothing is saved."""
+    wrong kind, or any edit or term on a Won deal. Nothing is saved."""
 
 
 class AnswerError(ValueError):
@@ -77,12 +72,17 @@ class AnswerError(ValueError):
     the answer is refused and nothing is saved (409)."""
 
 
+class AnswerChangedError(ValueError):
+    """The offer changed since the client opened the link: the shown total is not the current one
+    (409). Nothing is saved."""
+
+
 class AnswerTierError(ValueError):
     """An accept of the Tier 2 extras on an offer that has none (422). Nothing is saved."""
 
 
+CHANGED_SINCE_OPENED = "The offer changed since you opened it. Please reload."
 WON_LOCKED = "The deal is Won: set the status back to Sent or Draft to change it"
-BAD_LANDING = "The landing page must be an http or https link"
 _TIER_NAMES: dict[AcceptTier, str] = {
     "tier1": "Creators only",
     "tier2": "Creators and Tier 2 extras",
@@ -133,13 +133,14 @@ def save_offer(conn: sqlite3.Connection, org_id: int, offer: Offer) -> Offer:
             token,
             offer.created_at.isoformat(),
             offer.selection_note,
-            offer.terms.model_dump_json(),
+            _terms_json(offer.terms, _factor_map(offer.terms)),
         ),
     )
     conn.commit()
     assert cur.lastrowid is not None
     saved = offer.model_copy(
         update={
+            "term_factors": _factor_map(offer.terms),
             "id": cur.lastrowid,
             "share_token": token,
             "status": "draft",
@@ -147,19 +148,16 @@ def save_offer(conn: sqlite3.Connection, org_id: int, offer: Offer) -> Offer:
             "updated_at": None,
             "archived_at": None,
             "answer": None,
-            "landing_url": None,
-            "proofs": [],
         }
     )
     return saved.model_copy(
         update={
             "events": [built_event(saved)],
             "current_total": current_total(saved),
-            "term_lines": term_lines(saved.terms),
-            "term_options": term_options(),
+            "term_lines": term_lines(saved),
+            "term_options": term_options(saved),
             "reach": reach_of(saved),
             "roles": line_roles(saved, conn),
-            "tracking": tracking_of(saved),
         }
     )
 
@@ -178,6 +176,7 @@ def find_radar_offer(
 
 def _offer(row: sqlite3.Row) -> Offer:
     """The offer of a row, without its events."""
+    terms, factors = _read_terms(row["terms_json"])
     return Offer(
         id=row["id"],
         source=row["source"],
@@ -197,11 +196,11 @@ def _offer(row: sqlite3.Row) -> Offer:
         updated_at=row["updated_at"],
         archived_at=row["archived_at"],
         selection_note=row["selection_note"],
-        terms=DealTerms.model_validate_json(row["terms_json"]),
+        terms=terms,
+        term_factors=factors,
         answer=(
             ClientAnswer.model_validate_json(row["answer_json"]) if row["answer_json"] else None
         ),
-        landing_url=row["landing_url"],
     )
 
 
@@ -229,50 +228,12 @@ def get_offer(conn: sqlite3.Connection, org_id: int, offer_id: int) -> Offer | N
             "events": [built_event(offer), *stored],
             "current_total": current_total(offer),
             "slot_states": slot_states,
-            "term_lines": term_lines(offer.terms),
-            "term_options": term_options(),
+            "term_lines": term_lines(offer),
+            "term_options": term_options(offer),
             "reach": reach_of(offer),
             "roles": line_roles(offer, conn),
-            "tracking": tracking_of(offer),
-            "proofs": proofs_of(conn, offer_id),
         }
     )
-
-
-# --- Campaign results -----------------------------------------------------------------------
-
-
-def tracking_of(offer: Offer) -> list[CreatorTracking]:
-    """Each included current creator's promo code and tracked link (#131), in offer order. The
-    codes are made over every editable creator of the deal, so switching one in or out never
-    changes another's code; the link is None without a landing page."""
-    editable = current_creators(offer)
-    codes = tracking.promo_codes(offer.id, [(c.creator_id, c.name) for c in editable])
-    sources = tracking.utm_sources([(c.creator_id, c.name) for c in editable])
-    landing = offer.landing_url
-    return [
-        CreatorTracking(
-            creator_id=c.creator_id,
-            name=c.name,
-            code=codes[c.creator_id],
-            link=(
-                tracking.tracked_link(landing, offer.brand, offer.id, c.name, sources[c.creator_id])
-                if landing
-                else None
-            ),
-        )
-        for c in editable
-        if c.included
-    ]
-
-
-def proofs_of(conn: sqlite3.Connection, offer_id: int) -> list[ProofReport]:
-    """The stored proof reports of the offer, the oldest check first."""
-    rows = conn.execute(
-        "SELECT report_json FROM proof_reports WHERE offer_id = ? ORDER BY checked_at, creator_id",
-        (offer_id,),
-    ).fetchall()
-    return [ProofReport.model_validate_json(r["report_json"]) for r in rows]
 
 
 # --- Funnel roles ---------------------------------------------------------------------------
@@ -282,8 +243,9 @@ def line_roles(offer: Offer, conn: sqlite3.Connection | None = None) -> LineRole
     """The funnel role of every line of the offer (#131), from `config/funnel.yaml`: each
     creator of both tiers and `excluded` by its stored `main_platform`, else (an offer saved
     before deliverables, or a creator stored without one) by `platforms.main_platform` read
-    from `conn`; each slot of both tiers by its integration level; each owned event or track by
-    its kind. A line with no role is left out. Shown only: no score, price or order reads it."""
+    from `conn` (a creator with no indexed posts has no role: never guessed from a handle); each
+    slot of both tiers by its integration level; each owned event or track by its kind. A line
+    with no role is left out. Shown only: no score, price or order reads it."""
     creators: dict[int, FunnelStage] = {}
     for c in [*offer.tier1.creators, *offer.tier2.creators, *offer.excluded]:
         if c.creator_id in creators:
@@ -390,25 +352,68 @@ def current_price(
     return pricing.apply_terms(package, factors)
 
 
-def term_lines(terms: DealTerms) -> list[TermLine]:
-    """The set terms with their factors, in `pricing.term_lines` order (#131)."""
-    lines = pricing.term_lines(terms.exclusivity, terms.usage_rights, terms.peak_season)
+def _factor_map(terms: DealTerms, saved: Mapping[str, float] | None = None) -> dict[str, float]:
+    return pricing.term_factor_map(terms.exclusivity, terms.usage_rights, terms.peak_season, saved)
+
+
+def _terms_json(terms: DealTerms, factors: Mapping[str, float]) -> str:
+    """`terms_json`: the terms and, with them, the factor each set term had when it was set."""
+    return json.dumps({**terms.model_dump(), "factors": dict(factors)})
+
+
+def _read_terms(raw: str) -> tuple[DealTerms, dict[str, float]]:
+    """The terms and the factors saved with them. An offer saved with names only has no
+    factors: its terms price at the config's."""
+    data = json.loads(raw)
+    factors = data.pop("factors", {})
+    return DealTerms.model_validate(data), {k: float(v) for k, v in factors.items()}
+
+
+def _kept_factors(before: Offer, terms: DealTerms) -> dict[str, float]:
+    """The factors of `terms` once saved over `before`'s: a term that did not change keeps the
+    factor it was saved with, a term newly set (or changed) takes the config's."""
+    kept = {
+        key: factor
+        for key, factor in before.term_factors.items()
+        if (key == "exclusivity" and terms.exclusivity == before.terms.exclusivity)
+        or (key == "usage_rights" and terms.usage_rights == before.terms.usage_rights)
+        or (key == "peak_season" and terms.peak_season == before.terms.peak_season)
+    }
+    return _factor_map(terms, kept)
+
+
+def term_lines(offer: Offer) -> list[TermLine]:
+    """The set terms with the factors saved with the deal, in `pricing.term_lines` order."""
+    t = offer.terms
+    lines = pricing.term_lines(
+        t.exclusivity, t.usage_rights, t.peak_season, saved=offer.term_factors
+    )
     return [TermLine(label=label, factor=factor) for label, factor in lines]
 
 
-def term_factors(terms: DealTerms) -> list[float]:
+def term_factors(offer: Offer) -> list[float]:
     """The factors of the set terms, the multipliers on every creator's price."""
-    return [line.factor for line in term_lines(terms)]
+    return [line.factor for line in term_lines(offer)]
 
 
-def term_options() -> TermOptions:
-    """Every configured term factor, for the deal page's terms panel."""
+def term_options(offer: Offer | None = None) -> TermOptions:
+    """Every configured term factor, for the deal page's terms panel. The terms the deal has
+    set show the factor saved with them."""
     cfg = load_pricing().deal_terms
-    return TermOptions(
+    options = TermOptions(
         exclusivity=dict(cfg.exclusivity),
         usage_rights=cfg.usage_rights,
         peak_season=cfg.peak_season,
     )
+    if offer is not None:
+        saved = offer.term_factors
+        if offer.terms.exclusivity != "none" and "exclusivity" in saved:
+            options.exclusivity[offer.terms.exclusivity] = saved["exclusivity"]
+        if offer.terms.usage_rights and "usage_rights" in saved:
+            options.usage_rights = saved["usage_rights"]
+        if offer.terms.peak_season and "peak_season" in saved:
+            options.peak_season = saved["peak_season"]
+    return options
 
 
 def _deliverables(price_eur: float, package: list[PackageLine]) -> list[Deliverable]:
@@ -428,7 +433,7 @@ def current_creators(offer: Offer) -> list[OfferCreator]:
     price and the priced deliverables). Bench creators carry the terms too. The deliverables
     are priced before the terms, and the CPM is the creator price's, one post in the main
     format."""
-    factors = term_factors(offer.terms)
+    factors = term_factors(offer)
     result: list[OfferCreator] = []
     for creator in editable_creators(offer):
         edit = offer.edits.get(creator.creator_id)
@@ -456,9 +461,14 @@ def current_total(offer: Offer) -> float:
 
 
 def _reach(included: Sequence[OfferCreator]) -> OfferReach:
-    """The reach of these included current creators: their median views summed, and their
-    total over those views."""
-    views = pricing.projected_views(c.median_views_10 for c in included)
+    """The reach of these included current creators: each one's median views per post × the posts
+    in its package, summed, and their total over those views."""
+    views = pricing.projected_views(
+        pricing.package_views(
+            c.median_views_10, pricing.package_posts(d.quantity for d in c.deliverables)
+        )
+        for c in included
+    )
     total = pricing.offer_total(c.price_eur for c in included)
     return OfferReach(
         projected_views=views,
@@ -483,6 +493,10 @@ def _normal_package(
     for fmt in quantities:
         if fmt not in offered:
             raise EditError(f"{creator.name} cannot deliver {fmt}")
+    limit = load_pricing().deliverables.max_quantity
+    for fmt, quantity in quantities.items():
+        if quantity > limit:
+            raise EditError(f"{creator.name}: at most {limit} of {fmt}")
     package: dict[DeliverableFormat, int] = {
         f.format: quantities[f.format] for f in creator.formats if quantities.get(f.format, 0) > 0
     }
@@ -567,8 +581,8 @@ def describe_edits(
 
 def brief_key(offer: Offer) -> str:
     """The same brief gives the same key: source, rival campaign, brand, category, budget,
-    ages, countries, the under-18 limit, exclusions, competitors and cooldown days, order and
-    case ignored."""
+    ages, countries, the under-18 limit, the number of creators wanted, exclusions, competitors
+    and cooldown days, order and case ignored."""
     brief = offer.parsed_brief
     parts = [
         offer.source,
@@ -579,6 +593,7 @@ def brief_key(offer: Offer) -> str:
         sorted(brief.target_age_bands),
         sorted(c.upper() for c in brief.target_countries),
         brief.max_under18_share,
+        brief.creators_wanted,
         sorted(fold(e) for e in brief.exclusions),
         sorted(fold(c) for c in offer.competitors),
         offer.cooldown_days,
@@ -672,20 +687,20 @@ def _shared_audience(audience: Audience | None) -> SharedAudience | None:
     )
 
 
-def shared_offer(offer: Offer, organization: str) -> SharedOffer:
+def shared_offer(
+    offer: Offer, organization: str, unavailable: AbstractSet[int] = frozenset()
+) -> SharedOffer:
     """The client view: the creators included after the saved edits, at their saved prices
     (deal terms included), each with its deliverables, and one line per set term; Tier 2 adds
-    the run's slots and owned events, never surcharged, to that Tier 1 total. Every line carries
-    its funnel role from `offer.roles` (#131), next to the brief's stage, and its promo code and
-    tracked link (#131, `tracking_of`)."""
+    the run's slots and owned events, never surcharged, to that Tier 1 total. The slots in
+    `unavailable` (#144: gone, bought by another deal) are left out of Tier 2 and its total.
+    Every line carries its funnel role from `offer.roles` (#131), next to the brief's stage."""
+    slots = [s for s in offer.tier2.slots if s.id not in unavailable]
     creators = [c for c in current_creators(offer) if c.included]
     tier1_total = pricing.offer_total(c.price_eur for c in creators)
     reach = _reach(creators)
     brief = offer.parsed_brief
     roles = offer.roles
-    # The code and link are the client's only once the deal is Won: a deal still open, or one
-    # the client turned down, has handed out nothing.
-    tracked = {t.creator_id: t for t in tracking_of(offer)} if offer.status == "won" else {}
     return SharedOffer(
         organization=organization,
         brand=offer.brand,
@@ -713,13 +728,11 @@ def shared_offer(offer: Offer, organization: str) -> SharedOffer:
                     SharedDeliverable(format=d.format, quantity=d.quantity) for d in c.deliverables
                 ],
                 role=roles.creators.get(c.creator_id),
-                code=tracked[c.creator_id].code if c.creator_id in tracked else None,
-                link=tracked[c.creator_id].link if c.creator_id in tracked else None,
             )
             for c in creators
         ],
         tier1_total_eur=tier1_total,
-        slots=[_shared_slot(s, offer.brand, roles.slots.get(s.id)) for s in offer.tier2.slots],
+        slots=[_shared_slot(s, offer.brand, roles.slots.get(s.id)) for s in slots],
         internal_assets=[
             a.model_copy(update={"role": roles.assets.get(a.id)})
             for a in offer.tier2.internal_assets
@@ -727,16 +740,16 @@ def shared_offer(offer: Offer, organization: str) -> SharedOffer:
         tier2_total_eur=pricing.offer_total(
             [
                 tier1_total,
-                *(s.value_eur for s in offer.tier2.slots),
+                *(s.value_eur for s in slots),
                 *(a.price_eur for a in offer.tier2.internal_assets),
             ]
         ),
-        term_lines=term_lines(offer.terms),
+        term_lines=term_lines(offer),
         projected_views=reach.projected_views,
         cpm_eur=reach.cpm_eur,
         answer=offer.answer,
         can_answer=_can_answer(offer, creators),
-        has_tier2=has_tier2(offer),
+        has_tier2=bool(slots or offer.tier2.internal_assets),
         objective_stage=brief.objective_stage,
     )
 
@@ -771,8 +784,23 @@ def get_shared_offer(conn: sqlite3.Connection, token: str) -> SharedOffer | None
         return None
     offer = _offer(row)
     return shared_offer(
-        offer.model_copy(update={"roles": line_roles(offer, conn)}), row["org_name"]
+        offer.model_copy(update={"roles": line_roles(offer, conn)}),
+        row["org_name"],
+        _unavailable_slots(conn, row["org_id"], offer),
     )
+
+
+# What #144 says a deal can no longer get: out of the Vault, bought by another deal, or not held.
+_LOST_SLOT_STATES = ("gone", "sold_elsewhere", "not_held")
+
+
+def _unavailable_slots(conn: sqlite3.Connection, org_id: int, offer: Offer) -> set[int]:
+    """The offer's Tier 2 slots the client can no longer be sold. Empty once answered: the
+    answered view lists what the deal was built with."""
+    if offer.answer is not None or not offer.tier2.slots:
+        return set()
+    states = holds.offer_slot_states(conn, org_id, offer.id, [s.id for s in offer.tier2.slots])
+    return {slot_id for slot_id, state in states.items() if state in _LOST_SLOT_STATES}
 
 
 def _quoted(note: str | None) -> str:
@@ -806,7 +834,9 @@ def answer_offer(
             conn.rollback()
             return None
         offer = _offer(row)
-        shared = shared_offer(offer, row["org_name"])
+        shared = shared_offer(
+            offer, row["org_name"], _unavailable_slots(conn, row["org_id"], offer)
+        )
         if not shared.can_answer:
             if offer.answer is not None:
                 raise AnswerError("This offer was already answered")
@@ -814,14 +844,22 @@ def answer_offer(
                 raise AnswerError("This offer has no creator to accept")
             raise AnswerError("This offer can no longer be answered")
         note = body.note or None
-        stamp = now.isoformat()
         if body.kind == "accepted":
             tier: AcceptTier = body.tier or "tier1"
-            if tier == "tier2" and not shared.has_tier2:
+            if tier == "tier2" and not has_tier2(offer):
                 raise AnswerTierError("This offer has no Tier 2 extras to accept")
             total = shared.tier2_total_eur if tier == "tier2" else shared.tier1_total_eur
+            if body.shown_total_cents != round(total * 100):
+                raise AnswerChangedError(CHANGED_SINCE_OPENED)
+            declined = [s.id for s in offer.tier2.slots] if tier == "tier1" else []
             answer = ClientAnswer(
-                kind="accepted", name=body.name, note=note, tier=tier, total_eur=total, at=now
+                kind="accepted",
+                name=body.name,
+                note=note,
+                tier=tier,
+                total_eur=total,
+                at=now,
+                declined_slot_ids=declined,
             )
             conn.execute(
                 "UPDATE offers SET status = 'won', answer_json = ? WHERE id = ?",
@@ -831,13 +869,8 @@ def answer_offer(
                 _add_event(conn, offer.id, now, "status", "Status set to Won")
             detail = f"Accepted by {body.name} · {_TIER_NAMES[tier]} · {_eur(total)}"
             _add_event(conn, offer.id, now, "client", detail + _quoted(note))
-            if tier == "tier1":
-                # Creators only: the deal's Vault slots are released, not sold.
-                conn.executemany(
-                    "INSERT OR IGNORE INTO slot_releases (slot_id, offer_id, released_at)"
-                    " VALUES (?, ?, ?)",
-                    [(slot.id, offer.id, stamp) for slot in offer.tier2.slots],
-                )
+            # Creators only: the deal's Vault slots stay declined (they are in the saved answer,
+            # which holds reads), so they are not sold, also after an archive and a restore.
             holds.sync_slot_statuses(conn, row["org_id"])
         else:
             answer = ClientAnswer(
@@ -855,22 +888,6 @@ def answer_offer(
         conn.rollback()
         raise
     return get_shared_offer(conn, token)
-
-
-def _forget_accept_releases(conn: sqlite3.Connection, offer_id: int, answer: ClientAnswer) -> None:
-    """Deletes the slot releases a "Creators only" accept wrote (their time is the answer's), so
-    a deal set back to Sent holds its slots again. Releases made by hand in the Vault stay."""
-    rows = conn.execute(
-        "SELECT slot_id, released_at FROM slot_releases WHERE offer_id = ?", (offer_id,)
-    ).fetchall()
-    conn.executemany(
-        "DELETE FROM slot_releases WHERE slot_id = ? AND offer_id = ?",
-        [
-            (r["slot_id"], offer_id)
-            for r in rows
-            if datetime.fromisoformat(r["released_at"]) == answer.at
-        ],
-    )
 
 
 def describe_terms(before: DealTerms, after: DealTerms) -> list[str]:
@@ -921,41 +938,41 @@ def update_offer(
     conn: sqlite3.Connection, org_id: int, offer_id: int, patch: OfferPatch, now: datetime
 ) -> Offer | None:
     """Applies the patch in one transaction and returns the offer, or None outside the
-    organization. Raises `EditError` (nothing saved) for edits the offer cannot take, for
-    new edits or terms on a Won deal that the patch does not move out of Won (#131), and for a
-    landing page that is not an http or https link. The landing page is allowed on a Won deal.
+    organization. Raises `EditError` (nothing saved) for edits the offer cannot take, and for
+    new edits or terms on a Won deal that the patch does not move out of Won (#131).
 
     The client's answer (#131): new edits or terms clear a "changes" answer (the link opens
-    again); a status leaving Won clears an accept, and the slot releases a "Creators only"
-    accept wrote."""
-    offer = get_offer(conn, org_id, offer_id)
-    if offer is None:
-        return None
-    edits = normalize_edits(offer, patch.edits) if patch.edits is not None else None
-    terms = patch.terms if patch.terms is not None and patch.terms != offer.terms else None
-    new_edits = edits is not None and edits != offer.edits
-    stays_won = offer.status == "won" and patch.status in (None, "won")
-    if stays_won and (new_edits or terms is not None):
-        raise EditError(WON_LOCKED)
-    leaves_won = offer.status == "won" and patch.status is not None and patch.status != "won"
-    # The landing page (#131): "" clears it; a Won deal takes it (the Results section sets it).
-    landing: str | None = None
-    if patch.landing_url is not None:
-        landing = patch.landing_url
-        if landing and not tracking.valid_landing(landing):
-            raise EditError(BAD_LANDING)
-    # The edited event's total is the one saved: with the new terms when they change too.
-    termed = offer.model_copy(update={"terms": terms}) if terms is not None else offer
-    changed = False
+    again); a status leaving Won clears an accept and the slots it declined.
+    The write lock is taken before the offer is read."""
+    # The write lock comes first: the Won lock below reads the status inside it, so a client's
+    # accept racing this save cannot be overwritten with edits (#131).
+    if not conn.in_transaction:
+        conn.execute("BEGIN IMMEDIATE")
     try:
+        offer = get_offer(conn, org_id, offer_id)
+        if offer is None:
+            conn.rollback()
+            return None
+        edits = normalize_edits(offer, patch.edits) if patch.edits is not None else None
+        terms = patch.terms if patch.terms is not None and patch.terms != offer.terms else None
+        new_edits = edits is not None and edits != offer.edits
+        stays_won = offer.status == "won" and patch.status in (None, "won")
+        if stays_won and (new_edits or terms is not None):
+            raise EditError(WON_LOCKED)
+        leaves_won = offer.status == "won" and patch.status is not None and patch.status != "won"
+        # The edited event's total is the one saved: with the new terms when they change too.
+        termed = (
+            offer.model_copy(update={"terms": terms, "term_factors": _kept_factors(offer, terms)})
+            if terms is not None
+            else offer
+        )
+        changed = False
         answer = offer.answer
         if answer is not None and (
             (answer.kind == "changes" and (new_edits or terms is not None))
             or (answer.kind == "accepted" and leaves_won)
         ):
             conn.execute("UPDATE offers SET answer_json = NULL WHERE id = ?", (offer_id,))
-            if answer.kind == "accepted":
-                _forget_accept_releases(conn, offer_id, answer)
         if new_edits:
             assert edits is not None
             edited = termed.model_copy(update={"edits": edits})
@@ -974,17 +991,11 @@ def update_offer(
             priced = termed.model_copy(update={"edits": saved_edits})
             conn.execute(
                 "UPDATE offers SET terms_json = ?, total_eur = ? WHERE id = ?",
-                (terms.model_dump_json(), current_total(priced), offer_id),
+                (_terms_json(terms, termed.term_factors), current_total(priced), offer_id),
             )
             for detail in describe_terms(offer.terms, terms):
                 _add_event(conn, offer_id, now, "terms", detail)
             changed = True
-        if patch.landing_url is not None and (landing or None) != offer.landing_url:
-            # No event and no new `updated_at`: the landing page changes no price, and the
-            # contract's "saved on" stays the rep's last save of the offer.
-            conn.execute(
-                "UPDATE offers SET landing_url = ? WHERE id = ?", (landing or None, offer_id)
-            )
         if patch.status is not None and patch.status != offer.status:
             conn.execute("UPDATE offers SET status = ? WHERE id = ?", (patch.status, offer_id))
             _add_event(

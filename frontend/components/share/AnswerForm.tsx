@@ -38,6 +38,13 @@ function failureMessage(error: unknown): string {
   return "Your answer wasn't sent. Try again in a moment.";
 }
 
+/** The backend's reason for a refused (409) answer: already answered, or the offer changed. */
+function conflictMessage(error: ApiError): string {
+  const body = error.body;
+  const detail = body && typeof body === "object" && "detail" in body ? (body as { detail: unknown }).detail : null;
+  return typeof detail === "string" && detail !== "" ? detail : "This offer can no longer be answered";
+}
+
 /**
  * The client's answer under the offer (#131). Open link (the deal is Draft or Sent, not
  * answered): "Ask for changes" and "Accept offer", each opening a short form (name, optional note;
@@ -82,6 +89,8 @@ export function AnswerForm({ token, offer }: { token: string; offer: SharedOffer
   const accepting = kind === "accepted";
   const title = accepting ? "Accept this offer" : "Ask for changes";
   const hasTier2 = shown.has_tier2 ?? false;
+  // The total this page shows for what is being accepted: the backend prices the accept at it.
+  const shownTotal = hasTier2 && tier === "tier2" ? shown.tier2_total_eur : shown.tier1_total_eur;
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -97,14 +106,14 @@ export function AnswerForm({ token, offer }: { token: string; offer: SharedOffer
       const next = await unwrap(
         publicApi.POST("/api/share/{token}/answer", {
           params: { path: { token } },
-          body: answerBody(kind, { name, note, tier }, hasTier2),
+          body: answerBody(kind, { name, note, tier }, hasTier2, shownTotal),
         }),
       );
       setSent(next);
       router.refresh();
     } catch (failure) {
       if (failure instanceof ApiError && failure.status === 409) {
-        setError("This offer was already answered");
+        setError(conflictMessage(failure));
         router.refresh();
       } else {
         setError(failureMessage(failure));
@@ -181,7 +190,12 @@ export function AnswerForm({ token, offer }: { token: string; offer: SharedOffer
         </div>
         {error && (
           <p role="alert" className="text-severity-hard">
-            {error}
+            {error}{" "}
+            {error.includes("reload") && (
+              <button type="button" className="underline" onClick={() => window.location.reload()}>
+                Reload
+              </button>
+            )}
           </p>
         )}
         <div className="flex flex-wrap justify-end gap-2">

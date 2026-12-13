@@ -2,7 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { NO_FILTERS, type CreatorFilters as Filters } from "@/lib/creator-filters";
+import { NO_FILTERS, type CreatorFilters as Filters, type FilterNotes } from "@/lib/creator-filters";
 
 const replace = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
@@ -69,6 +69,19 @@ describe("CreatorFilters", () => {
     toolbar({ q: "anda" });
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("says how many creators the filters hide or only estimate", () => {
+    const notes: FilterNotes = { noTier: 3, noAge: 1, estimated: 2 };
+    render(<CreatorFilters filters={{ ...NO_FILTERS, tier: "mid", age: "18-24" }} agencies={AGENCIES} shown={2} total={9} notes={notes} />);
+    expect(screen.getByText("3 creators without a tier hidden (no views yet)")).toBeInTheDocument();
+    expect(screen.getByText("1 creator without an audience age hidden")).toBeInTheDocument();
+    expect(screen.getByText("2 of the listed rest on an estimated audience")).toBeInTheDocument();
+  });
+
+  it("shows no note without counts", () => {
+    toolbar({ tier: "mid" });
+    expect(screen.queryByText(/hidden|estimated/)).toBeNull();
   });
 
   it("Clear filters goes to /creators and empties the search", async () => {

@@ -10,7 +10,7 @@ from typing import cast, get_args
 
 from pydantic import ValidationError
 
-from app.config import load_categories
+from app.config import PricingConfig, load_categories, load_pricing
 from app.models.schemas import (
     AgeBand,
     Audience,
@@ -145,11 +145,11 @@ def expiring_cooldowns(
     ]
 
 
-def price_tier(median_views_10: int | None) -> PriceTier | None:
+def price_tier(median_views_10: int | None, cfg: PricingConfig | None = None) -> PriceTier | None:
     """The creator's size by median views (`pricing.creator_tier`); None without views."""
     if median_views_10 is None:
         return None
-    return cast(PriceTier, creator_tier(median_views_10))
+    return cast(PriceTier, creator_tier(median_views_10, cfg))
 
 
 def top_age_band(audience: Audience | None) -> AgeBand | None:
@@ -167,7 +167,12 @@ def top_age_band(audience: Audience | None) -> AgeBand | None:
     return best
 
 
-def creator_summary(conn: sqlite3.Connection, creator_id: int, today: date) -> CreatorSummary:
+def creator_summary(
+    conn: sqlite3.Connection,
+    creator_id: int,
+    today: date,
+    pricing: PricingConfig | None = None,
+) -> CreatorSummary:
     row = conn.execute(
         "SELECT c.*, e.name AS entity_name,"
         # A video and brand count once, whichever detectors found it (caption and speech).
@@ -208,7 +213,7 @@ def creator_summary(conn: sqlite3.Connection, creator_id: int, today: date) -> C
         category_factors=_factors(row),
         content_profile=row["content_profile"],
         platforms=creator_platforms(row),
-        price_tier=price_tier(row["median_views_10"]),
+        price_tier=price_tier(row["median_views_10"], pricing),
         top_age_band=top_age_band(audience),
     )
 
@@ -310,7 +315,8 @@ def list_creator_summaries(
         sql += " AND is_roster = ?"
         params.append(int(is_roster))
     rows = conn.execute(sql + " ORDER BY is_roster DESC, name COLLATE NOCASE, id", params)
-    return [creator_summary(conn, r["id"], today) for r in rows.fetchall()]
+    pricing = load_pricing()  # once per request, not once per creator
+    return [creator_summary(conn, r["id"], today, pricing) for r in rows.fetchall()]
 
 
 EXPOSURE_SELECT = (

@@ -38,6 +38,9 @@ class FunnelConfig(BaseModel):
             unknown = sorted(set(table) - known[name])
             if unknown:
                 raise ValueError(f"funnel.{name} has unknown keys: {', '.join(unknown)}")
+            missing = sorted(known[name] - set(table))
+            if missing:
+                raise ValueError(f"funnel.{name} is missing keys: {', '.join(missing)}")
         return self
 
 

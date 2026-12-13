@@ -16,6 +16,30 @@ from app.services.llm import ModelClient, call_llm
 
 PROFILE_POSTS = 50
 CAPTION_CHARS = 200
+# The fast tier shares one key and one daily quota with brief parsing and tone fit (20 requests a
+# day per model on the free tier). A run of profile calls therefore stops after this many, and at
+# the first 429, so the Deal Room can still parse briefs the same day.
+PROFILE_CALLS_PER_RUN = 10
+
+
+@dataclass
+class ProfileBudget:
+    """How many profile calls one indexing run or script run may still make. `stop` is set at the
+    first quota error: no further call is made."""
+
+    cap: int = PROFILE_CALLS_PER_RUN
+    used: int = 0
+    quota_out: bool = False
+
+    @property
+    def open(self) -> bool:
+        return not self.quota_out and self.used < self.cap
+
+    def spend(self) -> None:
+        self.used += 1
+
+    def stop(self) -> None:
+        self.quota_out = True
 
 
 class ContentProfile(BaseModel):

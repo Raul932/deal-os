@@ -73,7 +73,7 @@ def contract_draft(offer: Offer, organization: str) -> ContractDraft:
         total_eur=shared.tier2_total_eur if with_tier2 else offers.current_total(offer),
         timeline=offer.parsed_brief.timeline,
         mandatory_messages=offer.parsed_brief.mandatory_messages,
-        term_lines=offers.term_lines(offer.terms),
+        term_lines=offers.term_lines(offer),
         exclusivity_line=exclusivity_line(offer),
         answer=answer,
     )

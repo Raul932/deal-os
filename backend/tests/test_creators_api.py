@@ -1167,3 +1167,26 @@ def test_top_age_band_ignores_unknown_labels_and_empty_shares() -> None:  # D1
     assert top_age_band(empty) is None
     assert top_age_band(None) is None
     assert price_tier(None) is None
+
+
+def test_list_loads_pricing_once_for_all_creators(  # S1
+    client: TestClient, world: World, conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for i in range(4):
+        cid, _ = add_creator(conn, world.org_a.id, CreatorCreate(name=f"Extra {i}"))
+        conn.execute("UPDATE creators SET median_views_10 = 50000 WHERE id = ?", (cid.id,))
+    conn.commit()
+    from app.services import creators as creators_service
+
+    calls: list[int] = []
+    real = creators_service.load_pricing
+
+    def counting() -> object:
+        calls.append(1)
+        return real()
+
+    monkeypatch.setattr(creators_service, "load_pricing", counting)
+    rows = client.get("/api/creators", headers=_h(world.org_a)).json()
+    assert len(rows) >= 6
+    assert len(calls) == 1
+    assert any(r["price_tier"] is not None for r in rows)

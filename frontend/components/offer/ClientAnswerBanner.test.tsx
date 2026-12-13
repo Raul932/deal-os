@@ -10,6 +10,7 @@ const accepted: ClientAnswer = {
   note: "Please start in January.",
   tier: "tier1",
   total_eur: 9457.5,
+  declined_slot_ids: [],
   at: "2026-12-12T13:20:00Z",
 };
 

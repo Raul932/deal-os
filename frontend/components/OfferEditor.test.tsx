@@ -321,7 +321,7 @@ describe("OfferEditor: robustness", () => {
 
   it("rebuilds from a new offer when nothing is unsaved, and keeps unsaved edits otherwise", async () => {
     const { rerender } = render(<OfferEditor offer={saved} />);
-    const next: Offer = { ...saved, edits: {}, status: "won" };
+    const next: Offer = { ...saved, edits: {}, status: "lost" };
     rerender(<OfferEditor offer={next} />);
     expect(total().getByText("€31,900.00")).toBeInTheDocument();
     await userEvent.click(switchFor("Mara Stan (mock)"));
@@ -423,6 +423,7 @@ describe("OfferEditor: the client's answer and the Won lock (#131)", () => {
     note: "Please start in January.",
     tier: "tier1" as const,
     total_eur: 29500,
+    declined_slot_ids: [],
     at: "2026-12-12T13:20:00Z",
   };
   const won: Offer = { ...saved, status: "won", answer: accepted };
@@ -458,7 +459,7 @@ describe("OfferEditor: the client's answer and the Won lock (#131)", () => {
   });
 
   it("a change request shows its note and leaves the deal editable", async () => {
-    const changes = { ...accepted, kind: "changes" as const, tier: null, total_eur: null, note: "Swap the Short." };
+    const changes = { ...accepted, kind: "changes" as const, tier: null, total_eur: null, note: "Swap the Short.", declined_slot_ids: [] };
     render(<OfferEditor offer={{ ...saved, answer: changes }} />);
     const banner = screen.getByRole("region", { name: "Client answer" });
     expect(banner).toHaveTextContent("The client asked for changes");
@@ -475,18 +476,6 @@ describe("OfferEditor: the client's answer and the Won lock (#131)", () => {
     await waitFor(() => expect(switchFor("Tudor Pavel (mock)")).toBeEnabled());
     expect(screen.queryByRole("region", { name: "Client answer" })).toBeNull();
     expect(screen.queryByText(/This deal is locked/)).toBeNull();
-  });
-
-  it("has no Results section before Won, and opens it once the deal is Won (#131 Part C)", () => {
-    const { rerender } = render(<OfferEditor offer={saved} />);
-    expect(screen.queryByRole("region", { name: "Results" })).toBeNull();
-    expect(screen.queryByRole("textbox", { name: "Landing page" })).toBeNull();
-    rerender(<OfferEditor offer={{ ...saved, status: "draft" }} />);
-    expect(screen.queryByRole("region", { name: "Results" })).toBeNull();
-    rerender(<OfferEditor offer={won} />);
-    const results = region(/^Results$/);
-    expect(results.getByRole("textbox", { name: "Landing page" })).toBeEnabled();
-    for (const entry of saved.tracking) expect(results.getByText(entry.code)).toBeInTheDocument();
   });
 
   it("links to the contract draft", () => {

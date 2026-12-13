@@ -117,7 +117,9 @@ CREATE TABLE IF NOT EXISTS star_prospects (
     status TEXT NOT NULL DEFAULT 'new',
     note TEXT,
     first_seen TEXT NOT NULL,
-    last_seen TEXT NOT NULL
+    last_seen TEXT NOT NULL,
+    growth_pct REAL,
+    growth_months INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS star_prospect_reasons (
@@ -128,6 +130,21 @@ CREATE TABLE IF NOT EXISTS star_prospect_reasons (
     evidence_url TEXT NOT NULL,
     seen_on TEXT NOT NULL,
     UNIQUE (prospect_id, source, subject)
+);
+
+CREATE TABLE IF NOT EXISTS star_prospect_checks (
+    id INTEGER PRIMARY KEY,
+    prospect_id INTEGER NOT NULL UNIQUE REFERENCES star_prospects(id),
+    checked_at TEXT NOT NULL,
+    found INTEGER NOT NULL,
+    private INTEGER NOT NULL,
+    followers INTEGER,
+    account_kind TEXT,
+    account_kind_reason TEXT,
+    romanian INTEGER,
+    romanian_reason TEXT,
+    posts_json TEXT NOT NULL DEFAULT '[]',
+    screenshot_rel TEXT
 );
 
 CREATE TABLE IF NOT EXISTS content_items (
@@ -310,19 +327,7 @@ CREATE TABLE IF NOT EXISTS offers (
     archived_at TEXT,
     selection_note TEXT,
     terms_json TEXT NOT NULL DEFAULT '{}',
-    answer_json TEXT,
-    landing_url TEXT
-);
-
--- The last proof run on each included creator's published post of a Won deal (#131): a check
--- again replaces it.
-CREATE TABLE IF NOT EXISTS proof_reports (
-    offer_id INTEGER NOT NULL REFERENCES offers(id),
-    creator_id INTEGER NOT NULL,
-    url TEXT NOT NULL,
-    report_json TEXT NOT NULL,
-    checked_at TEXT NOT NULL,
-    PRIMARY KEY (offer_id, creator_id)
+    answer_json TEXT
 );
 
 -- A deal's activity. The "built" event is not stored: it comes from the offer itself.
@@ -469,11 +474,12 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("offers", "archived_at", "TEXT"),
     ("placement_slots", "asset_key", "TEXT"),
     ("own_assets", "category_reasons_json", "TEXT NOT NULL DEFAULT '{}'"),
+    ("star_prospects", "growth_pct", "REAL"),
+    ("star_prospects", "growth_months", "INTEGER"),
     ("creators", "content_profile", "TEXT"),
     ("offers", "selection_note", "TEXT"),
     ("offers", "terms_json", "TEXT NOT NULL DEFAULT '{}'"),
     ("offers", "answer_json", "TEXT"),
-    ("offers", "landing_url", "TEXT"),
 )
 
 # Created after `_ensure_columns`, because they may index an added column.
@@ -510,6 +516,34 @@ def _ensure_autoincrement(conn: sqlite3.Connection) -> None:
     conn.execute("DROP TABLE own_assets_old")
 
 
+_OLD_REASON_KEY = "UNIQUE (prospect_id, source, subject, evidence_url)"
+
+
+def _ensure_reason_key(conn: sqlite3.Connection) -> None:
+    """A `star_prospect_reasons` table made when a reason was one per post (unique with its
+    `evidence_url`) breaks discovery, which keeps one reason per source and subject: rebuild it
+    with the newest row of each (prospect, source, subject) kept."""
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'star_prospect_reasons'"
+    ).fetchone()
+    if row is None or _OLD_REASON_KEY not in row[0]:
+        return
+    conn.execute("ALTER TABLE star_prospect_reasons RENAME TO star_prospect_reasons_old")
+    conn.execute(
+        "CREATE TABLE star_prospect_reasons (id INTEGER PRIMARY KEY,"
+        " prospect_id INTEGER NOT NULL REFERENCES star_prospects(id), source TEXT NOT NULL,"
+        " subject TEXT NOT NULL, evidence_url TEXT NOT NULL, seen_on TEXT NOT NULL,"
+        " UNIQUE (prospect_id, source, subject))"
+    )
+    conn.execute(
+        "INSERT INTO star_prospect_reasons (id, prospect_id, source, subject, evidence_url,"
+        " seen_on) SELECT id, prospect_id, source, subject, evidence_url, seen_on FROM ("
+        " SELECT *, ROW_NUMBER() OVER (PARTITION BY prospect_id, source, subject"
+        " ORDER BY seen_on DESC, id DESC) AS n FROM star_prospect_reasons_old) WHERE n = 1"
+    )
+    conn.execute("DROP TABLE star_prospect_reasons_old")
+
+
 def _has_table(conn: sqlite3.Connection, name: str) -> bool:
     return (
         conn.execute(
@@ -527,6 +561,7 @@ def create_tables(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
     _ensure_columns(conn)
     _ensure_autoincrement(conn)
+    _ensure_reason_key(conn)
     for ddl in INDEXES:
         conn.execute(ddl)
     if import_assets:

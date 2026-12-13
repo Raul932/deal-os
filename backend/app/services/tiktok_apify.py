@@ -67,7 +67,6 @@ def _post(item: dict[str, JsonValue], owner: str | None = None) -> IngestedPost 
         posted_at=as_str(item.get("createTimeISO")),
         views=as_int(item.get("playCount")),
         comments_count=as_int(item.get("commentCount")),
-        likes=as_int(item.get("diggCount")),
         cover_image_url=as_str(as_dict(item.get("videoMeta")).get("coverUrl")),
         is_sponsored=item.get("isSponsored") is True,
         ad_decision=decision,
