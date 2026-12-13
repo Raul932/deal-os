@@ -437,3 +437,13 @@ def test_the_split_request_is_unchanged_so_cached_outlines_still_hit() -> None:
     fake = FakeClient(segments([1, 2, 3, 4, 5, 6]))
     split_scenes(SCRIPT_B, client=fake)
     assert [c[0] for c in fake.calls] == [load_prompt("split_scenes")]
+
+
+def test_opportunity_prompt_has_the_rubric() -> None:
+    """The fit score follows a written scale, so scores spread instead of all landing on 9."""
+    text = load_prompt("scene_opportunities", categories="food_delivery, tickets")
+    for band in ("9-10", "7-8", "5-6", "3-4", "1-2"):
+        assert band in text
+    assert "in English" in text
+    assert "Prefer 1-2 strong spots" not in text
+    assert "food_delivery, tickets" in text
