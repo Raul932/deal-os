@@ -70,20 +70,6 @@ describe("BriefIntake: parse and edit", () => {
     expect(screen.getByRole("button", { name: "Parse" })).toBeDisabled();
   });
 
-  it("keeps the brief box at 2 rows until it is focused or filled", async () => {
-    render(<BriefIntake />);
-    const box = screen.getByRole("textbox", { name: "Brief" });
-    expect(box).toHaveAttribute("rows", "2");
-    await userEvent.click(box);
-    expect(box).toHaveAttribute("rows", "8");
-    await userEvent.type(box, "Pepsi");
-    await userEvent.tab();
-    expect(box).toHaveAttribute("rows", "8");
-    await userEvent.clear(box);
-    await userEvent.tab();
-    expect(box).toHaveAttribute("rows", "2");
-  });
-
   it("parses the pasted text and reads the catalog", async () => {
     render(<BriefIntake />);
     await parse("Pepsi brief");
@@ -100,7 +86,7 @@ describe("BriefIntake: parse and edit", () => {
     render(<BriefIntake />);
     await parse();
     expect(await screen.findByRole("textbox", { name: "Brand" })).toHaveValue("Pepsi");
-    expect(screen.getByRole("spinbutton", { name: "Budget (€)" })).toHaveValue(40000);
+    expect(screen.getByRole("spinbutton", { name: "Budget €" })).toHaveValue(40000);
     expect(screen.getByRole("button", { name: "13-17" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "18-24" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "25-34" })).toHaveAttribute("aria-pressed", "false");
@@ -111,7 +97,7 @@ describe("BriefIntake: parse and edit", () => {
     const competitors = screen.getByRole("group", { name: "Competitors" });
     expect(within(competitors).getByText("Coca-Cola")).toBeInTheDocument();
     expect(within(competitors).getByText("Fanta")).toBeInTheDocument();
-    expect(screen.getByText("From your catalog (Pepsi)")).toBeInTheDocument();
+    expect(screen.getByText("From your catalog (Pepsi) · 60-day cooldown")).toBeInTheDocument();
   });
 
   it("still shows the form when the catalog cannot be read", async () => {
@@ -140,7 +126,7 @@ describe("BriefIntake: parse and edit", () => {
   it("leaves the budget empty when cleared, never NaN", async () => {
     render(<BriefIntake />);
     await parse();
-    const budget = await screen.findByRole("spinbutton", { name: "Budget (€)" });
+    const budget = await screen.findByRole("spinbutton", { name: "Budget €" });
     await userEvent.clear(budget);
     expect(budget).toHaveValue(null);
     expect(screen.queryByText(/NaN/)).not.toBeInTheDocument();
@@ -152,6 +138,7 @@ describe("BriefIntake: parse and edit", () => {
     await screen.findByRole("textbox", { name: "Brand" });
     await userEvent.click(screen.getByRole("button", { name: "Remove Fanta" }));
     post.mockImplementation(() => ok({ ...PARSED, brand: "Glovo" }));
+    await userEvent.click(screen.getByRole("button", { name: "Back to brief" }));
     await userEvent.click(screen.getByRole("button", { name: "Parse" }));
     expect(await screen.findByDisplayValue("Glovo")).toBeInTheDocument();
     expect(screen.getByText("Glovo is not in your catalog: add competitors")).toBeInTheDocument();
@@ -211,7 +198,7 @@ describe("BriefIntake: run", () => {
     await userEvent.click(screen.getByRole("button", { name: "Remove Fanta" }));
     await userEvent.type(screen.getByRole("textbox", { name: "Add to Competitors" }), "Bolt Food{Enter}");
     await userEvent.click(screen.getByRole("button", { name: "25-34" }));
-    await userEvent.clear(screen.getByRole("spinbutton", { name: "Budget (€)" }));
+    await userEvent.clear(screen.getByRole("spinbutton", { name: "Budget €" }));
     await userEvent.click(screen.getByRole("button", { name: "Run" }));
 
     expect(streamRun).toHaveBeenCalledTimes(1);
@@ -248,31 +235,38 @@ describe("BriefIntake: run", () => {
     expect(options.body.brief.creators_wanted).toBeNull();
   });
 
-  it("shows the parsed stage, and the stage picked in the form is the one sent with Run", async () => {
+  it("shows the parsed funnel stage, and the one picked is sent with Run", async () => {
     streamRun.mockResolvedValue(1);
     await parsed();
-    const stage = screen.getByRole("combobox", { name: "Stage" });
-    expect(stage).toHaveValue("awareness"); // the fixture's parse
-    expect(within(stage).getAllByRole("option").map((o) => o.textContent)).toEqual([
+    const stage = screen.getByRole("radiogroup", { name: "Funnel stage" });
+    expect(within(stage).getAllByRole("radio").map((r) => r.textContent)).toEqual([
       "Awareness",
       "Consideration",
       "Conversion",
-      "Not set",
     ]);
-    await userEvent.selectOptions(stage, "Conversion");
+    expect(within(stage).getByRole("radio", { name: "Awareness" })).toHaveAttribute("aria-checked", "true");
+    await userEvent.click(within(stage).getByRole("radio", { name: "Conversion" }));
     await userEvent.click(screen.getByRole("button", { name: "Run" }));
     const [, options] = streamRun.mock.calls[0] as [string, RunCall];
     expect(options.body.brief.objective_stage).toBe("conversion");
   });
 
-  it("sends no stage when the parse found none or the user picks Not set", async () => {
+  it("lights no stage when the parse found none, and sends the one picked", async () => {
     post.mockImplementation(() => ok({ ...PARSED, objective_stage: null }));
     streamRun.mockResolvedValue(1);
     await parsed();
-    const stage = screen.getByRole("combobox", { name: "Stage" });
-    expect(stage).toHaveValue("");
-    await userEvent.selectOptions(stage, "Consideration");
-    await userEvent.selectOptions(stage, "Not set");
+    const stage = screen.getByRole("radiogroup", { name: "Funnel stage" });
+    for (const radio of within(stage).getAllByRole("radio")) expect(radio).toHaveAttribute("aria-checked", "false");
+    await userEvent.click(within(stage).getByRole("radio", { name: "Consideration" }));
+    await userEvent.click(screen.getByRole("button", { name: "Run" }));
+    const [, options] = streamRun.mock.calls[0] as [string, RunCall];
+    expect(options.body.brief.objective_stage).toBe("consideration");
+  });
+
+  it("sends no stage when the parse found none and none is picked", async () => {
+    post.mockImplementation(() => ok({ ...PARSED, objective_stage: null }));
+    streamRun.mockResolvedValue(1);
+    await parsed();
     await userEvent.click(screen.getByRole("button", { name: "Run" }));
     const [, options] = streamRun.mock.calls[0] as [string, RunCall];
     expect(options.body.brief.objective_stage).toBeNull();
@@ -283,9 +277,13 @@ describe("BriefIntake: run", () => {
     await parsed();
     await userEvent.click(screen.getByRole("button", { name: "Run" }));
 
-    run.emit(EVENTS[0]);
+    // Every step shows from the start, waiting.
     let rows = within(screen.getByRole("list", { name: "Run progress" })).getAllByRole("listitem");
-    expect(rows).toHaveLength(1);
+    expect(rows).toHaveLength(10);
+    expect(rows[0]).toHaveTextContent("Waiting");
+
+    run.emit(EVENTS[0]);
+    rows = within(screen.getByRole("list", { name: "Run progress" })).getAllByRole("listitem");
     expect(rows[0]).toHaveTextContent("Brief");
     expect(rows[0]).toHaveTextContent("Running");
 
@@ -316,10 +314,10 @@ describe("BriefIntake: run", () => {
     await parsed();
     await userEvent.dblClick(screen.getByRole("button", { name: "Run" }));
     expect(streamRun).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("button", { name: /Run/ })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Parse" })).toBeDisabled();
-    expect(screen.getByRole("textbox", { name: "Brief" })).toBeDisabled();
-    expect(screen.getByRole("textbox", { name: "Brand" })).toBeDisabled();
+    // The run replaces the form: nothing left to edit or run twice.
+    expect(screen.queryByRole("button", { name: "Run" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Brand" })).not.toBeInTheDocument();
+    expect(screen.getByText("Step 3 of 3")).toBeInTheDocument();
   });
 
   it("keeps the steps, shows the failure and unlocks the form when a step fails", async () => {
@@ -332,16 +330,23 @@ describe("BriefIntake: run", () => {
     await run.reject(new RunError("audit failed"));
 
     const rows = within(screen.getByRole("list", { name: "Run progress" })).getAllByRole("listitem");
-    expect(rows).toHaveLength(2);
-    expect(rows[1]).toHaveTextContent("Failed");
-    expect(rows[1]).toHaveTextContent("Database locked");
+    expect(rows).toHaveLength(10);
+    expect(rows[0]).toHaveTextContent("Done");
+    expect(rows[3]).toHaveTextContent("Brand safety");
+    expect(rows[3]).toHaveTextContent("Failed");
+    expect(rows[3]).toHaveTextContent("Database locked");
     expect(screen.getByRole("alert")).toHaveTextContent("audit failed");
-    expect(screen.getByRole("textbox", { name: "Brand" })).toBeEnabled();
+    expect(screen.getByText("Run failed")).toBeInTheDocument();
     expect(push).not.toHaveBeenCalled();
 
+    await userEvent.click(screen.getByRole("button", { name: "Back to the brief" }));
+    expect(screen.getByRole("textbox", { name: "Brand" })).toBeEnabled();
+    expect(screen.queryByRole("list", { name: "Run progress" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Run" }));
     expect(streamRun).toHaveBeenCalledTimes(2);
-    expect(screen.queryByRole("list", { name: "Run progress" })).not.toBeInTheDocument();
+    // A fresh run: every step waits again.
+    const again = within(screen.getByRole("list", { name: "Run progress" })).getAllByRole("listitem");
+    expect(again.every((li) => li.textContent?.includes("Waiting"))).toBe(true);
   });
 
   it("aborts the run when the page goes away", async () => {
@@ -376,7 +381,7 @@ describe("BriefIntake: run failures and hidden pages", () => {
     await parse();
     await screen.findByRole("textbox", { name: "Brand" });
     await userEvent.click(screen.getByRole("button", { name: "Run" }));
-    expect(screen.getByRole("button", { name: /Running/ })).toBeDisabled();
+    expect(screen.getByText("Step 3 of 3")).toBeInTheDocument();
     const { signal } = run.call();
     rerender(<Toggle show={false} />);
     expect(signal.aborted).toBe(true);
@@ -475,29 +480,13 @@ describe("BriefIntake: category, objectives, messages, timeline", () => {
   });
 });
 
-describe("BriefIntake: step durations", () => {
-  it("shows how long each finished step took", async () => {
-    const run = deferredRun();
-    await parsed();
-    await userEvent.click(screen.getByRole("button", { name: "Run" }));
-    // A clock the test moves (React reads performance.now too, so no one-shot return values).
-    let clock = 1000;
-    const now = vi.spyOn(performance, "now").mockImplementation(() => clock);
-    run.emit(EVENTS[0]);
-    clock = 2200;
-    run.emit(EVENTS[1]);
-    const [first] = within(screen.getByRole("list", { name: "Run progress" })).getAllByRole("listitem");
-    expect(first).toHaveTextContent("Done · 1.2 s");
-    now.mockRestore();
-  });
-});
-
 describe("BriefIntake: opened filled (run again)", () => {
   const form = {
     brief: { ...PARSED, brand: "Pepsi", category: "soft_drinks" },
     competitors: ["Coca-Cola"],
     competitorSource: "catalog" as const,
     catalogBrand: "Pepsi",
+    catalogCooldownDays: null,
     competitorsEdited: true,
   };
 
@@ -509,6 +498,20 @@ describe("BriefIntake: opened filled (run again)", () => {
     expect(screen.getByRole("combobox", { name: "Category" })).toHaveValue("soft_drinks");
     expect(post).not.toHaveBeenCalled();
     expect(get).toHaveBeenCalledWith("/api/categories", { signal: expect.any(AbortSignal) });
+  });
+
+  it("opens on the parsed step with the offer's note, and Back to brief shows an empty box", async () => {
+    render(<BriefIntake initialForm={form} origin={{ kind: "offer", id: 42 }} />);
+    expect(screen.getByText("Step 2 of 3")).toBeInTheDocument();
+    expect(screen.getByText("Brief of offer #42 · check and edit before running")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Back to brief" }));
+    expect(screen.getByRole("textbox", { name: "Brief" })).toHaveValue("");
+    expect(screen.getByText("Step 1 of 3")).toBeInTheDocument();
+  });
+
+  it("names the Vault slot's brand in the note", () => {
+    render(<BriefIntake initialForm={form} origin={{ kind: "vault", brand: "Pepsi" }} />);
+    expect(screen.getByText("New brief for Pepsi · check and edit before running")).toBeInTheDocument();
   });
 
   it("runs with the offer's competitors", async () => {
@@ -614,5 +617,73 @@ describe("BriefIntake: PDF briefs", () => {
     render(<BriefIntake />);
     await userEvent.upload(screen.getByLabelText("Choose PDF"), pdf());
     expect(screen.getByText("Reading brief.pdf…")).toBeInTheDocument();
+  });
+});
+
+describe("BriefIntake: the three steps", () => {
+  it("starts on step 1 with the brief box", () => {
+    render(<BriefIntake />);
+    expect(screen.getByText("New brief")).toBeInTheDocument();
+    expect(screen.getByText("Step 1 of 3")).toBeInTheDocument();
+  });
+
+  it("replaces the brief box with the parsed brief, and Back to brief brings the same text back", async () => {
+    render(<BriefIntake />);
+    await parse("Pepsi wants Gen Z");
+    await screen.findByRole("textbox", { name: "Brand" });
+    expect(screen.queryByRole("textbox", { name: "Brief" })).not.toBeInTheDocument();
+    expect(screen.getByText("Step 2 of 3")).toBeInTheDocument();
+    expect(screen.getByText("Parsed from brief · check and edit before running")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Back to brief" }));
+    expect(screen.getByRole("textbox", { name: "Brief" })).toHaveValue("Pepsi wants Gen Z");
+  });
+
+  it("starts with Not stated on and the budget locked when the parse found no budget", async () => {
+    post.mockImplementation(() => ok({ ...PARSED, budget_eur: null }));
+    await parsed();
+    const toggle = screen.getByRole("button", { name: "Not stated" });
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("spinbutton", { name: "Budget €" })).toBeDisabled();
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("spinbutton", { name: "Budget €" })).toBeEnabled();
+  });
+
+  it("Best fits locks the creators wanted and sends none", async () => {
+    post.mockImplementation(() => ok({ ...PARSED, creators_wanted: 4 }));
+    streamRun.mockResolvedValue(1);
+    await parsed();
+    await userEvent.click(screen.getByRole("button", { name: "Best fits" }));
+    expect(screen.getByRole("spinbutton", { name: "Creators wanted" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Run" }));
+    const [, options] = streamRun.mock.calls[0] as [string, RunCall];
+    expect(options.body.brief.creators_wanted).toBeNull();
+  });
+
+  it("says what the run will use when nothing is missing", async () => {
+    post.mockImplementation(() => ok({ ...PARSED, target_age_bands: ["18-24"], target_countries: ["RO"] }));
+    await parsed();
+    expect(screen.getByRole("status")).toHaveTextContent("Ready: Pepsi · Soft drinks · 18-24 · RO");
+  });
+
+  it("shows the run in step 3, with every offer step", async () => {
+    deferredRun();
+    await parsed();
+    await userEvent.click(screen.getByRole("button", { name: "Run" }));
+    expect(screen.getByRole("heading", { name: "Building a brand-safe offer for Pepsi" })).toBeInTheDocument();
+    expect(screen.getByText("Step 3 of 3")).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Run progress" })).getAllByRole("listitem")).toHaveLength(10);
+  });
+
+  it("shows a run that fails on its first event, and goes back to the brief as it was", async () => {
+    const run = deferredRun();
+    await parsed();
+    await userEvent.click(screen.getByRole("button", { name: "Run" }));
+    await run.reject(new RunError("Backend unreachable"));
+    expect(screen.getByRole("alert")).toHaveTextContent("Backend unreachable");
+    expect(screen.getByText("Run failed")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Back to the brief" }));
+    expect(screen.getByRole("textbox", { name: "Brand" })).toHaveValue("Pepsi");
+    expect(screen.getByText("Step 2 of 3")).toBeInTheDocument();
   });
 });

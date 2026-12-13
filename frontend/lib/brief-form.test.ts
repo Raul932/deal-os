@@ -117,6 +117,7 @@ describe("formFromParse", () => {
       competitors: ["Coca-Cola", "Fanta"],
       competitorSource: "catalog",
       catalogBrand: "Pepsi",
+      catalogCooldownDays: 60,
       competitorsEdited: false,
     });
   });
@@ -125,6 +126,7 @@ describe("formFromParse", () => {
     expect(form.competitors).toEqual([]);
     expect(form.competitorSource).toBe("not-in-catalog");
     expect(form.catalogBrand).toBeNull();
+    expect(form.catalogCooldownDays).toBeNull();
   });
   it("marks a brief with no brand as not in the catalog", () => {
     expect(formFromParse(parsed({ brand: null }), CATALOG).competitorSource).toBe("not-in-catalog");
@@ -142,6 +144,10 @@ describe("withBrand", () => {
     expect(form.brief.brand).toBe("Red Bull");
     expect(form.competitors).toEqual(["Monster"]);
     expect(form.catalogBrand).toBe("Red Bull");
+  });
+  it("drops the cooldown for a brand outside the catalog", () => {
+    const form = withBrand(formFromParse(parsed(), CATALOG), "Glovo", CATALOG);
+    expect(form.catalogCooldownDays).toBeNull();
   });
   it("keeps chips the user edited", () => {
     const edited = withCompetitors(formFromParse(parsed(), CATALOG), ["X"]);
@@ -355,6 +361,7 @@ describe("formFromOffer", () => {
     expect(form.brief).toEqual({ ...offer.parsed_brief, brand: offer.brand, category: offer.category });
     expect(form.competitors).toEqual(offer.competitors);
     expect(form.catalogBrand).toBe(offer.brand);
+    expect(form.catalogCooldownDays).toBeNull();
     expect(canRun(form)).toBe(true);
   });
   it("runs again with the offer's competitors", () => {

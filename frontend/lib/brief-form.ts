@@ -30,6 +30,8 @@ export interface BriefForm {
   competitorSource: CompetitorSource;
   /** The catalog entry the brand matched, when it matched one. */
   catalogBrand: string | null;
+  /** That catalog entry's cooldown in days, shown beside the competitors; null with no entry. */
+  catalogCooldownDays: number | null;
   /** The user added or removed a competitor chip. */
   competitorsEdited: boolean;
   /** Set by a rerun: the brand and competitors the offer was built with, kept while the brand stays. */
@@ -72,13 +74,20 @@ export function findSponsor(sponsors: readonly Sponsor[], brand: string): Sponso
 function competitorsFor(
   brand: string | null | undefined,
   catalog: readonly Sponsor[] | null,
-): Pick<BriefForm, "competitors" | "competitorSource" | "catalogBrand"> {
+): Pick<BriefForm, "competitors" | "competitorSource" | "catalogBrand" | "catalogCooldownDays"> {
   if (catalog === null) {
-    return { competitors: [], competitorSource: "catalog-unavailable", catalogBrand: null };
+    return { competitors: [], competitorSource: "catalog-unavailable", catalogBrand: null, catalogCooldownDays: null };
   }
   const match = brand ? findSponsor(catalog, brand) : null;
-  if (!match) return { competitors: [], competitorSource: "not-in-catalog", catalogBrand: null };
-  return { competitors: [...match.competitors], competitorSource: "catalog", catalogBrand: match.brand };
+  if (!match) {
+    return { competitors: [], competitorSource: "not-in-catalog", catalogBrand: null, catalogCooldownDays: null };
+  }
+  return {
+    competitors: [...match.competitors],
+    competitorSource: "catalog",
+    catalogBrand: match.brand,
+    catalogCooldownDays: match.cooldown_days,
+  };
 }
 
 /**
@@ -107,7 +116,14 @@ export function withBrand(form: BriefForm, brand: string, catalog: readonly Spon
   // A rerun keeps the offer's competitors while the brand is the offer's; a new brand brings its own.
   const { saved } = form;
   if (saved && foldName(brand) === foldName(saved.brand)) {
-    return { ...form, brief, competitors: [...saved.competitors], competitorSource: "catalog", catalogBrand: saved.brand };
+    return {
+      ...form,
+      brief,
+      competitors: [...saved.competitors],
+      competitorSource: "catalog",
+      catalogBrand: saved.brand,
+      catalogCooldownDays: (catalog && findSponsor(catalog, saved.brand)?.cooldown_days) ?? null,
+    };
   }
   return { ...form, brief, ...competitorsFor(brand, catalog) };
 }
@@ -127,6 +143,7 @@ export function formFromOffer(offer: Offer): BriefForm {
     competitors: [...offer.competitors],
     competitorSource: "catalog",
     catalogBrand: offer.brand,
+    catalogCooldownDays: null,
     competitorsEdited: false,
     saved: { brand: offer.brand, competitors: [...offer.competitors] },
   };
@@ -153,6 +170,7 @@ export function formFromVault(brand: string, category: string | null, catalog: r
     competitors: [],
     competitorSource: catalog === null ? "catalog-unavailable" : "not-in-catalog",
     catalogBrand: null,
+    catalogCooldownDays: null,
     competitorsEdited: false,
   };
   return brand ? withBrand(blank, brand, catalog) : blank;

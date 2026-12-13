@@ -40,7 +40,7 @@ export async function BriefIntakeFromOffer({ searchParams }: { searchParams: Sea
     // An unknown id, another organization's offer or a backend failure: start empty.
   }
   // Keyed by offer, so opening another offer's brief starts a fresh form.
-  return offer ? <BriefIntake key={offer.id} initialForm={formFromOffer(offer)} /> : <BriefIntake />;
+  return offer ? <BriefIntake key={offer.id} initialForm={formFromOffer(offer)} origin={{ kind: "offer", id: offer.id }} /> : <BriefIntake />;
 }
 /** The brief for a Vault slot, with the catalog read so a catalog brand brings its competitors. */
 async function vaultBrief(brand: string, category: string | null) {
@@ -53,6 +53,10 @@ async function vaultBrief(brand: string, category: string | null) {
   }
   // Keyed by brand and category, so another slot's link starts a fresh form.
   return (
-    <BriefIntake key={`vault:${brand}:${category ?? ""}`} initialForm={formFromVault(brand, category, catalog)} />
+    <BriefIntake
+      key={`vault:${brand}:${category ?? ""}`}
+      initialForm={formFromVault(brand, category, catalog)}
+      origin={{ kind: "vault", brand }}
+    />
   );
 }

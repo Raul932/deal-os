@@ -44,6 +44,8 @@ describe("BriefIntakeFromOffer", () => {
     for (const name of fixture.competitors) expect(within(competitors).getByText(name)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Run" })).toBeInTheDocument();
     expect(clientPost).not.toHaveBeenCalled();
+    // The origin reaches the form: its note names the offer.
+    expect(screen.getByText("Brief of offer #40 · check and edit before running")).toBeInTheDocument();
   });
 
   it("an unknown offer gives the empty Deal Room", async () => {
@@ -78,6 +80,7 @@ describe("BriefIntakeFromOffer", () => {
     expect(screen.getByRole("textbox", { name: "Brand" })).toHaveValue("Bolt Food");
     expect(await screen.findByRole("option", { name: categoryLabel("food_delivery") })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Category" })).toHaveValue("food_delivery");
+    expect(screen.getByText("New brief for Bolt Food · check and edit before running")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Run" })).toBeInTheDocument();
     expect(clientPost).not.toHaveBeenCalled();
   });
