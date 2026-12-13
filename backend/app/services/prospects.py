@@ -28,6 +28,7 @@ from app.models.schemas import (
 from app.services.cache import CacheMissError
 from app.services.detection import fold
 from app.services.influencers_club import (
+    IC_TIMEOUT_S,
     IcCreator,
     InfluencersClubError,
     fetch_page,
@@ -631,12 +632,14 @@ def _influencers_club(
     cfg: FutureStarsConfig,
     tally: _Tally,
     notes: list[str],
+    deadline: float,
 ) -> None:
     """Pages round-robin: page 0 of each platform, then page 1 of each, and so on. A platform
     stops at `max_creators_per_platform`, on a short page, at `total`, or on an error (noted).
     An uncached page is not fetched when it would take the credits below `credit_floor`; a
-    cached page costs nothing and is always read. Not bound by the run deadline: each call has
-    its own timeout."""
+    cached page costs nothing and is always read. Bound by the run deadline: an uncached page is not
+    fetched after it (a note names the platforms left), and each call times out after
+    min(`IC_TIMEOUT_S`, the time left)."""
     if not key:
         notes.append("INFLUENCERS_CLUB_API_KEY is not set: Influencers.club skipped")
         return
@@ -645,6 +648,7 @@ def _influencers_club(
     # The lowest figure seen is the newest: credits only go down.
     credits: float | None = None
     floor_hit = False
+    late: list[str] = []
     active: list[Platform] = list(dict.fromkeys(ic.platforms))
     page = 0
     while active:
@@ -657,8 +661,15 @@ def _influencers_club(
                 floor_hit = True
                 active.remove(platform)
                 continue
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 and not is_cached(platform, ic, page):
+                late.append(platform)
+                active.remove(platform)
+                continue
             try:
-                result = fetch_page(platform, ic, page, key, http)
+                result = fetch_page(
+                    platform, ic, page, key, http, timeout_s=max(0.1, min(IC_TIMEOUT_S, remaining))
+                )
             except (InfluencersClubError, CacheMissError) as error:
                 notes.append(f"influencers_club '{platform}' skipped: {error}")
                 active.remove(platform)
@@ -675,6 +686,8 @@ def _influencers_club(
             ):
                 active.remove(platform)
         page += 1
+    if late:
+        notes.append(f"Influencers.club {', '.join(late)} not run: run limit reached")
     if floor_hit and credits is not None:
         notes.append(
             f"Influencers.club: stopped at the credit floor ({_credits(credits)} credits left)"
@@ -697,15 +710,15 @@ def discover_prospects(
     """TikTok hashtags, TikTok queries (concurrently), YouTube searches (at most
     `youtube_max_searches`), YouTube trending, then Influencers.club. A seed that fails is
     skipped with a note; the run goes on. After `deadline_s` seconds TikTok and YouTube stop,
-    with a note for each search not done; Influencers.club still runs (its calls have their own
-    timeout, and a cached page costs nothing)."""
+    with a note for each search not done. Influencers.club stops at the same deadline: a cached
+    page costs nothing and is still read, an uncached one is not fetched after it."""
     cfg = cfg or load_pricing().future_stars
     deadline = time.monotonic() + deadline_s
     tally = _Tally()
     notes: list[str] = []
     _tiktok(conn, org_id, tiktok_token, http, today, cfg, tally, notes, deadline)
     _youtube(conn, org_id, youtube, today, cfg, tally, notes, deadline)
-    _influencers_club(conn, org_id, ic_key, http, today, cfg, tally, notes)
+    _influencers_club(conn, org_id, ic_key, http, today, cfg, tally, notes, deadline)
     return ProspectDiscovery(
         new_prospects=tally.new,
         seen_again=tally.seen_again,

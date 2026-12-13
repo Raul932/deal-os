@@ -170,9 +170,9 @@ def dismiss_prospect(prospect_id: int, org: CurrentOrg, conn: Db) -> Prospect:
 
 @router.post("/radar/future-stars/checks/queue", response_model=CheckQueue)
 def prepare_profile_checks(org: CurrentOrg, conn: Db) -> CheckQueue:
-    """Writes the next prospects for the Chrome profile check session to
-    `imports/chrome/prospect_checks/queue.json` and returns them: the first ones in list order
-    that are not dismissed and not checked yet. Overwrites the file."""
+    """Writes the next prospects for the Chrome profile check session to the organisation's
+    `imports/chrome/prospect_checks/<org id>/queue.json` and returns them: the first ones in list
+    order that are not dismissed and not checked yet. Overwrites the file."""
     return prospect_checks.write_queue(conn, org.id, datetime.now(UTC))
 
 

@@ -17,6 +17,8 @@ from app.services.prospect_checks import (
     import_checks,
     judge,
     load_check,
+    posted_ago_to_date,
+    results_dir,
     tiktok_posted_on,
     write_queue,
 )
@@ -206,8 +208,8 @@ NOW = datetime(2026, 12, 13, 8, 0, tzinfo=UTC)
 FS = load_pricing().future_stars
 
 
-def screens() -> Path:
-    path = checks_dir() / "screens"
+def screens(org: Organization) -> Path:
+    path = checks_dir(org.id) / "screens"
     path.mkdir(parents=True, exist_ok=True)
     return path
 
@@ -220,7 +222,7 @@ def add(conn: sqlite3.Connection, org: Organization, handle: str) -> int:
     return int(row["id"])
 
 
-def check_file(prospect_id: int, handle: str = "ana", **over: Any) -> Path:
+def check_file(org: Organization, prospect_id: int, handle: str = "ana", **over: Any) -> Path:
     """A clean check file (Confirmed against 42,000 stored followers) for `prospect_id`."""
     day = CHECKED_AT.date()
     body: dict[str, Any] = {
@@ -248,7 +250,7 @@ def check_file(prospect_id: int, handle: str = "ana", **over: Any) -> Path:
         "screenshot": f"tiktok-{handle}.png",
     }
     body.update(over)
-    folder = checks_dir()
+    folder = results_dir(org.id)
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"tiktok-{handle.lower()}.json"
     path.write_text(json.dumps(body), encoding="utf-8")
@@ -265,7 +267,7 @@ def test_queue_takes_first_10_unchecked_in_list_order(
 ) -> None:
     ids = [add(conn, org, f"@p{i}") for i in range(12)]
     set_status(conn, org.id, ids[11], "dismissed")
-    check_file(ids[10], "p10")
+    check_file(org, ids[10], "p10")
     assert import_checks(conn, org.id).loaded == 1
     expected = [p.id for p in list_prospects(conn, org.id) if p.id not in {ids[10], ids[11]}][:10]
 
@@ -273,8 +275,8 @@ def test_queue_takes_first_10_unchecked_in_list_order(
 
     assert [q.prospect_id for q in queue.prospects] == expected
     assert queue.prepared_at == NOW
-    assert queue.path == "imports/chrome/prospect_checks/queue.json"
-    on_disk = json.loads((checks_dir() / "queue.json").read_text(encoding="utf-8"))
+    assert queue.path == f"imports/chrome/prospect_checks/{org.id}/queue.json"
+    on_disk = json.loads((checks_dir(org.id) / "queue.json").read_text(encoding="utf-8"))
     assert on_disk["preparedAt"] == NOW.isoformat()
     first = on_disk["prospects"][0]
     assert set(first) == {"prospectId", "platform", "handle", "profileUrl", "followersStored"}
@@ -291,15 +293,12 @@ def test_queue_takes_first_10_unchecked_in_list_order(
     }
 
 
-def test_queue_skips_prospect_without_handle_for_its_platform(
-    conn: sqlite3.Connection, org: Organization
-) -> None:
-    add(conn, org, "@ana")
+def youtube_prospect(conn: sqlite3.Connection, org: Organization, **handles: Any) -> int:
     record_prospect(
         conn,
         org.id,
         ProspectFound(
-            name="Canal Fara Handle",
+            name="Canal",
             platform="youtube",
             source="youtube_search",
             subject="vlog",
@@ -307,11 +306,155 @@ def test_queue_skips_prospect_without_handle_for_its_platform(
             seen_on=DAY,
             followers=5000,
             country="RO",
-            youtube_channel_id="UCnohandle",
+            **handles,
         ),
     )
-    queue = write_queue(conn, org.id, NOW, FS)
-    assert [q.handle for q in queue.prospects] == ["ana"]
+    return int(
+        conn.execute(
+            "SELECT id FROM star_prospects WHERE org_id = ? AND platform = 'youtube'"
+            " ORDER BY id DESC",
+            (org.id,),
+        ).fetchone()[0]
+    )
+
+
+def test_queue_skips_prospect_without_any_handle_or_id(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    add(conn, org, "@ana")
+    conn.execute("UPDATE star_prospects SET tiktok_handle = NULL WHERE org_id = ?", (org.id,))
+    youtube_prospect(conn, org, youtube_handle=None)
+    assert write_queue(conn, org.id, NOW, FS).prospects == []
+
+
+def test_queue_youtube_channel_id_only(conn: sqlite3.Connection, org: Organization) -> None:
+    pid = youtube_prospect(conn, org, youtube_channel_id="UCnohandle")
+    [item] = write_queue(conn, org.id, NOW, FS).prospects
+    assert (item.prospect_id, item.platform, item.handle) == (pid, "youtube", "UCnohandle")
+    assert item.profile_url == "https://www.youtube.com/channel/UCnohandle"
+    # a check file for it, named by the channel id, is accepted
+    check_file(org, pid, "UCnohandle", platform="youtube")
+    assert import_checks(conn, org.id).loaded == 1
+
+
+def test_import_rejects_wrong_handle_for_prospect(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    ana = add(conn, org, "@ana")
+    add(conn, org, "@bob")
+    check_file(org, ana, "bob")  # bob's file, ana's id
+
+    result = import_checks(conn, org.id)
+
+    assert (result.loaded, result.skipped) == (0, 1)
+    assert "handle bob is not the handle of prospect" in result.warnings[0]
+    assert prospect(conn, org, ana).check is None
+    assert conn.execute("SELECT COUNT(*) FROM star_prospect_checks").fetchone()[0] == 0
+
+
+def test_import_accepts_handle_in_other_case(conn: sqlite3.Connection, org: Organization) -> None:
+    pid = add(conn, org, "@Ana")
+    check_file(org, pid, "ANA")
+    assert import_checks(conn, org.id).loaded == 1
+
+
+def test_skipped_file_moves_aside_and_prospect_is_queued_again(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    pid = add(conn, org, "@ana")
+    path = check_file(org, pid, found=None)
+    result = import_checks(conn, org.id)
+    assert (result.loaded, result.skipped) == (0, 1)
+    assert "found" in result.warnings[0] and "rejected/" in result.warnings[0]
+    assert not path.exists()  # the session no longer finds it, so it checks ana again
+    assert (checks_dir(org.id) / "rejected" / path.name).is_file()
+    assert [q.prospect_id for q in write_queue(conn, org.id, NOW, FS).prospects] == [pid]
+    assert import_checks(conn, org.id) == CheckImport(loaded=0, skipped=0, warnings=[])
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("private", "true"),
+        ("followers", "41.2K"),
+        ("accountKind", "Brand"),
+        ("romanian", "yes"),
+        ("found", "true"),
+        ("postedBogus", 1),
+    ],
+)
+def test_import_rejects_wrong_types_and_unknown_fields(
+    conn: sqlite3.Connection, org: Organization, field: str, value: Any
+) -> None:
+    pid = add(conn, org, "@ana")
+    check_file(org, pid, **{field: value})
+    result = import_checks(conn, org.id)
+    assert (result.loaded, result.skipped) == (0, 1)
+    assert field in result.warnings[0]
+    assert prospect(conn, org, pid).check is None
+
+
+def test_import_rejects_unknown_post_field(conn: sqlite3.Connection, org: Organization) -> None:
+    pid = add(conn, org, "@ana")
+    check_file(org, pid, posts=[{"url": "u", "views": "12", "likes": 3}])
+    result = import_checks(conn, org.id)
+    assert result.skipped == 1 and "posts.0" in result.warnings[0]
+
+
+def test_posted_ago_to_date() -> None:
+    day = date(2026, 12, 13)
+    assert posted_ago_to_date("2 weeks ago", day) == date(2026, 11, 29)
+    assert posted_ago_to_date("Streamed 3 days ago", day) == date(2026, 12, 10)
+    assert posted_ago_to_date("5 hours ago", day) == day
+    assert posted_ago_to_date("1 month ago", day) == date(2026, 11, 13)
+    assert posted_ago_to_date("2 years ago", day) == date(2024, 12, 13)
+    assert posted_ago_to_date("yesterday", day) is None
+    assert posted_ago_to_date("Premiered soon", day) is None
+    assert posted_ago_to_date(None, day) is None
+
+
+def test_posted_ago_counts_from_check_day_and_unknown_stays_unknown(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    pid = youtube_prospect(conn, org, youtube_handle="@canal")
+    texts = ["1 day ago", "2 weeks ago", "3 weeks ago", "2 months ago", "yesterday", None]
+    posts = [
+        {"url": f"https://www.youtube.com/watch?v={i}", "postedAt": None, "postedAgo": t,
+         "views": 4000, "paidLabel": None}
+        for i, t in enumerate(texts)
+    ]  # fmt: skip
+    check_file(org, pid, "canal", platform="youtube", posts=posts)
+    assert import_checks(conn, org.id).loaded == 1
+    stored = json.loads(conn.execute("SELECT posts_json FROM star_prospect_checks").fetchone()[0])
+    assert [p["postedAt"] for p in stored] == [
+        "2026-12-12", "2026-11-29", "2026-11-22", "2026-10-14", None, None
+    ]  # fmt: skip
+    check = prospect(conn, org, pid).check
+    assert check is not None and check.posts_30d == 3
+
+
+def test_queue_and_import_are_per_org(conn: sqlite3.Connection, org: Organization) -> None:
+    other = create_org(conn, "Other Org")
+    mine = add(conn, org, "@ana")
+    record_prospect(conn, other.id, found("@bob", url="https://www.tiktok.com/@bob/video/1"))
+    theirs = int(
+        conn.execute("SELECT id FROM star_prospects WHERE org_id = ?", (other.id,)).fetchone()[0]
+    )
+    write_queue(conn, org.id, NOW, FS)
+    write_queue(conn, other.id, NOW, FS)
+    first = json.loads((checks_dir(org.id) / "queue.json").read_text(encoding="utf-8"))
+    second = json.loads((checks_dir(other.id) / "queue.json").read_text(encoding="utf-8"))
+    assert [p["prospectId"] for p in first["prospects"]] == [mine]
+    assert [p["prospectId"] for p in second["prospects"]] == [theirs]
+
+    check_file(org, mine, "ana")
+    bad = check_file(other, theirs, "bob", found=None)
+    result = import_checks(conn, org.id)
+    assert (result.loaded, result.skipped, result.warnings) == (1, 0, [])
+    assert bad.is_file()  # org 1's import neither read nor moved org 2's file
+    other_result = import_checks(conn, other.id)
+    assert other_result.skipped == 1 and "tiktok-bob.json" in other_result.warnings[0]
+    assert import_checks(conn, org.id).warnings == []
 
 
 def test_queue_overwrites_file(conn: sqlite3.Connection, org: Organization) -> None:
@@ -320,7 +463,7 @@ def test_queue_overwrites_file(conn: sqlite3.Connection, org: Organization) -> N
     set_status(conn, org.id, first, "dismissed")
     second = add(conn, org, "@bob")
     write_queue(conn, org.id, NOW + timedelta(hours=1), FS)
-    on_disk = json.loads((checks_dir() / "queue.json").read_text(encoding="utf-8"))
+    on_disk = json.loads((checks_dir(org.id) / "queue.json").read_text(encoding="utf-8"))
     assert [p["prospectId"] for p in on_disk["prospects"]] == [second]
     assert on_disk["preparedAt"] == (NOW + timedelta(hours=1)).isoformat()
 
@@ -330,8 +473,8 @@ def test_import_stores_check_and_prospect_shows_verdict(
 ) -> None:
     pid = add(conn, org, "@ana")
     assert prospect(conn, org, pid).check is None
-    (screens() / "tiktok-ana.png").write_bytes(b"png")
-    check_file(pid)
+    (screens(org) / "tiktok-ana.png").write_bytes(b"png")
+    check_file(org, pid)
 
     result = import_checks(conn, org.id)
 
@@ -348,8 +491,8 @@ def test_import_keeps_double_dot_handle_and_its_screenshot(
     conn: sqlite3.Connection, org: Organization
 ) -> None:
     pid = add(conn, org, "@luca..777")
-    (screens() / "tiktok-luca..777.png").write_bytes(b"png")
-    check_file(pid, "luca..777", screenshot="screens/tiktok-luca..777.png")
+    (screens(org) / "tiktok-luca..777.png").write_bytes(b"png")
+    check_file(org, pid, "luca..777", screenshot="screens/tiktok-luca..777.png")
 
     result = import_checks(conn, org.id)
 
@@ -367,9 +510,9 @@ def test_import_skips_unknown_and_other_org(conn: sqlite3.Connection, org: Organ
     theirs = int(
         conn.execute("SELECT id FROM star_prospects WHERE org_id = ?", (other.id,)).fetchone()[0]
     )
-    check_file(999, "ghost")
-    check_file(theirs, "bob")
-    check_file(mine, "ana", platform="youtube")
+    check_file(org, 999, "ghost")
+    check_file(org, theirs, "bob")
+    check_file(org, mine, "ana", platform="youtube")
 
     result = import_checks(conn, org.id)
 
@@ -381,16 +524,16 @@ def test_import_skips_unknown_and_other_org(conn: sqlite3.Connection, org: Organ
 def test_import_skips_dismissed(conn: sqlite3.Connection, org: Organization) -> None:
     pid = add(conn, org, "@ana")
     set_status(conn, org.id, pid, "dismissed")
-    check_file(pid)
+    check_file(org, pid)
     result = import_checks(conn, org.id)
     assert (result.loaded, result.skipped, len(result.warnings)) == (0, 1, 1)
 
 
 def test_import_skips_bad_json(conn: sqlite3.Connection, org: Organization) -> None:
     pid = add(conn, org, "@ana")
-    check_file(pid)
-    (checks_dir() / "tiktok-broken.json").write_text("{not json", encoding="utf-8")
-    check_file(pid, "late", checkedAt="yesterday")
+    check_file(org, pid)
+    (results_dir(org.id) / "tiktok-broken.json").write_text("{not json", encoding="utf-8")
+    check_file(org, pid, "late", checkedAt="yesterday")
 
     result = import_checks(conn, org.id)
 
@@ -401,10 +544,10 @@ def test_import_skips_bad_json(conn: sqlite3.Connection, org: Organization) -> N
 
 def test_import_keeps_newer_check(conn: sqlite3.Connection, org: Organization) -> None:
     pid = add(conn, org, "@ana")
-    check_file(pid, followers=41000)
+    check_file(org, pid, followers=41000)
     import_checks(conn, org.id)
     older = (CHECKED_AT - timedelta(days=2)).isoformat()
-    check_file(pid, followers=10, checkedAt=older)
+    check_file(org, pid, followers=10, checkedAt=older)
 
     result = import_checks(conn, org.id)
 
@@ -416,9 +559,9 @@ def test_import_keeps_newer_check(conn: sqlite3.Connection, org: Organization) -
 
 def test_import_replaces_with_newer_check(conn: sqlite3.Connection, org: Organization) -> None:
     pid = add(conn, org, "@ana")
-    check_file(pid, followers=41000)
+    check_file(org, pid, followers=41000)
     import_checks(conn, org.id)
-    check_file(pid, followers=43000, checkedAt=(CHECKED_AT + timedelta(days=1)).isoformat())
+    check_file(org, pid, followers=43000, checkedAt=(CHECKED_AT + timedelta(days=1)).isoformat())
     assert import_checks(conn, org.id).loaded == 1
     check = prospect(conn, org, pid).check
     assert check is not None and check.followers_seen == 43000
@@ -426,11 +569,11 @@ def test_import_replaces_with_newer_check(conn: sqlite3.Connection, org: Organiz
 
 def test_import_rejects_unsafe_screenshot(conn: sqlite3.Connection, org: Organization) -> None:
     pid = add(conn, org, "@ana")
-    outside = checks_dir().parent / "etc"
+    outside = checks_dir(org.id).parent / "etc"
     outside.mkdir(parents=True, exist_ok=True)
     (outside / "x.png").write_bytes(b"secret")
-    (screens() / "x.png").write_bytes(b"inside")
-    check_file(pid, screenshot="../../etc/x.png")
+    (screens(org) / "x.png").write_bytes(b"inside")
+    check_file(org, pid, screenshot="../../etc/x.png")
 
     result = import_checks(conn, org.id)
 
@@ -445,7 +588,7 @@ def test_import_missing_screenshot_still_stores(
     conn: sqlite3.Connection, org: Organization
 ) -> None:
     pid = add(conn, org, "@ana")
-    check_file(pid)  # no file in screens/
+    check_file(org, pid)  # no file in screens/
     assert import_checks(conn, org.id).loaded == 1
     check = prospect(conn, org, pid).check
     assert check is not None and check.screenshot_url is None
@@ -472,7 +615,7 @@ def test_tiktok_date_from_video_id(conn: sqlite3.Connection, org: Organization) 
 
     pid = add(conn, org, "@ana")
     posts = [{"url": url, "postedAt": None, "views": 4000, "paidLabel": None}]
-    check_file(pid, posts=posts)
+    check_file(org, pid, posts=posts)
     import_checks(conn, org.id)
     check = prospect(conn, org, pid).check
     assert check is not None and check.posts_30d == 1
@@ -485,7 +628,7 @@ def test_paid_label_null_kept(conn: sqlite3.Connection, org: Organization) -> No
          "paidLabel": None}
         for i in range(3)
     ]  # fmt: skip
-    check_file(pid, posts=posts)
+    check_file(org, pid, posts=posts)
     assert import_checks(conn, org.id).loaded == 1
     stored = json.loads(conn.execute("SELECT posts_json FROM star_prospect_checks").fetchone()[0])
     assert [p["paidLabel"] for p in stored] == [None, None, None]
@@ -496,7 +639,7 @@ def test_threshold_change_applies_without_reimport(
     conn: sqlite3.Connection, org: Organization
 ) -> None:
     pid = add(conn, org, "@ana")
-    check_file(pid)
+    check_file(org, pid)
     import_checks(conn, org.id)
     strict = FS.model_copy(
         update={"profile_check": FS.profile_check.model_copy(update={"min_posts_30d": 20})}

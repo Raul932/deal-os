@@ -421,7 +421,7 @@ def test_checks_queue_and_import_routes(
     assert queue.status_code == 200
     body = queue.json()
     assert len(body["prospects"]) == 2
-    assert body["path"] == "imports/chrome/prospect_checks/queue.json"
+    assert body["path"] == f"imports/chrome/prospect_checks/{org.id}/queue.json"
     assert {p["handle"] for p in body["prospects"]} == {"ana", "bob"}
 
     imported = client.post("/api/radar/future-stars/checks/import", headers=org_headers)

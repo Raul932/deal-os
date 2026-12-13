@@ -766,9 +766,9 @@ export interface paths {
         put?: never;
         /**
          * Prepare Profile Checks
-         * @description Writes the next prospects for the Chrome profile check session to
-         *     `imports/chrome/prospect_checks/queue.json` and returns them: the first ones in list order
-         *     that are not dismissed and not checked yet. Overwrites the file.
+         * @description Writes the next prospects for the Chrome profile check session to the organisation's
+         *     `imports/chrome/prospect_checks/<org id>/queue.json` and returns them: the first ones in list
+         *     order that are not dismissed and not checked yet. Overwrites the file.
          */
         post: operations["prepare_profile_checks"];
         delete?: never;

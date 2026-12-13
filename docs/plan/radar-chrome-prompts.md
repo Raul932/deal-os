@@ -191,12 +191,14 @@ Follow the shared rules above, except AD DECISION, WHAT TO SAVE and the login-wa
 
 YOUR JOB: profile checks for Future Stars. You only read pages. Code makes the verdict.
 
-FOLDER = ROOT\chrome\prospect_checks
+FOLDER = ROOT\chrome\prospect_checks\<org id>  (the folder the app reports as the queue path;
+         the person running you gives the org id)
 
 1) Read FOLDER\queue.json. It has "prospects": a list of {"prospectId", "platform",
    "handle", "profileUrl", "followersStored"}. Do the prospects in the list order.
-2) Before each prospect, look for FOLDER\<platform>-<handle in lower case>.json. If the
-   file exists, the prospect is done: go to the next one.
+2) Before each prospect, look for FOLDER\results\<platform>-<handle in lower case>.json. If
+   the file exists, the prospect is done: go to the next one. (A file the app refused is
+   moved to FOLDER\rejected, so a prospect with no file in results is yours to check.)
 3) Open "profileUrl". Do not log in. Do not follow, like, comment or send a message.
    - If the page says the account does not exist: write the file with found=false and
      null for all other values.
@@ -207,13 +209,15 @@ FOLDER = ROOT\chrome\prospect_checks
 4) Read the follower count in the profile header. Write the exact number
    ("1.2M" = 1200000, "85.4K" = 85400).
 5) Read the 12 newest posts (not pinned posts). For each post write:
-   {"url", "postedAt": "YYYY-MM-DD" or null, "views": number or null,
-    "paidLabel": true, false or null}
+   {"url", "postedAt": "YYYY-MM-DD" or null, "postedAgo": text or null,
+    "views": number or null, "paidLabel": true, false or null}
+   Use no other field names. Numbers are numbers and true/false are booleans, not text.
    Read as much as you can from the profile grid. Do not open posts only to read views.
    - TikTok: read the views from the grid. Do not open videos to get the date: write
      "postedAt": null. The backend gets the date from the video link.
-   - YouTube: open the Videos tab. Read the views and the date ("2 weeks ago") from the
-     list. Calculate the YYYY-MM-DD date from today's date.
+   - YouTube: open the Videos tab. Read the views and the date text from the list. Write the
+     text exactly as the page shows it in "postedAgo" (for example "2 weeks ago") and write
+     "postedAt": null. Do not calculate a date: the backend does it from "checkedAt".
    - Instagram: open the Reels tab and read the plays from the grid as "views". To get
      dates, open the posts from newest to oldest. Stop opening posts when a post is older
      than 30 days. Write "postedAt": null for the posts you did not open.
@@ -227,9 +231,9 @@ FOLDER = ROOT\chrome\prospect_checks
    null if you cannot tell. Write the reason in one sentence in "romanianReason".
 8) Take one screenshot of the profile header (name, follower count, bio). Save it as
    FOLDER\screens\<platform>-<handle in lower case>.png.
-9) Write FOLDER\<platform>-<handle in lower case>.json:
+9) Write FOLDER\results\<platform>-<handle in lower case>.json:
    {"prospectId": number from the queue, "platform", "handle", "profileUrl",
-    "checkedAt": ISO 8601 with offset, "found": true|false, "private": true|false,
+    "checkedAt": ISO 8601 with offset, from the clock when you read the page, "found": true|false, "private": true|false,
     "followers": number|null, "accountKind": "...", "accountKindReason": "...",
     "romanian": true|false|null, "romanianReason": "...",
     "posts": [up to 12 posts, newest first],
