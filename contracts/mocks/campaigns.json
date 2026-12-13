@@ -121,7 +121,8 @@
         "is_story": false
       }
     ],
-    "spend_is_floor": false
+    "spend_is_floor": false,
+    "brand_is_partner": false
   },
   {
     "id": 2,
@@ -174,6 +175,7 @@
         "is_story": false
       }
     ],
-    "spend_is_floor": false
+    "spend_is_floor": false,
+    "brand_is_partner": false
   }
 ]
