@@ -42,6 +42,40 @@ export interface paths {
         patch: operations["update_contact_status"];
         trace?: never;
     };
+    "/api/brand-outreach": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Brand Outreach */
+        post: operations["create_brand_outreach"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/brand-outreach/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Latest Brand Outreach */
+        get: operations["get_latest_brand_outreach"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/briefs/parse": {
         parameters: {
             query?: never;
@@ -1511,6 +1545,11 @@ export interface components {
             /** Brand */
             brand: string;
             /**
+             * Channel
+             * @enum {string}
+             */
+            channel: "email" | "form" | "phone";
+            /**
              * Found At
              * Format: date
              */
@@ -1533,6 +1572,31 @@ export interface components {
             status: "unverified" | "verified" | "bounced" | "opted_out";
             /** Value */
             value: string;
+        };
+        /**
+         * BrandOutreach
+         * @description One logged contact with a brand. It is kept per brand, so it outlives Radar rescans.
+         */
+        BrandOutreach: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "copy_email" | "copy_form" | "open_form";
+            /** Brand */
+            brand: string;
+            /**
+             * Channel
+             * @enum {string}
+             */
+            channel: "email" | "form";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: number;
         };
         /** BriefRunRequest */
         BriefRunRequest: {
@@ -2774,6 +2838,7 @@ export interface components {
              * @enum {string}
              */
             kind: "same_brand" | "competitor";
+            last_outreach?: components["schemas"]["BrandOutreach"] | null;
             /** Score */
             score: number;
             /**
@@ -2802,6 +2867,25 @@ export interface components {
         OrganizationCreate: {
             /** Name */
             name: string;
+        };
+        /**
+         * OutreachCreate
+         * @description A rep copied a pitch or opened a brand's contact form (#160): the brand was contacted.
+         */
+        OutreachCreate: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "copy_email" | "copy_form" | "open_form";
+            /** Brand */
+            brand: string;
+            /** Campaign Id */
+            campaign_id?: number | null;
+            /** Contact Id */
+            contact_id?: number | null;
+            /** Offer Id */
+            offer_id?: number | null;
         };
         /**
          * OwnAsset
@@ -4275,6 +4359,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BrandContact"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_brand_outreach: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OutreachCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrandOutreach"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_latest_brand_outreach: {
+        parameters: {
+            query: {
+                brand: string;
+            };
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrandOutreach"] | null;
                 };
             };
             /** @description Validation Error */

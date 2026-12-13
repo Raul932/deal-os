@@ -19,6 +19,7 @@
         "adorpewolt"
       ],
       "value": "press.ro@wolt.com",
+      "channel": "email",
       "kind": "generic",
       "source_url": "https://example.com/mock/wolt/press",
       "found_at": "2026-12-12",
@@ -74,7 +75,14 @@
         "unknown": false
       }
     ],
-    "budget_is_floor": false
+    "budget_is_floor": false,
+    "last_outreach": {
+      "id": 1,
+      "brand": "Wolt",
+      "channel": "email",
+      "action": "copy_email",
+      "created_at": "2026-12-11T09:30:00+00:00"
+    }
   },
   {
     "id": 1,
@@ -140,7 +148,8 @@
         "unknown": false
       }
     ],
-    "budget_is_floor": false
+    "budget_is_floor": false,
+    "last_outreach": null
   },
   {
     "id": 2,
@@ -206,7 +215,8 @@
         "unknown": false
       }
     ],
-    "budget_is_floor": false
+    "budget_is_floor": false,
+    "last_outreach": null
   },
   {
     "id": 3,
@@ -272,7 +282,8 @@
         "unknown": false
       }
     ],
-    "budget_is_floor": false
+    "budget_is_floor": false,
+    "last_outreach": null
   },
   {
     "id": 4,
@@ -338,7 +349,8 @@
         "unknown": false
       }
     ],
-    "budget_is_floor": false
+    "budget_is_floor": false,
+    "last_outreach": null
   },
   {
     "id": 6,
@@ -360,6 +372,7 @@
         "lidlromania"
       ],
       "value": "ana.pop@example.com",
+      "channel": "email",
       "kind": "person",
       "source_url": "https://example.com/mock/lidl/presa",
       "found_at": "2026-12-12",
@@ -415,6 +428,7 @@
         "unknown": false
       }
     ],
-    "budget_is_floor": false
+    "budget_is_floor": false,
+    "last_outreach": null
   }
 ]

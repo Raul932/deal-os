@@ -10,12 +10,25 @@ vi.mock("@/lib/api", async (importOriginal) => ({
   api: { POST: (...args: unknown[]) => post(...args) },
 }));
 
+const refresh = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+
 import { PitchModal, WritePitchButton } from "./PitchModal";
 
 const pitch = mock as PitchEmail;
 const contact = pitch.contact!;
 const REQUEST = { campaign_id: 1, brand: "Glovo" };
 const ok = (data: unknown) => ({ data, response: new Response(null, { status: 200 }) });
+const LOGGED = { id: 1, brand: "Glovo", channel: "email", action: "copy_email", created_at: "2026-12-13T10:00:00Z" };
+const FORM_URL = "https://glovoapp.com/ro/contact";
+const formPitch = { ...pitch, contact: { ...contact, value: FORM_URL, channel: "form" as const } };
+
+/** `POST /api/pitches` answers `pitchAnswer`; `POST /api/brand-outreach` answers `logAnswer`. */
+function answer(pitchAnswer: unknown, logAnswer: unknown = ok(LOGGED)) {
+  post.mockImplementation(async (path: string) => (path === "/api/pitches" ? pitchAnswer : logAnswer));
+}
+
+const outreachCalls = () => post.mock.calls.filter(([path]) => path === "/api/brand-outreach");
 
 function stubClipboard(writeText: (text: string) => Promise<void>) {
   Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
@@ -100,7 +113,7 @@ describe("PitchModal (#37)", () => {
     expect(text).not.toContain("http");
   });
 
-  it("has no Open form button before contacts carry a channel", async () => {
+  it("has no Open form button for an email contact", async () => {
     post.mockResolvedValue(ok(pitch));
     renderModal();
     await ready();
@@ -183,7 +196,111 @@ describe("PitchModal (#37)", () => {
 
 });
 
+describe("PitchModal outreach (#160)", () => {
+  it("opens a contact form in a new tab and logs it", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    answer(ok(formPitch));
+    const onLogged = vi.fn();
+    renderModal({ onLogged });
+    await ready();
+    expect(screen.getByRole("link", { name: "Contact form" })).toHaveAttribute("href", FORM_URL);
+    expect(screen.queryByText(FORM_URL)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Open form" }));
+    expect(open).toHaveBeenCalledWith(FORM_URL, "_blank", "noopener,noreferrer");
+    expect(outreachCalls()).toEqual([
+      [
+        "/api/brand-outreach",
+        { body: { brand: "Glovo", campaign_id: 1, action: "open_form", contact_id: contact.id } },
+      ],
+    ]);
+    await vi.waitFor(() => expect(onLogged).toHaveBeenCalledTimes(1));
+  });
+
+  it("opens one tab and logs once on a double click of Open form", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    answer(ok(formPitch));
+    const onLogged = vi.fn();
+    renderModal({ onLogged });
+    await ready();
+    await userEvent.dblClick(screen.getByRole("button", { name: "Open form" }));
+    await vi.waitFor(() => expect(onLogged).toHaveBeenCalledTimes(1));
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(outreachCalls()).toHaveLength(1);
+  });
+
+  it("logs once on a double click of Copy email", async () => {
+    stubClipboard(() => Promise.resolve());
+    answer(ok(pitch));
+    const onLogged = vi.fn();
+    renderModal({ onLogged });
+    await ready();
+    await userEvent.dblClick(screen.getByRole("button", { name: "Copy email" }));
+    await vi.waitFor(() => expect(onLogged).toHaveBeenCalledTimes(1));
+    expect(outreachCalls()).toHaveLength(1);
+  });
+
+  it("logs a copied email with the contact and the campaign", async () => {
+    stubClipboard(() => Promise.resolve());
+    answer(ok(pitch));
+    const onLogged = vi.fn();
+    renderModal({ onLogged });
+    await ready();
+    await userEvent.click(screen.getByRole("button", { name: "Copy email" }));
+    expect(outreachCalls()).toEqual([
+      [
+        "/api/brand-outreach",
+        { body: { brand: "Glovo", campaign_id: 1, action: "copy_email", contact_id: contact.id } },
+      ],
+    ]);
+    await vi.waitFor(() => expect(onLogged).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText("Not logged")).toBeNull();
+  });
+
+  it("logs an offer's pitch with the offer id, and without a contact when there is none", async () => {
+    stubClipboard(() => Promise.resolve());
+    answer(ok({ ...pitch, contact: null }));
+    renderModal({ request: { offer_id: 7 } });
+    await ready();
+    await userEvent.click(screen.getByRole("button", { name: "Copy for contact form" }));
+    expect(outreachCalls()).toEqual([
+      ["/api/brand-outreach", { body: { brand: "Glovo", offer_id: 7, action: "copy_form" } }],
+    ]);
+  });
+
+  it("says Not logged when the log fails, and keeps the copy", async () => {
+    stubClipboard(() => Promise.resolve());
+    answer(ok(pitch), { error: { detail: "boom" }, response: new Response(null, { status: 500 }) });
+    const onLogged = vi.fn();
+    renderModal({ onLogged });
+    await ready();
+    await userEvent.click(screen.getByRole("button", { name: "Copy email" }));
+    expect(await screen.findByText("Not logged")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copied" })).toBeInTheDocument();
+    expect(onLogged).not.toHaveBeenCalled();
+  });
+
+  it("logs nothing when the clipboard refuses", async () => {
+    stubClipboard(() => Promise.reject(new Error("denied")));
+    answer(ok(pitch));
+    renderModal();
+    await ready();
+    await userEvent.click(screen.getByRole("button", { name: "Copy email" }));
+    await screen.findByRole("textbox", { name: /Copy the text yourself/ });
+    expect(outreachCalls()).toEqual([]);
+  });
+});
+
 describe("WritePitchButton (#37)", () => {
+  it("re-reads the page once a copy is logged (#160)", async () => {
+    stubClipboard(() => Promise.resolve());
+    answer(ok(pitch));
+    render(<WritePitchButton request={{ campaign_id: 1, brand: "Glovo" }} brand="Glovo" />);
+    await userEvent.click(screen.getByRole("button", { name: "Write pitch for Glovo" }));
+    await ready();
+    await userEvent.click(screen.getByRole("button", { name: "Copy email" }));
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+  });
+
   it("opens the modal and fetches the pitch for its request", async () => {
     post.mockResolvedValue(ok(pitch));
     render(<WritePitchButton request={{ offer_id: 7 }} brand="Glovo" />);
