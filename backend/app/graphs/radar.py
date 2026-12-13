@@ -813,9 +813,7 @@ def _counter_target(
     return _Target(bands, countries, " and ".join(sources), default_name)
 
 
-def _brand_context(
-    conn: sqlite3.Connection, org_id: int, brand: str, category: str
-) -> list[str]:
+def _brand_context(conn: sqlite3.Connection, org_id: int, brand: str, category: str) -> list[str]:
     """The brand's catalog entry as match text (#159): its category, then its adjacent
     categories. For matching only (`CounterBrief.match_context`): never part of the brief's
     shown or shared objectives. A new catalog brand with no adjacent categories still names
@@ -828,9 +826,7 @@ def _brand_context(
     return lines
 
 
-def _floor_tier(
-    conn: sqlite3.Connection, org_id: int, brand: str, tier: BudgetTier
-) -> BudgetTier:
+def _floor_tier(conn: sqlite3.Connection, org_id: int, brand: str, tier: BudgetTier) -> BudgetTier:
     """The tier whose floor sizes a build with no measured spend: the pitched brand's own tier
     when it is in the catalog, else the low tier (the conservative reading; the floor values
     are Raul's open decision, #157 R1 and #186 S1)."""
@@ -1020,9 +1016,7 @@ def _budget_note(counter: CounterBrief) -> str:
     if counter.spend_is_floor or counter.est_spend_eur is None:
         return f"no measured spend; budget is the {tier}-tier floor"
     if counter.budget_is_floor:
-        return (
-            f"{tier}-tier floor; estimated {who} spend {_eur(counter.est_spend_eur)} is below it"
-        )
+        return f"{tier}-tier floor; estimated {who} spend {_eur(counter.est_spend_eur)} is below it"
     return f"{who} spend {_spend(counter.est_spend_eur)}"
 
 

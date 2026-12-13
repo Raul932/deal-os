@@ -455,7 +455,9 @@ def first_step_detail(org: Organization, opportunity_id: int) -> str:
         ]
 
     events = asyncio.run(run())
-    return next(e.detail for e in events if e.step == "build_synthetic_brief" and e.status == "done")
+    return next(
+        e.detail for e in events if e.step == "build_synthetic_brief" and e.status == "done"
+    )
 
 
 def test_default_target_is_flagged_on_the_brief(

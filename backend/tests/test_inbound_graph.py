@@ -1268,10 +1268,14 @@ def test_assemble_text_counts_benched_by_their_reason(
     if reasons == ["over_budget"]:
         assert "1 over budget" in text and "weak fit" not in text
     # the same text, built from rows where the benched are weak fits and not needed
-    from app.graphs.inbound import _assemble_detail
+    from app.graphs.inbound import _assemble_detail  # pyright: ignore[reportPrivateUsage]
 
-    rows = [c.model_copy(update={"included": False, "bench_reason": r}) for c, r in zip(
-        offer.tier1.creators * 3, ["weak_fit", "weak_fit", "not_needed"], strict=False)]
+    rows = [
+        c.model_copy(update={"included": False, "bench_reason": r})
+        for c, r in zip(
+            offer.tier1.creators * 3, ["weak_fit", "weak_fit", "not_needed"], strict=False
+        )
+    ]
     fake = offer.model_copy(update={"tier1": offer.tier1.model_copy(update={"creators": rows})})
     out = _assemble_detail({}, {"offer": fake})  # type: ignore[typeddict-item, arg-type]
     assert "2 weak fit" in out and "1 not needed" in out and "over budget" not in out
