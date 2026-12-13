@@ -5694,10 +5694,76 @@
             ],
             "title": "Account Kind Reason"
           },
+          "ad_risks": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "profanity",
+                    "sexual",
+                    "violence",
+                    "drugs",
+                    "alcohol_tobacco",
+                    "gambling",
+                    "politics",
+                    "hate",
+                    "dangerous",
+                    "shock"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ad Risks"
+          },
+          "ad_risks_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ad Risks Reason"
+          },
           "checked_at": {
             "format": "date-time",
             "title": "Checked At",
             "type": "string"
+          },
+          "content_style": {
+            "anyOf": [
+              {
+                "enum": [
+                  "talks",
+                  "performs",
+                  "personal",
+                  "edits",
+                  "unclear"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Style"
+          },
+          "content_style_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Style Reason"
           },
           "followers_seen": {
             "anyOf": [

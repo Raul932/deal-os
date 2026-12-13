@@ -50,6 +50,10 @@
       "account_kind": "person",
       "account_kind_reason": "Talks to the camera in her own vlogs.",
       "romanian_reason": "Speaks Romanian in the videos and the captions are in Romanian.",
+      "content_style": "talks",
+      "content_style_reason": "Talks to the camera in most videos, with Romanian captions.",
+      "ad_risks": [],
+      "ad_risks_reason": "Clean captions and everyday topics: school, food, friends.",
       "screenshot_url": null
     }
   },
@@ -89,11 +93,16 @@
       "median_views": 2100,
       "views_ratio": 0.1154,
       "reasons": [
-        "The account is a brand, not a person"
+        "The account is a brand, not a person",
+        "Content style unclear: not sure the creator talks or performs"
       ],
       "account_kind": "brand",
       "account_kind_reason": "The channel posts product ads of a toy shop, with no host.",
       "romanian_reason": "The titles and the voice-over are in Romanian.",
+      "content_style": "unclear",
+      "content_style_reason": "Product clips with a voice-over and no one on camera.",
+      "ad_risks": [],
+      "ad_risks_reason": "Toy ads for children, nothing a brand would avoid.",
       "screenshot_url": null
     }
   },
