@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CreatorProfile } from "@/lib/creators";
@@ -8,14 +8,16 @@ const get = vi.fn();
 vi.mock("@/lib/api.server", () => ({ serverApi: { GET: (...args: unknown[]) => get(...args) } }));
 vi.mock("next/cache", () => ({ io: async () => {} }));
 const refresh = vi.fn();
+const back = vi.fn();
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh }),
+  useRouter: () => ({ refresh, back }),
   notFound: () => {
     throw new Error("NEXT_NOT_FOUND");
   },
 }));
 
 import { CreatorProfileView } from "./CreatorProfileView";
+import { CreatorSheet } from "./creators/CreatorSheet";
 
 function exposure(over: Partial<Exposure> & Pick<Exposure, "id" | "posted_at">): Exposure {
   return {
@@ -225,6 +227,31 @@ describe("CreatorProfileView", () => {
       "href",
       "https://www.tiktok.com/@anda/video/7",
     );
+  });
+
+  it("draws each exposure with its dot in the tone of its pill", async () => {
+    render(await view("12"));
+    const items = within(screen.getByRole("list", { name: "Exposure timeline" })).getAllByRole(
+      "listitem",
+    );
+    const dot = (li: HTMLElement) => li.querySelector("span[aria-hidden]");
+    expect(dot(items[0]!)).toHaveClass("bg-warn");
+    expect(dot(items[1]!)).toHaveClass("bg-block");
+    expect(dot(items[2]!)).toHaveClass("bg-muted-foreground");
+  });
+
+  it("opens the evidence above the drawer, and Escape closes only the evidence", async () => {
+    back.mockReset();
+    render(<CreatorSheet>{await view("12")}</CreatorSheet>);
+    await screen.findByRole("dialog", { name: "Anda Ionescu" });
+    await userEvent.click(screen.getByRole("button", { name: /cooldown, 23 days left/ }));
+    expect(await screen.findByRole("dialog", { name: "Coca-Cola · Paid ad" })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Coca-Cola · Paid ad" })).toBeNull(),
+    );
+    expect(back).not.toHaveBeenCalled();
+    expect(screen.getByRole("heading", { level: 1, name: "Anda Ionescu" })).toBeInTheDocument();
   });
 
   it("goes to not-found for an invalid id without calling the backend", async () => {

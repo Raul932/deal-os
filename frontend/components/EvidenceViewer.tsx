@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useState, type MouseEvent } from "react";
+import { useId, useRef, useState, type MouseEvent } from "react";
+import { cn } from "cn";
 import { ExternalLink, LoaderCircle } from "lucide-react";
 import {
   Dialog,
@@ -18,64 +19,120 @@ import {
   exposureMedia,
   type Exposure,
 } from "@/lib/exposure";
+import { Pill, type PillTone } from "./bits";
 
 /** An Instagram or TikTok story stays up for 24 hours. */
 const STORY_LIFETIME_MS = 24 * 60 * 60 * 1000;
 
 export interface EvidenceViewerProps {
   exposure: Exposure;
-  /** The dialog description: a severity label, or a ledger label on the Creators screens. */
+  /** The dialog description, shown as its pill: a severity label, or a ledger label on the Creators screens. */
   label: string;
+  /** The pill's and the matched text's colour. */
+  tone?: PillTone;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
 
-export function EvidenceViewer({ exposure, label, open, onOpenChange }: EvidenceViewerProps) {
+/** The matched text's left border per tone, as v0's `EvidenceDialog`. */
+const QUOTE_BORDER: Record<PillTone, string> = {
+  block: "border-block",
+  warn: "border-warn",
+  clean: "border-clean",
+  primary: "border-primary",
+  muted: "border-border",
+};
+
+/** "1:23" for 83 seconds. */
+function clock(seconds: number): string {
+  const whole = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+}
+
+/**
+ * One exposure's evidence in v0's `EvidenceDialog` look: the real video at the second (or the
+ * saved image), what was matched and a link to the original post. No media, no box.
+ */
+export function EvidenceViewer({
+  exposure,
+  label,
+  tone = "muted",
+  open,
+  onOpenChange,
+}: EvidenceViewerProps) {
   const media = exposureMedia(exposure);
+  const type = EXPOSURE_TYPE_LABEL[exposure.exposure_type];
+  const quoteId = useId();
   return (
     <Dialog open={open} onOpenChange={(next) => onOpenChange(next)}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{exposure.brand}</DialogTitle>
-          <DialogDescription>{label}</DialogDescription>
+          <DialogDescription className="mb-1 w-fit">
+            <Pill tone={tone}>{label}</Pill>
+          </DialogDescription>
+          <DialogTitle className="text-lg">
+            {exposure.brand} · {type}
+          </DialogTitle>
         </DialogHeader>
 
-        {media.kind === "youtube" ? (
-          <EvidenceVideo key={exposure.id} videoId={media.videoId} startSeconds={media.startSeconds} />
-        ) : media.kind === "none" ? null : (
-          // Remounts on every open (the dialog unmounts its content when closed),
-          // so zoom always starts off.
-          <ZoomableImage key={exposure.id} src={media.src} alt={media.alt} />
-        )}
-
-        {exposure.is_story ? (
-          <StoryNote exposure={exposure} />
-        ) : null}
-
-        <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm">
-          <dt className="text-muted-foreground">Brand</dt>
-          <dd>{exposure.brand}</dd>
-          <dt className="text-muted-foreground">Exposure</dt>
-          <dd>{EXPOSURE_TYPE_LABEL[exposure.exposure_type]}</dd>
-          <dt className="text-muted-foreground">Posted</dt>
-          <dd>{formatPostedAt(exposure.posted_at)}</dd>
-          {exposure.matched_text && (
-            <>
-              <dt className="text-muted-foreground">Matched text</dt>
-              <dd className="italic">“{exposure.matched_text}”</dd>
-            </>
+        <div className="flex flex-col gap-4">
+          {media.kind !== "none" && (
+            <div className="relative aspect-video overflow-hidden rounded-lg bg-surface-2 ring-1 ring-border">
+              {media.kind === "youtube" ? (
+                <EvidenceVideo key={exposure.id} videoId={media.videoId} startSeconds={media.startSeconds} />
+              ) : (
+                // Remounts on every open (the dialog unmounts its content when closed),
+                // so zoom always starts off.
+                <ZoomableImage key={exposure.id} src={media.src} alt={media.alt} />
+              )}
+            </div>
           )}
-        </dl>
 
-        <a
-          href={exposure.post_url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex min-h-11 w-fit items-center gap-2 rounded-lg px-1 text-sm font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
-        >
-          Open original post
-          <ExternalLink aria-hidden className="size-4" />
-        </a>
+          {exposure.is_story ? <StoryNote exposure={exposure} /> : null}
+
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+            <div>
+              <dt className="text-xs text-muted-foreground">Brand</dt>
+              <dd className="font-medium">{exposure.brand}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">Exposure type</dt>
+              <dd className="font-medium">{type}</dd>
+            </div>
+            {media.kind === "youtube" && (
+              <div className="col-span-2">
+                <dt className="text-xs text-muted-foreground">YouTube video</dt>
+                <dd className="num text-muted-foreground">at {clock(media.startSeconds)}</dd>
+              </div>
+            )}
+            <div>
+              <dt className="text-xs text-muted-foreground">Posted</dt>
+              <dd className="num">{formatPostedAt(exposure.posted_at)}</dd>
+            </div>
+          </dl>
+
+          {exposure.matched_text && (
+            <figure
+              aria-labelledby={quoteId}
+              className={cn("rounded-lg border-l-2 bg-surface-2 px-4 py-3", QUOTE_BORDER[tone])}
+            >
+              <figcaption id={quoteId} className="mb-1 text-xs text-muted-foreground">
+                Matched text
+              </figcaption>
+              <blockquote className="text-sm leading-relaxed">{exposure.matched_text}</blockquote>
+            </figure>
+          )}
+
+          <a
+            href={exposure.post_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex w-fit items-center gap-1.5 rounded-sm text-sm font-medium text-primary outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            Open original post
+            <ExternalLink aria-hidden className="size-3.5" />
+          </a>
+        </div>
       </DialogContent>
     </Dialog>
   );
@@ -121,7 +178,7 @@ function ZoomableImage({ src, alt }: { src: string; alt: string }) {
       aria-label={zoomed ? "Zoom out" : "Zoom in"}
       aria-pressed={zoomed}
       onClick={toggle}
-      className={`block w-full overflow-hidden rounded-lg bg-black outline-none focus-visible:ring-3 focus-visible:ring-ring/50 ${zoomed ? "cursor-zoom-out" : "cursor-zoom-in"}`}
+      className={`block size-full overflow-hidden outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset ${zoomed ? "cursor-zoom-out" : "cursor-zoom-in"}`}
     >
       {/* Evidence images come from arbitrary hosts; next/image would need each one allow-listed. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -129,7 +186,7 @@ function ZoomableImage({ src, alt }: { src: string; alt: string }) {
         ref={imgRef}
         src={src}
         alt={alt}
-        className="mx-auto max-h-[50dvh] w-auto transition-transform duration-200 motion-reduce:transition-none"
+        className="size-full object-contain transition-transform duration-200 motion-reduce:transition-none"
         style={{ transform: zoomed ? "scale(2)" : "none", transformOrigin: origin }}
       />
     </button>
@@ -140,7 +197,7 @@ function EvidenceVideo({ videoId, startSeconds }: { videoId: string; startSecond
   const [loaded, setLoaded] = useState(false);
 
   return (
-    <div className="relative aspect-video w-full overflow-hidden rounded-lg bg-black">
+    <div className="absolute inset-0">
       {!loaded && (
         <>
           {/* eslint-disable-next-line @next/next/no-img-element */}

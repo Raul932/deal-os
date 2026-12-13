@@ -16,7 +16,8 @@ import {
   type Cooldown,
   type CreatorProfile,
 } from "@/lib/creators";
-import { formatPostedAt, type Exposure } from "@/lib/exposure";
+import { formatPostedAt } from "@/lib/exposure";
+import { LEDGER_DOT } from "@/lib/ledger-tone";
 import type { Entity } from "@/lib/setup";
 import { AudienceSection } from "./AudienceSection";
 import { CreatorAvatar } from "./CreatorAvatar";
@@ -24,12 +25,6 @@ import { CreatorDetailsDialog } from "./CreatorDetailsDialog";
 import { CreatorPricingEditor } from "./CreatorPricingEditor";
 import { LedgerBadge } from "./LedgerBadge";
 import { LoadError } from "./LoadError";
-
-const PLATFORM_LABEL: Record<Exposure["platform"], string> = {
-  youtube: "YouTube",
-  tiktok: "TikTok",
-  instagram: "Instagram",
-};
 
 /** One creator's profile from `GET /api/creators/{creator_id}`: metrics, cooldowns, ledger. */
 export async function CreatorProfileView({ params }: { params: Promise<{ id: string }> }) {
@@ -130,28 +125,25 @@ export async function CreatorProfileView({ params }: { params: Promise<{ id: str
         {exposures.length === 0 ? (
           <p className="text-sm text-muted-foreground">No brand exposures in the ledger.</p>
         ) : (
-          <ol aria-labelledby="timeline" className="flex flex-col divide-y divide-border">
-            {timeline(exposures).map((e) => (
-              <li key={e.id} className="flex flex-wrap items-center gap-x-6 gap-y-2 py-4">
-                <time dateTime={e.posted_at} className="w-28 text-sm text-muted-foreground tabular-nums">
-                  {formatPostedAt(e.posted_at)}
-                </time>
-                <div className="flex min-w-0 flex-1 flex-col gap-1">
-                  <p className="font-medium">
-                    {e.brand}{" "}
-                    <span className="text-sm font-normal text-muted-foreground">
-                      {e.category} · {PLATFORM_LABEL[e.platform]}
-                    </span>
-                  </p>
-                  {e.matched_text && (
-                    <p className="truncate text-sm italic text-muted-foreground">
-                      “{e.matched_text}”
-                    </p>
-                  )}
-                </div>
-                <LedgerBadge exposure={e} spec={exposureBadge(e, cooldowns)} />
-              </li>
-            ))}
+          <ol
+            aria-labelledby="timeline"
+            className="relative flex flex-col gap-4 border-l border-border pl-5"
+          >
+            {timeline(exposures).map((e) => {
+              const spec = exposureBadge(e, cooldowns);
+              return (
+                <li key={e.id} className="relative">
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "absolute top-1.5 -left-[1.6rem] size-2.5 rounded-full ring-4 ring-background",
+                      LEDGER_DOT[spec.tone],
+                    )}
+                  />
+                  <LedgerBadge exposure={e} spec={spec} />
+                </li>
+              );
+            })}
           </ol>
         )}
       </Region>

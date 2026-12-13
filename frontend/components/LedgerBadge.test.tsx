@@ -22,18 +22,22 @@ const paid: Exposure = {
 const spec = { tone: "hard", label: "Paid ad · cooldown, 23 days left" } as const;
 
 describe("LedgerBadge", () => {
-  it("renders the label with its tone as a 44px button", () => {
+  it("is the whole timeline item: date, platform, brand, category, matched text and pill", () => {
     render(<LedgerBadge exposure={paid} spec={spec} />);
     const button = screen.getByRole("button", { name: /Paid ad · cooldown, 23 days left/ });
     expect(button).toHaveAttribute("data-tone", "hard");
-    expect(button).toHaveClass("min-h-11");
+    expect(button.querySelector("time")).toHaveAttribute("datetime", paid.posted_at);
+    expect(button).toHaveTextContent("2 Nov 2026 · TikTok");
+    expect(button).toHaveTextContent("Coca-Cola · Soft drinks");
+    expect(button).toHaveTextContent("“#ad @cocacola”");
+    expect(screen.getByText(spec.label)).toHaveClass("text-block");
   });
 
   it("opens the evidence for its exposure on click", async () => {
     render(<LedgerBadge exposure={paid} spec={spec} />);
     await userEvent.click(screen.getByRole("button", { name: /Paid ad/ }));
     const dialog = await screen.findByRole("dialog");
-    expect(screen.getByRole("heading", { name: "Coca-Cola" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Coca-Cola · Paid ad" })).toBeInTheDocument();
     expect(dialog).toHaveAccessibleDescription(spec.label);
     expect(screen.getByRole("link", { name: /Open original post/ })).toHaveAttribute(
       "href",

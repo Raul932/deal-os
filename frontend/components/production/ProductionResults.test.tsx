@@ -123,7 +123,7 @@ describe("ProductionResults", () => {
     const scene = sceneSection(6);
     expect(within(scene).getByText("Blocked: Pepsi")).toBeInTheDocument();
     await userEvent.click(within(scene).getByRole("button", { name: "Evidence" }));
-    expect(await screen.findByRole("dialog", { name: "Coca-Cola" })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: /^Coca-Cola · / })).toBeInTheDocument();
   });
 
   it("shows a blocked brand without evidence but no Evidence button", async () => {

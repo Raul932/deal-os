@@ -98,6 +98,44 @@ describe("EvidenceViewer", () => {
     );
   });
 
+  it("titles the dialog with the brand and the exposure type", () => {
+    render(<EvidenceViewer exposure={video} label="Hard Block" open onOpenChange={noop} />);
+    expect(screen.getByRole("heading", { name: "Northwind Cola · Paid ad" })).toBeInTheDocument();
+  });
+
+  it("labels the details as v0 does, with the YouTube second", () => {
+    render(<EvidenceViewer exposure={video} label="Hard Block" open onOpenChange={noop} />);
+    const terms = [...screen.getByRole("dialog").querySelectorAll("dt")].map((dt) => dt.textContent);
+    expect(terms).toEqual(["Brand", "Exposure type", "YouTube video", "Posted"]);
+    expect(screen.getByText("at 1:23")).toBeInTheDocument();
+  });
+
+  it("has no YouTube row for an image", () => {
+    render(<EvidenceViewer exposure={image} label="Hard Block" open onOpenChange={noop} />);
+    const terms = [...screen.getByRole("dialog").querySelectorAll("dt")].map((dt) => dt.textContent);
+    expect(terms).toEqual(["Brand", "Exposure type", "Posted"]);
+  });
+
+  it("puts the matched text in a figure captioned Matched text", () => {
+    render(<EvidenceViewer exposure={video} label="Hard Block" open onOpenChange={noop} />);
+    const figure = screen.getByRole("figure", { name: "Matched text" });
+    expect(figure).toHaveTextContent("Grab a cold Northwind Cola");
+    expect(figure).toHaveClass("border-border");
+  });
+
+  it("colours the pill and the quote's border with the given tone", () => {
+    render(<EvidenceViewer exposure={video} label="Hard Block" tone="block" open onOpenChange={noop} />);
+    expect(screen.getByText("Hard Block")).toHaveClass("text-block");
+    expect(screen.getByRole("figure", { name: "Matched text" })).toHaveClass("border-block");
+  });
+
+  it("draws no media box when there is no video or image", () => {
+    const bare: Exposure = { ...image, evidence_frame_url: null, platform: "tiktok" };
+    render(<EvidenceViewer exposure={bare} label="Clean" open onOpenChange={noop} />);
+    expect(screen.queryByTitle("Evidence video")).toBeNull();
+    expect(screen.queryByRole("button", { name: /zoom/i })).toBeNull();
+  });
+
   it("captions brand, exposure type, post date and matched text", () => {
     render(<EvidenceViewer exposure={video} label="Hard Block" open onOpenChange={noop} />);
     const dialog = screen.getByRole("dialog");
