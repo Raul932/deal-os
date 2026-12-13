@@ -9,7 +9,7 @@ from app.models.schemas import Organization, SponsorCreate
 from app.services.cache import JsonValue
 from app.services.ledger import detect_creator
 from app.services.llm import LlmConfigError, LlmError, ModelClient
-from app.services.orgs import add_sponsor, find_sponsor, create_org, list_sponsors
+from app.services.orgs import add_sponsor, create_org, find_sponsor, list_sponsors
 from tests.test_briefs_api import FakeClient
 from tests.test_ledger import make_creator_with_posts, youtube_post
 
@@ -426,9 +426,7 @@ def test_posting_a_hidden_market_brand_promotes_it(  # #182 I1
     assert _brands(client, org_headers, "?include_market=true") == ["Braun"]
 
 
-def test_posting_a_roster_sponsor_is_409(
-    client: TestClient, org_headers: dict[str, str]
-) -> None:
+def test_posting_a_roster_sponsor_is_409(client: TestClient, org_headers: dict[str, str]) -> None:
     body = {"brand": "FOREO", "category": "beauty"}
     assert client.post("/api/sponsors", headers=org_headers, json=body).status_code == 201
     assert client.post("/api/sponsors", headers=org_headers, json=body).status_code == 409

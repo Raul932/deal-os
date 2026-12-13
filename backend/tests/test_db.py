@@ -233,7 +233,8 @@ def test_backfill_compares_names_without_case_or_diacritics(tmp_path: Path) -> N
     old = _old_catalog(tmp_path / "old_catalog.db")
     old.execute("UPDATE sponsor_catalog SET brand = 'PEPSI' WHERE brand = 'Pepsi'")
     old.execute(
-        "INSERT INTO sponsor_catalog (org_id, brand, category) VALUES (1, 'Cöca-Cola', 'soft_drinks')"
+        "INSERT INTO sponsor_catalog (org_id, brand, category)"
+        " VALUES (1, 'Cöca-Cola', 'soft_drinks')"
     )
     old.commit()
     create_tables(old)
