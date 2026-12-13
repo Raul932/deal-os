@@ -94,3 +94,11 @@
 - `creators/page.tsx` is left out of Task 4: open PR #204 (opened after this plan) rewrites the
   lede inside the same `<header>`. The Creators header moves to the Creators screen PR (D), after
   #204 merges. Every other workspace page gets its `PageHeader` here.
+- Ledes that would repeat the headline: v0's headline for Radar and Script-to-Sponsors is the
+  page's current sentence, and for Vault and Setup it is the first half of it. So the lede is
+  what the headline leaves out: Vault "Placements in productions, events and catalog tracks.",
+  Setup "Every workspace works from these lists." (both the app's own words), Script-to-Sponsors
+  v0's lede (the Before / After lines and the cast check exist), Radar v0's lede without "Every
+  … in Romanian YouTube and TikTok", which the app does not claim.
+- `components/radar/Page.test.tsx` and `components/production/Page.test.tsx` read the old `h1`
+  and now read the eyebrow and the new headline.

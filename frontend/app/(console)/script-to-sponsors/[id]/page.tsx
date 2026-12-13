@@ -1,4 +1,5 @@
 import { ChevronLeft } from "lucide-react";
+import { PageContainer } from "@/components/bits";
 import Link from "next/link";
 import { Suspense } from "react";
 import { ProductionPage } from "@/components/production/ProductionPage";
@@ -7,7 +8,7 @@ import { ProductionSkeleton } from "@/components/production/ProductionSkeleton";
 /** One production's analysis, read live from the backend. */
 export default function Page(props: PageProps<"/script-to-sponsors/[id]">) {
   return (
-    <section className="flex flex-col gap-8">
+    <PageContainer>
       <header className="flex max-w-2xl flex-col gap-4">
         <Link
           href="/script-to-sponsors"
@@ -21,6 +22,6 @@ export default function Page(props: PageProps<"/script-to-sponsors/[id]">) {
       <Suspense fallback={<ProductionSkeleton />}>
         <ProductionPage params={props.params} />
       </Suspense>
-    </section>
+    </PageContainer>
   );
 }

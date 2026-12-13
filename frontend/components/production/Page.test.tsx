@@ -11,7 +11,13 @@ import Page from "@/app/(console)/script-to-sponsors/page";
 describe("Script-to-Sponsors pages", () => {
   it("shows the upload and the list, with no Mock data banner", () => {
     render(<Page />);
-    expect(screen.getByRole("heading", { name: "Script-to-Sponsors" })).toBeInTheDocument();
+    expect(screen.getByText("Script-to-Sponsors")).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", {
+        level: 1,
+        name: "Drop a script. The analysis starts on its own and keeps running while you work elsewhere.",
+      }),
+    ).toBeInTheDocument();
     expect(screen.queryByText("Mock data")).not.toBeInTheDocument();
   });
 
