@@ -91,8 +91,10 @@ YOUR JOB: Instagram. Session name for the discovery file: ig.
       and write an item to ROOT\apify\instagram\<handle>.json (merge by shortCode):
       {"shortCode", "url", "caption", "ownerUsername", "coauthors": [accounts],
        "hashtags": [no #], "timestamp": ISO, "videoViewCount": number|null,
-       "commentsCount": number|null, "paidPartnershipLabel": true|false,
-      (write videoViewCount and commentsCount when Instagram shows them: reels show plays)
+       "videoPlayCount": number|null, "commentsCount": number|null,
+       "paidPartnershipLabel": true|false,
+      (write videoViewCount and commentsCount when Instagram shows them; for every reel,
+      write videoPlayCount: the play count Instagram shows on the reel, as an exact number)
        "isSponsored": false, "adDecision": "paid|suspected|none", "adReason": "..."}
       For "paid": also ROOT\chrome\instagram\screens\<shortCode>.png showing the label, and
       a discovery row (found_via "artist").
@@ -124,6 +126,7 @@ YOUR JOB: TikTok, then YouTube. Session name for the discovery file: tt.
       ROOT\apify\tiktok\<handle>.json (merge by id):
       {"id", "webVideoUrl", "text", "hashtags": [{"name": "..."}], "createTimeISO",
        "playCount", "commentCount", "isSponsored": true|false,
+       (playCount is required whenever TikTok shows it: it is public on every video)
        "authorMeta": {"name": "handle"}, "videoMeta": {"coverUrl": null},
        "adDecision": "paid|suspected|none", "adReason": "..."}
       For "paid": also the screenshot and a discovery row (found_via "artist").

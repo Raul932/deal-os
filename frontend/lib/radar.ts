@@ -1,4 +1,6 @@
 import { formatViews } from "./creators";
+import { toCents } from "./pricing";
+import { formatEurWhole } from "./production";
 import type { components } from "./types";
 
 export type Campaign = components["schemas"]["Campaign"];
@@ -7,6 +9,7 @@ export type BrandContact = components["schemas"]["BrandContact"];
 export type ContactStatus = BrandContact["status"];
 export type RadarLead = components["schemas"]["RadarLead"];
 export type LeadEvidence = components["schemas"]["LeadEvidence"];
+export type ScorePart = components["schemas"]["ScorePart"];
 
 export const PLATFORM_LABEL: Record<string, string> = {
   youtube: "YouTube",
@@ -53,6 +56,23 @@ export function groupOpportunities(
 
 export function formatScore(score: number): string {
   return `${Math.round(score * 100)}%`;
+}
+
+/** The score's parts, most points first; equal parts keep the backend's order (#158). */
+export function sortedParts(parts: readonly ScorePart[]): ScorePart[] {
+  return [...parts].sort((a, b) => b.points - a.points);
+}
+
+/** A part's share of the score in whole percentage points, e.g. "+15" (#158). */
+export function formatPoints(points: number): string {
+  return `+${Math.round(points * 100)}`;
+}
+
+/** The opportunity's budget: unknown, the campaign's estimated spend, or the tier floor (#158). */
+export function budgetLabel(o: Opportunity): string {
+  if (o.est_budget_eur == null) return "Budget unknown";
+  const eur = formatEurWhole(toCents(o.est_budget_eur));
+  return o.budget_is_floor ? `~${eur} budget floor (estimate)` : `~${eur} budget (estimate)`;
 }
 
 const DAY_MONTH = new Intl.DateTimeFormat("en-GB", {
@@ -119,6 +139,10 @@ export type ScanCounts = components["schemas"]["ScanCounts"];
 export const SPEND_FORMULA =
   "Estimated by Deal OS from each creator's pricing (CPM × expected views, or a premium creator's base fee, × the brand factor), counted once per creator, summed.";
 
+/** How the floor works when no creator of the campaign has a known price (#158). */
+export const SPEND_FLOOR_NOTE =
+  "No creator in this campaign has known views, followers or a fixed fee, so Deal OS shows the minimum spend for the brand's budget tier. It is a floor, not a measured spend.";
+
 /** The warning for pitching a competitor of an ecosystem partner, or null. */
 export function partnerWarning(o: Opportunity): string | null {
   if (!o.campaign_brand_is_partner || o.kind === "same_brand") return null;
@@ -127,4 +151,21 @@ export function partnerWarning(o: Opportunity): string | null {
 
 export function scanSummary(c: ScanCounts): string {
   return `Scanned ${c.exposures_scanned} exposures: ${c.campaigns} campaigns, ${c.opportunities} opportunities.`;
+}
+
+export type Cooldown = components["schemas"]["Cooldown"];
+
+const COOLDOWN_DATE = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+/** A cooldown's end (#37): `{date: "15 Dec 2026", left: "in 2 days"}`; "today" when it ends today. */
+export function formatCooldownEnd(ends_at: string, days_left: number): { date: string; left: string } {
+  // A calendar date with no time: read and printed in UTC so no time zone shifts the day.
+  const date = COOLDOWN_DATE.format(new Date(`${ends_at.slice(0, 10)}T00:00:00Z`));
+  const left = days_left <= 0 ? "today" : days_left === 1 ? "in 1 day" : `in ${days_left} days`;
+  return { date, left };
 }

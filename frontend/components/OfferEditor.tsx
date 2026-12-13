@@ -39,6 +39,7 @@ import {
 import { InternalAssetCard } from "./InternalAssetCard";
 import { OfferCreatorCard } from "./OfferCreatorCard";
 import { OfferTotals } from "./OfferTotals";
+import { WritePitchButton } from "./PitchModal";
 import { Tier2SlotCard } from "./Tier2SlotCard";
 import { TierSwitch } from "./TierSwitch";
 import { BenchRow } from "./offer/BenchRow";
@@ -252,6 +253,7 @@ export function OfferEditor({ offer: loaded }: { offer: Offer }) {
                 <RotateCcw aria-hidden />
                 Edit brief and run again
               </Link>
+              <WritePitchButton request={{ offer_id: offer.id }} brand={offer.brand} unsaved={unsaved} />
               <ShareActions offerId={offer.id} token={offer.share_token} unsaved={unsaved} />
             </>
           }

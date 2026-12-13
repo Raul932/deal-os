@@ -6,6 +6,7 @@ import {
   BUILD_LABEL,
   CONTACT_STATUS_LABEL,
   OPPORTUNITY_KIND_LABEL,
+  formatCooldownEnd,
   formatDateRange,
   formatCampaignViews,
   LEAD_NOTICE,
@@ -135,5 +136,20 @@ describe("formatCampaignViews", () => {
 describe("LEAD_NOTICE", () => {
   it("says a lead is not a confirmed ad", () => {
     expect(LEAD_NOTICE).toBe("Not confirmed: no paid label");
+  });
+});
+
+describe("formatCooldownEnd (#37)", () => {
+  it("gives the end date and the days left", () => {
+    expect(formatCooldownEnd("2026-12-15", 2)).toEqual({ date: "15 Dec 2026", left: "in 2 days" });
+  });
+
+  it("says today and in 1 day", () => {
+    expect(formatCooldownEnd("2026-12-13", 0).left).toBe("today");
+    expect(formatCooldownEnd("2026-12-14", 1)).toEqual({ date: "14 Dec 2026", left: "in 1 day" });
+  });
+
+  it("keeps the calendar day whatever the time zone", () => {
+    expect(formatCooldownEnd("2027-01-01", 19).date).toBe("1 Jan 2027");
   });
 });

@@ -9,6 +9,11 @@ const get = vi.fn();
 vi.mock("@/lib/api.server", () => ({ serverApi: { GET: (...args: unknown[]) => get(...args) } }));
 const io = vi.fn(async () => {});
 vi.mock("next/cache", () => ({ io: () => io() }));
+const post = vi.fn();
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
+  api: { POST: (...args: unknown[]) => post(...args) },
+}));
 const refresh = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push: vi.fn() }) }));
 
@@ -80,7 +85,7 @@ describe("RadarFeed", () => {
   it("shows each opportunity's score and whether it advertises now", async () => {
     await renderFeed();
     const glovo = screen.getByRole("heading", { level: 3, name: "Glovo" }).closest("li")!;
-    expect(within(glovo).getByText("Score 91%")).toBeInTheDocument();
+    expect(within(glovo).getByRole("button", { name: "Why 76%" })).toBeInTheDocument();
     expect(within(glovo).getByText("Not advertising now")).toBeInTheDocument();
     const orange = screen.getByRole("heading", { level: 3, name: "Orange" }).closest("li")!;
     expect(within(orange).getByText("Active now")).toBeInTheDocument();
@@ -180,6 +185,29 @@ describe("RadarFeed", () => {
       const label = o.kind === "same_brand" ? "Build pitch" : "Build counter-campaign";
       expect(screen.getByRole("button", { name: `${label} for ${o.brand}` })).toBeInTheDocument();
     }
+  });
+
+  it("every opportunity has Write pitch next to its Build button (#37)", async () => {
+    await renderFeed();
+    for (const o of opportunities) {
+      const li = within(screen.getByRole("heading", { level: 3, name: o.brand }).closest("li")!);
+      const pitch = li.getByRole("button", { name: `Write pitch for ${o.brand}` });
+      const build = li.getByRole("button", { name: new RegExp(`^Build .* for ${o.brand}$`) });
+      expect(pitch.parentElement).toBe(build.parentElement);
+    }
+  });
+
+  it("Write pitch asks for the card's campaign and brand (#37)", async () => {
+    post.mockReturnValue(new Promise(() => {}));
+    await renderFeed();
+    const o = opportunities.find((x) => x.kind === "competitor")!;
+    const li = within(screen.getByRole("heading", { level: 3, name: o.brand }).closest("li")!);
+    await userEvent.click(li.getByRole("button", { name: `Write pitch for ${o.brand}` }));
+    expect(await screen.findByText("Writing the pitch…")).toBeInTheDocument();
+    expect(post).toHaveBeenCalledWith(
+      "/api/pitches",
+      expect.objectContaining({ body: { campaign_id: o.campaign_id, brand: o.brand } }),
+    );
   });
 
   it("a same_brand card says This brand, offers Build pitch and shows its contact", async () => {

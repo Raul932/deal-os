@@ -134,9 +134,14 @@ def campaign_source(
     # An unknown figure is stored as 0: leave it out rather than let the email quote 0.
     if campaign.total_views:
         facts["total_views"] = fmt_int(campaign.total_views)
-    if campaign.est_spend_eur:
+    # A budget-tier floor is no measured spend: leave it out, as when it was unknown (#158).
+    if campaign.est_spend_eur and not campaign.spend_is_floor:
         facts["estimated_competitor_spend_eur"] = fmt_eur(campaign.est_spend_eur)
-    if opportunity is not None and opportunity.est_budget_eur is not None:
+    if (
+        opportunity is not None
+        and opportunity.est_budget_eur is not None
+        and not opportunity.budget_is_floor
+    ):
         facts["budget_eur"] = fmt_eur(opportunity.est_budget_eur)
     return PitchSource(facts, campaign_evidence_bullets(campaign))
 
@@ -161,7 +166,7 @@ def same_brand_source(
     }
     if campaign.total_views:
         facts["total_views"] = fmt_int(campaign.total_views)
-    if opportunity is not None and opportunity.est_budget_eur:
+    if opportunity is not None and opportunity.est_budget_eur and not opportunity.budget_is_floor:
         facts["budget_eur"] = fmt_eur(opportunity.est_budget_eur)
     return PitchSource(facts, campaign_evidence_bullets(campaign))
 
@@ -178,11 +183,11 @@ def person_notice(contact: BrandContact | None) -> str | None:
 
 
 def with_notice(pitch: PitchEmail, contact: BrandContact | None) -> PitchEmail:
-    """The pitch with the notice as its last paragraph, added by code and never by the model."""
+    """The pitch with its best contact (the modal's To line, #37) and, for a named person, the
+    notice as its last paragraph, added by code and never by the model."""
     notice = person_notice(contact)
-    if notice is None:
-        return pitch
-    return pitch.model_copy(update={"body": f"{pitch.body}\n\n{notice}"})
+    body = pitch.body if notice is None else f"{pitch.body}\n\n{notice}"
+    return pitch.model_copy(update={"body": body, "contact": contact})
 
 
 def fill(text: str, facts: Mapping[str, str]) -> str:
