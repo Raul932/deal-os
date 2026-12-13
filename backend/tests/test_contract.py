@@ -144,6 +144,23 @@ REAL_CASES: list[Case] = [
         json={"cooldown_days": 90},
     ),
     Case("DELETE", "/api/sponsors/1", "/api/sponsors/{sponsor_id}", 404, None),
+    # Catalog suggestions (#162): tested in test_catalog_suggestions_api.py.
+    Case("GET", "/api/sponsors/suggestions", "/api/sponsors/suggestions", 200, None),
+    Case(
+        "POST",
+        "/api/sponsors/suggestions/999/approve",
+        "/api/sponsors/suggestions/{suggestion_id}/approve",
+        404,
+        None,
+        json={},
+    ),
+    Case(
+        "POST",
+        "/api/sponsors/suggestions/999/dismiss",
+        "/api/sponsors/suggestions/{suggestion_id}/dismiss",
+        404,
+        None,
+    ),
     # The organization's pricing rules: tested in test_pricing_rules_api.py.
     Case("GET", "/api/pricing-rules", "/api/pricing-rules", 200, None),
     Case(
@@ -432,9 +449,9 @@ def declared_operations() -> set[tuple[str, str]]:
     }
 
 
-def test_the_contract_has_79_operations_and_each_one_has_a_test() -> None:  # AC 1
+def test_the_contract_has_82_operations_and_each_one_has_a_test() -> None:  # AC 1
     covered = {(c.method, c.template) for c in REAL_CASES} | UNSCOPED
-    assert declared_operations() == covered and len(covered) == 79
+    assert declared_operations() == covered and len(covered) == 82
 
 
 def test_operation_ids_are_unique_function_names() -> None:  # Decision 9

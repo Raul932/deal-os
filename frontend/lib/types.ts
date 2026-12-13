@@ -1237,6 +1237,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sponsors/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Suggestions
+         * @description Pending catalog suggestions whose brand is not in the catalog, the ones that name a
+         *     current Radar campaign brand first.
+         */
+        get: operations["list_suggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sponsors/suggestions/{suggestion_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Suggestion
+         * @description Adds the suggestion to the roster (the rep's brand and category when given; a hidden
+         *     market brand is promoted) and answers. Layer 1 reruns over the org's posts after the
+         *     response, so posts that tag the brand's handle move to the catalog brand a few minutes
+         *     later; a failed rerun never undoes the approval.
+         */
+        post: operations["approve_suggestion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sponsors/suggestions/{suggestion_id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dismiss Suggestion */
+        post: operations["dismiss_suggestion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/sponsors/{sponsor_id}": {
         parameters: {
             query?: never;
@@ -1844,6 +1905,37 @@ export interface components {
             creator_id: number;
             /** Name */
             name: string;
+        };
+        /**
+         * CatalogSuggestion
+         * @description A sponsor catalog entry a rep can approve (#162): from the Chrome research file
+         *     (`competitors_suggested.json`) or from the model, for a Radar campaign brand that is not in
+         *     the catalog. `category` is `None` when the research gave none on the shared list: the rep
+         *     picks one on approval. `campaign_brand` is the current Radar campaign brand (often an
+         *     account handle) the suggestion names.
+         */
+        CatalogSuggestion: {
+            /** Brand */
+            brand: string;
+            /** Campaign Brand */
+            campaign_brand: string | null;
+            /** Category */
+            category: string | null;
+            /** Competitors */
+            competitors: string[];
+            /** Id */
+            id: number;
+            /** Name Variants */
+            name_variants: string[];
+            /** Reason */
+            reason: string | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "chrome" | "model";
+            /** Suggested At */
+            suggested_at: string | null;
         };
         /**
          * CategoryPrice
@@ -4180,6 +4272,16 @@ export interface components {
             is_affinity: boolean;
             /** Reason */
             reason: string;
+        };
+        /**
+         * SuggestionApproval
+         * @description The rep's edits on approval: `None` keeps the suggestion's value.
+         */
+        SuggestionApproval: {
+            /** Brand */
+            brand?: string | null;
+            /** Category */
+            category?: string | null;
         };
         /**
          * TermLine
@@ -6759,6 +6861,105 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CompetitorExpansion"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_suggestions: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogSuggestion"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_suggestion: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path: {
+                suggestion_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SuggestionApproval"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Sponsor"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dismiss_suggestion: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path: {
+                suggestion_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

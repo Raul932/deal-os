@@ -16,6 +16,8 @@ export type CreatorSummary = Schemas["CreatorSummary"];
 export type CreatorCreate = Schemas["CreatorCreate"];
 export type ImportCounts = Schemas["ImportCounts"];
 export type SetupStatus = Schemas["SetupStatus"];
+export type CatalogSuggestion = Schemas["CatalogSuggestion"];
+export type SuggestionApproval = Schemas["SuggestionApproval"];
 
 /** The org the cookie names, or null. Never falls back to another org. */
 export function resolveOrg(orgs: Organization[], cookieId: string | null): Organization | null {
@@ -213,4 +215,36 @@ export function paidPostsLine(sponsor: Pick<Sponsor, "roster_paid_posts">): stri
   if (n == null) return "";
   if (n === 0) return "Added by hand";
   return `${n} paid post${n === 1 ? "" : "s"}`;
+}
+
+/** Where a catalog suggestion comes from, as the Setup list says it. */
+export function suggestionSourceLabel(s: CatalogSuggestion): string {
+  return s.source === "chrome" ? "Chrome research" : "Model suggestion";
+}
+
+/** The suggestions that name a current Radar campaign, then the rest (the API sends them in
+ * that order). */
+export function splitSuggestions(list: CatalogSuggestion[]): {
+  linked: CatalogSuggestion[];
+  rest: CatalogSuggestion[];
+} {
+  return {
+    linked: list.filter((s) => s.campaign_brand != null),
+    rest: list.filter((s) => s.campaign_brand == null),
+  };
+}
+
+/** The approval body: only what the rep changed. `null` while the brand is blank or no
+ * category is chosen. */
+export function approvalBody(
+  s: CatalogSuggestion,
+  brand: string,
+  category: string,
+): SuggestionApproval | null {
+  const name = brand.trim();
+  if (!name || !category) return null;
+  return {
+    ...(name !== s.brand ? { brand: name } : {}),
+    ...(category !== s.category ? { category } : {}),
+  };
 }
