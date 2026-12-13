@@ -203,6 +203,36 @@
         "title": "AdVerdict",
         "type": "object"
       },
+      "AdWallItem": {
+        "description": "One paid post or story of an outside creator on the \"Ads this week\" wall (#165).",
+        "properties": {
+          "brand_has_contact": {
+            "title": "Brand Has Contact",
+            "type": "boolean"
+          },
+          "campaign_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Campaign Id"
+          },
+          "exposure": {
+            "$ref": "#/components/schemas/Exposure"
+          }
+        },
+        "required": [
+          "exposure",
+          "campaign_id",
+          "brand_has_contact"
+        ],
+        "title": "AdWallItem",
+        "type": "object"
+      },
       "AnalyzeUrlEvent": {
         "description": "A `RunEvent`; the final event of `/api/analyze-url` also carries the result.",
         "properties": {
@@ -11146,6 +11176,60 @@
         "summary": "Create Proof",
         "tags": [
           "proof"
+        ]
+      }
+    },
+    "/api/radar/ads-this-week": {
+      "get": {
+        "description": "Every outside creator's paid post and story of the last 7 days (today included),\nnewest first, with the current campaign that holds it (#165). Read only.",
+        "operationId": "list_ads_this_week",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AdWallItem"
+                  },
+                  "title": "Response List Ads This Week",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Ads This Week",
+        "tags": [
+          "radar"
         ]
       }
     },
