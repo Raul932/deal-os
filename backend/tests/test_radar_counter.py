@@ -1,30 +1,16 @@
 import asyncio
-import json
-import re
 import sqlite3
-from contextlib import closing
 
 import pytest
 
-from app.config import load_category_audience
 from app.graphs.radar import BUILD_LOCKS, build_counter_brief, run_counter_campaign, run_scan
-from app.models.db import connect
-from app.models.schemas import (
-    Audience,
-    Offer,
-    Opportunity,
-    Organization,
-    RunEvent,
-    SponsorCreate,
-)
+from app.models.schemas import Audience, Opportunity, Organization, RunEvent, SponsorCreate
 from app.services.audience import combined_target, store_estimate
-from app.services.cache import JsonValue
 from app.services.offers import get_offer, save_offer
 from app.services.orgs import add_sponsor, create_org
-from app.services.pricing import build_budget
+from app.services.pricing import counter_budget
 from app.services.radar import list_campaigns, list_opportunities
 from tests.test_inbound import Unreachable
-from tests.test_inbound_graph import priced_creator
 from tests.test_llm import FakeClient
 from tests.test_radar import TODAY, paid
 from tests.test_radar_graph import ANSWER, seed_wolt_campaign
@@ -63,7 +49,7 @@ def test_brief_is_for_the_competitor(
     [campaign] = list_campaigns(conn, org.id, MEDIA)
     brief = counter.request.brief
     assert (brief.brand, brief.category) == ("Glovo", "food_delivery")
-    assert brief.budget_eur == build_budget(campaign.est_spend_eur, wolt.budget_tier)
+    assert brief.budget_eur == counter_budget(campaign.est_spend_eur or 0.0)
     assert (counter.campaign_id, counter.rival) == (campaign.id, "Wolt")
     assert counter.est_spend_eur == campaign.est_spend_eur
     assert brief.mandatory_messages == brief.exclusions == []
@@ -97,62 +83,11 @@ def test_brief_target_is_the_rivals_combined_audience(
     assert bands and countries
 
 
-def test_brief_without_audience_data_uses_the_category_default(
+def test_brief_without_audience_data_has_no_target(
     conn: sqlite3.Connection, org: Organization, wolt: Opportunity
 ) -> None:
-    default = load_category_audience().by_category["food_delivery"]
-    for opportunity in (wolt, same_brand(conn, org)):
-        counter = build_counter_brief(conn, org.id, opportunity.id, MEDIA)
-        brief = counter.request.brief
-        assert brief.target_age_bands == default.age_bands
-        assert brief.target_countries == default.countries
-        assert counter.target_source == "the food delivery default"
-
-
-def test_brief_of_a_brand_without_category_uses_the_general_default(
-    conn: sqlite3.Connection, org: Organization, wolt: Opportunity
-) -> None:
-    conn.execute("UPDATE campaigns SET category = 'uncategorized' WHERE org_id = ?", (org.id,))
-    conn.commit()
-    counter = build_counter_brief(conn, org.id, same_brand(conn, org).id, MEDIA)
-    default = load_category_audience().default
-    assert counter.request.brief.target_age_bands == default.age_bands
-    assert counter.request.brief.target_countries == default.countries
-    assert counter.target_source == "the general default"
-
-
-def test_brief_takes_only_the_missing_part_from_the_default(
-    conn: sqlite3.Connection, org: Organization
-) -> None:
-    seed_wolt_campaign(conn, org)
-    abroad = Audience(
-        source="estimated",
-        age_band_shares={"18-24": 0.7, "25-34": 0.3},
-        country_shares={"OTHER": 1.0},  # no country above the threshold
-        language_mix={},
-    )
-    store_estimate(conn, creator_id(conn, org, "Ana"), abroad)
-    scan(org)
-    counter = build_counter_brief(conn, org.id, glovo(conn, org).id, MEDIA)
-    brief = counter.request.brief
-    assert brief.target_age_bands == ["18-24", "25-34"]
-    assert brief.target_countries == load_category_audience().by_category["food_delivery"].countries
-    assert counter.target_source == "1 creator's audience and the food delivery default"
-
-
-def test_brief_budget_has_the_tier_floor(
-    conn: sqlite3.Connection, org: Organization, wolt: Opportunity
-) -> None:
-    conn.execute("UPDATE campaigns SET est_spend_eur = 300 WHERE org_id = ?", (org.id,))
-    conn.commit()
-    counter = build_counter_brief(conn, org.id, wolt.id, MEDIA)  # Glovo: high tier
-    assert counter.request.brief.budget_eur == 5000
-    assert counter.budget_is_floor
-    conn.execute("UPDATE campaigns SET est_spend_eur = 7000 WHERE org_id = ?", (org.id,))
-    conn.commit()
-    counter = build_counter_brief(conn, org.id, wolt.id, MEDIA)
-    assert counter.request.brief.budget_eur == 10000
-    assert not counter.budget_is_floor
+    brief = build_counter_brief(conn, org.id, wolt.id, MEDIA).request.brief
+    assert (brief.target_age_bands, brief.target_countries) == ([], [])
 
 
 def test_brief_objectives_carry_the_rival_angle(
@@ -162,7 +97,6 @@ def test_brief_objectives_carry_the_rival_angle(
     assert brief.objectives == [
         "Reach the audience Wolt reached with 2 creators",
         "Differentiate from Wolt's angle: Late-night food",
-        "Glovo is a food delivery brand",
     ]
 
 
@@ -172,23 +106,7 @@ def test_empty_angle_gives_no_differentiate_line(
     conn.execute("UPDATE campaigns SET angle_summary = '  ' WHERE org_id = ?", (org.id,))
     conn.commit()
     brief = build_counter_brief(conn, org.id, wolt.id, MEDIA).request.brief
-    assert brief.objectives == [
-        "Reach the audience Wolt reached with 2 creators",
-        "Glovo is a food delivery brand",
-    ]
-
-
-def test_brief_objectives_name_the_adjacent_categories(
-    conn: sqlite3.Connection, org: Organization, wolt: Opportunity
-) -> None:
-    conn.execute(
-        "UPDATE sponsor_catalog SET adjacent_categories_json = ? WHERE org_id = ? AND brand = ?",
-        ('["grocery_retail", "snacks"]', org.id, "Glovo"),
-    )
-    conn.commit()
-    brief = build_counter_brief(conn, org.id, wolt.id, MEDIA).request.brief
-    assert brief.objectives[-1] == "Glovo also fits grocery retail, snacks"
-    assert "#adorpeWolt" not in " ".join(brief.objectives)  # never the rival's messages
+    assert brief.objectives == ["Reach the audience Wolt reached with 2 creators"]
 
 
 def test_chips_are_catalog_competitors_plus_rival(
@@ -331,12 +249,10 @@ def test_same_brand_brief_targets_the_campaign_brand(
     [campaign] = list_campaigns(conn, org.id, MEDIA)
     brief = counter.request.brief
     assert (brief.brand, brief.category) == ("Wolt", "food_delivery")
-    assert brief.budget_eur == build_budget(campaign.est_spend_eur, "mid")
+    assert brief.budget_eur == counter_budget(campaign.est_spend_eur or 0.0)
     assert brief.objectives == [
         "Continue Wolt's creator campaign with new faces",
         "Angle that worked: Late-night food",
-        "Key messages: #adorpeWolt",
-        "Wolt is a food delivery brand",
     ]
     assert counter.campaign_id == campaign.id
 
@@ -344,16 +260,10 @@ def test_same_brand_brief_targets_the_campaign_brand(
 def test_same_brand_brief_without_angle(
     conn: sqlite3.Connection, org: Organization, wolt: Opportunity
 ) -> None:
-    conn.execute(
-        "UPDATE campaigns SET angle_summary = '', key_messages_json = '[]' WHERE org_id = ?",
-        (org.id,),
-    )
+    conn.execute("UPDATE campaigns SET angle_summary = '' WHERE org_id = ?", (org.id,))
     conn.commit()
     brief = build_counter_brief(conn, org.id, same_brand(conn, org).id, MEDIA).request.brief
-    assert brief.objectives == [
-        "Continue Wolt's creator campaign with new faces",
-        "Wolt is a food delivery brand",
-    ]
+    assert brief.objectives == ["Continue Wolt's creator campaign with new faces"]
 
 
 def test_same_brand_build_blocks_no_campaign_creator(
@@ -382,66 +292,3 @@ def test_competitor_build_unchanged(
     counter = build_counter_brief(conn, org.id, wolt.id, MEDIA)
     assert counter.request.brief.brand == "Glovo"
     assert counter.blocked
-
-
-# --- Angle and key messages drive the match (#159) -----------------------------------------
-
-
-class KeywordTone:
-    """A tone-fit model for tests: 0.9 when a creator's tone summary shares a word with the
-    brief's objectives, else 0.1. Deterministic, no network."""
-
-    @property
-    def model_id(self) -> str:
-        return "keyword-tone"
-
-    def generate(self, system: str, user: str, schema: dict[str, JsonValue]) -> str:
-        data = json.loads(user)
-        words = set(re.findall(r"\w{3,}", " ".join(data["brief"]["objectives"]).casefold()))
-        fits = [
-            {
-                "creator_id": c["creator_id"],
-                "tone_fit": 0.9 if words & set(re.findall(r"\w{3,}", c["tone_summary"])) else 0.1,
-            }
-            for c in data["creators"]
-        ]
-        return json.dumps({"fits": fits})
-
-
-def build_once(org: Organization, opportunity_id: int) -> Offer:
-    async def run() -> list[RunEvent]:
-        return [
-            e
-            async for e in run_counter_campaign(org.id, opportunity_id, TODAY, MEDIA, KeywordTone())
-        ]
-
-    events = asyncio.run(run())
-    offer_id = events[-1].result_id
-    assert offer_id is not None, events[-1]
-    with closing(connect()) as conn:
-        offer = get_offer(conn, org.id, offer_id)
-    assert offer is not None
-    return offer
-
-
-def test_different_angles_give_different_tier1_orders(
-    conn: sqlite3.Connection, org: Organization, wolt: Opportunity
-) -> None:
-    for name, tone in (("Sporty", "gym sweat workouts"), ("Scent", "perfume fragrance elegance")):
-        cid = priced_creator(conn, org.id, name, 100_000, 10.0)
-        conn.execute("UPDATE creators SET tone_summary = ? WHERE id = ?", (tone, cid))
-    conn.commit()
-    pitch = same_brand(conn, org)
-    orders: list[list[str]] = []
-    for angle in ("Stops sweat at the gym", "An iconic perfume fragrance"):
-        conn.execute("DELETE FROM offers")
-        conn.execute(
-            "UPDATE campaigns SET angle_summary = ?, key_messages_json = '[]' WHERE org_id = ?",
-            (angle, org.id),
-        )
-        conn.commit()
-        offer = build_once(org, pitch.id)
-        names = [c.name for c in offer.tier1.creators if c.name in {"Sporty", "Scent"}]
-        assert len(names) == 2
-        orders.append(names)
-    assert orders == [["Sporty", "Scent"], ["Scent", "Sporty"]]

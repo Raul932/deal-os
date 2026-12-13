@@ -74,8 +74,11 @@ def test_setup_status_matches_the_database(
     client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
 ) -> None:
     _fill(conn, org.id, 2, ["ready", "indexing", "pending"])
-    add_sponsor(conn, org.id, SponsorCreate(brand="Pepsi", category="soft_drinks"))
-    add_sponsor(conn, org.id, SponsorCreate(brand="Coca-Cola", category="soft_drinks"))
+    add_sponsor(conn, org.id, SponsorCreate(brand="Pepsi", category="soft_drinks"), by_user=True)
+    add_sponsor(
+        conn, org.id, SponsorCreate(brand="Coca-Cola", category="soft_drinks"), by_user=True
+    )
+    add_sponsor(conn, org.id, SponsorCreate(brand="Fanta", category="soft_drinks"))  # market (#182)
     other = create_org(conn, "Other Org")
     _fill(conn, other.id, 1, ["pending"])
     add_sponsor(conn, other.id, SponsorCreate(brand="Pepsi", category="soft_drinks"))

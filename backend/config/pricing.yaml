@@ -24,9 +24,8 @@ opportunity_score:
 # Radar spend floor per budget tier (#158): a campaign whose creators have no known views,
 # no followers and no fixed fee gets this estimate instead of "unknown"; shown as a floor
 radar_spend_floor_eur: { low: 1000, mid: 2500, high: 5000 }
-# counter-campaign budget ladder in euros: the smallest step at or above the rival's estimated spend,
-# never below the brand's budget-tier floor (radar_spend_floor_eur; #159)
-counter_budget_steps: [1000, 2500, 5000, 10000, 25000, 50000, 100000]
+# counter-campaign budget ladder in euros: the smallest step at or above the rival's estimated spend
+counter_budget_steps: [5000, 10000, 25000, 50000, 100000]
 # creator tier by median views of the last 10 posts: micro below mid, mid below top, top from top
 creator_tier_min_views: { mid: 50000, top: 500000 }
 # Watchlist: discovery promotes paid-post candidates until this many are watched; YouTube trending chart size
@@ -45,6 +44,30 @@ watchlist_non_creator_names:
 watchlist_non_creator_words:
   [music, records, recordings, label, pictures, studio, studios, films, entertainment, tv, topic,
    productions, production, games, trailers, official trailer, news]
+# Creator selection (#131): with no number on the brief, only good fits (match >= good_fit_min),
+# best first, at most max_creators, within the budget; nobody that good: the top
+# fallback_creators. high_cpm_ratio: a creator's CPM at this many times the offer's is flagged
+selection: { max_creators: 6, good_fit_min: 0.6, fallback_creators: 3, high_cpm_ratio: 3.0 }
+# Deliverables (#131): the creator's price buys 1 post in the main format of their main platform;
+# every other format costs `share` of that price. A creator is offered only formats of platforms
+# they have a handle for; at most max_quantity of a format
+deliverables:
+  formats:
+    youtube_integration: { platform: youtube, share: 1.0 }
+    youtube_dedicated: { platform: youtube, share: 2.0 }
+    youtube_short: { platform: youtube, share: 0.25 }
+    tiktok_video: { platform: tiktok, share: 0.5 }
+    instagram_reel: { platform: instagram, share: 0.5 }
+    instagram_story_set: { platform: instagram, share: 0.25 }
+  main: { youtube: youtube_integration, tiktok: tiktok_video, instagram: instagram_reel }
+  max_quantity: 10
+# Deal terms (#131): each term set on a deal multiplies every creator's price (after the
+# deliverables); slots, owned events and catalog tracks are not surcharged. Starting values from
+# MOCAPP's study, for the team to confirm
+deal_terms:
+  exclusivity: { 3_months: 1.3, 6_months: 1.5 }
+  usage_rights: 1.3
+  peak_season: 1.2
 # every creator: price = base (fee, or views × CPM) × category factor (the creator's own, else these) × partner factor. Placeholders until the founder gives real values
 brand_factor: { default: 1.0, ecosystem_partner: 0.9, by_category: { betting: 1.8, beer: 1.4, energy_drinks: 1.15 } }
 # Future Stars (#96): momentum compares the median views of the newest window_posts posts with the window_posts before them; weights sum to 1
@@ -69,3 +92,20 @@ future_stars:
     youtube_max_searches: 5
     youtube_published_days: 30
     trending_results: 50
+  influencers_club:
+    platforms: [tiktok, instagram, youtube]
+    location: Romania             # the location classifier's exact string
+    followers_min: 1000
+    followers_max: 100000
+    growth_min_pct: 10            # an int: it is part of the cache key
+    growth_months: 3
+    page_size: 50                 # the API's maximum per request
+    max_creators_per_platform: 100
+    credit_floor: 0.5             # stop paging when the next page would go below this
+    credit_per_creator: 0.03
+  profile_check:
+    queue_size: 10
+    followers_tolerance: 0.25     # Doubtful when seen vs stored differ by more than this
+    min_posts_30d: 3
+    posts_window_days: 30
+    min_views_ratio: 0.05         # median views / followers

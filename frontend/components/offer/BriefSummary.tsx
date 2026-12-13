@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { stageLabel } from "@/lib/funnel";
 import type { Offer } from "@/lib/offer-state";
 import { formatEur, toCents } from "@/lib/pricing";
 
@@ -36,6 +37,7 @@ export function BriefSummary({ offer }: { offer: Offer }) {
         <Item label="Objectives">
           <Lines values={brief.objectives} />
         </Item>
+        <Item label="Stage">{stageLabel(brief.objective_stage)}</Item>
         <Item label="Mandatory messages">
           <Lines values={brief.mandatory_messages} />
         </Item>

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 
 import { ErrorNote } from "@/components/BriefIntake";
+import { REACH_LABEL } from "@/components/offer/ReachFigures";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -14,7 +15,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { api, unwrap } from "@/lib/api";
 import { categoryLabel } from "@/lib/creator-pricing";
-import { loadErrorMessage } from "@/lib/creators";
+import { formatViews, loadErrorMessage } from "@/lib/creators";
 import {
   STATUSES,
   STATUS_LABEL,
@@ -199,12 +200,15 @@ export function DealHistoryList({ deals }: { deals: OfferSummary[] }) {
         </p>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-border">
-          <table className="w-full min-w-[56rem] text-sm">
+          <table className="w-full min-w-[62rem] text-sm">
             <thead className="bg-muted/40 text-left text-xs text-muted-foreground">
               <tr>
                 <th scope="col" className="px-4 py-2.5 font-medium">Deal</th>
                 <th scope="col" className="px-4 py-2.5 font-medium">Status</th>
                 <th scope="col" className="px-4 py-2.5 font-medium">Total</th>
+                <th scope="col" title={REACH_LABEL} className="px-4 py-2.5 font-medium">
+                  Reach
+                </th>
                 <th scope="col" className="px-4 py-2.5 font-medium">Creators</th>
                 <th scope="col" className="px-4 py-2.5 font-medium">Source</th>
                 <th scope="col" className="px-4 py-2.5 font-medium">Built</th>
@@ -278,6 +282,9 @@ function DealRow({ deal, now, archivedView, busy, onOpen, onRunAgain, onArchive 
         <td className="px-4 py-3">
           <BudgetCell total={deal.total_eur} budget={deal.budget_eur} />
         </td>
+        <td className="px-4 py-3 whitespace-nowrap tabular-nums">
+          <ReachCell views={deal.projected_views ?? 0} cpmEur={deal.cpm_eur ?? null} />
+        </td>
         <td className="px-4 py-3 tabular-nums">
           {deal.included_count} in
           {deal.blocked_count > 0 ? (
@@ -323,7 +330,7 @@ function DealRow({ deal, now, archivedView, busy, onOpen, onRunAgain, onArchive 
       </tr>
       {runs.length > 0 ? (
         <tr id={runsId} hidden={!open} className="bg-muted/20">
-          <td colSpan={7} className="px-4 py-2">
+          <td colSpan={8} className="px-4 py-2">
             <ul aria-label={`Earlier runs of ${deal.brand}`} className="flex flex-col gap-1 pl-5">
               {runs.map((run) => (
                 <li key={run.id} className="flex items-center gap-3 text-xs text-muted-foreground">
@@ -339,6 +346,21 @@ function DealRow({ deal, now, archivedView, busy, onOpen, onRunAgain, onArchive 
         </tr>
       ) : null}
     </Fragment>
+  );
+}
+
+/**
+ * The deal's projected views and offer CPM (#131), as the backend computed them for the saved
+ * offer: "140K views" over "€27.86 CPM"; "0 views" and "no CPM" with no included creator.
+ */
+function ReachCell({ views, cpmEur }: { views: number; cpmEur: number | null }) {
+  return (
+    <div className="flex flex-col gap-0.5">
+      <span className="font-medium">{formatViews(views)} views</span>
+      <span className="text-xs text-muted-foreground">
+        {cpmEur === null ? "no CPM" : `${formatEur(toCents(cpmEur))} CPM`}
+      </span>
+    </div>
   );
 }
 

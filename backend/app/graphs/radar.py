@@ -23,19 +23,12 @@ from langgraph.graph.state import (  # pyright: ignore[reportMissingTypeStubs]
 )
 from pydantic import model_validator
 
-from app.config import (
-    SCORE_PART_KEYS,
-    PricingConfig,
-    ScorePartKey,
-    load_category_audience,
-    load_pricing,
-)
+from app.config import SCORE_PART_KEYS, PricingConfig, ScorePartKey
 from app.graphs import inbound
 from app.graphs.events import StepFailed, Update, step, stream_events
 from app.models.db import connect
 from app.models.schemas import (
     AgeBand,
-    Audience,
     BriefRunRequest,
     BudgetTier,
     CampaignCreator,
@@ -56,7 +49,7 @@ from app.services.llm import LlmValidationError, ModelClient, call_llm
 from app.services.offers import find_radar_offer
 from app.services.orgs import find_sponsor, fold
 from app.services.pricing import (
-    build_budget,
+    counter_budget,
     estimated_post_views,
     offer_total,
     spend_floor,
@@ -444,6 +437,7 @@ def score_parts(
             value=round(values[key], 4),
             points=round(weights[key] * values[key], 4),
             estimated=key == "views" and views_estimated and bool(total_views),
+            unknown=key == "views" and not total_views,
         )
         for key in SCORE_PART_KEYS
     ]
@@ -732,9 +726,7 @@ class CounterBrief:
     est_spend_eur: float | None  # None: the campaign's spend is unknown
     blocked: dict[int, Finding]  # creator id → forced hard_block finding
     same_brand: bool = False  # a pitch to the campaign brand itself (#114)
-    budget_tier: BudgetTier = "mid"  # the built-for brand's tier: its floor sizes the budget
-    budget_is_floor: bool = False  # the tier floor, not the spend, set the budget (#159)
-    target_source: str = ""  # where the target came from, for the step detail (#159)
+    spend_is_floor: bool = False  # est_spend_eur is the budget-tier floor, not a measured spend
 
 
 def _counter_chips(conn: sqlite3.Connection, org_id: int, brand: str, rival: str) -> list[str]:
@@ -757,73 +749,28 @@ def _counter_chips(conn: sqlite3.Connection, org_id: int, brand: str, rival: str
     return chips
 
 
-def _words(category: str) -> str:
-    return category.replace("_", " ")
-
-
-@dataclass(frozen=True)
-class _Target:
-    bands: list[AgeBand]
-    countries: list[str]
-    source: str  # "2 creators' audience", "the beauty default" or both
-
-
 def _counter_target(
-    conn: sqlite3.Connection,
-    org_id: int,
-    creators: Sequence[CampaignCreator],
-    category: str | None,
-) -> _Target:
-    """The campaign creators' combined audience, each weighted by their views in the campaign
-    (estimated views count, #158); creators without audience data are skipped. When that gives
-    no age band, or no country, that part is the category's default, else the general one
-    (#159)."""
-    audiences: dict[int, Audience] = {}
-    if creators:
-        marks = ",".join("?" * len(creators))
+    conn: sqlite3.Connection, org_id: int, creators: Sequence[CampaignCreator]
+) -> tuple[list[AgeBand], list[str]]:
+    """The rival creators' combined audience, each weighted by their views in the campaign.
+    Creators without audience data are skipped."""
+    if not creators:
+        return [], []
+    marks = ",".join("?" * len(creators))
+    audiences = {
+        r["id"]: creator_audience(r)
         for r in conn.execute(
             "SELECT id, verified_audience_json, estimated_audience_json FROM creators"
             f" WHERE org_id = ? AND id IN ({marks})",
             (org_id, *(c.creator_id for c in creators)),
-        ):
-            if (audience := creator_audience(r)) is not None:
-                audiences[r["id"]] = audience
+        )
+    }
     weighted = [
         (audience, c.views or 0)
         for c in creators
         if (audience := audiences.get(c.creator_id)) is not None
     ]
-    bands, countries = combined_target(weighted)
-    sources: list[str] = []
-    if bands or countries:
-        n = len(weighted)
-        sources.append(f"{n} creator's audience" if n == 1 else f"{n} creators' audience")
-    if not bands or not countries:
-        default, name = load_category_audience().target(category)
-        bands = bands or list(default.age_bands)
-        countries = countries or list(default.countries)
-        sources.append(f"the {_words(name)} default")
-    return _Target(bands, countries, " and ".join(sources))
-
-
-def _brand_objectives(
-    conn: sqlite3.Connection, org_id: int, brand: str, category: str
-) -> list[str]:
-    """The brand's catalog entry as match text (#159): its category, then its adjacent
-    categories. A new catalog brand with no adjacent categories still names its category."""
-    lines = [f"{brand} is a {_words(category)} brand"] if category else []
-    sponsor = find_sponsor(conn, org_id, brand)
-    adjacent = [_words(c) for c in sponsor.adjacent_categories] if sponsor else []
-    if adjacent:
-        lines.append(f"{brand} also fits {', '.join(adjacent)}")
-    return lines
-
-
-def _budget(spend: float | None, tier: BudgetTier, cfg: PricingConfig | None) -> tuple[float, bool]:
-    """The build budget (`build_budget`) and whether the tier floor set it."""
-    cfg = cfg or load_pricing()
-    budget = build_budget(spend, tier, cfg)
-    return budget, (spend or 0.0) < spend_floor(tier, cfg)
+    return combined_target(weighted)
 
 
 def build_counter_brief(
@@ -834,32 +781,30 @@ def build_counter_brief(
     cfg: PricingConfig | None = None,
 ) -> CounterBrief:
     """The synthetic brief for an opportunity's competitor: sized on the rival's estimated
-    spend (never below the competitor's budget-tier floor), aimed at the rival creators'
-    combined audience (else the category default), with every rival creator blocked by their
-    newest post in the campaign. Raises `LookupError` for an opportunity that is not the org's
-    or whose campaign is no longer current."""
+    spend, aimed at the rival creators' combined audience, with every rival creator blocked by
+    their newest post in the campaign. Raises `LookupError` for an opportunity that is not the
+    org's or whose campaign is no longer current."""
     opportunity = get_opportunity(conn, org_id, opportunity_id)
     campaign = get_campaign_row(conn, org_id, opportunity.campaign_id) if opportunity else None
     if opportunity is None or campaign is None:
         raise LookupError(f"Opportunity {opportunity_id} not found")
     rival: str = campaign["brand"]
     known_spend: float | None = campaign["est_spend_eur"]
+    spend = known_spend or 0.0
     creators = campaign_creators(campaign)
+    bands, countries = _counter_target(conn, org_id, creators)
     angle = (campaign["angle_summary"] or "").strip()
     if opportunity.kind == "same_brand":
-        return _same_brand_brief(conn, org_id, campaign, creators, opportunity.budget_tier, cfg)
-    target = _counter_target(conn, org_id, creators, opportunity.category)
-    budget, is_floor = _budget(known_spend, opportunity.budget_tier, cfg)
+        return _same_brand_brief(conn, org_id, campaign, creators, bands, countries, cfg)
     objectives = [f"Reach the audience {rival} reached with {len(creators)} creators"]
     if angle:
         objectives.append(f"Differentiate from {rival}'s angle: {angle}")
-    objectives += _brand_objectives(conn, org_id, opportunity.brand, opportunity.category)
     brief = ParsedBrief(
         brand=opportunity.brand,
         category=opportunity.category,
-        budget_eur=budget,
-        target_age_bands=target.bands,
-        target_countries=target.countries,
+        budget_eur=counter_budget(spend, cfg),
+        target_age_bands=bands,
+        target_countries=countries,
         objectives=objectives,
         mandatory_messages=[],
         exclusions=[],
@@ -885,18 +830,9 @@ def build_counter_brief(
         campaign_id=campaign["id"],
         rival=rival,
         est_spend_eur=known_spend,
+        spend_is_floor=bool(campaign["spend_is_floor"]),
         blocked=blocked,
-        budget_tier=opportunity.budget_tier,
-        budget_is_floor=is_floor,
-        target_source=target.source,
     )
-
-
-def _key_messages(campaign: sqlite3.Row) -> list[str]:
-    raw: object = json.loads(campaign["key_messages_json"] or "[]")
-    if not isinstance(raw, list):
-        return []
-    return [m.strip() for m in raw if isinstance(m, str) and m.strip()]  # pyright: ignore[reportUnknownVariableType]
 
 
 def _same_brand_brief(
@@ -904,33 +840,27 @@ def _same_brand_brief(
     org_id: int,
     campaign: sqlite3.Row,
     creators: Sequence[CampaignCreator],
-    tier: BudgetTier,
+    bands: list[AgeBand],
+    countries: list[str],
     cfg: PricingConfig | None,
 ) -> CounterBrief:
     """The brief for pitching the campaign brand itself (#114): its next wave with our roster,
-    sized on its estimated spend (never below its budget-tier floor), aimed at its creators'
-    audience (else the category default), matched on its angle and key messages. Its creators
-    promoted this brand, which is affinity, not a conflict, so no one is blocked; the inbound
-    audit still blocks roster creators who promoted its competitors."""
+    sized on its estimated spend and aimed at its creators' audience. Its creators promoted
+    this brand, which is affinity, not a conflict, so no one is blocked; the inbound audit
+    still blocks roster creators who promoted its competitors."""
     brand: str = campaign["brand"]
-    category: str = campaign["category"]
     known_spend: float | None = campaign["est_spend_eur"]
-    target = _counter_target(conn, org_id, creators, category)
-    budget, is_floor = _budget(known_spend, tier, cfg)
+    spend = known_spend or 0.0
     objectives = [f"Continue {brand}'s creator campaign with new faces"]
     angle = (campaign["angle_summary"] or "").strip()
     if angle:
         objectives.append(f"Angle that worked: {angle}")
-    messages = _key_messages(campaign)
-    if messages:
-        objectives.append(f"Key messages: {'; '.join(messages)}")
-    objectives += _brand_objectives(conn, org_id, brand, category)
     brief = ParsedBrief(
         brand=brand,
-        category=category,
-        budget_eur=budget,
-        target_age_bands=target.bands,
-        target_countries=target.countries,
+        category=campaign["category"],
+        budget_eur=counter_budget(spend, cfg),
+        target_age_bands=bands,
+        target_countries=countries,
         objectives=objectives,
         mandatory_messages=[],
         exclusions=[],
@@ -945,11 +875,9 @@ def _same_brand_brief(
         campaign_id=campaign["id"],
         rival=brand,
         est_spend_eur=known_spend,
+        spend_is_floor=bool(campaign["spend_is_floor"]),
         blocked={},
         same_brand=True,
-        budget_tier=tier,
-        budget_is_floor=is_floor,
-        target_source=target.source,
     )
 
 
@@ -965,8 +893,13 @@ def _eur(amount: float) -> str:
     return f"€{amount:,.2f}"
 
 
-def _spend(amount: float | None) -> str:
-    return "unknown" if amount is None else f"est. {_eur(amount)}"
+def _spend(amount: float | None, is_floor: bool = False) -> str:
+    """A spend for a detail line. A budget-tier floor is never worded as a measured spend."""
+    if amount is None:
+        return "unknown"
+    if is_floor:
+        return f"at least {_eur(amount)} (budget-tier floor estimate)"
+    return f"est. {_eur(amount)}"
 
 
 class _CounterFirstStep:
@@ -993,21 +926,18 @@ class _CounterFirstStep:
         }
 
     def detail(self, state: inbound.InboundState, update: Update) -> str:
-        counter = self.counter
-        assert counter is not None
+        assert self.counter is not None
         brief: ParsedBrief = update["brief"]
-        floor = f" · {counter.budget_tier}-tier floor" if counter.budget_is_floor else ""
-        target = ", ".join([*brief.target_age_bands, *brief.target_countries])
-        aim = f" · target {target} from {counter.target_source}" if target else " · no target"
-        if counter.same_brand:
+        spend = _spend(self.counter.est_spend_eur, self.counter.spend_is_floor)
+        if self.counter.same_brand:
             return (
                 f"{brief.brand}'s next wave · budget {_eur(brief.budget_eur or 0.0)}"
-                f" (campaign spend {_spend(counter.est_spend_eur)}{floor}){aim}"
+                f" (campaign spend {spend})"
             )
         return (
-            f"{brief.brand} vs {counter.rival} · budget {_eur(brief.budget_eur or 0.0)}"
-            f" (rival spend {_spend(counter.est_spend_eur)}{floor}){aim}"
-            f" · {len(counter.blocked)} rival creators blocked"
+            f"{brief.brand} vs {self.counter.rival} · budget {_eur(brief.budget_eur or 0.0)}"
+            f" (rival spend {spend})"
+            f" · {len(self.counter.blocked)} rival creators blocked"
         )
 
 

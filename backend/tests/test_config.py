@@ -4,20 +4,12 @@ from typing import Any, cast
 
 import pytest
 import yaml
-from pydantic import ValidationError
 
-from app.config import (
-    PRICING_PATH,
-    data_dir,
-    db_path,
-    load_categories,
-    load_category_audience,
-    load_pricing,
-)
+from app.config import PRICING_PATH, data_dir, db_path, load_pricing
 from app.services.severity import EXCLUSION_CATEGORIES
 
 
-def test_pricing_yaml_has_the_twenty_two_keys() -> None:
+def test_pricing_yaml_has_the_twenty_four_keys() -> None:
     raw = cast(dict[str, Any], yaml.safe_load(PRICING_PATH.read_text(encoding="utf-8")))
     assert set(raw) == {
         "creator_cpm_eur",
@@ -40,6 +32,9 @@ def test_pricing_yaml_has_the_twenty_two_keys() -> None:
         "brand_factor",
         "instagram_reach_rate",
         "future_stars",
+        "selection",
+        "deliverables",
+        "deal_terms",
         "opportunity_score",
         "radar_spend_floor_eur",
     }
@@ -123,6 +118,16 @@ def test_future_stars_config() -> None:
     assert set(fs.restricted_categories) <= set(EXCLUSION_CATEGORIES)
 
 
+def test_selection_config() -> None:
+    s = load_pricing().selection
+    assert (s.max_creators, s.good_fit_min, s.fallback_creators, s.high_cpm_ratio) == (
+        6,
+        0.6,
+        3,
+        3.0,
+    )
+
+
 def test_future_stars_discovery_config() -> None:
     fs = load_pricing().future_stars
     assert fs.discovery.youtube_max_searches * 100 <= 1000  # at most a tenth of the daily quota
@@ -130,54 +135,40 @@ def test_future_stars_discovery_config() -> None:
     assert not any(tag.startswith("#") for tag in fs.seeds.tiktok_hashtags)
 
 
-# --- Category default audience (#159) ----------------------------------------------------
-
-ONE = {"age_bands": ["18-24"], "countries": ["RO"]}
-
-
-def test_category_audience_covers_every_category() -> None:
-    defaults = load_category_audience()
-    assert set(defaults.by_category) == set(load_categories())
-    for target in (defaults.default, *defaults.by_category.values()):
-        assert target.age_bands
-        assert target.countries
-        assert all(len(c) == 2 and c.isupper() for c in target.countries)
+def test_deliverable_format_keys_must_be_known_formats(tmp_path: Path) -> None:
+    raw = cast(dict[str, Any], yaml.safe_load(PRICING_PATH.read_text(encoding="utf-8")))
+    load_pricing()  # the shipped config passes
+    raw["deliverables"]["formats"]["instagram_live"] = {"platform": "instagram", "share": 0.75}
+    path = tmp_path / "pricing.yaml"
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    with pytest.raises(ValueError, match="instagram_live"):
+        load_pricing(path)
 
 
-def test_category_audience_rejects_an_unknown_category(tmp_path: Path) -> None:
-    raw = {c: ONE for c in load_categories()}
-    raw["space_travel"] = ONE
-    path = tmp_path / "category_audience.yaml"
-    path.write_text(
-        json.dumps({"default": ONE, "by_category": raw}), encoding="utf-8"
-    )  # JSON is YAML
-    with pytest.raises(ValidationError):
-        load_category_audience(path)
+def _pricing_with_terms(tmp_path: Path, **deal_terms: Any) -> Path:
+    raw = cast(dict[str, Any], yaml.safe_load(PRICING_PATH.read_text(encoding="utf-8")))
+    raw["deal_terms"] = {**raw["deal_terms"], **deal_terms}
+    path = tmp_path / "pricing.yaml"
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    return path
 
 
-def test_category_audience_rejects_a_missing_category(tmp_path: Path) -> None:
-    raw = {c: ONE for c in load_categories()[1:]}
-    path = tmp_path / "category_audience.yaml"
-    path.write_text(
-        json.dumps({"default": ONE, "by_category": raw}), encoding="utf-8"
-    )  # JSON is YAML
-    with pytest.raises(ValidationError):
-        load_category_audience(path)
+def test_deal_terms_exclusivity_needs_exactly_the_two_lengths(tmp_path: Path) -> None:
+    load_pricing()  # the shipped config passes
+    missing = _pricing_with_terms(tmp_path, exclusivity={"3_months": 1.3})
+    with pytest.raises(ValueError, match="exactly 3_months, 6_months"):
+        load_pricing(missing)
+    misspelled = _pricing_with_terms(tmp_path, exclusivity={"3_months": 1.3, "6_month": 1.5})
+    with pytest.raises(ValueError, match="6_month"):
+        load_pricing(misspelled)
 
 
-def test_category_audience_rejects_a_bad_band(tmp_path: Path) -> None:
-    raw = {c: ONE for c in load_categories()}
-    raw["beauty"] = {"age_bands": ["20-30"], "countries": ["RO"]}
-    path = tmp_path / "category_audience.yaml"
-    path.write_text(
-        json.dumps({"default": ONE, "by_category": raw}), encoding="utf-8"
-    )  # JSON is YAML
-    with pytest.raises(ValidationError):
-        load_category_audience(path)
-
-
-def test_category_target_falls_back_to_the_general_default() -> None:
-    defaults = load_category_audience()
-    assert defaults.target("beauty") == (defaults.by_category["beauty"], "beauty")
-    assert defaults.target("uncategorized") == (defaults.default, "general")
-    assert defaults.target(None) == (defaults.default, "general")
+@pytest.mark.parametrize("bad", [0.9, 0, -1.0, 10.5, float("inf")])
+def test_deal_term_factors_are_surcharges(bad: float, tmp_path: Path) -> None:
+    for patch in (
+        {"exclusivity": {"3_months": bad, "6_months": 1.5}},
+        {"usage_rights": bad},
+        {"peak_season": bad},
+    ):
+        with pytest.raises(ValueError):
+            load_pricing(_pricing_with_terms(tmp_path, **patch))
