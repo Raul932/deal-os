@@ -290,6 +290,18 @@ CREATE TABLE IF NOT EXISTS brand_contacts (
     UNIQUE (org_id, brand, value)
 );
 
+CREATE TABLE IF NOT EXISTS brand_outreach (
+    id INTEGER PRIMARY KEY,
+    org_id INTEGER NOT NULL REFERENCES organizations(id),
+    brand TEXT NOT NULL,
+    channel TEXT NOT NULL,
+    contact_id INTEGER,
+    offer_id INTEGER,
+    campaign_id INTEGER,
+    action TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS opportunities (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     org_id INTEGER NOT NULL REFERENCES organizations(id),
@@ -502,6 +514,7 @@ INDEXES = (
     "CREATE UNIQUE INDEX IF NOT EXISTS ux_exposure_detector"
     " ON brand_exposures (content_item_id, brand, detector)",
     "CREATE INDEX IF NOT EXISTS ix_voice_snippets_creator ON voice_snippets (creator_id)",
+    "CREATE INDEX IF NOT EXISTS ix_brand_outreach_org ON brand_outreach (org_id, created_at)",
     # One track per video and organization, also under two simultaneous adds (#138).
     "CREATE UNIQUE INDEX IF NOT EXISTS ux_own_assets_video"
     " ON own_assets (org_id, content_item_id) WHERE content_item_id IS NOT NULL",

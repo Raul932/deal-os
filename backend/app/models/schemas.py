@@ -1316,6 +1316,31 @@ class ContactStatusUpdate(BaseModel):
     status: ContactStatus
 
 
+OutreachAction = Literal["copy_email", "copy_form", "open_form"]
+
+
+class OutreachCreate(BaseModel):
+    """A rep copied a pitch or opened a brand's contact form (#160): the brand was contacted."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    brand: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    action: OutreachAction
+    contact_id: int | None = None
+    offer_id: int | None = None
+    campaign_id: int | None = None
+
+
+class BrandOutreach(BaseModel):
+    """One logged contact with a brand. It is kept per brand, so it outlives Radar rescans."""
+
+    id: int
+    brand: str
+    channel: Literal["email", "form"]  # email for copy_email, form for the other two
+    action: OutreachAction
+    created_at: datetime
+
+
 class LeadEvidence(BaseModel):
     """One suspected ad behind an unconfirmed lead: no paid label, so never in the ledger."""
 
@@ -1359,6 +1384,8 @@ class Opportunity(BaseModel):
     kind: OpportunityKind = "competitor"
     # The brand's best contact that is not opted out or bounced; None when there is none.
     contact: BrandContact | None = None
+    # The newest logged contact with this brand (#160); None when the brand was never contacted.
+    last_outreach: BrandOutreach | None = None
 
 
 class PitchRequest(BaseModel):

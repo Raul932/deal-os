@@ -18,6 +18,7 @@ from app.models.schemas import (
     OpportunityKind,
 )
 from app.services.brand_contacts import best_contact
+from app.services.brand_outreach import latest_outreach
 from app.services.creators import EXPOSURE_SELECT, exposure_from_row
 
 _CREATORS = TypeAdapter(list[CampaignCreator])
@@ -260,6 +261,7 @@ def _opportunity_from_row(conn: sqlite3.Connection, r: sqlite3.Row) -> Opportuni
         est_budget_eur=None if r["campaign_spend"] is None else r["est_budget_eur"],
         kind=r["kind"],
         contact=best_contact(conn, r["org_id"], r["brand"]),
+        last_outreach=latest_outreach(conn, r["org_id"], r["brand"]),
     )
 
 
