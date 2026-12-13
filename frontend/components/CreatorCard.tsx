@@ -16,6 +16,7 @@ export function CreatorCard({ creator }: { creator: CreatorSummary }) {
   return (
     <Link
       href={`/creators/${creator.id}`}
+      scroll={false}
       className="flex flex-col gap-4 rounded-xl border border-border bg-card p-5 outline-none transition-colors hover:border-ring/60 focus-visible:ring-3 focus-visible:ring-ring/50"
     >
       <div className="flex items-center gap-3">

@@ -60,7 +60,7 @@ export async function CreatorProfileView({ params }: { params: Promise<{ id: str
       <header className="flex items-center gap-4">
         <CreatorAvatar name={creator.name} src={creator.avatar_url} size="lg" />
         <div className="flex min-w-0 flex-col gap-1">
-          <h1 className="text-2xl font-semibold tracking-tight">{creator.name}</h1>
+          <h1 id="creator-name" className="text-2xl font-semibold tracking-tight">{creator.name}</h1>
           <p className="text-sm text-muted-foreground">
             {[creator.entity_name, creator.is_roster ? "Roster" : "Watchlist"]
               .filter(Boolean)
@@ -68,7 +68,7 @@ export async function CreatorProfileView({ params }: { params: Promise<{ id: str
           </p>
           <Handles handles={creator.handles} />
         </div>
-        <div className="ml-auto self-start">
+        <div data-slot="profile-actions" className="ml-auto self-start">
           <CreatorDetailsDialog creator={creator} entities={entities} />
         </div>
       </header>
