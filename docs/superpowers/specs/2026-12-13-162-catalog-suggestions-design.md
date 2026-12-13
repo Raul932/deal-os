@@ -72,7 +72,7 @@ own Suspense, reads the suggestions and `/api/categories`). Each row: brand, cat
 "No category"), the first competitors (`competitorLine`), the reason, a source label ("Chrome
 research" or "Model suggestion") and, when set, "Radar campaign @handle". The rows with a
 Radar campaign show first; the others stay behind a "Show N more" disclosure (164 rows is too
-long). Per row a client component `SuggestionActions.tsx`: "Approve" opens an inline form with
+long). Each row is a client component, `SuggestionRow.tsx`: "Approve" opens an inline form with
 the brand (editable, so a model guess or a handle can be fixed) and a category select
 (required when empty), then "Add to catalog"; "Dismiss". Both buttons 44 px, keyboard
 reachable, a spinner while the request runs (approval re-detects the ledger: seconds), the

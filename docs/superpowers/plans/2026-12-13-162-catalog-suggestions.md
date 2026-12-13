@@ -92,13 +92,13 @@ Read `frontend/AGENTS.md` and the Next docs it points to first.
   `splitSuggestions(list)` → `{linked, rest}`. Tests in `frontend/lib/setup.test.ts`.
 - `frontend/components/setup/SponsorSuggestions.tsx` (server): section "Suggested sponsors"
   with count, linked rows, a `<details>` "Show N more" for the rest; empty → renders nothing.
-- `frontend/components/setup/SuggestionActions.tsx` (client): Approve opens the inline form
+- `frontend/components/setup/SuggestionRow.tsx` (client, the whole row): Approve opens the inline form
   (brand input, category select from `/api/categories`, required when empty), "Add to
   catalog", "Cancel", "Dismiss"; spinner, error text, `router.refresh()`. 44 px targets.
 - `frontend/app/(console)/setup/page.tsx`: the section in its own Suspense above Sponsors.
 - Tests: `frontend/components/setup/SponsorSuggestions.test.tsx` (linked first, "Radar
   campaign @getsmileprovide", source label, disclosure count) and
-  `frontend/components/setup/SuggestionActions.test.tsx` (approve posts the edited brand and
+  `frontend/components/setup/SuggestionRow.test.tsx` (approve posts the edited brand and
   chosen category; button disabled without a category; dismiss posts; error shown).
 
 ## Checks (only what the change touches)
@@ -111,7 +111,7 @@ uv run ruff format --check <same files>
 uv run pyright <same files>
 cd ..
 pnpm types
-pnpm --dir frontend test components/setup/SponsorSuggestions.test.tsx components/setup/SuggestionActions.test.tsx lib/setup.test.ts components/setup/SetupLists.test.tsx
+pnpm --dir frontend test components/setup/SponsorSuggestions.test.tsx components/setup/SuggestionRow.test.tsx lib/setup.test.ts components/setup/SetupLists.test.tsx
 pnpm --dir frontend exec eslint <touched frontend files>
 pnpm --dir frontend typecheck
 ```
