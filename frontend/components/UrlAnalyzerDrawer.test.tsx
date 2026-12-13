@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import eventsFixture from "../../contracts/mocks/events_analyze_url.json";
+import suggestion from "../../contracts/mocks/sponsor_suggestion.json";
 import type { AnalyzeUrlEvent, AnalyzeUrlOptions, UrlAnalysis } from "@/lib/analyze-url";
 import { ApiError } from "@/lib/api";
 import { RunError, stepLabel } from "@/lib/sse";
@@ -13,6 +14,18 @@ vi.mock("@/lib/analyze-url", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/analyze-url")>();
   return { ...actual, analyzeUrl: (url: string, options: AnalyzeUrlOptions) => analyzeUrl(url, options) };
 });
+
+const post = vi.fn((path: string) =>
+  Promise.resolve({
+    data: path === "/api/sponsors/suggest" ? suggestion : { id: 9 },
+    response: new Response(null, { status: 200 }),
+  }),
+);
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
+  api: { POST: (path: string) => post(path) },
+}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 const EVENTS = eventsFixture as AnalyzeUrlEvent[];
 const ANALYSIS = EVENTS[EVENTS.length - 1].result as UrlAnalysis;
@@ -208,5 +221,16 @@ describe("UrlAnalyzerDrawer", () => {
     expect(screen.getByRole("textbox", { name: "Video link" })).toHaveValue("");
     expect(screen.queryByRole("list", { name: "Detected brands" })).not.toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Video link" })).toHaveFocus();
+  });
+});
+
+describe("UrlAnalyzerDrawer: add a roster sponsor", () => {
+  it("runs the same link again after the sponsor is saved", async () => {
+    open();
+    await submit();
+    await userEvent.click(await screen.findByRole("button", { name: "Add Brand X as roster sponsor" }));
+    await userEvent.click(await screen.findByRole("button", { name: /Save sponsor/ }));
+    await vi.waitFor(() => expect(analyzeUrl).toHaveBeenCalledTimes(2));
+    expect(analyzeUrl.mock.calls[1][0]).toBe(ANALYSIS.url);
   });
 });

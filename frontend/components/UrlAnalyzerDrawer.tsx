@@ -67,7 +67,11 @@ export function UrlAnalyzerDrawer({
       setSteps([]);
       return;
     }
+    await run(checked.url);
+  }
 
+  /** One analyzer run of `url`; also used to run the same link again after a sponsor is added. */
+  async function run(url: string) {
     controllerRef.current?.abort();
     const controller = new AbortController();
     controllerRef.current = controller;
@@ -83,7 +87,7 @@ export function UrlAnalyzerDrawer({
     const started = performance.now();
 
     try {
-      const analysis = await analyzeUrl(checked.url, {
+      const analysis = await analyzeUrl(url, {
         signal: controller.signal,
         onEvent: (e) => {
           if (current()) setSteps((s) => upsertStep(s, e));
@@ -174,7 +178,12 @@ export function UrlAnalyzerDrawer({
 
           {phase === "done" && result ? (
             <>
-              <UrlAnalysisResult analysis={result} elapsedSec={elapsedSec} notes={incompleteNotes(steps)} />
+              <UrlAnalysisResult
+                analysis={result}
+                elapsedSec={elapsedSec}
+                notes={incompleteNotes(steps)}
+                onSponsorAdded={() => void run(result.url)}
+              />
               <Button variant="outline" className="min-h-11 w-fit px-4" onClick={reset}>
                 <RotateCcw aria-hidden />
                 Analyze another link
