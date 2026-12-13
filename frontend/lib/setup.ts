@@ -132,7 +132,7 @@ export function belongsToOptions(entities: Entity[]): BelongsToOption[] {
       belongsTo: { kind: "brand", entityId: e.id } as const,
     })),
     { value: "roster", label: "Roster, no brand", belongsTo: { kind: "roster" } },
-    { value: "watchlist", label: "Watchlist", belongsTo: { kind: "watchlist" } },
+    { value: "watchlist", label: "Market creator", belongsTo: { kind: "watchlist" } },
   ];
 }
 

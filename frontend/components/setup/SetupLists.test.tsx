@@ -135,7 +135,7 @@ describe("SetupCreatorList", () => {
     expect(get).toHaveBeenCalledWith("/api/creators");
     expect(get).toHaveBeenCalledWith("/api/entities");
     expect(screen.getByText("Ana").closest("li")).toHaveTextContent("Roster");
-    expect(screen.getByText("Bogdan").closest("li")).toHaveTextContent("Watchlist");
+    expect(screen.getByText("Bogdan").closest("li")).toHaveTextContent("Market creator");
     expect(screen.getByRole("option", { name: "Global Records" })).toBeInTheDocument();
   });
 

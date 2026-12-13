@@ -45,7 +45,7 @@ export const PLATFORM_NAME: Record<Platform, string> = {
 };
 
 export const LISTS: readonly CreatorListName[] = ["roster", "watchlist"];
-export const LIST_NAME: Record<CreatorListName, string> = { roster: "Roster", watchlist: "Watchlist" };
+export const LIST_NAME: Record<CreatorListName, string> = { roster: "Roster", watchlist: "Market creators" };
 
 export const PRICE_TIERS: readonly PriceTier[] = ["micro", "mid", "top"];
 export const TIER_NAME: Record<PriceTier, string> = { micro: "Micro", mid: "Mid", top: "Top" };
