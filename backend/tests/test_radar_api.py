@@ -151,7 +151,9 @@ def test_build_streams_and_saves_a_radar_offer(
     assert events[0]["step"] == "build_synthetic_brief"
     first_done = events[1]
     assert first_done["detail"] == (
-        "Glovo vs Wolt · budget €5,000.00 (rival spend est. €2,600.00) · 2 rival creators blocked"
+        "Glovo vs Wolt · budget €5,000.00"
+        " (high-tier floor; estimated rival spend €2,600.00 is below it)"
+        " · target 18-24, 25-34, RO from the food delivery default · 2 rival creators blocked"
     )
     last = events[-1]
     assert (last["step"], last["status"]) == ("save_offer", "done")
@@ -336,6 +338,7 @@ def test_build_same_brand_streams_a_pitch_for_the_campaign_brand(  # #114
         events = read_events(r)
     assert events[1]["detail"] == (
         "Wolt's next wave · budget €5,000.00 (campaign spend est. €2,600.00)"
+        " · target 18-24, 25-34, RO from the food delivery default"
     )
     last = events[-1]
     assert (last["step"], last["status"]) == ("save_offer", "done")

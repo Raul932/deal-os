@@ -705,7 +705,8 @@ export interface paths {
          * Publish Production
          * @description Publishes the approved slots to the Vault and returns their IDs. Draft, rejected and
          *     unsafe slots stay where they are; a second call returns no IDs. 404 for another
-         *     organization's production, 409 while it is being analyzed.
+         *     organization's production, 409 while it is being analyzed. The pictures the Vault cards
+         *     miss are then made in the background.
          */
         post: operations["publish_production"];
         delete?: never;
@@ -1348,7 +1349,8 @@ export interface paths {
          * Vault Overview Route
          * @description The Vault screen in one response: the published, reserved and sold slots, each with
          *     the live deals that list it in Tier 2 and the hold each deal has, and the count and value
-         *     of the slots in review, available, reserved and sold.
+         *     of the slots in review, available, reserved and sold. A card whose picture is missing gets
+         *     it made in the background (`image_pending` meanwhile); the response never waits for it.
          */
         get: operations["vault_overview_route"];
         put?: never;
@@ -2944,6 +2946,8 @@ export interface components {
              * @enum {string}
              */
             severity: "hard_block" | "soft_warning" | "clean" | "prior_partner";
+            /** Why */
+            why?: string[];
         };
         /** OfferEvent */
         OfferEvent: {
@@ -3274,6 +3278,8 @@ export interface components {
             target_age_bands: ("13-17" | "18-24" | "25-34" | "35+")[];
             /** Target Countries */
             target_countries: string[];
+            /** Target Default */
+            target_default?: string | null;
             /** Timeline */
             timeline?: string | null;
         };
@@ -4026,6 +4032,8 @@ export interface components {
             target_age_bands: ("13-17" | "18-24" | "25-34" | "35+")[];
             /** Target Countries */
             target_countries: string[];
+            /** Target Default */
+            target_default?: string | null;
             /**
              * Term Lines
              * @default []
@@ -4121,6 +4129,8 @@ export interface components {
              * @enum {string}
              */
             status: "draft" | "approved" | "rejected" | "published" | "reserved" | "sold";
+            /** Still Url */
+            still_url?: string | null;
             /** Suggested Brands */
             suggested_brands: components["schemas"]["SuggestedBrand"][];
             /** Value Eur */
@@ -4406,6 +4416,10 @@ export interface components {
         /**
          * VaultSlot
          * @description A slot with the deals that list it, newest offer first. Archived deals are left out.
+         *     `image_url` is the picture its card shows: the buyer's or a suggested brand's concept
+         *     preview (`image_brand`; `image_kind` says whether that brand is the slot's "buyer" or only
+         *     "suggested"), or the unbranded scene still (`image_kind` "still", `image_brand` null);
+         *     `image_pending` while that picture is being made.
          */
         VaultSlot: {
             /** Available From */
@@ -4426,6 +4440,17 @@ export interface components {
             fit_score?: number | null;
             /** Id */
             id: number;
+            /** Image Brand */
+            image_brand?: string | null;
+            /** Image Kind */
+            image_kind?: ("buyer" | "suggested" | "still") | null;
+            /**
+             * Image Pending
+             * @default false
+             */
+            image_pending: boolean;
+            /** Image Url */
+            image_url?: string | null;
             /** Integration Level */
             integration_level?: ("subtle" | "prop" | "hero") | null;
             /** Internal Kind */
@@ -4461,6 +4486,8 @@ export interface components {
              * @enum {string}
              */
             status: "draft" | "approved" | "rejected" | "published" | "reserved" | "sold";
+            /** Still Url */
+            still_url?: string | null;
             /** Suggested Brands */
             suggested_brands: components["schemas"]["SuggestedBrand"][];
             /** Value Eur */

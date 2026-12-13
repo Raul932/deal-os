@@ -3937,6 +3937,13 @@
             ],
             "title": "Severity",
             "type": "string"
+          },
+          "why": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Why",
+            "type": "array"
           }
         },
         "required": [
@@ -4939,6 +4946,17 @@
             },
             "title": "Target Countries",
             "type": "array"
+          },
+          "target_default": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Default"
           },
           "timeline": {
             "anyOf": [
@@ -7041,6 +7059,17 @@
             "title": "Target Countries",
             "type": "array"
           },
+          "target_default": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Default"
+          },
           "term_lines": {
             "default": [],
             "items": {
@@ -7384,6 +7413,17 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "still_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Still Url"
           },
           "suggested_brands": {
             "items": {
@@ -8213,7 +8253,7 @@
         "type": "object"
       },
       "VaultSlot": {
-        "description": "A slot with the deals that list it, newest offer first. Archived deals are left out.",
+        "description": "A slot with the deals that list it, newest offer first. Archived deals are left out.\n`image_url` is the picture its card shows: the buyer's or a suggested brand's concept\npreview (`image_brand`; `image_kind` says whether that brand is the slot's \"buyer\" or only\n\"suggested\"), or the unbranded scene still (`image_kind` \"still\", `image_brand` null);\n`image_pending` while that picture is being made.",
         "properties": {
           "available_from": {
             "anyOf": [
@@ -8295,6 +8335,49 @@
           "id": {
             "title": "Id",
             "type": "integer"
+          },
+          "image_brand": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Brand"
+          },
+          "image_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "buyer",
+                  "suggested",
+                  "still"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Kind"
+          },
+          "image_pending": {
+            "default": false,
+            "title": "Image Pending",
+            "type": "boolean"
+          },
+          "image_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Url"
           },
           "integration_level": {
             "anyOf": [
@@ -8414,6 +8497,17 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "still_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Still Url"
           },
           "suggested_brands": {
             "items": {
@@ -11225,7 +11319,7 @@
     },
     "/api/productions/{production_id}/publish": {
       "post": {
-        "description": "Publishes the approved slots to the Vault and returns their IDs. Draft, rejected and\nunsafe slots stay where they are; a second call returns no IDs. 404 for another\norganization's production, 409 while it is being analyzed.",
+        "description": "Publishes the approved slots to the Vault and returns their IDs. Draft, rejected and\nunsafe slots stay where they are; a second call returns no IDs. 404 for another\norganization's production, 409 while it is being analyzed. The pictures the Vault cards\nmiss are then made in the background.",
         "operationId": "publish_production",
         "parameters": [
           {
@@ -13177,7 +13271,7 @@
     },
     "/api/vault/overview": {
       "get": {
-        "description": "The Vault screen in one response: the published, reserved and sold slots, each with\nthe live deals that list it in Tier 2 and the hold each deal has, and the count and value\nof the slots in review, available, reserved and sold.",
+        "description": "The Vault screen in one response: the published, reserved and sold slots, each with\nthe live deals that list it in Tier 2 and the hold each deal has, and the count and value\nof the slots in review, available, reserved and sold. A card whose picture is missing gets\nit made in the background (`image_pending` meanwhile); the response never waits for it.",
         "operationId": "vault_overview_route",
         "parameters": [
           {

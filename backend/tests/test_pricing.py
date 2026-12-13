@@ -12,6 +12,7 @@ from app.services.pricing import (
     apply_terms,
     brand_factor,
     budget_recovery_totals,
+    build_budget,
     cast_reach_factor,
     category_factor,
     category_part,
@@ -118,7 +119,10 @@ def test_budget_recovery_totals() -> None:
 @pytest.mark.parametrize(
     ("spend", "budget"),
     [
-        (0, 5000),
+        (0, 1000),
+        (1000, 1000),
+        (1120.58, 2500),
+        (2500.01, 5000),
         (4999.99, 5000),
         (5000, 5000),
         (5000.01, 10000),
@@ -136,6 +140,28 @@ def test_counter_budget_steps_come_from_config() -> None:
     cfg = load_pricing().model_copy(update={"counter_budget_steps": [1000.0, 3000.0]})
     assert counter_budget(2000, cfg) == 3000
     assert counter_budget(7000, cfg) == 9000
+
+
+@pytest.mark.parametrize(
+    ("spend", "tier", "budget"),
+    [
+        (1120.58, "mid", 2500),  # Borotalco: under the mid floor, so the floor's step
+        (None, "low", 1000),  # unknown spend: the tier floor
+        (None, "high", 5000),
+        (400, "high", 5000),
+        (2600, "low", 5000),  # above the floor: the step at or above the spend
+        (7000, "mid", 10000),
+    ],
+)
+def test_build_budget_is_the_step_of_spend_or_tier_floor(
+    spend: float | None, tier: str, budget: float
+) -> None:
+    assert build_budget(spend, tier) == budget
+
+
+def test_build_budget_floor_comes_from_config() -> None:
+    cfg = load_pricing().model_copy(update={"radar_spend_floor_eur": {"mid": 9000.0}})
+    assert build_budget(100, "mid", cfg) == 10000
 
 
 def test_premium_price_hand_calculations() -> None:

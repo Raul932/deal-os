@@ -33,6 +33,7 @@ VerifiedVia = Literal["oauth", "import"]
 OfferSource = Literal["brief", "radar", "production"]
 RunStatus = Literal["running", "done", "error"]
 PreviewVariant = Literal["subtle", "hero"]
+ImageKind = Literal["buyer", "suggested", "still"]
 DetectionKind = Literal["logo", "product", "text", "risk"]
 Shares = dict[str, float]  # label → share between 0 and 1
 FitScore = Annotated[int, Field(ge=1, le=10)]
@@ -439,6 +440,9 @@ class ParsedBrief(BaseModel):
     # the funnel stage the objectives aim at (#131); None when they do not say. Shown only:
     # it changes no score, price or order, and is not part of `offers.brief_key`.
     objective_stage: FunnelStage | None = None
+    # Set by a Radar build when the target is the category's planning default, not measured
+    # audience (#159): the default's name, e.g. "beauty". Shown, never asked of the model.
+    target_default: str | None = None
 
 
 class BriefRunRequest(BaseModel):
@@ -548,6 +552,9 @@ class OfferCreator(BaseModel):
     main_platform: Platform | None = None
     formats: list[FormatOption] = []
     deliverables: list[Deliverable] = []
+    # Why this creator (#159): up to 2 reasons from the score parts, on Tier 1 creators only;
+    # empty on excluded creators and on offers saved before #159
+    why: list[str] = Field(default_factory=list)
 
 
 class InternalAsset(BaseModel):
@@ -871,6 +878,9 @@ class SharedOffer(BaseModel):
     target_countries: list[str]
     timeline: str | None
     objectives: list[str]
+    # Set when the target is a category's planning default, not the brand's audience (#159): the
+    # client link never presents it as the brand's real audience.
+    target_default: str | None = None
     competitors: list[str]
     cooldown_days: int
     creators: list[SharedCreator]
@@ -1100,6 +1110,7 @@ class Slot(BaseModel):
     blocked_brands: list[BlockedBrand]
     rewrite: SceneRewrite | None = None
     previews: list[SlotPreview]
+    still_url: str | None = None  # the unbranded scene still, once made
     available_from: date | None = None
     available_to: date | None = None
     offer_ids: list[int]
@@ -1169,9 +1180,17 @@ class DealRef(BaseModel):
 
 
 class VaultSlot(Slot):
-    """A slot with the deals that list it, newest offer first. Archived deals are left out."""
+    """A slot with the deals that list it, newest offer first. Archived deals are left out.
+    `image_url` is the picture its card shows: the buyer's or a suggested brand's concept
+    preview (`image_brand`; `image_kind` says whether that brand is the slot's "buyer" or only
+    "suggested"), or the unbranded scene still (`image_kind` "still", `image_brand` null);
+    `image_pending` while that picture is being made."""
 
     deals: list[DealRef]
+    image_url: str | None = None
+    image_brand: str | None = None
+    image_kind: ImageKind | None = None
+    image_pending: bool = False
 
 
 class StatusTotal(BaseModel):
