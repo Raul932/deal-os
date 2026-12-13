@@ -59,6 +59,7 @@ from app.services.tiktok_apify import ANALYZER_TIMEOUT_S, fetch_post
 from app.services.transcripts import Chunk, Transcript, chunk_transcript, get_transcript
 from app.services.url_analysis import (
     Findings,
+    Poster,
     find_roster_creator,
     save_analysis,
     write_roster_post,
@@ -97,6 +98,7 @@ class AnalyzeState(TypedDict):
     post: IngestedPost
     channel_id: str | None
     handle: str | None
+    poster_name: str | None
     transcript: Transcript | None
     chunks: list[Chunk]
     transcript_why: str
@@ -132,7 +134,11 @@ def _youtube_meta(state: AnalyzeState) -> Update:
     meta = client.video(video_id)
     if meta is None:
         raise RuntimeError("Video not found or private")
-    return {"post": meta.post, "channel_id": meta.channel_id}
+    return {
+        "post": meta.post,
+        "channel_id": meta.channel_id,
+        "poster_name": meta.channel_title or meta.channel_id,
+    }
 
 
 def _tiktok_meta(state: AnalyzeState) -> Update:
@@ -140,7 +146,7 @@ def _tiktok_meta(state: AnalyzeState) -> Update:
     found = fetch_post(state["target"].url, deps.tiktok_token, deps.http)
     if found is None:
         raise RuntimeError("TikTok post not found or private")
-    return {"post": found.post, "handle": found.handle}
+    return {"post": found.post, "handle": found.handle, "poster_name": found.handle}
 
 
 def _meta_detail(state: AnalyzeState, update: Update) -> str:
@@ -365,8 +371,22 @@ def _save(state: AnalyzeState) -> Update:
             state["media_base"],
             ad=_verdict(state),
             on_roster=creator_id is not None,
+            poster=_poster(state),
         )
     return {"analysis_id": analysis.id, "on_roster": creator_id is not None}
+
+
+def _poster(state: AnalyzeState) -> Poster | None:
+    """Who posted the video, for turning the analysis into Radar opportunities (#199)."""
+    name = state.get("poster_name")
+    if not name:
+        return None
+    return Poster(
+        name=name,
+        channel_id=state.get("channel_id"),
+        handle=state.get("handle"),
+        post=state["post"],
+    )
 
 
 def _save_detail(state: AnalyzeState, update: Update) -> str:

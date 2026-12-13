@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 
 import httpx2
 from chromadb import Collection
+from pydantic import BaseModel
 
 from app.models.schemas import (
     AdVerdict,
@@ -65,6 +66,16 @@ def find_roster_creator(
             if str(row["tiktok_handle"]).strip().lstrip("@").casefold() == handle:
                 return row["id"]
     return None
+
+
+class Poster(BaseModel):
+    """Who posted an analyzed video, stored with the analysis (#199): what turning the
+    analysis into Radar opportunities needs to make the poster a watchlist creator."""
+
+    name: str
+    channel_id: str | None = None  # YouTube
+    handle: str | None = None  # TikTok: lower case, no `@`
+    post: IngestedPost
 
 
 @dataclass
@@ -201,13 +212,14 @@ def save_analysis(
     *,
     ad: AdVerdict | None = None,
     on_roster: bool = False,
+    poster: Poster | None = None,
 ) -> UrlAnalysis:
     """Stores the run's `UrlAnalysis` and returns it; its id is the `url_analyses` row id.
     `exposures` are the post's ledger rows when it belongs to a roster creator, else empty.
     `ad` is the ad check's verdict (None when it failed)."""
     cursor = conn.execute(
         "INSERT INTO url_analyses (org_id, url, platform, external_id, creator_id, result_json,"
-        " created_at) VALUES (?, ?, ?, ?, ?, '{}', ?)",
+        " created_at, poster_json) VALUES (?, ?, ?, ?, ?, '{}', ?, ?)",
         (
             org_id,
             url,
@@ -215,6 +227,7 @@ def save_analysis(
             findings.post.external_id,
             creator_id,
             datetime.now(UTC).isoformat(timespec="seconds"),
+            poster.model_dump_json() if poster else None,
         ),
     )
     analysis_id = cursor.lastrowid
@@ -235,3 +248,12 @@ def load_analysis(conn: sqlite3.Connection, analysis_id: int) -> UrlAnalysis | N
         "SELECT result_json FROM url_analyses WHERE id = ?", (analysis_id,)
     ).fetchone()
     return UrlAnalysis.model_validate_json(row["result_json"]) if row else None
+
+
+def load_poster(conn: sqlite3.Connection, analysis_id: int) -> Poster | None:
+    """Who posted the analyzed video; None for an unknown id or an analysis saved before
+    #199 stored posters."""
+    row = conn.execute(
+        "SELECT poster_json FROM url_analyses WHERE id = ?", (analysis_id,)
+    ).fetchone()
+    return Poster.model_validate_json(row["poster_json"]) if row and row["poster_json"] else None

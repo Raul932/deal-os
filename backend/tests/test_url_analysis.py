@@ -18,8 +18,10 @@ from app.services.orgs import add_creator, create_org
 from app.services.transcripts import Chunk, Transcript, TranscriptLine
 from app.services.url_analysis import (
     Findings,
+    Poster,
     find_roster_creator,
     load_analysis,
+    load_poster,
     save_analysis,
     write_roster_post,
 )
@@ -193,3 +195,15 @@ def test_save_analysis_roster_lists_post_exposures(
     assert all(e.content_item_id == item_id for e in first.exposures)
     assert second.id != first.id
     assert _count(conn, "url_analyses") == 2
+
+
+def test_save_analysis_stores_the_poster(conn: sqlite3.Connection, org: Organization) -> None:
+    post = video()
+    poster = Poster(name="Vlad", channel_id="UC9", post=post)
+    saved = save_analysis(conn, org.id, URL, Findings(post=post), None, None, MEDIA, poster=poster)
+    assert load_poster(conn, saved.id) == poster
+
+
+def test_an_analysis_without_poster_loads_none(conn: sqlite3.Connection, org: Organization) -> None:
+    saved = save_analysis(conn, org.id, URL, Findings(post=video()), None, None, MEDIA)
+    assert load_poster(conn, saved.id) is None

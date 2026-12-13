@@ -17,7 +17,7 @@ from app.services.orgs import add_creator
 from app.services.post_url import parse_post_url
 from app.services.tiktok_apify import TikTokPost
 from app.services.tiktok_apify import fetch_post as real_fetch_post
-from app.services.url_analysis import load_analysis
+from app.services.url_analysis import load_analysis, load_poster
 from tests.analyze_fakes import (
     TIKTOK_URL,
     YOUTUBE_URL,
@@ -341,3 +341,26 @@ def test_tiktok_ad_check_sees_the_contact_sheet(
     assert analysis.ad is not None
     coke = next(b for b in analysis.ad.brands if b.brand == "Coca-Cola")
     assert coke.evidence[-1].tile_index == 4
+
+
+def test_youtube_run_saves_the_channel_as_poster(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    events = run(org.id, YOUTUBE_URL, analyze_deps(youtube_client=youtube("UC-not-roster")))
+    assert events[-1].result_id is not None
+    poster = load_poster(conn, events[-1].result_id)
+    assert poster is not None
+    assert (poster.name, poster.channel_id, poster.handle) == (
+        "Test Channel",
+        "UC-not-roster",
+        None,
+    )
+    assert poster.post.platform == "youtube"
+
+
+def test_tiktok_run_saves_the_handle_as_poster(conn: sqlite3.Connection, org: Organization) -> None:
+    events = run(org.id, TIKTOK_URL, analyze_deps())
+    assert events[-1].result_id is not None
+    poster = load_poster(conn, events[-1].result_id)
+    assert poster is not None
+    assert (poster.name, poster.channel_id, poster.handle) == ("mara.stan", None, "mara.stan")
