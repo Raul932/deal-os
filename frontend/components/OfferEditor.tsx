@@ -253,7 +253,7 @@ export function OfferEditor({ offer: loaded }: { offer: Offer }) {
                 <RotateCcw aria-hidden />
                 Edit brief and run again
               </Link>
-              <WritePitchButton request={{ offer_id: offer.id }} brand={offer.brand} />
+              <WritePitchButton request={{ offer_id: offer.id }} brand={offer.brand} unsaved={unsaved} />
               <ShareActions offerId={offer.id} token={offer.share_token} unsaved={unsaved} />
             </>
           }

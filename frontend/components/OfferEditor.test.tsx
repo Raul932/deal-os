@@ -153,6 +153,17 @@ describe("OfferEditor: edits on the client", () => {
     expect(region(/Bench/).getByText("€6,900.00 over budget")).toBeInTheDocument();
   });
 
+  it("Write pitch waits for a save: disabled with a note while edits are unsaved (#37)", async () => {
+    render(<OfferEditor offer={saved} />);
+    const button = screen.getByRole("button", { name: `Write pitch for ${saved.brand}` });
+    expect(button).toBeEnabled();
+    expect(screen.queryByText(/the pitch uses the last saved offer/)).not.toBeInTheDocument();
+    await userEvent.click(switchFor("Mara Stan (mock)"));
+    expect(button).toBeDisabled();
+    expect(screen.getByText("Save first: the pitch uses the last saved offer.")).toBeInTheDocument();
+    expect(button).toHaveAccessibleDescription("Save first: the pitch uses the last saved offer.");
+  });
+
   it("Discard returns to the last save", async () => {
     render(<OfferEditor offer={saved} />);
     await userEvent.click(switchFor("Mara Stan (mock)"));

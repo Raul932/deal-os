@@ -301,24 +301,36 @@ export function WritePitchButton({
   brand,
   warning,
   className,
+  unsaved = 0,
 }: {
   request: PitchRequest;
   brand: string;
   warning?: string | null;
   className?: string;
+  /** Unsaved edits of the offer: the pitch is written from the last saved offer, so it waits for a save. */
+  unsaved?: number;
 }) {
   const [open, setOpen] = useState(false);
+  const noteId = useId();
+  const stale = unsaved > 0;
   return (
     <>
       <Button
         variant="outline"
         className={cn(ACTION, className)}
         aria-label={`Write pitch for ${brand}`}
+        disabled={stale}
+        aria-describedby={stale ? noteId : undefined}
         onClick={() => setOpen(true)}
       >
         <Mail aria-hidden className="size-4" />
         Write pitch
       </Button>
+      {stale ? (
+        <p id={noteId} className="basis-full text-xs text-muted-foreground">
+          Save first: the pitch uses the last saved offer.
+        </p>
+      ) : null}
       <PitchModal request={request} brand={brand} warning={warning} open={open} onOpenChange={setOpen} />
     </>
   );

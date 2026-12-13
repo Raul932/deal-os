@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import mock from "../../contracts/mocks/pitch_email.json";
@@ -45,6 +45,15 @@ describe("PitchModal (#37)", () => {
     expect(screen.getByText("Writing the pitch…")).toBeInTheDocument();
     expect(post).toHaveBeenCalledTimes(1);
     expect(post).toHaveBeenCalledWith("/api/pitches", expect.objectContaining({ body: REQUEST }));
+  });
+
+  it("closing the modal aborts the pitch request (#119 S4)", async () => {
+    post.mockReturnValue(new Promise(() => {}));
+    const view = renderModal();
+    const signal = post.mock.calls[0][1].signal as AbortSignal;
+    expect(signal.aborted).toBe(false);
+    view.rerender(<PitchModal request={REQUEST} brand="Glovo" open={false} onOpenChange={() => {}} />);
+    await waitFor(() => expect(signal.aborted).toBe(true));
   });
 
   it("fills the subject, body, evidence and To line", async () => {
