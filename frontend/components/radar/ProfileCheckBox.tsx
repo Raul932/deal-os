@@ -1,7 +1,9 @@
 import { ImageIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import {
+  adFriendlyLabel,
   checkedOn,
+  contentStyleLabel,
   formatFollowers,
   formatMedianViews,
   formatRatio,
@@ -30,6 +32,7 @@ function Fact({ term, children }: { term: string; children: ReactNode }) {
 /** What the Chrome profile check saw. A null fact is unknown and is left out, never shown as 0. */
 export function ProfileCheckBox({ check: c }: { check: ProfileCheck }) {
   const kind = c.account_kind ?? null;
+  const style = contentStyleLabel(c.content_style);
   const why =
     c.verdict !== "confirmed" && c.reasons.length > 0 ? `Why ${VERDICT_LABEL[c.verdict].toLowerCase()}` : null;
   return (
@@ -77,7 +80,18 @@ export function ProfileCheckBox({ check: c }: { check: ProfileCheck }) {
           </Fact>
         )}
         {c.romanian_reason && <Fact term="Romanian">{c.romanian_reason}</Fact>}
+        {style && (
+          <Fact term="Content">
+            {style}
+            {c.content_style_reason && <span className="block text-muted-foreground">{c.content_style_reason}</span>}
+          </Fact>
+        )}
+        <Fact term="Ad-friendly">
+          {adFriendlyLabel(c.ad_risks)}
+          {c.ad_risks_reason && <span className="block text-muted-foreground">{c.ad_risks_reason}</span>}
+        </Fact>
       </dl>
+      <p className="mt-1 text-muted-foreground">From frames and captions, not audio</p>
       {c.screenshot_url && (
         <a
           href={mediaUrl(c.screenshot_url)}

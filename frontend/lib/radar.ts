@@ -54,6 +54,34 @@ export function groupOpportunities(
   return { groups, orphans };
 }
 
+/** Campaigns whose last post is more than this many days old go under "Earlier" (#166). */
+export const EARLIER_AFTER_DAYS = 30;
+
+/**
+ * Splits the feed into recent campaigns and those whose last post is more than
+ * `EARLIER_AFTER_DAYS` days before `today` (UTC days). Both keep the given order (#166).
+ */
+export function splitByAge(
+  groups: readonly CampaignGroup[],
+  today: Date,
+): { recent: CampaignGroup[]; earlier: CampaignGroup[] } {
+  const todayUtc = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
+  const cutoff = todayUtc - EARLIER_AFTER_DAYS * DAY_MS;
+  const recent: CampaignGroup[] = [];
+  const earlier: CampaignGroup[] = [];
+  for (const g of groups) {
+    (Date.parse(`${g.campaign.last_seen}T00:00:00Z`) < cutoff ? earlier : recent).push(g);
+  }
+  return { recent, earlier };
+}
+
+/** "N roster creator(s)" when a campaign mixes roster and outside creators; else null (#166). */
+export function rosterNote(c: Campaign): string | null {
+  const roster = c.creators.filter((cr) => cr.is_roster).length;
+  if (roster === 0 || roster === c.creators.length) return null;
+  return `${roster} roster ${roster === 1 ? "creator" : "creators"}`;
+}
+
 export function formatScore(score: number): string {
   return `${Math.round(score * 100)}%`;
 }
@@ -199,4 +227,26 @@ export function formatContacted(iso: string, now: Date, timeZone?: string): stri
 /** "Contacted 2 days ago · Email": the outreach line on the Radar card and the offer header. */
 export function contactedLine(outreach: BrandOutreach, now: Date, timeZone?: string): string {
   return `${formatContacted(outreach.created_at, now, timeZone)} · ${CONTACT_CHANNEL_LABEL[outreach.channel]}`;
+}
+
+const LOCAL_TIME = new Intl.DateTimeFormat("en-GB", {
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+  timeZone: "Europe/Bucharest",
+});
+
+/** "23:02–23:31": a story series' first and last story, in local (Bucharest) time (#161). */
+export function formatTimeRange(first: string, last: string): string {
+  return `${LOCAL_TIME.format(new Date(first))}–${LOCAL_TIME.format(new Date(last))}`;
+}
+
+/** "Story series · 4 stories": a creator's stories for one brand on one day (#161). */
+export function seriesLabel(count: number): string {
+  return `Story series · ${count} stories`;
+}
+
+/** Every content item of a lead, a series' stories included: what Confirm and Dismiss send. */
+export function leadItemIds(lead: RadarLead): number[] {
+  return lead.evidence.flatMap((e) => e.content_item_ids);
 }

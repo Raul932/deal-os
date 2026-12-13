@@ -96,6 +96,7 @@
       "still_url": null,
       "image_url": "https://placehold.co/1024x576?text=Pepsi+hero+preview",
       "image_brand": "Pepsi",
+      "image_kind": "suggested",
       "image_pending": false
     },
     {
@@ -150,6 +151,7 @@
       "still_url": null,
       "image_url": null,
       "image_brand": null,
+      "image_kind": null,
       "image_pending": true
     },
     {
@@ -201,6 +203,7 @@
       "still_url": null,
       "image_url": null,
       "image_brand": null,
+      "image_kind": null,
       "image_pending": false
     },
     {
@@ -252,6 +255,7 @@
       "still_url": null,
       "image_url": null,
       "image_brand": null,
+      "image_kind": null,
       "image_pending": false
     }
   ],

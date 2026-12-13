@@ -65,7 +65,7 @@ export async function FutureStars({ filter }: { filter: ProspectFilter }) {
         <div className="flex max-w-2xl flex-col gap-2">
           <p className="text-sm">
             New Romanian creators from TikTok and YouTube searches and the Influencers.club database,
-            not on your roster or watchlist.
+            not on your roster or market creators.
           </p>
           <p className="text-sm text-muted-foreground">Ranking and brand-safety check: coming next.</p>
           <nav aria-label="Filter prospects" className="flex flex-wrap gap-1">

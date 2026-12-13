@@ -1,0 +1,33 @@
+# Default target audience per sponsor category (#159). Used only when a Radar build's campaign
+# creators have no audience data (watchlist creators): the counter-campaign then aims at the
+# brand category's usual buyers, or at `default` when the brand has no known category. These
+# are planning defaults for the Romanian market, not measured data. `by_category` must name
+# every category of categories.yaml, and no other.
+# age_bands: any of 13-17, 18-24, 25-34, 35+ · countries: ISO 3166-1 alpha-2, upper case
+default: { age_bands: [18-24, 25-34], countries: [RO] }
+by_category:
+  telecom: { age_bands: [18-24, 25-34, 35+], countries: [RO] }
+  banking: { age_bands: [25-34, 35+], countries: [RO] }
+  ecommerce: { age_bands: [18-24, 25-34], countries: [RO] }
+  grocery_retail: { age_bands: [25-34, 35+], countries: [RO] }
+  food_delivery: { age_bands: [18-24, 25-34], countries: [RO] }
+  quick_service_restaurants: { age_bands: [13-17, 18-24, 25-34], countries: [RO] }
+  soft_drinks: { age_bands: [13-17, 18-24, 25-34], countries: [RO] }
+  energy_drinks: { age_bands: [18-24, 25-34], countries: [RO] }
+  beer: { age_bands: [25-34, 35+], countries: [RO] }
+  betting: { age_bands: [25-34, 35+], countries: [RO] }
+  ride_hailing: { age_bands: [18-24, 25-34], countries: [RO] }
+  cars: { age_bands: [25-34, 35+], countries: [RO] }
+  coffee: { age_bands: [18-24, 25-34, 35+], countries: [RO] }
+  tickets: { age_bands: [18-24, 25-34], countries: [RO] }
+  smartphones: { age_bands: [18-24, 25-34], countries: [RO] }
+  beauty: { age_bands: [18-24, 25-34], countries: [RO] }
+  audio: { age_bands: [18-24, 25-34], countries: [RO] }
+  hotels: { age_bands: [25-34, 35+], countries: [RO] }
+  jewelry: { age_bands: [25-34, 35+], countries: [RO] }
+  snacks: { age_bands: [13-17, 18-24, 25-34], countries: [RO] }
+  packaged_food: { age_bands: [25-34, 35+], countries: [RO] }
+  fashion: { age_bands: [18-24, 25-34], countries: [RO] }
+  home_appliances: { age_bands: [25-34, 35+], countries: [RO] }
+  investing: { age_bands: [25-34, 35+], countries: [RO] }
+  spirits: { age_bands: [25-34, 35+], countries: [RO] }

@@ -51,6 +51,7 @@ describe("VaultView", () => {
     });
     render(await VaultView());
     expect(order).toEqual(["io", "/api/vault/overview", "/api/sponsors", "/api/categories"]);
+    expect(get).toHaveBeenCalledWith("/api/sponsors", { params: { query: { include_market: true } } });
     expect(screen.getByRole("button", { name: /^Reserved/ })).toBeInTheDocument();
     // Slot 7 suggests Coca-Cola; Pepsi is blocked on it, so only its existing preview lists it.
     expect(previewBrands()).toEqual(["Coca-Cola", "Pepsi", "Other brand…"]);

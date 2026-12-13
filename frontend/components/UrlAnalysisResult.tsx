@@ -1,11 +1,18 @@
 "use client";
 
-import { useId } from "react";
+import { useId, useState } from "react";
 import { ExternalLink, PlayCircle, TriangleAlert } from "lucide-react";
 
 import { EvidenceButton } from "@/components/EvidenceButton";
+import { AddSponsor } from "@/components/setup/AddSponsor";
 import {
   brandRows,
+  canAddSponsor,
+  rosterLabel,
+  evidenceLabel,
+  VERDICT_LABEL,
+  type AdBrand,
+  type AdVerdict,
   formatSecond,
   transcriptExcerpt,
   videoAt,
@@ -34,6 +41,12 @@ const TILES = 9;
 
 const HARD_CHIP = "border-severity-hard/30 bg-severity-hard/15 text-severity-hard";
 
+const VERDICT_CHIP: Record<AdVerdict["verdict"], string> = {
+  ad: HARD_CHIP,
+  likely_ad: "border-severity-soft/30 bg-severity-soft/15 text-severity-soft",
+  not_ad: "border-border bg-muted text-muted-foreground",
+};
+
 const LINK =
   "inline-flex min-h-11 items-center gap-1.5 rounded-lg text-sm font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50";
 
@@ -42,11 +55,14 @@ export function UrlAnalysisResult({
   analysis,
   elapsedSec,
   notes = [],
+  onSponsorAdded,
 }: {
   analysis: UrlAnalysis;
   elapsedSec: number | null;
   /** Checks that failed or did not run (see `incompleteNotes`). */
   notes?: string[];
+  /** A brand from the Ads section was saved as a roster sponsor. */
+  onSponsorAdded?: () => void;
 }) {
   const rows = brandRows(analysis);
   const excerpt = transcriptExcerpt(analysis.transcript, analysis.audio_mentions);
@@ -82,6 +98,8 @@ export function UrlAnalysisResult({
           </ul>
         </div>
       )}
+
+      {analysis.ad && <AdsSection analysis={analysis} ad={analysis.ad} onSponsorAdded={onSponsorAdded} />}
 
       <Section title="Detected brands">
         {rows.length === 0 ? (
@@ -271,5 +289,88 @@ function ContactSheet({ src, detections }: { src: string; detections: VisualDete
         </ul>
       )}
     </div>
+  );
+}
+
+/** The ad check (#183): the verdict, then each advertised brand with its evidence. */
+function AdsSection({
+  analysis,
+  ad,
+  onSponsorAdded,
+}: {
+  analysis: UrlAnalysis;
+  ad: AdVerdict;
+  onSponsorAdded?: () => void;
+}) {
+  return (
+    <Section title="Ads">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className={cn("rounded-full border px-2.5 py-0.5 text-xs font-semibold", VERDICT_CHIP[ad.verdict])}>
+          {VERDICT_LABEL[ad.verdict]}
+        </span>
+        <span className="text-sm">{ad.reason}</span>
+      </div>
+      {ad.brands.length > 0 && (
+        <ul aria-label="Advertised brands" className="flex flex-col gap-3">
+          {ad.brands.map((brand) => (
+            <AdBrandCard key={brand.brand} analysis={analysis} brand={brand} onSponsorAdded={onSponsorAdded} />
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+function AdBrandCard({
+  analysis,
+  brand,
+  onSponsorAdded,
+}: {
+  analysis: UrlAnalysis;
+  brand: AdBrand;
+  onSponsorAdded?: () => void;
+}) {
+  const [adding, setAdding] = useState(false);
+  return (
+    <li className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <span className="font-semibold">{brand.brand}</span>
+        <span className="text-xs text-muted-foreground">{rosterLabel(brand)}</span>
+      </div>
+      <ul aria-label={`${brand.brand} ad evidence`} className="flex flex-col gap-1 text-sm">
+        {brand.evidence.map((e, i) => (
+          <li key={i} className="flex flex-wrap items-baseline gap-x-3">
+            {e.source === "speech" && e.timestamp_sec != null ? (
+              <a
+                href={videoAt(analysis.url, e.timestamp_sec)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={cn(LINK, "shrink-0 tabular-nums")}
+              >
+                {evidenceLabel(e)}
+              </a>
+            ) : (
+              <span className="shrink-0 text-muted-foreground">{evidenceLabel(e)}</span>
+            )}
+            {e.source !== "paid_flag" && <q className="min-w-0 break-words">{e.quote}</q>}
+          </li>
+        ))}
+      </ul>
+      {canAddSponsor(analysis, brand) &&
+        (adding ? (
+          <AddSponsor
+            knownCategories={[]}
+            initialBrand={brand.brand}
+            onSaved={() => {
+              setAdding(false);
+              onSponsorAdded?.();
+            }}
+          />
+        ) : (
+          <button type="button" onClick={() => setAdding(true)} className={cn(LINK, "w-fit")}>
+            {`Add ${brand.brand} as roster sponsor`}
+          </button>
+        ))}
+    </li>
   );
 }

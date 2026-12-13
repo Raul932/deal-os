@@ -73,7 +73,7 @@ def _inventory(
         _with_deals(slot, deals.get(slot.id, []))
         for slot in list_vault(conn, org_id, media_base=media_base)
     ]
-    return vault_images.decorate(org_id, slots)
+    return vault_images.decorate(org_id, slots, conn)
 
 
 def unmet_images(conn: sqlite3.Connection, org_id: int, media_base: str) -> list[Want]:
@@ -129,7 +129,9 @@ def vault_slot(
     if row is None:
         return None
     deals = _slot_deals(conn, org_id).get(slot_id, [])
-    (slot,), _ = vault_images.decorate(org_id, [_with_deals(slot_from_row(row, media_base), deals)])
+    (slot,), _ = vault_images.decorate(
+        org_id, [_with_deals(slot_from_row(row, media_base), deals)], conn
+    )
     return slot
 
 

@@ -7,27 +7,38 @@ the background, two at a time. A picture that failed is not tried again for ten 
 broken image model never slows the Vault down or is called on every read."""
 
 import logging
+import re
 import sqlite3
 import threading
 import time
 from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from app.models.db import connect
-from app.models.schemas import PreviewVariant, VaultSlot
+from app.models.schemas import ImageKind, PreviewVariant, VaultSlot
 from app.services.cache import CacheMissError
 from app.services.images import ImageClient, packshot_path
 from app.services.llm import LlmError
-from app.services.orgs import fold
-from app.services.previews import PreviewError, card_variant, generate_preview, generate_still
-from app.services.vault import INVENTORY
+from app.services.orgs import brand_key, fold
+from app.services.previews import (
+    PreviewError,
+    card_variant,
+    generate_preview,
+    generate_still,
+    still_key,
+    still_rel_path,
+)
+from app.services.vault import INVENTORY, brand_is_blocked
 
 logger = logging.getLogger(__name__)
 
 FAILED_COOLDOWN_S = 600
+CLAIM_TTL_S = 300  # a claim whose job never reported back is taken as free after this
+BACKOFF_S = 600  # every picture waits this long after a quota or billing answer
 WORKERS = 2
+_QUOTA_ERROR = re.compile(r"\b(402|429)\b|rate limit|quota", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -37,11 +48,15 @@ class Want:
     slot_id: int
     brand: str | None  # None: the unbranded scene still
     variant: PreviewVariant
+    suggested: bool = field(default=False, compare=False)  # a suggested brand, not the buyer
 
 
 _lock = threading.Lock()
-_in_flight: set[Want] = set()
+_in_flight: dict[Want, float] = {}  # want -> when it was claimed
 _failed: dict[Want, float] = {}
+_backoff_until = 0.0  # no picture is made before this time (quota or billing answer)
+# At most `WORKERS` pictures are made at once, across every request and publish.
+_gate = threading.BoundedSemaphore(WORKERS)
 
 
 def _now() -> float:
@@ -50,12 +65,14 @@ def _now() -> float:
 
 def reset() -> None:
     """Forgets every claim and failure (tests start from a clean state)."""
+    global _backoff_until
     with _lock:
         _in_flight.clear()
         _failed.clear()
+        _backoff_until = 0.0
 
 
-def holder(slot: VaultSlot) -> str | None:
+def _holder(slot: VaultSlot) -> str | None:
     """The brand holding the slot: the newest deal that sold it, else the newest reserving it."""
     for hold in ("sold", "reserved"):
         for deal in slot.deals:  # newest first
@@ -64,21 +81,32 @@ def holder(slot: VaultSlot) -> str | None:
     return None
 
 
-def want_for(slot: VaultSlot, has_image: Callable[[str], bool]) -> Want | None:
+def _blocked_by_name(slot: VaultSlot, brand: str) -> bool:
+    return fold(brand) in {fold(b.brand) for b in slot.blocked_brands}
+
+
+def want_for(
+    slot: VaultSlot,
+    has_image: Callable[[str], bool],
+    blocked_check: Callable[[VaultSlot, str], bool] | None = None,
+) -> Want | None:
     """The picture the slot's card should show; None for an internal or unsafe slot or one
     outside the Vault's inventory. A held slot shows its buyer's product, or the still when the
-    buyer has no product image or is blocked on it: never another brand's product."""
+    buyer has no product image or is blocked on it: never another brand's product. An available
+    slot shows its first suggested brand that has a product image and is not blocked on it
+    (`blocked_check` says so; by name when not given)."""
     if slot.is_internal or slot.safety_flag or slot.status not in INVENTORY:
         return None
     variant = card_variant(slot.integration_level)
-    buyer = holder(slot)
-    if buyer is not None:
+    holder = _holder(slot)
+    if holder is not None:
         blocked = {fold(b.brand) for b in slot.blocked_brands}
-        usable = fold(buyer) not in blocked and has_image(buyer)
-        return Want(slot.id, buyer if usable else None, variant)
+        usable = fold(holder) not in blocked and has_image(holder)
+        return Want(slot.id, holder if usable else None, variant)
+    is_blocked = blocked_check or _blocked_by_name
     for suggested in slot.suggested_brands:
-        if has_image(suggested.brand):
-            return Want(slot.id, suggested.brand, variant)
+        if has_image(suggested.brand) and not is_blocked(slot, suggested.brand):
+            return Want(slot.id, suggested.brand, variant, suggested=True)
     return Want(slot.id, None, variant)
 
 
@@ -93,7 +121,22 @@ def shown(slot: VaultSlot, want: Want | None) -> tuple[str | None, str | None]:
         mine.sort(key=lambda p: p.variant != want.variant)
         if mine:
             return mine[0].image_url, mine[0].brand
-    return slot.still_url, None
+    return (slot.still_url if _still_current(slot) else None), None
+
+
+def _still_current(slot: VaultSlot) -> bool:
+    """Whether the slot's still depicts its scene, category and integration level as they are
+    now (a still made for other ones, or by a slot that had this id before, is not)."""
+    if slot.still_url is None:
+        return False
+    key = still_key(
+        slot.production_id,
+        slot.scene_number,
+        slot.scene_heading,
+        slot.category,
+        slot.integration_level,
+    )
+    return slot.still_url.endswith(still_rel_path(slot.id, key))
 
 
 def _met(slot: VaultSlot, want: Want) -> bool:
@@ -106,23 +149,35 @@ def _met(slot: VaultSlot, want: Want) -> bool:
 def is_pending(want: Want) -> bool:
     """Whether the want's picture is being made now."""
     with _lock:
-        return want in _in_flight
+        return _live(want, _now())
+
+
+def _live(want: Want, now: float) -> bool:
+    """Whether the want has a fresh claim; an older one (its job never ran) is dropped. Call
+    with `_lock` held."""
+    claimed_at = _in_flight.get(want)
+    if claimed_at is None:
+        return False
+    if now - claimed_at >= CLAIM_TTL_S:
+        del _in_flight[want]
+        return False
+    return True
 
 
 def claim(wants: Iterable[Want]) -> list[Want]:
-    """The wants that may be made now, marked in flight: not already being made and not failed
-    within `FAILED_COOLDOWN_S`."""
+    """The wants that may be made now, marked in flight: not already being made, not failed
+    within `FAILED_COOLDOWN_S`, and none at all while the model is backing off."""
     now = _now()
     claimed: list[Want] = []
     with _lock:
+        if now < _backoff_until:
+            return []
         for want in wants:
             failed_at = _failed.get(want)
-            if want in _in_flight or (
-                failed_at is not None and now - failed_at < FAILED_COOLDOWN_S
-            ):
+            if _live(want, now) or (failed_at is not None and now - failed_at < FAILED_COOLDOWN_S):
                 continue
             _failed.pop(want, None)
-            _in_flight.add(want)
+            _in_flight[want] = now
             claimed.append(want)
     return claimed
 
@@ -143,15 +198,36 @@ def _make(
         return False
 
 
-def _one(org_id: int, want: Want, media_base: str, client: ImageClient) -> None:
-    try:
-        with closing(connect()) as conn:
-            made = _make(conn, org_id, want, media_base, client)
-    except (LlmError, CacheMissError, PreviewError, OSError, sqlite3.Error) as error:
-        logger.warning("vault picture failed slot=%s brand=%s: %s", want.slot_id, want.brand, error)
-        made = False
+def _back_off() -> None:
+    global _backoff_until
     with _lock:
-        _in_flight.discard(want)
+        _backoff_until = _now() + BACKOFF_S
+
+
+def _backing_off() -> bool:
+    with _lock:
+        return _now() < _backoff_until
+
+
+def _one(org_id: int, want: Want, media_base: str, client: ImageClient) -> None:
+    with _gate:
+        if _backing_off():  # another picture hit the quota: leave this one for later
+            with _lock:
+                _in_flight.pop(want, None)
+            return
+        try:
+            with closing(connect()) as conn:
+                made = _make(conn, org_id, want, media_base, client)
+        except (LlmError, CacheMissError, PreviewError, OSError, sqlite3.Error) as error:
+            logger.warning(
+                "vault picture failed slot=%s brand=%s: %s", want.slot_id, want.brand, error
+            )
+            made = False
+            if isinstance(error, LlmError) and _QUOTA_ERROR.search(str(error)):
+                logger.warning("vault pictures: the image model is out of quota, backing off")
+                _back_off()
+    with _lock:
+        _in_flight.pop(want, None)
         if made:
             _failed.pop(want, None)
         else:  # failed, or fell back: do not try again on every read
@@ -170,13 +246,16 @@ def run(org_id: int, wants: Sequence[Want], media_base: str, client: ImageClient
         with _lock:
             for want in wants:
                 if want in _in_flight:
-                    _in_flight.discard(want)
+                    del _in_flight[want]
                     _failed[want] = _now()
 
 
-def decorate(org_id: int, slots: Sequence[VaultSlot]) -> tuple[list[VaultSlot], list[Want]]:
-    """The slots with the picture each card shows (`image_url`, `image_brand`,
-    `image_pending`), and the wants whose picture is still missing."""
+def decorate(
+    org_id: int, slots: Sequence[VaultSlot], conn: sqlite3.Connection | None = None
+) -> tuple[list[VaultSlot], list[Want]]:
+    """The slots with the picture each card shows (`image_url`, `image_brand`, `image_kind`,
+    `image_pending`), and the wants whose picture is still missing. With `conn`, a blocked
+    brand is judged as `generate_preview` does (catalog aliases included)."""
     images: dict[str, bool] = {}
 
     def has_image(brand: str) -> bool:
@@ -185,16 +264,26 @@ def decorate(org_id: int, slots: Sequence[VaultSlot]) -> tuple[list[VaultSlot], 
             images[key] = packshot_path(org_id, brand) is not None
         return images[key]
 
+    def blocked(slot: VaultSlot, brand: str) -> bool:
+        if conn is None:
+            return _blocked_by_name(slot, brand)
+        names = {brand_key(brand)}
+        return any(brand_is_blocked(conn, org_id, b.brand, names) for b in slot.blocked_brands)
+
     decorated: list[VaultSlot] = []
     unmet: list[Want] = []
     for slot in slots:
-        want = want_for(slot, has_image)
+        want = want_for(slot, has_image, blocked)
         url, brand = shown(slot, want)
+        kind: ImageKind | None = None
+        if url is not None and want is not None:
+            kind = "still" if brand is None else ("suggested" if want.suggested else "buyer")
         decorated.append(
             slot.model_copy(
                 update={
                     "image_url": url,
                     "image_brand": brand,
+                    "image_kind": kind,
                     "image_pending": want is not None and is_pending(want),
                 }
             )

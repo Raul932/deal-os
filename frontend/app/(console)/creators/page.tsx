@@ -8,7 +8,7 @@ export default function Page(props: PageProps<"/creators">) {
       <header>
         <h1 className="text-2xl font-semibold tracking-tight">Creators</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          The roster and watchlist, with metrics and what is in each creator&apos;s brand ledger.
+          The roster and market creators, with metrics and what is in each creator&apos;s brand ledger.
         </p>
       </header>
       {/* The list reads the org cookie and the URL's filters, and calls the backend per request,

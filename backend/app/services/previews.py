@@ -3,9 +3,13 @@ saved under `data/media/previews/`, with the path kept in the slot's `preview_pa
 The same slot, brand and variant is served from there without calling the model again.
 A slot's scene still (an unbranded product of its category) is kept in `still_path`."""
 
+import hashlib
 import logging
+import os
 import sqlite3
+import threading
 import time
+from pathlib import Path
 
 from PIL import Image
 from pydantic import TypeAdapter
@@ -90,6 +94,35 @@ def _scene_and_characters(
     return scene, _scene_characters(row["character"], cast, scene.text)
 
 
+def still_key(
+    production_id: int,
+    scene_number: int,
+    heading: str,
+    category: str,
+    level: IntegrationLevel | None,
+) -> str:
+    """A short hash of what a still depicts: its scene, category and integration level. A slot
+    whose id is reused, or whose category or level changes, gets a new still."""
+    raw = "\x1f".join((str(production_id), str(scene_number), heading, category, level or ""))
+    return hashlib.sha256(raw.encode()).hexdigest()[:10]
+
+
+def still_rel_path(slot_id: int, key: str) -> str:
+    return f"media/previews/slot-{slot_id}-still-{key}.png"
+
+
+def write_atomically(target: Path, data: bytes) -> None:
+    """Writes `data` to a temporary file next to `target`, then moves it into place: a reader
+    or a crash never sees a half-written picture."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temp = target.with_name(f".{target.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        temp.write_bytes(data)
+        os.replace(temp, target)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
 def _stamped(raw: bytes) -> bytes:
     try:
         return stamp_concept_preview(raw)
@@ -169,19 +202,28 @@ def generate_still(
     conn: sqlite3.Connection, org_id: int, slot_id: int, media_base: str, client: ImageClient
 ) -> str:
     """The URL of the slot's scene still: an unbranded product of the slot's category in its
-    scene, watermarked, saved once as `media/previews/slot-<id>-still.png` and kept in
-    `still_path`. `PreviewError` as `generate_preview` for the slot itself (404, 409)."""
+    scene, watermarked, saved once as `media/previews/slot-<id>-still-<key>.png` and kept in
+    `still_path`; the name carries `still_key`, so a still of another scene is made again.
+    `PreviewError` as `generate_preview` for the slot itself (404, 409)."""
     started = time.perf_counter()
     row = _offered_row(conn, org_id, slot_id)
-    path = f"media/previews/slot-{slot_id}-still.png"
+    path = still_rel_path(
+        slot_id,
+        still_key(
+            row["production_id"],
+            row["scene_number"],
+            row["scene_heading"],
+            row["category"],
+            row["integration_level"],
+        ),
+    )
     target = data_dir() / path
     if not target.is_file():
         scene, characters = _scene_and_characters(conn, org_id, row)
         variant = card_variant(row["integration_level"])
         prompt = still_prompt(scene, characters, row["category"], variant)
         stamped = _stamped(generate_image_cached(prompt, None, client))
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(stamped)
+        write_atomically(target, stamped)
         _log(slot_id, "(still)", variant, started, cached=False)
     if row["still_path"] != path:
         with conn:

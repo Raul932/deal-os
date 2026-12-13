@@ -5,6 +5,7 @@ competitor of a campaign brand becomes a ranked opportunity. The step functions 
 import asyncio
 import itertools
 import json
+import logging
 import math
 import re
 import sqlite3
@@ -23,12 +24,19 @@ from langgraph.graph.state import (  # pyright: ignore[reportMissingTypeStubs]
 )
 from pydantic import model_validator
 
-from app.config import SCORE_PART_KEYS, PricingConfig, ScorePartKey
+from app.config import (
+    SCORE_PART_KEYS,
+    PricingConfig,
+    ScorePartKey,
+    load_category_audience,
+    load_pricing,
+)
 from app.graphs import inbound
 from app.graphs.events import StepFailed, Update, step, stream_events
 from app.models.db import connect
 from app.models.schemas import (
     AgeBand,
+    Audience,
     BriefRunRequest,
     BudgetTier,
     CampaignCreator,
@@ -43,13 +51,14 @@ from app.models.schemas import (
 from app.services.audience import combined_target, creator_audience
 from app.services.brand_contacts import best_contact
 from app.services.cache import CacheMissError, JsonValue, cached
+from app.services.catalog_suggestions import import_suggestions_file, suggest_for_brands
 from app.services.creator_pricing import BrandPricing, org_pricing, price_creator
 from app.services.creators import NO_TERMS, CreatorTerms, creator_terms, local_day
 from app.services.llm import LlmValidationError, ModelClient, call_llm
 from app.services.offers import find_radar_offer
-from app.services.orgs import find_sponsor, fold
+from app.services.orgs import catalog_by_id, find_sponsor, fold, match_sponsor
 from app.services.pricing import (
-    counter_budget,
+    build_budget,
     estimated_post_views,
     offer_total,
     spend_floor,
@@ -115,7 +124,9 @@ def load_paid_posts(
     conn: sqlite3.Connection, org_id: int, cfg: PricingConfig | None = None
 ) -> list[PaidPost]:
     """Every `paid_ad` post of the org's creators (roster and watchlist), one per post and
-    brand. Ledger rows without a content item are left out: a campaign is made of posts."""
+    brand. Ledger rows without a content item are left out: a campaign is made of posts. A
+    ledger brand the catalog knows (an account handle that is a name variant, #162) is named
+    by its catalog brand."""
     rows = conn.execute(
         "SELECT b.id, b.content_item_id, b.creator_id, b.brand, b.category, b.posted_at,"
         " ci.views, ci.platform, ci.is_story, c.is_roster, c.instagram_followers"
@@ -126,9 +137,15 @@ def load_paid_posts(
         " ORDER BY b.id",
         (org_id,),
     ).fetchall()
+    sponsors = catalog_by_id(conn, org_id)
+    names: dict[str, str] = {}
     grouped: dict[tuple[int, str], list[sqlite3.Row]] = {}
     for row in rows:
-        grouped.setdefault((row["content_item_id"], row["brand"]), []).append(row)
+        raw: str = row["brand"]
+        if raw not in names:
+            sponsor = match_sponsor(sponsors, raw)
+            names[raw] = sponsor.brand if sponsor else raw
+        grouped.setdefault((row["content_item_id"], names[raw]), []).append(row)
     posts: list[PaidPost] = []
     for (item, brand), group in grouped.items():
         first = group[0]
@@ -574,7 +591,16 @@ def score_opportunities(
     return sorted(found, key=lambda o: (-o.score, o.campaign_index, o.brand))
 
 
-STEPS = ("cluster_campaigns", "summarize_campaigns", "score_opportunities", "save_scan")
+log = logging.getLogger(__name__)
+
+
+STEPS = (
+    "cluster_campaigns",
+    "summarize_campaigns",
+    "score_opportunities",
+    "save_scan",
+    "suggest_sponsors",
+)
 
 
 class RadarState(TypedDict):
@@ -591,6 +617,8 @@ class RadarState(TypedDict):
     opportunities: list[OpportunityDraft]
     counts: ScanCounts
     save: bool
+    # read from the Chrome file, rows of it skipped, made by the model, failed, left for later
+    suggested: tuple[int, int, int, int, int]
 
 
 def _in_window(paid: Sequence[PaidPost], today: date, cfg: PricingConfig) -> list[PaidPost]:
@@ -659,14 +687,47 @@ def _save_detail(state: RadarState, update: Update) -> str:
     return f"{verb} {counts.campaigns} campaigns and {counts.opportunities} opportunities"
 
 
+def _suggest_node(state: RadarState) -> Update:
+    """Catalog suggestions (#162), only when the scan saves: the Chrome research file, then the
+    model for each campaign brand that is outside the catalog and that no suggestion covers. A
+    model error skips the brand and never fails the scan."""
+    if not state["save"]:
+        return {"suggested": (0, 0, 0, 0, 0)}
+    with closing(connect()) as conn:
+        warnings: list[str] = []
+        imported = import_suggestions_file(conn, state["org_id"], warnings)
+        for warning in warnings:
+            log.warning("catalog suggestions file (org %s): %s", state["org_id"], warning)
+        run = suggest_for_brands(
+            conn,
+            state["org_id"],
+            [d.brand for d in state["drafts"]],
+            state["llm"],
+            state["today"],
+        )
+    return {"suggested": (imported, len(warnings), run.made, run.failed, run.capped)}
+
+
+def _suggest_detail(state: RadarState, update: Update) -> str:
+    if not state["save"]:
+        return "skipped (dry run)"
+    imported, skipped, made, failed, capped = update["suggested"]
+    text = f"{imported} catalog suggestions read, {made} new from the model"
+    for count, label in ((skipped, "rows skipped"), (failed, "failed"), (capped, "left for later")):
+        text += f", {count} {label}" if count else ""
+    return text
+
+
 def build_radar_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
-    """cluster_campaigns → summarize_campaigns → score_opportunities → save_scan."""
+    """cluster_campaigns → summarize_campaigns → score_opportunities → save_scan →
+    suggest_sponsors."""
     graph = StateGraph(RadarState)
     nodes = [
         step("cluster_campaigns", _cluster_node, _cluster_detail),
         step("summarize_campaigns", _summarize_node, _summarize_detail),
         step("score_opportunities", _score_node, _score_detail),
         step("save_scan", _save_node, _save_detail),
+        step("suggest_sponsors", _suggest_node, _suggest_detail),
     ]
     for name, node in zip(STEPS, nodes, strict=True):
         graph.add_node(name, node)  # pyright: ignore[reportUnknownMemberType]
@@ -727,6 +788,11 @@ class CounterBrief:
     blocked: dict[int, Finding]  # creator id → forced hard_block finding
     same_brand: bool = False  # a pitch to the campaign brand itself (#114)
     spend_is_floor: bool = False  # est_spend_eur is the budget-tier floor, not a measured spend
+    budget_tier: BudgetTier = "mid"  # the pitched brand's tier: its floor sizes the budget
+    budget_is_floor: bool = False  # the tier floor, not the spend, set the budget (#159)
+    target_source: str = ""  # where the target came from, for the step detail (#159)
+    # Lines for matching only (tone fit, affinity, brand fit): never shown or shared (#159)
+    match_context: tuple[str, ...] = ()
 
 
 def _counter_chips(conn: sqlite3.Connection, org_id: int, brand: str, rival: str) -> list[str]:
@@ -749,28 +815,89 @@ def _counter_chips(conn: sqlite3.Connection, org_id: int, brand: str, rival: str
     return chips
 
 
+def _words(category: str) -> str:
+    return category.replace("_", " ")
+
+
+@dataclass(frozen=True)
+class _Target:
+    bands: list[AgeBand]
+    countries: list[str]
+    source: str  # "2 creators' audience", "the beauty default" or both
+    default: str | None = None  # the default's name ("beauty") when any part comes from one
+
+
 def _counter_target(
-    conn: sqlite3.Connection, org_id: int, creators: Sequence[CampaignCreator]
-) -> tuple[list[AgeBand], list[str]]:
-    """The rival creators' combined audience, each weighted by their views in the campaign.
-    Creators without audience data are skipped."""
-    if not creators:
-        return [], []
-    marks = ",".join("?" * len(creators))
-    audiences = {
-        r["id"]: creator_audience(r)
+    conn: sqlite3.Connection,
+    org_id: int,
+    creators: Sequence[CampaignCreator],
+    category: str | None,
+) -> _Target:
+    """The campaign creators' combined audience, each weighted by their views in the campaign
+    (estimated views count, #158); creators without audience data are skipped. When that gives
+    no age band, or no country, that part is the category's default, else the general one
+    (#159)."""
+    audiences: dict[int, Audience] = {}
+    if creators:
+        marks = ",".join("?" * len(creators))
         for r in conn.execute(
             "SELECT id, verified_audience_json, estimated_audience_json FROM creators"
             f" WHERE org_id = ? AND id IN ({marks})",
             (org_id, *(c.creator_id for c in creators)),
-        )
-    }
+        ):
+            if (audience := creator_audience(r)) is not None:
+                audiences[r["id"]] = audience
     weighted = [
         (audience, c.views or 0)
         for c in creators
         if (audience := audiences.get(c.creator_id)) is not None
     ]
-    return combined_target(weighted)
+    bands, countries = combined_target(weighted)
+    sources: list[str] = []
+    default_name: str | None = None
+    if bands or countries:
+        n = len(weighted)
+        sources.append(f"{n} creator's audience" if n == 1 else f"{n} creators' audience")
+    if not bands or not countries:
+        default, name = load_category_audience().target(category)
+        bands = bands or list(default.age_bands)
+        countries = countries or list(default.countries)
+        sources.append(f"the {_words(name)} default")
+        default_name = _words(name)
+    return _Target(bands, countries, " and ".join(sources), default_name)
+
+
+def _brand_context(conn: sqlite3.Connection, org_id: int, brand: str, category: str) -> list[str]:
+    """The brand's catalog entry as match text (#159): its category, then its adjacent
+    categories. For matching only (`CounterBrief.match_context`): never part of the brief's
+    shown or shared objectives. A new catalog brand with no adjacent categories still names
+    its category."""
+    lines = [f"{brand} is a {_words(category)} brand"] if category else []
+    sponsor = find_sponsor(conn, org_id, brand)
+    adjacent = [_words(c) for c in sponsor.adjacent_categories] if sponsor else []
+    if adjacent:
+        lines.append(f"{brand} also fits {', '.join(adjacent)}")
+    return lines
+
+
+def _floor_tier(conn: sqlite3.Connection, org_id: int, brand: str, tier: BudgetTier) -> BudgetTier:
+    """The tier whose floor sizes a build with no measured spend: the pitched brand's own tier
+    when it is in the catalog, else the low tier (the conservative reading; the floor values
+    are Raul's open decision, #157 R1 and #186 S1)."""
+    sponsor = find_sponsor(conn, org_id, brand)
+    return sponsor.budget_tier if sponsor else "low"
+
+
+def _budget(
+    spend: float | None, tier: BudgetTier, cfg: PricingConfig | None, spend_is_floor: bool = False
+) -> tuple[float, bool]:
+    """The build budget (`build_budget`) and whether the tier floor set it. A stored spend that
+    is itself a floor (the rival's tier, no creator price known) is no spend: the build's own
+    tier floor applies."""
+    cfg = cfg or load_pricing()
+    measured = None if spend_is_floor else spend
+    budget = build_budget(measured, tier, cfg)
+    return budget, (measured or 0.0) < spend_floor(tier, cfg)
 
 
 def build_counter_brief(
@@ -781,30 +908,37 @@ def build_counter_brief(
     cfg: PricingConfig | None = None,
 ) -> CounterBrief:
     """The synthetic brief for an opportunity's competitor: sized on the rival's estimated
-    spend, aimed at the rival creators' combined audience, with every rival creator blocked by
-    their newest post in the campaign. Raises `LookupError` for an opportunity that is not the
-    org's or whose campaign is no longer current."""
+    spend (never below the competitor's budget-tier floor), aimed at the rival creators'
+    combined audience (else the category default), with every rival creator blocked by their
+    newest post in the campaign. Raises `LookupError` for an opportunity that is not the org's
+    or whose campaign is no longer current."""
     opportunity = get_opportunity(conn, org_id, opportunity_id)
     campaign = get_campaign_row(conn, org_id, opportunity.campaign_id) if opportunity else None
     if opportunity is None or campaign is None:
         raise LookupError(f"Opportunity {opportunity_id} not found")
     rival: str = campaign["brand"]
     known_spend: float | None = campaign["est_spend_eur"]
-    spend = known_spend or 0.0
     creators = campaign_creators(campaign)
-    bands, countries = _counter_target(conn, org_id, creators)
     angle = (campaign["angle_summary"] or "").strip()
     if opportunity.kind == "same_brand":
-        return _same_brand_brief(conn, org_id, campaign, creators, bands, countries, cfg)
+        return _same_brand_brief(conn, org_id, campaign, creators, opportunity.budget_tier, cfg)
+    target = _counter_target(conn, org_id, creators, opportunity.category)
+    spend_is_floor = bool(campaign["spend_is_floor"])
+    tier = opportunity.budget_tier
+    if spend_is_floor:
+        tier = _floor_tier(conn, org_id, opportunity.brand, tier)
+    budget, is_floor = _budget(known_spend, tier, cfg, spend_is_floor)
     objectives = [f"Reach the audience {rival} reached with {len(creators)} creators"]
     if angle:
         objectives.append(f"Differentiate from {rival}'s angle: {angle}")
+    context = _brand_context(conn, org_id, opportunity.brand, opportunity.category)
     brief = ParsedBrief(
         brand=opportunity.brand,
         category=opportunity.category,
-        budget_eur=counter_budget(spend, cfg),
-        target_age_bands=bands,
-        target_countries=countries,
+        budget_eur=budget,
+        target_age_bands=target.bands,
+        target_countries=target.countries,
+        target_default=target.default,
         objectives=objectives,
         mandatory_messages=[],
         exclusions=[],
@@ -830,9 +964,20 @@ def build_counter_brief(
         campaign_id=campaign["id"],
         rival=rival,
         est_spend_eur=known_spend,
-        spend_is_floor=bool(campaign["spend_is_floor"]),
+        spend_is_floor=spend_is_floor,
         blocked=blocked,
+        budget_tier=tier,
+        budget_is_floor=is_floor,
+        target_source=target.source,
+        match_context=tuple(context),
     )
+
+
+def _key_messages(campaign: sqlite3.Row) -> list[str]:
+    raw: object = json.loads(campaign["key_messages_json"] or "[]")
+    if not isinstance(raw, list):
+        return []
+    return [m.strip() for m in raw if isinstance(m, str) and m.strip()]  # pyright: ignore[reportUnknownVariableType]
 
 
 def _same_brand_brief(
@@ -840,27 +985,37 @@ def _same_brand_brief(
     org_id: int,
     campaign: sqlite3.Row,
     creators: Sequence[CampaignCreator],
-    bands: list[AgeBand],
-    countries: list[str],
+    tier: BudgetTier,
     cfg: PricingConfig | None,
 ) -> CounterBrief:
     """The brief for pitching the campaign brand itself (#114): its next wave with our roster,
-    sized on its estimated spend and aimed at its creators' audience. Its creators promoted
-    this brand, which is affinity, not a conflict, so no one is blocked; the inbound audit
-    still blocks roster creators who promoted its competitors."""
+    sized on its estimated spend (never below its budget-tier floor), aimed at its creators'
+    audience (else the category default), matched on its angle and key messages. Its creators
+    promoted this brand, which is affinity, not a conflict, so no one is blocked; the inbound
+    audit still blocks roster creators who promoted its competitors."""
     brand: str = campaign["brand"]
+    category: str = campaign["category"]
     known_spend: float | None = campaign["est_spend_eur"]
-    spend = known_spend or 0.0
+    target = _counter_target(conn, org_id, creators, category)
+    spend_is_floor = bool(campaign["spend_is_floor"])
+    if spend_is_floor:
+        tier = _floor_tier(conn, org_id, brand, tier)
+    budget, is_floor = _budget(known_spend, tier, cfg, spend_is_floor)
     objectives = [f"Continue {brand}'s creator campaign with new faces"]
     angle = (campaign["angle_summary"] or "").strip()
     if angle:
         objectives.append(f"Angle that worked: {angle}")
+    context = _brand_context(conn, org_id, brand, category)
+    messages = _key_messages(campaign)
+    if messages:
+        context.insert(0, f"Key messages: {'; '.join(messages)}")
     brief = ParsedBrief(
         brand=brand,
-        category=campaign["category"],
-        budget_eur=counter_budget(spend, cfg),
-        target_age_bands=bands,
-        target_countries=countries,
+        category=category,
+        budget_eur=budget,
+        target_age_bands=target.bands,
+        target_countries=target.countries,
+        target_default=target.default,
         objectives=objectives,
         mandatory_messages=[],
         exclusions=[],
@@ -875,9 +1030,13 @@ def _same_brand_brief(
         campaign_id=campaign["id"],
         rival=brand,
         est_spend_eur=known_spend,
-        spend_is_floor=bool(campaign["spend_is_floor"]),
+        spend_is_floor=spend_is_floor,
         blocked={},
         same_brand=True,
+        budget_tier=tier,
+        budget_is_floor=is_floor,
+        target_source=target.source,
+        match_context=tuple(context),
     )
 
 
@@ -902,6 +1061,19 @@ def _spend(amount: float | None, is_floor: bool = False) -> str:
     return f"est. {_eur(amount)}"
 
 
+def _budget_note(counter: CounterBrief) -> str:
+    """The budget's basis for a detail line, with the spend and the floor kept apart (#159): a
+    spend that is itself a floor gives no measured spend; a spend below the tier floor is named
+    as below it."""
+    who = "campaign" if counter.same_brand else "rival"
+    tier = counter.budget_tier
+    if counter.spend_is_floor or counter.est_spend_eur is None:
+        return f"no measured spend; budget is the {tier}-tier floor"
+    if counter.budget_is_floor:
+        return f"{tier}-tier floor; estimated {who} spend {_eur(counter.est_spend_eur)} is below it"
+    return f"{who} spend {_spend(counter.est_spend_eur)}"
+
+
 class _CounterFirstStep:
     """The counter-campaign's first step, bound to its opportunity: the inbound state has no
     key for it. It keeps the `CounterBrief` for its detail line."""
@@ -923,21 +1095,22 @@ class _CounterFirstStep:
             "source": "radar",
             "source_campaign_id": counter.campaign_id,
             "blocked": counter.blocked,
+            "match_context": list(counter.match_context),
         }
 
     def detail(self, state: inbound.InboundState, update: Update) -> str:
-        assert self.counter is not None
+        counter = self.counter
+        assert counter is not None
         brief: ParsedBrief = update["brief"]
-        spend = _spend(self.counter.est_spend_eur, self.counter.spend_is_floor)
-        if self.counter.same_brand:
-            return (
-                f"{brief.brand}'s next wave · budget {_eur(brief.budget_eur or 0.0)}"
-                f" (campaign spend {spend})"
-            )
+        budget = _eur(brief.budget_eur or 0.0)
+        note = _budget_note(counter)
+        target = ", ".join([*brief.target_age_bands, *brief.target_countries])
+        aim = f" · target {target} from {counter.target_source}" if target else " · no target"
+        if counter.same_brand:
+            return f"{brief.brand}'s next wave · budget {budget} ({note}){aim}"
         return (
-            f"{brief.brand} vs {self.counter.rival} · budget {_eur(brief.budget_eur or 0.0)}"
-            f" (rival spend {spend})"
-            f" · {len(self.counter.blocked)} rival creators blocked"
+            f"{brief.brand} vs {counter.rival} · budget {budget} ({note}){aim}"
+            f" · {len(counter.blocked)} rival creators blocked"
         )
 
 
@@ -1003,6 +1176,7 @@ def _stream_counter_run(
         "source": "radar",
         "source_campaign_id": None,
         "blocked": {},
+        "match_context": [],
     }
     graph = inbound.build_inbound_graph(
         (COUNTER_STEPS[0], first.node, first.detail), concepts=False

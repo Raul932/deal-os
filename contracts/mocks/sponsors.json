@@ -18,7 +18,9 @@
       "Pepsi Max",
       "PepsiCo"
     ],
-    "notes": null
+    "notes": null,
+    "is_roster_sponsor": true,
+    "roster_paid_posts": 3
   },
   {
     "id": 2,
@@ -39,7 +41,9 @@
       "Coke",
       "Coca-Cola Zero"
     ],
-    "notes": null
+    "notes": null,
+    "is_roster_sponsor": true,
+    "roster_paid_posts": 2
   },
   {
     "id": 3,
@@ -61,7 +65,9 @@
     "name_variants": [
       "Wolt"
     ],
-    "notes": null
+    "notes": null,
+    "is_roster_sponsor": true,
+    "roster_paid_posts": 2
   },
   {
     "id": 4,
@@ -83,7 +89,9 @@
     "name_variants": [
       "Glovo"
     ],
-    "notes": null
+    "notes": null,
+    "is_roster_sponsor": true,
+    "roster_paid_posts": 3
   },
   {
     "id": 5,
@@ -104,6 +112,8 @@
       "Red Bull",
       "RedBull"
     ],
-    "notes": null
+    "notes": null,
+    "is_roster_sponsor": true,
+    "roster_paid_posts": 4
   }
 ]

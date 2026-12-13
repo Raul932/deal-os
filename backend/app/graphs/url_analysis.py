@@ -19,7 +19,15 @@ from langgraph.graph.state import (  # pyright: ignore[reportMissingTypeStubs]
 from app.config import data_dir
 from app.graphs.events import Update, step, stream_events
 from app.models.db import connect
-from app.models.schemas import RunEvent
+from app.models.schemas import AdBrand, AdVerdict, RunEvent
+from app.services.ad_detection import (
+    TIKTOK_AD_LIMIT_S,
+    YOUTUBE_AD_LIMIT_S,
+    ad_verdict,
+    merge_brands,
+    run_ad_check,
+    spoken_ad_hits,
+)
 from app.services.cache import CacheMissError
 from app.services.contact_sheet import TILES, ContactSheet
 from app.services.content import IngestedPost
@@ -32,6 +40,7 @@ from app.services.detection import (
     VisualResult,
     audio_hits,
     detect_post,
+    fold,
     load_brand_terms,
     load_disclosure_terms,
     load_visual_overrides,
@@ -40,13 +49,14 @@ from app.services.detection import (
     shown_visual,
 )
 from app.services.ledger import AudioDeps, find_visual, sheet_for
-from app.services.llm import LlmError, VisionClient
+from app.services.llm import LlmError, ModelClient, VisionClient
 from app.services.media import (
     FFMPEG_TIMEOUT_S,
     YT_DLP_TIMEOUT_S,
     Runner,
     video_rel_path,
 )
+from app.services.orgs import list_sponsors
 from app.services.post_url import TIKTOK_HOSTS, TIKTOK_SHORT_HOSTS, PostUrl
 from app.services.tiktok_apify import ANALYZER_TIMEOUT_S, fetch_post
 from app.services.transcripts import Chunk, Transcript, chunk_transcript, get_transcript
@@ -75,6 +85,7 @@ class AnalyzeDeps:
     vision: VisionClient | None
     run: Runner
     http: httpx2.Client | None
+    ad_client: ModelClient | None = None  # None: the fast tier's default client
 
 
 class AnalyzeState(TypedDict):
@@ -100,8 +111,13 @@ class AnalyzeState(TypedDict):
     sheet: ContactSheet
     visual: VisualResult
     visual_findings: list[VisualFinding]
+    ad_brands: list[AdBrand]
+    ad_note: str | None
+    ad_dropped: int
+    ad_cut_at: int | None
     analysis_id: int
     on_roster: bool
+    roster_brands: list[str]
 
 
 def _plural(n: int, word: str) -> str:
@@ -159,11 +175,12 @@ def _transcript_detail(state: AnalyzeState, update: Update) -> str:
 def _text(state: AnalyzeState) -> Update:
     with closing(connect()) as conn:
         brands = org_brands(conn, state["org_id"], load_brand_terms())
+        roster = [s.brand for s in list_sponsors(conn, state["org_id"], roster_only=True)]
     disclosures = load_disclosure_terms()
     post = state["post"]
     text = post_text(post.title, post.caption, post.hashtags)
     found = detect_post(text, post.is_sponsored, brands, disclosures)
-    return {"brands": brands, "disclosures": disclosures, "text": found}
+    return {"brands": brands, "disclosures": disclosures, "text": found, "roster_brands": roster}
 
 
 def _text_detail(state: AnalyzeState, update: Update) -> str:
@@ -254,6 +271,73 @@ def _visual_detail(state: AnalyzeState, update: Update) -> str:
     return "Seen: " + ", ".join(f"{f.brand} (tile {f.tile_index})" for f in shown)
 
 
+def _ad(state: AnalyzeState) -> Update:
+    """The ad check (#183). It writes its own keys, never `notes`: on YouTube it runs beside
+    Layer 2, and two parallel writes to one key end the run. A failure is a note."""
+    youtube = state["target"].platform == "youtube"
+    try:
+        check = run_ad_check(
+            state["post"],
+            state.get("chunks", []),
+            state.get("visual_findings", []),
+            [d.brand for d in state["text"]],
+            state["brands"],
+            client=state["deps"].ad_client,
+            limit_s=YOUTUBE_AD_LIMIT_S if youtube else TIKTOK_AD_LIMIT_S,
+        )
+    except (LlmError, CacheMissError, TimeoutError) as error:
+        why = str(error) or type(error).__name__
+        return {
+            "ad_brands": [],
+            "ad_note": f"Ad check failed: {why}",
+            "ad_dropped": 0,
+            "ad_cut_at": None,
+        }
+    return {
+        "ad_brands": check.brands,
+        "ad_note": None,
+        "ad_dropped": check.dropped,
+        "ad_cut_at": check.cut_at_sec,
+    }
+
+
+def _ad_detail(state: AnalyzeState, update: Update) -> str:
+    if update["ad_note"]:
+        return update["ad_note"]
+    brands: list[AdBrand] = update["ad_brands"]
+    names = [b.brand + ("" if b.in_catalog else " (not in catalog)") for b in brands]
+    detail = "Ad for " + ", ".join(names) if names else "No ad found"
+    if update["ad_dropped"]:
+        detail += f" · {_plural(update['ad_dropped'], 'quote')} dropped"
+    if update["ad_cut_at"] is not None:
+        second = update["ad_cut_at"]
+        detail += f" · transcript cut at {second // 60}:{second % 60:02d}"
+    return detail
+
+
+def _audio_hits(state: AnalyzeState) -> list[AudioHit]:
+    """Layer 2's hits plus the catalog brands the ad check heard disclosed in speech. The ad
+    check's quote is checked against the captions, so it stands in for a Layer 2 term match
+    that a spoken spelling missed."""
+    audio = state.get("audio", [])
+    if state.get("ad_note"):
+        return audio
+    return [*audio, *spoken_ad_hits(state.get("ad_brands", []), audio, state["brands"])]
+
+
+def _verdict(state: AnalyzeState) -> AdVerdict | None:
+    if state.get("ad_note") or "ad_brands" not in state:
+        return None
+    merged = merge_brands(
+        state["ad_brands"], state["text"], _audio_hits(state), state["brands"], state["post"]
+    )
+    verdict = ad_verdict(state["post"].is_sponsored, merged)
+    roster = {fold(name) for name in state.get("roster_brands", [])}
+    for brand in verdict.brands:
+        brand.is_roster = fold(brand.brand) in roster
+    return verdict
+
+
 # --- save ----------------------------------------------------------------------------------
 
 
@@ -266,7 +350,7 @@ def _save(state: AnalyzeState) -> Update:
         transcript=state.get("transcript"),
         chunks=state.get("chunks", []),
         text=state["text"],
-        audio=state.get("audio", []),
+        audio=_audio_hits(state),
         sheet=state.get("sheet"),
         visual=state.get("visual"),
         visual_findings=state.get("visual_findings", []),
@@ -298,6 +382,8 @@ def _save(state: AnalyzeState) -> Update:
             creator_id,
             item_id,
             state["media_base"],
+            ad=_verdict(state),
+            on_roster=creator_id is not None,
         )
     return {"analysis_id": analysis.id, "on_roster": creator_id is not None}
 
@@ -313,7 +399,7 @@ def _save_step() -> Any:
 
 
 def build_youtube_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
-    """{fetch_metadata, fetch_transcript} → detect_text → detect_audio_mentions →
+    """{fetch_metadata, fetch_transcript} → detect_text → {detect_audio_mentions, detect_ad} →
     save_analysis."""
     graph = StateGraph(AnalyzeState)
     nodes = {
@@ -321,6 +407,7 @@ def build_youtube_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
         "fetch_transcript": step("fetch_transcript", _transcript, _transcript_detail),
         "detect_text": step("detect_text", _text, _text_detail),
         "detect_audio_mentions": step("detect_audio_mentions", _audio, _audio_detail),
+        "detect_ad": step("detect_ad", _ad, _ad_detail),
         "save_analysis": _save_step(),
     }
     for name, node in nodes.items():
@@ -329,13 +416,14 @@ def build_youtube_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
     graph.add_edge(START, "fetch_transcript")
     graph.add_edge(["fetch_metadata", "fetch_transcript"], "detect_text")
     graph.add_edge("detect_text", "detect_audio_mentions")
-    graph.add_edge("detect_audio_mentions", "save_analysis")
+    graph.add_edge("detect_text", "detect_ad")
+    graph.add_edge(["detect_audio_mentions", "detect_ad"], "save_analysis")
     graph.add_edge("save_analysis", END)
     return graph.compile()  # pyright: ignore[reportUnknownMemberType]
 
 
 def build_tiktok_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
-    """fetch_metadata → detect_text → build_contact_sheet → detect_visual_brands →
+    """fetch_metadata → detect_text → build_contact_sheet → detect_visual_brands → detect_ad →
     save_analysis."""
     graph = StateGraph(AnalyzeState)
     order = [
@@ -346,6 +434,7 @@ def build_tiktok_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
             step("build_contact_sheet", _sheet, _sheet_detail),
         ),
         ("detect_visual_brands", step("detect_visual_brands", _visual, _visual_detail)),
+        ("detect_ad", step("detect_ad", _ad, _ad_detail)),
         ("save_analysis", _save_step()),
     ]
     previous = START

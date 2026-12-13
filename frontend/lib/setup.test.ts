@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
+import catalogSuggestions from "../../contracts/mocks/catalog_suggestions.json";
 import suggestion from "../../contracts/mocks/sponsor_suggestion.json";
 import { ApiError, BackendUnreachableError } from "./api";
 import {
   actionErrorMessage,
+  approvalBody,
+  splitSuggestions,
+  suggestionSourceLabel,
+  type CatalogSuggestion,
   draftFromSuggestion,
   draftToCreate,
   emptyDraft,
@@ -17,6 +22,7 @@ import {
   defaultBelongsTo,
   importSummary,
   isActive,
+  paidPostsLine,
   type CreatorSummary,
   type Entity,
   type SetupStatus,
@@ -185,7 +191,7 @@ describe("belongsToOptions", () => {
   const entities: Entity[] = [{ id: 4, name: "Global Records", kind: "label" }];
   it("lists each own brand, then roster without a brand, then watchlist", () => {
     const options = belongsToOptions(entities);
-    expect(options.map((o) => o.label)).toEqual(["Global Records", "Roster, no brand", "Watchlist"]);
+    expect(options.map((o) => o.label)).toEqual(["Global Records", "Roster, no brand", "Market creator"]);
     expect(options[0]).toMatchObject({ value: "brand:4", belongsTo: { kind: "brand", entityId: 4 } });
   });
   it("defaults to the first own brand, else roster", () => {
@@ -231,5 +237,38 @@ describe("checklistSteps", () => {
   it("lets a brief run once a creator is ready", () => {
     expect(canRunBrief(0)).toBe(false);
     expect(canRunBrief(1)).toBe(true);
+  });
+});
+
+describe("paidPostsLine", () => {
+  it("counts the roster's paid posts, or says the sponsor was added by hand", () => {
+    expect(paidPostsLine({ roster_paid_posts: 0 })).toBe("Added by hand");
+    expect(paidPostsLine({ roster_paid_posts: 1 })).toBe("1 paid post");
+    expect(paidPostsLine({ roster_paid_posts: 4 })).toBe("4 paid posts");
+    expect(paidPostsLine({ roster_paid_posts: null })).toBe("");
+  });
+});
+
+describe("catalog suggestions", () => {
+  const list = catalogSuggestions as CatalogSuggestion[];
+  const [smile, feetz] = list;
+
+  it("splits the ones linked to a Radar campaign from the rest", () => {
+    const { linked, rest } = splitSuggestions(list);
+    expect(linked.map((s) => s.brand)).toEqual(["Smile Provide", "Feetz & Co"]);
+    expect(rest.map((s) => s.brand)).toEqual(["Persil"]);
+  });
+  it("labels the source", () => {
+    expect(suggestionSourceLabel(smile)).toBe("Chrome research");
+    expect(suggestionSourceLabel(feetz)).toBe("Model suggestion");
+  });
+  it("sends only the edits", () => {
+    expect(approvalBody(smile, " Smile Provide ", "beauty")).toEqual({});
+    expect(approvalBody(smile, "Smile", "beauty")).toEqual({ brand: "Smile" });
+    expect(approvalBody(feetz, "Feetz & Co", "fashion")).toEqual({ category: "fashion" });
+  });
+  it("needs a brand and a category", () => {
+    expect(approvalBody(feetz, "Feetz & Co", "")).toBeNull();
+    expect(approvalBody(smile, "  ", "beauty")).toBeNull();
   });
 });

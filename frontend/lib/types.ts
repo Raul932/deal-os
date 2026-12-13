@@ -739,6 +739,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/radar/ads-this-week": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Ads This Week
+         * @description Every outside creator's paid post and story of the last 7 days (today included),
+         *     newest first, with the current campaign that holds it (#165). Read only.
+         */
+        get: operations["list_ads_this_week"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/radar/campaigns": {
         parameters: {
             query?: never;
@@ -954,11 +975,55 @@ export interface paths {
         /**
          * List Radar Leads
          * @description Unconfirmed leads: watchlist creators' suspected ads with no paid label, per brand,
-         *     newest first (#114). Read only: they never reach the audit, Build or a pitch.
+         *     newest first (#114). A creator's stories for the brand on one day are one row (#161).
+         *     They never reach the audit, Build or a pitch until a rep confirms them.
          */
         get: operations["list_radar_leads"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/radar/leads/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm Radar Leads
+         * @description Writes the lead's items to the ledger as paid ads by the rep, with the note; the next
+         *     scan clusters them into a campaign (#161). 404, and nothing written, when an item is not
+         *     a current lead of the org.
+         */
+        post: operations["confirm_radar_leads"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/radar/leads/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dismiss Radar Leads
+         * @description Hides the lead's items, also after a re-import (#161). 404, and nothing written, when
+         *     an item is not a current lead of the org.
+         */
+        post: operations["dismiss_radar_leads"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1120,7 +1185,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Sponsors */
+        /**
+         * List Sponsors
+         * @description The roster's sponsors: added by hand, or paid for by a roster creator (#182).
+         *     `include_market` adds the market brands, for the screens that look a brand up.
+         */
         get: operations["list_sponsors"];
         put?: never;
         /** Create Sponsor */
@@ -1163,6 +1232,67 @@ export interface paths {
         put?: never;
         /** Suggest Sponsor */
         post: operations["suggest_sponsor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sponsors/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Suggestions
+         * @description Pending catalog suggestions whose brand is not in the catalog, the ones that name a
+         *     current Radar campaign brand first.
+         */
+        get: operations["list_suggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sponsors/suggestions/{suggestion_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Suggestion
+         * @description Adds the suggestion to the roster (the rep's brand and category when given; a hidden
+         *     market brand is promoted) and answers. Layer 1 reruns over the org's posts after the
+         *     response, so posts that tag the brand's handle move to the catalog brand a few minutes
+         *     later; a failed rerun never undoes the approval.
+         */
+        post: operations["approve_suggestion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sponsors/suggestions/{suggestion_id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dismiss Suggestion */
+        post: operations["dismiss_suggestion"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1382,6 +1512,47 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * AdBrand
+         * @description A brand the post advertises. `disclosed`: the post says it is paid; `promotional`: it
+         *     pushes the brand without saying so.
+         */
+        AdBrand: {
+            /** Brand */
+            brand: string;
+            /** Evidence */
+            evidence: components["schemas"]["AdEvidence"][];
+            /** In Catalog */
+            in_catalog: boolean;
+            /**
+             * Is Roster
+             * @default false
+             */
+            is_roster: boolean;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "disclosed" | "promotional";
+        };
+        /**
+         * AdEvidence
+         * @description One piece of evidence that a post advertises a brand, found word for word in the post.
+         *     `timestamp_sec` for speech, `tile_index` for the contact sheet.
+         */
+        AdEvidence: {
+            /** Quote */
+            quote: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "paid_flag" | "title" | "description" | "tags" | "speech" | "screen";
+            /** Tile Index */
+            tile_index?: number | null;
+            /** Timestamp Sec */
+            timestamp_sec?: number | null;
+        };
+        /**
          * AdReason
          * @description One brand-safety reason, with its evidence: a post URL and a quote or ledger row.
          */
@@ -1406,6 +1577,33 @@ export interface components {
             quote?: string | null;
             /** Text */
             text: string;
+        };
+        /**
+         * AdVerdict
+         * @description The analyzer's answer to "is this post an ad, and for whom". Set by code, not the
+         *     model.
+         */
+        AdVerdict: {
+            /** Brands */
+            brands: components["schemas"]["AdBrand"][];
+            /** Reason */
+            reason: string;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "ad" | "likely_ad" | "not_ad";
+        };
+        /**
+         * AdWallItem
+         * @description One paid post or story of an outside creator on the "Ads this week" wall (#165).
+         */
+        AdWallItem: {
+            /** Brand Has Contact */
+            brand_has_contact: boolean;
+            /** Campaign Id */
+            campaign_id: number | null;
+            exposure: components["schemas"]["Exposure"];
         };
         /**
          * AnalyzeUrlEvent
@@ -1623,6 +1821,11 @@ export interface components {
             angle_summary: string;
             /** Brand */
             brand: string;
+            /**
+             * Brand Is Partner
+             * @default false
+             */
+            brand_is_partner: boolean;
             /** Category */
             category: string;
             /** Creators */
@@ -1704,6 +1907,37 @@ export interface components {
             creator_id: number;
             /** Name */
             name: string;
+        };
+        /**
+         * CatalogSuggestion
+         * @description A sponsor catalog entry a rep can approve (#162): from the Chrome research file
+         *     (`competitors_suggested.json`) or from the model, for a Radar campaign brand that is not in
+         *     the catalog. `category` is `None` when the research gave none on the shared list: the rep
+         *     picks one on approval. `campaign_brand` is the current Radar campaign brand (often an
+         *     account handle) the suggestion names.
+         */
+        CatalogSuggestion: {
+            /** Brand */
+            brand: string;
+            /** Campaign Brand */
+            campaign_brand: string | null;
+            /** Category */
+            category: string | null;
+            /** Competitors */
+            competitors: string[];
+            /** Id */
+            id: number;
+            /** Name Variants */
+            name_variants: string[];
+            /** Reason */
+            reason: string | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "chrome" | "model";
+            /** Suggested At */
+            suggested_at: string | null;
         };
         /**
          * CategoryPrice
@@ -2243,6 +2477,8 @@ export interface components {
         Exposure: {
             /** Brand */
             brand: string;
+            /** Captured At */
+            captured_at?: string | null;
             /** Category */
             category: string;
             /** Confidence */
@@ -2423,18 +2659,42 @@ export interface components {
             role?: ("awareness" | "consideration" | "conversion") | null;
         };
         /**
+         * LeadConfirmRequest
+         * @description Confirm these items of an unconfirmed lead as paid ads, with the rep's note (#161).
+         */
+        LeadConfirmRequest: {
+            /** Content Item Ids */
+            content_item_ids: number[];
+            /** Note */
+            note?: string | null;
+        };
+        /**
+         * LeadDismissRequest
+         * @description Hide these items of an unconfirmed lead (#161).
+         */
+        LeadDismissRequest: {
+            /** Content Item Ids */
+            content_item_ids: number[];
+        };
+        /**
          * LeadEvidence
-         * @description One suspected ad behind an unconfirmed lead: no paid label, so never in the ledger.
+         * @description One suspected ad behind an unconfirmed lead: no paid label, so never in the ledger. A
+         *     creator's stories for the brand on one day are one row, a story series (#161): the row
+         *     shows the first story and lists every item in `content_item_ids`.
          */
         LeadEvidence: {
             /** Content Item Id */
             content_item_id: number;
+            /** Content Item Ids */
+            content_item_ids: number[];
             /** Creator Id */
             creator_id: number;
             /** Creator Name */
             creator_name: string;
             /** Is Story */
             is_story: boolean;
+            /** Last Posted At */
+            last_posted_at?: string | null;
             /**
              * Platform
              * @enum {string}
@@ -2686,6 +2946,8 @@ export interface components {
              * @enum {string}
              */
             severity: "hard_block" | "soft_warning" | "clean" | "prior_partner";
+            /** Why */
+            why?: string[];
         };
         /** OfferEvent */
         OfferEvent: {
@@ -3016,6 +3278,8 @@ export interface components {
             target_age_bands: ("13-17" | "18-24" | "25-34" | "35+")[];
             /** Target Countries */
             target_countries: string[];
+            /** Target Default */
+            target_default?: string | null;
             /** Timeline */
             timeline?: string | null;
         };
@@ -3272,11 +3536,19 @@ export interface components {
             account_kind?: ("person" | "brand" | "fan_page" | "repost_page" | "unclear") | null;
             /** Account Kind Reason */
             account_kind_reason?: string | null;
+            /** Ad Risks */
+            ad_risks?: ("profanity" | "sexual" | "violence" | "drugs" | "alcohol_tobacco" | "gambling" | "politics" | "hate" | "dangerous" | "shock")[] | null;
+            /** Ad Risks Reason */
+            ad_risks_reason?: string | null;
             /**
              * Checked At
              * Format: date-time
              */
             checked_at: string;
+            /** Content Style */
+            content_style?: ("talks" | "performs" | "personal" | "edits" | "unclear") | null;
+            /** Content Style Reason */
+            content_style_reason?: string | null;
             /** Followers Seen */
             followers_seen?: number | null;
             /** Median Views */
@@ -3480,8 +3752,8 @@ export interface components {
         };
         /**
          * RadarLead
-         * @description A brand that watchlist creators seem to promote without a paid label (#114). Read only:
-         *     never a campaign, never in the conflict audit, Build or a pitch.
+         * @description A brand that watchlist creators seem to promote without a paid label (#114). Never a
+         *     campaign, never in the conflict audit, Build or a pitch, until a rep confirms it (#161).
          */
         RadarLead: {
             /** Brand */
@@ -3768,6 +4040,8 @@ export interface components {
             target_age_bands: ("13-17" | "18-24" | "25-34" | "35+")[];
             /** Target Countries */
             target_countries: string[];
+            /** Target Default */
+            target_default?: string | null;
             /**
              * Term Lines
              * @default []
@@ -3919,10 +4193,14 @@ export interface components {
             id: number;
             /** Is Ecosystem Partner */
             is_ecosystem_partner: boolean;
+            /** Is Roster Sponsor */
+            is_roster_sponsor?: boolean | null;
             /** Name Variants */
             name_variants: string[];
             /** Notes */
             notes?: string | null;
+            /** Roster Paid Posts */
+            roster_paid_posts?: number | null;
         };
         /** SponsorCreate */
         SponsorCreate: {
@@ -4014,6 +4292,16 @@ export interface components {
             reason: string;
         };
         /**
+         * SuggestionApproval
+         * @description The rep's edits on approval: `None` keeps the suggestion's value.
+         */
+        SuggestionApproval: {
+            /** Brand */
+            brand?: string | null;
+            /** Category */
+            category?: string | null;
+        };
+        /**
          * TermLine
          * @description One set term as the build-up shows it: "Exclusivity, 3 months" × 1.3.
          */
@@ -4076,6 +4364,7 @@ export interface components {
         };
         /** UrlAnalysis */
         UrlAnalysis: {
+            ad?: components["schemas"]["AdVerdict"] | null;
             /** Audio Mentions */
             audio_mentions: components["schemas"]["AudioMention"][];
             /** Contact Sheet Url */
@@ -4084,6 +4373,11 @@ export interface components {
             exposures: components["schemas"]["Exposure"][];
             /** Id */
             id: number;
+            /**
+             * On Roster
+             * @default false
+             */
+            on_roster: boolean;
             /**
              * Platform
              * @enum {string}
@@ -4131,7 +4425,8 @@ export interface components {
          * VaultSlot
          * @description A slot with the deals that list it, newest offer first. Archived deals are left out.
          *     `image_url` is the picture its card shows: the buyer's or a suggested brand's concept
-         *     preview (`image_brand`), or the unbranded scene still (`image_brand` null);
+         *     preview (`image_brand`; `image_kind` says whether that brand is the slot's "buyer" or only
+         *     "suggested"), or the unbranded scene still (`image_kind` "still", `image_brand` null);
          *     `image_pending` while that picture is being made.
          */
         VaultSlot: {
@@ -4155,6 +4450,8 @@ export interface components {
             id: number;
             /** Image Brand */
             image_brand?: string | null;
+            /** Image Kind */
+            image_kind?: ("buyer" | "suggested" | "still") | null;
             /**
              * Image Pending
              * @default false
@@ -5790,6 +6087,37 @@ export interface operations {
             };
         };
     };
+    list_ads_this_week: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdWallItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_campaigns: {
         parameters: {
             query?: never;
@@ -6141,6 +6469,72 @@ export interface operations {
             };
         };
     };
+    confirm_radar_leads: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeadConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dismiss_radar_leads: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeadDismissRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_opportunities: {
         parameters: {
             query?: never;
@@ -6378,7 +6772,9 @@ export interface operations {
     };
     list_sponsors: {
         parameters: {
-            query?: never;
+            query?: {
+                include_market?: boolean;
+            };
             header?: {
                 "x-org-id"?: number | null;
             };
@@ -6500,6 +6896,105 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CompetitorExpansion"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_suggestions: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogSuggestion"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_suggestion: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path: {
+                suggestion_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SuggestionApproval"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Sponsor"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dismiss_suggestion: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path: {
+                suggestion_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

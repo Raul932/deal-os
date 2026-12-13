@@ -50,7 +50,11 @@ const level = (slot: VaultSlot) => (slot.integration_level ? LEVEL_LABEL[slot.in
  * preview, or an unbranded still of the scene. While it is being made the card says so. */
 function Preview({ slot, compact }: { slot: VaultSlot; compact?: boolean }) {
   if (slot.image_url) {
-    const label = slot.image_brand ? `Concept preview · ${slot.image_brand}` : "Scene still";
+    const label = !slot.image_brand
+      ? "Scene still"
+      : slot.image_kind === "suggested"
+        ? `Concept preview · suggested for ${slot.image_brand}`
+        : `Concept preview · ${slot.image_brand}`;
     return (
       <>
         {/* eslint-disable-next-line @next/next/no-img-element -- remote preview, any host */}

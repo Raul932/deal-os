@@ -24,8 +24,11 @@ opportunity_score:
 # Radar spend floor per budget tier (#158): a campaign whose creators have no known views,
 # no followers and no fixed fee gets this estimate instead of "unknown"; shown as a floor
 radar_spend_floor_eur: { low: 1000, mid: 2500, high: 5000 }
-# counter-campaign budget ladder in euros: the smallest step at or above the rival's estimated spend
-counter_budget_steps: [5000, 10000, 25000, 50000, 100000]
+# Catalog suggestions (#162): model calls per Radar scan, and hours before a failed brand is retried
+catalog_suggestions: { max_model_calls_per_scan: 5, retry_failed_hours: 24 }
+# counter-campaign budget ladder in euros: the smallest step at or above the rival's estimated spend,
+# never below the brand's budget-tier floor (radar_spend_floor_eur; #159)
+counter_budget_steps: [1000, 2500, 5000, 10000, 25000, 50000, 100000]
 # creator tier by median views of the last 10 posts: micro below mid, mid below top, top from top
 creator_tier_min_views: { mid: 50000, top: 500000 }
 # Watchlist: discovery promotes paid-post candidates until this many are watched; YouTube trending chart size

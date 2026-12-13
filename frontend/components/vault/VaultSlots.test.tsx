@@ -43,10 +43,18 @@ describe("VaultSlots", () => {
 
   it("shows the card's picture the server chose, with its label", () => {
     const [first, ...rest] = slots;
-    const glovo = { ...first!, image_url: "http://x/glovo.png", image_brand: "Glovo", image_pending: false };
+    const glovo = { ...first!, image_url: "http://x/glovo.png", image_brand: "Glovo", image_kind: "buyer" as const, image_pending: false };
     setup("cards", [glovo, ...rest]);
     expect(screen.getByRole("img", { name: "Glovo concept preview" })).toHaveAttribute("src", "http://x/glovo.png");
     expect(screen.getByText("Concept preview · Glovo")).toBeInTheDocument();
+  });
+
+  it("labels a suggested brand's preview as a suggestion, not a deal", () => {
+    const [first, ...rest] = slots;
+    const glovo = { ...first!, image_url: "http://x/glovo.png", image_brand: "Glovo", image_kind: "suggested" as const, image_pending: false };
+    setup("cards", [glovo, ...rest]);
+    expect(screen.getByText("Concept preview · suggested for Glovo")).toBeInTheDocument();
+    expect(screen.queryByText("Concept preview · Glovo")).not.toBeInTheDocument();
   });
 
   it("labels an unbranded still as Scene still", () => {

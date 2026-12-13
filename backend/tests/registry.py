@@ -3,9 +3,11 @@
 from pydantic import BaseModel
 
 from app.models.schemas import (
+    AdWallItem,
     AnalyzeUrlEvent,
     BrandOutreach,
     Campaign,
+    CatalogSuggestion,
     CompetitorExpansion,
     ContractDraft,
     Cooldown,
@@ -48,6 +50,7 @@ FIXTURES: dict[str, tuple[type[BaseModel], bool]] = {
     "sponsors": (Sponsor, True),
     "sponsor": (Sponsor, False),
     "sponsor_suggestion": (CompetitorExpansion, False),
+    "catalog_suggestions": (CatalogSuggestion, True),
     "import_counts": (ImportCounts, False),
     "pricing_rules": (PricingRulesView, False),
     "creators": (CreatorSummary, True),
@@ -75,6 +78,7 @@ FIXTURES: dict[str, tuple[type[BaseModel], bool]] = {
     "radar_leads": (RadarLead, True),
     "events_radar_build": (RunEvent, True),
     "cooldowns": (Cooldown, True),
+    "ads_this_week": (AdWallItem, True),
     "pitch_email": (PitchEmail, False),
     "brand_outreach": (BrandOutreach, False),
     "events_analyze_url": (AnalyzeUrlEvent, True),

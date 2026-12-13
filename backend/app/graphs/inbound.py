@@ -14,7 +14,7 @@ from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequen
 from contextlib import closing
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
-from typing import Any, TypedDict
+from typing import Any, NotRequired, TypedDict
 
 from chromadb import Collection as ChromaCollection
 from langgraph.graph import END, START, StateGraph  # pyright: ignore[reportMissingTypeStubs]
@@ -82,7 +82,7 @@ from app.services.internal_assets import (
     owned_events,
 )
 from app.services.llm import ModelClient, call_llm
-from app.services.match_score import UNKNOWN_FIT, match_score
+from app.services.match_score import UNKNOWN_FIT, match_score, why_reasons
 from app.services.orgs import catalog_categories, find_sponsor, fold, suggest_sponsor
 from app.services.own_assets import list_assets
 from app.services.platforms import (
@@ -148,6 +148,9 @@ def _states_euro_budget(text: str, budget: float) -> bool:
     return False
 
 
+# Fields no model is ever asked for: the under-18 limit, and the Radar build's default-target flag.
+_NOT_ASKED = frozenset({"max_under18_share", "target_default"})
+
 # The model's schema is `ParsedBrief` without the under-18 limit: the request, and so the LLM
 # cache key of every cached brief, stays unchanged.
 _LlmBrief: type[BaseModel] = create_model(  # pyright: ignore[reportCallIssue, reportUnknownVariableType]
@@ -155,14 +158,14 @@ _LlmBrief: type[BaseModel] = create_model(  # pyright: ignore[reportCallIssue, r
     **{  # pyright: ignore[reportArgumentType]
         name: (info.annotation, info)
         for name, info in ParsedBrief.model_fields.items()
-        if name != "max_under18_share"
+        if name not in _NOT_ASKED
     },
 )
 
 # The older requests, for a parse cached before them. Each is built from an explicit field list
 # (never from ParsedBrief's fields), so a field added later cannot change its schema and so the
 # cache key it was recorded under.
-_V169_FIELDS = frozenset(ParsedBrief.model_fields) - {"max_under18_share", "objective_stage"}
+_V169_FIELDS = frozenset(ParsedBrief.model_fields) - _NOT_ASKED - {"objective_stage"}
 
 
 def _older_brief(name: str, drop: set[str]) -> type[BaseModel]:
@@ -984,6 +987,23 @@ def assemble_offer(
         *(x.refused.creator_id for x in refusals),
     ]
     profiles = _profiles(conn, org_id, ids)
+    ranked = sorted(
+        (p.candidate for p in (*tier1.picked, *tier1.benched)),
+        key=lambda c: (-c.match_score, c.name.casefold(), c.creator_id),
+    )
+    rank = {c.creator_id: i for i, c in enumerate(ranked, 1)}
+
+    def why(c: Candidate) -> list[str]:
+        return why_reasons(
+            c.score_parts,
+            c.brand_fit.fit if c.brand_fit is not None else None,
+            c.audience,
+            brief.target_age_bands,
+            brief.target_countries,
+            rank=rank[c.creator_id],
+            total=len(ranked),
+            target_default=brief.target_default,
+        )
 
     def fit_of(creator_id: int, fit: BrandFit | None = None) -> dict[str, Any]:
         found = fit or (brand_fits or {}).get(creator_id)
@@ -1028,6 +1048,8 @@ def assemble_offer(
             price_build=p.build,
             **fit_of(c.creator_id, c.brand_fit),
             bench_reason=p.bench_reason,
+            # "Why this creator" only for an included creator: a benched one keeps its bench reason
+            why=why(c) if included else [],
             **(package_of(p, profile) if in_tier1 else {}),
         )
 
@@ -1203,6 +1225,8 @@ class InboundState(TypedDict):
     source: OfferSource  # "brief" unless the first step says otherwise
     source_campaign_id: int | None
     blocked: dict[int, Finding]  # creator id → forced hard_block finding (counter-campaign)
+    # Lines the match reads beside the brief's objectives and the offer never shows (#159)
+    match_context: NotRequired[list[str]]
 
 
 def _budget(brief: ParsedBrief) -> float:
@@ -1306,8 +1330,18 @@ CONCEPTS_RESERVE_S = 15.0
 """What the run keeps for the steps after the match, concepts included."""
 
 
-def _match_node(state: InboundState) -> Update:
+def _matching_brief(state: InboundState) -> ParsedBrief:
+    """The brief as the match reads it: its objectives plus the run's matching-only context
+    (a Radar build's brand and key-message lines). The offer keeps the brief as it was."""
     brief = state["brief"]
+    context = state.get("match_context") or []
+    if not context:
+        return brief
+    return brief.model_copy(update={"objectives": [*brief.objectives, *context]})
+
+
+def _match_node(state: InboundState) -> Update:
+    brief = _matching_brief(state)
     expansion = state["expansion"]
     category = brief.category or (expansion.category if expansion else None)
     ids = state["indexed_ids"]
@@ -1572,9 +1606,21 @@ def _assemble_node(state: InboundState) -> Update:
 
 def _assemble_detail(state: InboundState, update: Update) -> str:
     offer: Offer = update["offer"]
+    rows = offer.tier1.creators
+    included = sum(c.included for c in rows)
+    benched = [
+        f"{n} {label}"
+        for reason, label in (
+            ("over_budget", "over budget"),
+            ("weak_fit", "weak fit"),
+            ("not_needed", "not needed"),
+        )
+        if (n := sum(not c.included and c.bench_reason == reason for c in rows))
+    ]
     return (
-        f"{len(offer.tier1.creators)} creators in Tier 1 · {len(offer.excluded)} excluded"
-        f" · total {_eur(offer.tier1.total_eur)}"
+        f"{included} creator{'' if included == 1 else 's'} in Tier 1"
+        + "".join(f" · {b}" for b in benched)
+        + f" · {len(offer.excluded)} excluded · total {_eur(offer.tier1.total_eur)}"
     )
 
 

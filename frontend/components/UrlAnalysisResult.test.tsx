@@ -117,3 +117,64 @@ describe("UrlAnalysisResult", () => {
     expect(chip?.className).toContain("text-severity-hard");
   });
 });
+
+describe("UrlAnalysisResult: Ads", () => {
+  const AD = ANALYSIS.ad!;
+
+  it("shows the verdict and its reason above the detected brands", () => {
+    show();
+    const ads = screen.getByRole("region", { name: "Ads" });
+    expect(within(ads).getByText("Ad")).toBeInTheDocument();
+    expect(within(ads).getByText(AD.reason)).toBeInTheDocument();
+    const headings = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+    expect(headings.indexOf("Ads")).toBeLessThan(headings.indexOf("Detected brands"));
+  });
+
+  it("marks roster sponsors and brands outside the catalog", () => {
+    show();
+    const ads = within(screen.getByRole("list", { name: "Advertised brands" }));
+    expect(ads.getByText("roster sponsor")).toBeInTheDocument();
+    expect(ads.getByText("not in catalog")).toBeInTheDocument();
+  });
+
+  it("offers a market brand, in the catalog but not on the roster, the Add button", () => {
+    const brands = ANALYSIS.ad!.brands.map((b) =>
+      b.brand === "Red Bull" ? { ...b, in_catalog: true, is_roster: false } : b,
+    );
+    show({ ...ANALYSIS, ad: { ...ANALYSIS.ad!, brands } });
+    expect(screen.getByText("market brand, not a roster sponsor")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add Red Bull as roster sponsor" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add Brand X as roster sponsor" })).toBeInTheDocument();
+  });
+
+  it("offers no Add button for a roster sponsor", () => {
+    show();
+    expect(screen.queryByRole("button", { name: "Add Red Bull as roster sponsor" })).not.toBeInTheDocument();
+  });
+
+  it("links speech evidence to the video at its second", () => {
+    show();
+    const link = screen.getByRole("link", { name: "Speech 4:12" });
+    expect(link).toHaveAttribute("href", videoAt(ANALYSIS.url, 252));
+  });
+
+  it("offers Add as roster sponsor only on a roster post", () => {
+    const { rerender } = show();
+    expect(screen.getAllByRole("button", { name: "Add Brand X as roster sponsor" })).toHaveLength(1);
+    // Label in Name (WCAG 2.5.3): the visible text is the accessible name.
+    expect(screen.getByText("Add Brand X as roster sponsor")).toBeInTheDocument();
+    rerender(<UrlAnalysisResult analysis={{ ...ANALYSIS, on_roster: false }} elapsedSec={null} />);
+    expect(screen.queryByRole("button", { name: /as roster sponsor/ })).not.toBeInTheDocument();
+  });
+
+  it("shows no Ads section when the ad check failed", () => {
+    render(<UrlAnalysisResult analysis={{ ...ANALYSIS, ad: null }} elapsedSec={null} notes={["Ad check failed: timeout"]} />);
+    expect(screen.queryByRole("region", { name: "Ads" })).not.toBeInTheDocument();
+    expect(screen.getByText("Ad check failed: timeout")).toBeInTheDocument();
+  });
+
+  it("says Not an ad when nothing is advertised", () => {
+    show({ ...ANALYSIS, ad: { verdict: "not_ad", reason: "No brand is advertised", brands: [] } });
+    expect(within(screen.getByRole("region", { name: "Ads" })).getByText("Not an ad")).toBeInTheDocument();
+  });
+});
