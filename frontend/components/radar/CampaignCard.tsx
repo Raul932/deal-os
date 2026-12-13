@@ -9,6 +9,7 @@ import {
   formatCampaignViews,
   formatDateRange,
   PLATFORM_LABEL,
+  rosterNote,
   SPEND_FLOOR_NOTE,
   type CampaignGroup,
 } from "@/lib/radar";
@@ -30,6 +31,9 @@ export function CampaignCard({
   focused?: boolean;
 }) {
   const id = `campaign-${c.id}`;
+  const roster = rosterNote(c);
+  // Roster creators first, so a mixed cluster shows our own creators at a glance (#166).
+  const creators = [...c.creators].sort((a, b) => Number(b.is_roster) - Number(a.is_roster));
   return (
     <article
       id={id}
@@ -42,9 +46,16 @@ export function CampaignCard({
     >
       {focused && <FocusCampaign targetId={id} />}
       <header className="flex flex-col gap-1">
-        <h2 className="text-lg font-semibold">{c.brand}</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-lg font-semibold">{c.brand}</h2>
+          {c.brand_is_partner ? (
+            <span className="rounded-full border border-border px-2.5 py-0.5 text-sm font-medium text-muted-foreground">
+              Catalog partner
+            </span>
+          ) : null}
+        </div>
         <p className="text-sm text-muted-foreground">
-          {`${capitalize(c.category.replaceAll("_", " "))} · ${formatDateRange(c.first_seen, c.last_seen)}`}
+          {`${capitalize(c.category.replaceAll("_", " "))} · ${formatDateRange(c.first_seen, c.last_seen)}${roster ? ` · ${roster}` : ""}`}
         </p>
       </header>
 
@@ -81,13 +92,18 @@ export function CampaignCard({
       )}
 
       <ul aria-label="Creators" className="flex flex-wrap gap-4">
-        {c.creators.map((cr) => (
+        {creators.map((cr) => (
           <li key={cr.creator_id} className="flex items-center gap-2 text-sm">
             <CreatorAvatar name={cr.name} src={cr.avatar_url} size="md" />
             <span className="flex flex-col">
-              <span className="font-medium">{cr.name}</span>
+              <span className="inline-flex flex-wrap items-center gap-2 font-medium">
+                {cr.name}
+                {cr.is_roster ? <span className="rounded-full border border-border px-2.5 py-0.5 text-sm font-medium text-muted-foreground">Roster</span> : null}
+              </span>
               <span className="text-muted-foreground">
-                {`${cr.views == null ? "Views unknown" : `${c.views_estimated ? "~" : ""}${formatViews(cr.views)} views`}${cr.is_roster ? " · Roster" : ""}`}
+                {cr.views == null
+                  ? "Views unknown"
+                  : `${c.views_estimated ? "~" : ""}${formatViews(cr.views)} views`}
               </span>
             </span>
           </li>

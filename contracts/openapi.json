@@ -673,6 +673,11 @@
             "title": "Brand",
             "type": "string"
           },
+          "brand_is_partner": {
+            "default": false,
+            "title": "Brand Is Partner",
+            "type": "boolean"
+          },
           "category": {
             "title": "Category",
             "type": "string"
