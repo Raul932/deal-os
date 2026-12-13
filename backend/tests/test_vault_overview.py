@@ -15,6 +15,7 @@ from tests.test_holds import deal, status_of
 from tests.test_previews import FakeImages, png
 from tests.test_slots_service import DRINK, SCENES_A, production
 from tests.test_vault import add_production, add_slot
+from tests.test_vault_images import RejectedImages
 
 OVERVIEW = "/api/vault/overview"
 
@@ -276,7 +277,7 @@ def test_overview_survives_image_failure(
     use_image: list[ImageClient],
 ) -> None:
     scripted_slot(conn, org, "published", ["Pepsi"])
-    failing = FakeImages(fail=True)
+    failing = RejectedImages()  # the model was paid and its answer is unusable
     use_image.append(failing)
     pending: list[bool] = []
     for _ in range(2):
@@ -285,7 +286,7 @@ def test_overview_survives_image_failure(
         (slot,) = response.json()["slots"]
         assert slot["image_url"] is None
         pending.append(slot["image_pending"])
-    assert len(failing.calls) == 1  # the cooldown: not called again on the next read
+    assert len(failing.calls) == 1  # saved as failed: not called again on the next read
     assert pending == [True, False]  # the card stops waiting, so the page stops refreshing
 
 

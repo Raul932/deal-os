@@ -5,6 +5,7 @@ from datetime import date, datetime, timedelta
 import pytest
 
 from app.config import SCORE_PART_KEYS, PricingConfig, load_pricing
+from app.graphs import radar as radar_graph
 from app.graphs.radar import (
     Cluster,
     PaidPost,
@@ -27,6 +28,7 @@ from app.models.schemas import (
     ScorePart,
     SponsorCreate,
 )
+from app.services import cache
 from app.services.brand_contacts import import_contacts
 from app.services.creator_pricing import BrandPricing, price_creator
 from app.services.creators import CreatorTerms
@@ -563,6 +565,36 @@ def test_failed_summary_is_cached_and_replayed_in_demo_mode(
     second = FakeClient([])
     assert summarize_campaign(SOURCE, "Wolt", second) == CampaignSummary(angle="", key_messages=[])
     assert second.calls == []
+
+
+def test_failed_summary_of_another_prompt_is_not_replayed(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bad = '{"angle": "Reached 2 million people", "key_messages": []}'
+    summarize_campaign(SOURCE, "Wolt", FakeClient([bad, bad]))  # caches the empty fallback
+
+    def fixed_prompt(name: str) -> str:
+        return f"{name}: a fixed prompt"
+
+    monkeypatch.setattr(radar_graph, "load_prompt", fixed_prompt)
+    fixed = FakeClient(['{"angle": "Food in 20 minutes", "key_messages": []}'])
+    assert summarize_campaign(SOURCE, "Wolt", fixed).angle == "Food in 20 minutes"
+    assert len(fixed.calls) == 1  # asked again: the other prompt's fallback is not its own
+
+
+def test_failed_summary_cached_before_the_prompt_was_keyed_still_replays_in_demo_mode(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shown = f"Brand: Wolt\n\n{SOURCE}"
+    cache.cached(
+        "llm_fallback",
+        {"model": "fake", "prompt": "campaign_summary", "user": shown},
+        lambda: {"angle": "", "key_messages": []},
+    )
+    fake = FakeClient([])
+    monkeypatch.setenv("DEMO_MODE", "1")
+    assert summarize_campaign(SOURCE, "Wolt", fake) == CampaignSummary(angle="", key_messages=[])
+    assert fake.calls == []
 
 
 def test_competitor_variants_list_one_opportunity(

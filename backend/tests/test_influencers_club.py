@@ -7,10 +7,12 @@ import pytest
 
 from app.config import FutureStarsInfluencersClub, load_pricing
 from app.models.schemas import Platform
+from app.services import cache
 from app.services.influencers_club import (
     IcCreator,
     InfluencersClubError,
     fetch_page,
+    is_cached,
     parse_page,
     request_body,
 )
@@ -155,6 +157,18 @@ def test_second_call_hits_cache(data: Path, cfg: FutureStarsInfluencersClub) -> 
     second = fetch_page("tiktok", cfg, 0, KEY, failing_client())
     assert second.cached is True
     assert second.creators == first.creators
+
+
+def test_is_cached_sees_a_page_kept_only_in_the_old_local_cache(
+    data: Path, cfg: FutureStarsInfluencersClub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fetch_page("tiktok", cfg, 0, KEY, client(fixture("tiktok")))  # in this folder's cache
+    monkeypatch.setattr(cache, "cache_root", lambda: data / "shared")  # the shared one is empty
+    assert is_cached("tiktok", cfg, 0)
+    page = fetch_page("tiktok", cfg, 0, KEY, failing_client())
+    assert page.cached is True
+    assert (data / "shared" / "influencers_club").is_dir()  # copied, not fetched
+    assert not is_cached("tiktok", cfg, 1)
 
 
 def test_key_not_in_cache_file(data: Path, cfg: FutureStarsInfluencersClub) -> None:

@@ -3,6 +3,7 @@ competitor of a campaign brand becomes a ranked opportunity. The step functions 
 `build_radar_graph` wires them into LangGraph as steps."""
 
 import asyncio
+import hashlib
 import itertools
 import json
 import logging
@@ -16,7 +17,7 @@ from collections.abc import AsyncIterator, Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import date
-from typing import Any, Self, TypedDict
+from typing import Any, Self, TypedDict, cast
 
 from langgraph.graph import END, START, StateGraph  # pyright: ignore[reportMissingTypeStubs]
 from langgraph.graph.state import (  # pyright: ignore[reportMissingTypeStubs]
@@ -50,11 +51,11 @@ from app.models.schemas import (
 )
 from app.services.audience import combined_target, creator_audience
 from app.services.brand_contacts import best_contact
-from app.services.cache import CacheMissError, JsonValue, cached
+from app.services.cache import CacheMissError, JsonValue, cached, demo_mode
 from app.services.catalog_suggestions import import_suggestions_file, suggest_for_brands
 from app.services.creator_pricing import BrandPricing, org_pricing, price_creator
 from app.services.creators import NO_TERMS, CreatorTerms, creator_terms, local_day
-from app.services.llm import LlmValidationError, ModelClient, call_llm
+from app.services.llm import LlmValidationError, ModelClient, call_llm, load_prompt
 from app.services.offers import find_radar_offer
 from app.services.orgs import catalog_by_id, find_sponsor, fold, match_sponsor
 from app.services.pricing import (
@@ -363,9 +364,22 @@ class _NoFallback(Exception):
 def summarize_campaign(source: str, brand: str, client: ModelClient) -> CampaignSummary:
     """The campaign's angle and key messages from the model. An answer that fails validation
     twice leaves both empty, and that empty summary is cached (`llm_fallback`) so a later scan
-    replays it, also under DEMO_MODE, instead of asking again. Other LLM errors propagate."""
+    replays it, also under DEMO_MODE, instead of asking again. Other LLM errors propagate.
+
+    The cache is shared by every worktree (#219), so the fallback is keyed by the prompt text
+    and the schema too, as `call_llm` does: a broken prompt in one worktree cannot leave an
+    empty summary for the others. Under DEMO_MODE only, the key from before (model, prompt
+    name, user text) is also read, so a fallback cached earlier still replays."""
     shown = f"Brand: {brand}\n\n{source}"
+    schema = _summary_schema(shown)
     request: dict[str, JsonValue] = {
+        "model": client.model_id,
+        "prompt": "campaign_summary",
+        "prompt_sha256": hashlib.sha256(load_prompt("campaign_summary").encode()).hexdigest(),
+        "schema": cast(dict[str, JsonValue], schema.model_json_schema()),
+        "user": shown,
+    }
+    legacy: dict[str, JsonValue] = {
         "model": client.model_id,
         "prompt": "campaign_summary",
         "user": shown,
@@ -374,13 +388,14 @@ def summarize_campaign(source: str, brand: str, client: ModelClient) -> Campaign
     def no_fallback() -> JsonValue:
         raise _NoFallback
 
+    for key in (request, legacy) if demo_mode() else (request,):
+        try:
+            cached("llm_fallback", key, no_fallback)
+            return CampaignSummary(angle="", key_messages=[])
+        except (_NoFallback, CacheMissError):
+            pass
     try:
-        cached("llm_fallback", request, no_fallback)
-        return CampaignSummary(angle="", key_messages=[])
-    except (_NoFallback, CacheMissError):
-        pass
-    try:
-        answer = call_llm("campaign_summary", shown, _summary_schema(shown), client=client)
+        answer = call_llm("campaign_summary", shown, schema, client=client)
     except LlmValidationError:
         empty: JsonValue = {"angle": "", "key_messages": []}
         cached("llm_fallback", request, lambda: empty)

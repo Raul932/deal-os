@@ -7,6 +7,7 @@ import pytest
 from app.config import REPO_ROOT, shared_root
 from app.services import cache
 from app.services.cache import CacheMissError, JsonValue, cached, request_key
+from app.services.cache import cache_root as real_cache_root
 
 
 @pytest.fixture(autouse=True)
@@ -88,3 +89,51 @@ def test_shared_root_is_main_checkout() -> None:
     assert shared_root() == Path(common).parent
     if Path(common).parent.resolve() == REPO_ROOT.resolve():
         assert shared_root().resolve() == REPO_ROOT.resolve()
+
+
+def test_every_data_folder_shares_one_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cache, "cache_root", real_cache_root)
+    monkeypatch.setenv("CACHE_DIR", str(tmp_path / "shared"))
+    fetch = Counter("answer")
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "copy-a"))
+    assert cached("llm", {"prompt": "p"}, fetch) == "answer"
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "copy-b"))
+    assert cached("llm", {"prompt": "p"}, fetch) == "answer"
+    assert fetch.calls == 1
+    assert len(list((tmp_path / "shared" / "llm").glob("*.json"))) == 1
+    assert not (tmp_path / "copy-a" / "cache").exists()
+
+
+def test_an_answer_in_the_old_local_cache_is_copied_not_fetched(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cached("images", {"prompt": "p"}, Counter("old picture"))  # this data folder's own cache
+    monkeypatch.setattr(cache, "cache_root", real_cache_root)
+    monkeypatch.setenv("CACHE_DIR", str(tmp_path / "shared"))
+    fetch = Counter("new picture")
+    assert cached("images", {"prompt": "p"}, fetch) == "old picture"
+    assert fetch.calls == 0
+    assert len(list((tmp_path / "shared" / "images").glob("*.json"))) == 1
+
+
+def test_is_cached_sees_the_shared_cache_and_the_old_local_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    request: dict[str, JsonValue] = {"prompt": "p"}
+    assert not cache.is_cached("images", request)
+    cached("images", request, Counter("old picture"))  # this data folder's own cache
+    assert cache.is_cached("images", request)  # in the folder's old local cache only
+    monkeypatch.setattr(cache, "cache_root", real_cache_root)
+    monkeypatch.setenv("CACHE_DIR", str(tmp_path / "shared"))
+    assert cache.is_cached("images", request)  # still: it is free to read
+    assert not cache.is_cached("images", {"prompt": "other"})
+    cached("images", request, Counter("new"), refresh=True)  # written to the shared cache
+    assert (tmp_path / "shared" / "images").is_dir()
+    assert cache.is_cached("images", request)
+
+
+def test_cache_root_defaults_to_the_main_checkout(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("CACHE_DIR", raising=False)
+    assert real_cache_root() == shared_root() / "data" / "cache"
