@@ -39,17 +39,6 @@ PRODUCTION_FORM = {
     "budget_eur": "250000",
     "cast": '[{"creator_id": 1, "character": "ANDA"}]',
 }
-JSON_CASES: list[Case] = [
-    Case(
-        "POST",
-        "/api/proof",
-        "/api/proof",
-        200,
-        "proof_report",
-        json={"offer_id": 1, "creator_id": 2, "url": "https://example.com/mock/post/9"},
-    ),
-]
-
 # Real routes: their behaviour is tested in test_creators_api.py, test_briefs_api.py,
 # test_offers.py, test_briefs_run.py, test_entities_api.py, test_sponsors_api.py and
 # test_radar_api.py, test_productions_api.py, test_production_analyze.py,
@@ -109,6 +98,8 @@ REAL_CASES: list[Case] = [
     ),
     # 404 on the empty test database: saved offers are tested in test_offers.py.
     Case("GET", "/api/offers/1", "/api/offers/{offer_id}", 404, None),
+    # The contract draft (#131): tested in test_contract_draft.py.
+    Case("GET", "/api/offers/1/contract", "/api/offers/{offer_id}/contract", 404, None),
     Case("GET", "/api/offers", "/api/offers", 200, None),
     Case("PATCH", "/api/offers/1", "/api/offers/{offer_id}", 404, None, json={"status": "sent"}),
     # SSE: the run's events are tested in test_briefs_run.py.
@@ -288,6 +279,24 @@ REAL_CASES: list[Case] = [
         None,
         json={"status": "verified"},
     ),
+    # The outreach log (#160): tested in test_brand_outreach.py. Contact 999 is not the
+    # org's → 404; no row for the brand → null.
+    Case(
+        "POST",
+        "/api/brand-outreach",
+        "/api/brand-outreach",
+        404,
+        None,
+        json={"brand": "Lidl", "action": "copy_email", "contact_id": 999},
+    ),
+    Case(
+        "GET",
+        "/api/brand-outreach/latest",
+        "/api/brand-outreach/latest",
+        200,
+        None,
+        params={"brand": "Lidl"},
+    ),
     # Cooldowns: tested in test_cooldowns.py and test_radar_api.py; empty database → [].
     Case("GET", "/api/radar/cooldowns", "/api/radar/cooldowns", 200, None),
     # Future Stars: tested in test_future_stars.py and test_radar_api.py; an empty database
@@ -315,8 +324,34 @@ REAL_CASES: list[Case] = [
         404,
         None,
     ),
+    # Profile checks: tested in test_prospect_checks.py and test_radar_api.py. The empty test
+    # database gives an empty queue, and an empty folder imports nothing.
+    Case(
+        "POST",
+        "/api/radar/future-stars/checks/queue",
+        "/api/radar/future-stars/checks/queue",
+        200,
+        None,
+    ),
+    Case(
+        "POST",
+        "/api/radar/future-stars/checks/import",
+        "/api/radar/future-stars/checks/import",
+        200,
+        None,
+    ),
     # Pitches: tested in test_pitches_api.py. Offer 1 is not in the empty test database → 404.
     Case("POST", "/api/pitches", "/api/pitches", 404, None, json={"offer_id": 1}),
+    # The proof run (#131): tested in test_proof_api.py. Offer 1 is not in the empty test
+    # database → 404; the stub that answered with the mock is gone.
+    Case(
+        "POST",
+        "/api/proof",
+        "/api/proof",
+        404,
+        None,
+        json={"offer_id": 1, "creator_id": 2, "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"},
+    ),
     # SSE: the Live URL Analyzer's run is tested in test_analyze_url_api.py.
     Case(
         "POST",
@@ -342,19 +377,7 @@ def fixture_as_json(name: str) -> Any:
     )
 
 
-@pytest.mark.parametrize("case", JSON_CASES, ids=case_id)
-def test_stub_answers_with_its_fixture(
-    client: TestClient, org_headers: dict[str, str], case: Case
-) -> None:  # AC 1, AC 3
-    r = client.request(case.method, case.path, headers=org_headers, **case.kwargs)
-    assert r.status_code == case.status, r.text
-    if case.fixture is None:
-        assert r.content == b""
-    else:
-        assert r.json() == fixture_as_json(case.fixture)
-
-
-@pytest.mark.parametrize("case", JSON_CASES + REAL_CASES, ids=case_id)
+@pytest.mark.parametrize("case", REAL_CASES, ids=case_id)
 def test_scoped_route_rejects_missing_and_unknown_org(
     client: TestClient, org: Organization, case: Case
 ) -> None:  # AC 9
@@ -374,6 +397,7 @@ UNSCOPED = {
     ("GET", "/api/connect/youtube/start"),
     ("GET", "/api/connect/youtube/callback"),
     ("GET", "/api/share/{token}"),  # public: the token is the key (test_share_api.py)
+    ("POST", "/api/share/{token}/answer"),  # public too: the client answers (test_share_api.py)
 }
 
 
@@ -389,9 +413,9 @@ def declared_operations() -> set[tuple[str, str]]:
     }
 
 
-def test_the_contract_has_70_operations_and_each_one_has_a_test() -> None:  # AC 1
-    covered = {(c.method, c.template) for c in JSON_CASES + REAL_CASES} | UNSCOPED
-    assert declared_operations() == covered and len(covered) == 70
+def test_the_contract_has_76_operations_and_each_one_has_a_test() -> None:  # AC 1
+    covered = {(c.method, c.template) for c in REAL_CASES} | UNSCOPED
+    assert declared_operations() == covered and len(covered) == 76
 
 
 def test_operation_ids_are_unique_function_names() -> None:  # Decision 9

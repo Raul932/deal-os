@@ -9,8 +9,15 @@ const get = vi.fn();
 vi.mock("@/lib/api.server", () => ({ serverApi: { GET: (...args: unknown[]) => get(...args) } }));
 const io = vi.fn(async () => {});
 vi.mock("next/cache", () => ({ io: () => io() }));
+const post = vi.fn();
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
+  api: { POST: (...args: unknown[]) => post(...args) },
+}));
 const refresh = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push: vi.fn() }) }));
+// A fixed "now" for the Contacted line: the mock's outreach is from 2026-12-11 09:30 UTC.
+vi.mock("@/lib/use-now", () => ({ useNow: () => new Date("2026-12-13T12:00:00Z") }));
 
 import { SPEND_FORMULA } from "@/lib/radar";
 import { RadarFeed } from "./RadarFeed";
@@ -182,6 +189,29 @@ describe("RadarFeed", () => {
     }
   });
 
+  it("every opportunity has Write pitch next to its Build button (#37)", async () => {
+    await renderFeed();
+    for (const o of opportunities) {
+      const li = within(screen.getByRole("heading", { level: 3, name: o.brand }).closest("li")!);
+      const pitch = li.getByRole("button", { name: `Write pitch for ${o.brand}` });
+      const build = li.getByRole("button", { name: new RegExp(`^Build .* for ${o.brand}$`) });
+      expect(pitch.parentElement).toBe(build.parentElement);
+    }
+  });
+
+  it("Write pitch asks for the card's campaign and brand (#37)", async () => {
+    post.mockReturnValue(new Promise(() => {}));
+    await renderFeed();
+    const o = opportunities.find((x) => x.kind === "competitor")!;
+    const li = within(screen.getByRole("heading", { level: 3, name: o.brand }).closest("li")!);
+    await userEvent.click(li.getByRole("button", { name: `Write pitch for ${o.brand}` }));
+    expect(await screen.findByText("Writing the pitch…")).toBeInTheDocument();
+    expect(post).toHaveBeenCalledWith(
+      "/api/pitches",
+      expect.objectContaining({ body: { campaign_id: o.campaign_id, brand: o.brand } }),
+    );
+  });
+
   it("a same_brand card says This brand, offers Build pitch and shows its contact", async () => {
     await renderFeed();
     const wolt = within(within(card("Wolt")).getByRole("heading", { level: 3, name: "Wolt" }).closest("li")!);
@@ -191,6 +221,14 @@ describe("RadarFeed", () => {
     const glovo = within(screen.getByRole("heading", { level: 3, name: "Glovo" }).closest("li")!);
     expect(glovo.getByText("Competitor")).toBeInTheDocument();
     expect(glovo.getByText("No contact found yet")).toBeInTheDocument();
+  });
+
+  it("a contacted brand's card says when and how (#160)", async () => {
+    await renderFeed();
+    const wolt = within(within(card("Wolt")).getByRole("heading", { level: 3, name: "Wolt" }).closest("li")!);
+    expect(wolt.getByText("Contacted 2 days ago · Email")).toBeInTheDocument();
+    const glovo = within(screen.getByRole("heading", { level: 3, name: "Glovo" }).closest("li")!);
+    expect(glovo.queryByText(/^Contacted/)).toBeNull();
   });
 
   it("a story evidence item shows a Story badge and its platform", async () => {
@@ -232,23 +270,5 @@ describe("RadarFeed", () => {
     expect(within(card(campaigns[0]!.brand)).getByText(/^~.* views \(estimate\)$/)).toBeInTheDocument();
     const creators = within(within(card(campaigns[0]!.brand)).getByRole("list", { name: "Creators" }));
     expect(creators.getAllByText(/^~.* views/).length).toBe(campaigns[0]!.creators.length);
-  });
-
-  it("focuses the campaign a wall item opened (#165)", async () => {
-    answer({
-      "/api/radar/campaigns": ok(campaigns),
-      "/api/radar/opportunities": ok(opportunities),
-      "/api/radar/leads": ok([]),
-    });
-    Element.prototype.scrollIntoView = vi.fn(); // jsdom has none
-    render(await RadarFeed({ campaign: 2 }));
-    const vodafone = card("Vodafone");
-    expect(vodafone).toHaveAttribute("id", "campaign-2");
-    expect(vodafone).toHaveAttribute("aria-current", "true");
-    expect(document.activeElement).toBe(vodafone);
-    const wolt = card("Wolt");
-    expect(wolt).toHaveAttribute("id", "campaign-1");
-    expect(wolt).not.toHaveAttribute("aria-current");
-    expect(wolt).not.toHaveAttribute("tabindex");
   });
 });

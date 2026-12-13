@@ -10,7 +10,7 @@ import { VaultBoard } from "./VaultBoard";
 /** The sponsor catalog, for the brands a concept preview offers; `[]` when it cannot be read. */
 async function loadSponsors(): Promise<Sponsor[]> {
   try {
-    return await unwrap(serverApi.GET("/api/sponsors"));
+    return await unwrap(serverApi.GET("/api/sponsors", { params: { query: { include_market: true } } }));
   } catch {
     return [];
   }

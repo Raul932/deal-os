@@ -4,7 +4,6 @@ import { formatViews } from "@/lib/creators";
 import { EXPOSURE_TYPE_LABEL } from "@/lib/exposure";
 import { toCents } from "@/lib/pricing";
 import { formatEurWhole } from "@/lib/production";
-import { cn } from "@/lib/utils";
 import {
   formatCampaignViews,
   formatDateRange,
@@ -12,35 +11,15 @@ import {
   SPEND_FLOOR_NOTE,
   type CampaignGroup,
 } from "@/lib/radar";
-import { FocusCampaign } from "./FocusCampaign";
 import { OpportunityCard } from "./OpportunityCard";
 import { SpendEstimate } from "./SpendEstimate";
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/**
- * A brand's campaign on outside creators, with the brand itself and its competitors to pitch.
- * `focused`: opened from the "Ads this week" wall (#165): highlighted, scrolled to and focused.
- */
-export function CampaignCard({
-  group: { campaign: c, opportunities },
-  focused = false,
-}: {
-  group: CampaignGroup;
-  focused?: boolean;
-}) {
-  const id = `campaign-${c.id}`;
+/** A brand's campaign on outside creators, with the brand itself and its competitors to pitch. */
+export function CampaignCard({ group: { campaign: c, opportunities } }: { group: CampaignGroup }) {
   return (
-    <article
-      id={id}
-      tabIndex={focused ? -1 : undefined}
-      aria-current={focused ? "true" : undefined}
-      className={cn(
-        "flex scroll-mt-6 flex-col gap-5 rounded-xl border border-border bg-card p-5",
-        focused && "border-foreground outline-none ring-2 ring-ring ring-offset-2 ring-offset-background",
-      )}
-    >
-      {focused && <FocusCampaign targetId={id} />}
+    <article className="flex flex-col gap-5 rounded-xl border border-border bg-card p-5">
       <header className="flex flex-col gap-1">
         <h2 className="text-lg font-semibold">{c.brand}</h2>
         <p className="text-sm text-muted-foreground">

@@ -11,6 +11,8 @@ const base: Totals = {
   editableCount: 4,
   budgetCents: 4_000_000,
   remainingCents: 810_000,
+  projectedViews: 140_000,
+  cpmCents: 2786,
 };
 
 function renderTotals(props: Partial<OfferTotalsProps> = {}) {
@@ -111,6 +113,23 @@ describe("OfferTotals", () => {
     expect(screen.getByRole("heading", { name: "Tier 1 total" })).toBeInTheDocument();
   });
 
+  it("shows the projected views and the offer CPM with the projection label (#131)", () => {
+    renderTotals();
+    const reach = screen.getByRole("group", { name: "Reach" });
+    expect(reach).toHaveTextContent("Projected views140K");
+    expect(reach).toHaveTextContent("Offer CPM€27.86");
+    expect(
+      screen.getByText("A projection from each creator's median views per post (last 10 posts) times the posts in their package. Creators only."),
+    ).toBeInTheDocument();
+  });
+
+  it("says no CPM when no included creator has views", () => {
+    renderTotals({ totals: { ...base, projectedViews: 0, cpmCents: null } });
+    const reach = screen.getByRole("group", { name: "Reach" });
+    expect(reach).toHaveTextContent("Projected views0");
+    expect(reach).toHaveTextContent("Offer CPMno CPM");
+  });
+
   it("on Tier 2 shows the budget but no meter and no left or over line", () => {
     renderTotals({ totals: { ...base, tier: 2, totalCents: 6_690_000, remainingCents: -2_690_000 } });
     expect(screen.getByRole("heading", { name: "Tier 2 total" })).toBeInTheDocument();
@@ -118,5 +137,15 @@ describe("OfferTotals", () => {
     expect(screen.getByText("of €40,000.00 budget")).toBeInTheDocument();
     expect(screen.queryByRole("meter")).toBeNull();
     expect(screen.queryByText(/over budget|left$/)).toBeNull();
+  });
+
+  it("says how many lines serve the brief's stage (#131)", () => {
+    renderTotals({ funnel: { serving: 1, lines: 3, stage: "awareness" } });
+    expect(screen.getByText("1 of 3 lines serve awareness")).toBeInTheDocument();
+  });
+
+  it("has no count line when the brief has no stage (#131)", () => {
+    renderTotals({ funnel: null });
+    expect(screen.queryByText(/lines? serves?/)).toBeNull();
   });
 });

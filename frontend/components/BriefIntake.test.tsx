@@ -35,6 +35,8 @@ const PEPSI: Sponsor = {
   budget_tier: "high",
   is_ecosystem_partner: false,
   name_variants: [],
+  is_roster_sponsor: true,
+  roster_paid_posts: 1,
 };
 
 function ok<T>(data: T) {
@@ -88,7 +90,10 @@ describe("BriefIntake: parse and edit", () => {
     expect(post).toHaveBeenCalledWith("/api/briefs/parse", expect.anything());
     const init = post.mock.calls[0][1] as { bodySerializer: () => FormData };
     expect(init.bodySerializer().get("text")).toBe("Pepsi brief");
-    expect(get).toHaveBeenCalledWith("/api/sponsors", { signal: expect.any(AbortSignal) });
+    expect(get).toHaveBeenCalledWith("/api/sponsors", {
+      params: { query: { include_market: true } },
+      signal: expect.any(AbortSignal),
+    });
   });
 
   it("fills the form from the parse and the catalog", async () => {
@@ -217,6 +222,60 @@ describe("BriefIntake: run", () => {
       competitors: ["Coca-Cola", "Bolt Food"],
     });
     expect(options.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("shows the creators wanted, empty for best fits, and sends the edit with Run", async () => {
+    streamRun.mockResolvedValue(1);
+    await parsed();
+    const wanted = screen.getByRole("spinbutton", { name: "Creators wanted" });
+    expect(wanted).toHaveValue(null);
+    expect(wanted).toHaveAttribute("placeholder", "Best fits");
+    await userEvent.type(wanted, "5");
+    await userEvent.click(screen.getByRole("button", { name: "Run" }));
+    const [, options] = streamRun.mock.calls[0] as [string, RunCall];
+    expect(options.body.brief.creators_wanted).toBe(5);
+  });
+
+  it("fills the creators wanted from the parse, and clearing it sends best fits", async () => {
+    post.mockImplementation(() => ok({ ...PARSED, creators_wanted: 4 }));
+    streamRun.mockResolvedValue(1);
+    await parsed();
+    const wanted = screen.getByRole("spinbutton", { name: "Creators wanted" });
+    expect(wanted).toHaveValue(4);
+    await userEvent.clear(wanted);
+    await userEvent.click(screen.getByRole("button", { name: "Run" }));
+    const [, options] = streamRun.mock.calls[0] as [string, RunCall];
+    expect(options.body.brief.creators_wanted).toBeNull();
+  });
+
+  it("shows the parsed stage, and the stage picked in the form is the one sent with Run", async () => {
+    streamRun.mockResolvedValue(1);
+    await parsed();
+    const stage = screen.getByRole("combobox", { name: "Stage" });
+    expect(stage).toHaveValue("awareness"); // the fixture's parse
+    expect(within(stage).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Awareness",
+      "Consideration",
+      "Conversion",
+      "Not set",
+    ]);
+    await userEvent.selectOptions(stage, "Conversion");
+    await userEvent.click(screen.getByRole("button", { name: "Run" }));
+    const [, options] = streamRun.mock.calls[0] as [string, RunCall];
+    expect(options.body.brief.objective_stage).toBe("conversion");
+  });
+
+  it("sends no stage when the parse found none or the user picks Not set", async () => {
+    post.mockImplementation(() => ok({ ...PARSED, objective_stage: null }));
+    streamRun.mockResolvedValue(1);
+    await parsed();
+    const stage = screen.getByRole("combobox", { name: "Stage" });
+    expect(stage).toHaveValue("");
+    await userEvent.selectOptions(stage, "Consideration");
+    await userEvent.selectOptions(stage, "Not set");
+    await userEvent.click(screen.getByRole("button", { name: "Run" }));
+    const [, options] = streamRun.mock.calls[0] as [string, RunCall];
+    expect(options.body.brief.objective_stage).toBeNull();
   });
 
   it("shows each step as its event arrives, then opens the offer (stub run)", async () => {

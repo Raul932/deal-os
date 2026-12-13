@@ -4,8 +4,10 @@ from pydantic import BaseModel
 
 from app.models.schemas import (
     AnalyzeUrlEvent,
+    BrandOutreach,
     Campaign,
     CompetitorExpansion,
+    ContractDraft,
     Cooldown,
     CreatorProfile,
     CreatorSummary,
@@ -56,6 +58,7 @@ FIXTURES: dict[str, tuple[type[BaseModel], bool]] = {
     "offer": (Offer, False),
     "offers": (OfferSummary, True),
     "shared_offer": (SharedOffer, False),
+    "contract_draft": (ContractDraft, False),
     "production_created": (ProductionCreated, False),
     "events_production_analyze": (ProductionAnalyzeEvent, True),
     "production_analysis": (ProductionAnalysis, False),
@@ -73,6 +76,7 @@ FIXTURES: dict[str, tuple[type[BaseModel], bool]] = {
     "events_radar_build": (RunEvent, True),
     "cooldowns": (Cooldown, True),
     "pitch_email": (PitchEmail, False),
+    "brand_outreach": (BrandOutreach, False),
     "events_analyze_url": (AnalyzeUrlEvent, True),
     "proof_report": (ProofReport, False),
     "watch_candidates": (WatchCandidate, True),

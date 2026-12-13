@@ -1,22 +1,29 @@
 import { describe, expect, it } from "vitest";
 
+import { NO_TERMS } from "./deal-terms";
 import { toCents } from "./pricing";
 import fixture from "../../contracts/mocks/offer.json";
 import {
   benchEffectCents,
+  benchReasonLabel,
+  creatorCpmCents,
   differsFromRun,
   editsBody,
+  highCpm,
   initialState,
   offerReducer,
+  packageCents,
   priceCents,
   runState,
   splitCreators,
   tier2ExtrasCents,
   totals,
+  unitPriceCents,
   unsavedCount,
   type Offer,
   type OfferCreator,
   type OfferState,
+  creatorViews,
 } from "./offer-state";
 
 /** The fixture as saved: Ioana removed. */
@@ -41,6 +48,21 @@ function run(o: Offer, ...actions: Parameters<ReturnType<typeof offerReducer>>[1
   const reduce = offerReducer(o);
   return actions.reduce(reduce, initialState(o));
 }
+
+describe("benchReasonLabel", () => {
+  const sorina = offer.tier1.creators.find((c) => c.creator_id === SORINA) as OfferCreator;
+  it("names each reason the run gives", () => {
+    expect(benchReasonLabel({ ...sorina, bench_reason: "over_budget" })).toBe("Over budget at the offer's run");
+    expect(benchReasonLabel({ ...sorina, bench_reason: "weak_fit" })).toBe("Weak fit for this brief");
+    expect(benchReasonLabel({ ...sorina, bench_reason: "not_needed" })).toBe("Fits, but the list was full");
+  });
+  it("reads an offer saved before bench reasons as over budget", () => {
+    expect(benchReasonLabel({ ...sorina, bench_reason: null })).toBe("Over budget at the offer's run");
+    const old: OfferCreator = { ...sorina };
+    delete old.bench_reason;
+    expect(benchReasonLabel(old)).toBe("Over budget at the offer's run");
+  });
+});
 
 describe("splitCreators", () => {
   it("keeps hard blocks out wherever they are listed", () => {
@@ -71,6 +93,9 @@ describe("totals", () => {
       editableCount: 5,
       budgetCents: 4_000_000,
       remainingCents: 810_000,
+      // Tudor 820K + Mara 450K + Vlad 1.2M + Ioana 300K at €31,900.00
+      projectedViews: 2_770_000,
+      cpmCents: 1152, // 11.516…
     });
   });
 
@@ -112,6 +137,75 @@ describe("totals", () => {
       budgetCents: null,
       remainingCents: null,
     });
+  });
+});
+
+describe("reach (#131)", () => {
+  it("switching a creator off lowers the projected views by its median views, and the CPM follows", () => {
+    const before = totals(offer, initialState(offer));
+    const off = totals(offer, run(offer, { type: "toggle", id: MARA }));
+    expect(before.projectedViews - off.projectedViews).toBe(450_000); // Mara's median views
+    expect(off.projectedViews).toBe(2_320_000);
+    expect(off.cpmCents).toBe(1181); // €27,400.00 over 2,320,000 = 11.810…
+  });
+
+  it("a repriced creator moves the CPM, not the views", () => {
+    const edited = totals(offer, run(offer, { type: "setCpm", id: TUDOR, cpmEur: 12.5 }));
+    expect(edited.projectedViews).toBe(2_770_000);
+    expect(edited.cpmCents).toBe(1226); // €33,950.00 over 2,770,000 = 12.256…
+  });
+
+  it("no included creator gives 0 views and no CPM", () => {
+    const none = run(
+      offer,
+      { type: "toggle", id: TUDOR },
+      { type: "toggle", id: MARA },
+      { type: "toggle", id: 4 },
+      { type: "toggle", id: IOANA },
+    );
+    expect(totals(offer, none)).toMatchObject({ projectedViews: 0, cpmCents: null });
+  });
+
+  it("shows the backend's reach with nothing unsaved", () => {
+    const read: Offer = { ...saved, current_total: 29_500 };
+    expect(read.reach).toEqual({ projected_views: 2_470_000, cpm_eur: 11.94, high_cpm_ratio: 3 });
+    expect(totals(read, initialState(read))).toMatchObject({ projectedViews: 2_470_000, cpmCents: 1194 });
+    // The mirror gives the same figures for the saved state.
+    const mirror = totals(saved, initialState(saved));
+    expect(mirror).toMatchObject({ projectedViews: 2_470_000, cpmCents: 1194 });
+  });
+
+  it("Tier 2 changes neither figure", () => {
+    const state = initialState(offer);
+    const one = totals(offer, state, 1);
+    const two = totals(offer, state, 2);
+    expect(two.totalCents).toBeGreaterThan(one.totalCents);
+    expect([two.projectedViews, two.cpmCents]).toEqual([one.projectedViews, one.cpmCents]);
+  });
+
+  it("gives a creator's CPM at its price on screen", () => {
+    expect(creatorCpmCents(offer, initialState(offer), TUDOR)).toBe(1000); // €8,200 over 820,000
+    const edited = run(offer, { type: "setCpm", id: TUDOR, cpmEur: 35 });
+    expect(creatorCpmCents(offer, edited, TUDOR)).toBe(3500);
+    expect(creatorCpmCents(offer, edited, ANDA)).toBeNull(); // blocked: not on screen as editable
+  });
+
+  it("a 3-post package projects 3 times the views, so its CPM does not move (Majii case)", () => {
+    const state = run(offer, { type: "setQuantity", id: TUDOR, format: "youtube_integration", quantity: 3 });
+    const before = initialState(offer);
+    expect(creatorViews(offer, state, TUDOR)).toBe(3 * creatorViews(offer, before, TUDOR));
+    expect(creatorCpmCents(offer, state, TUDOR)).toBe(creatorCpmCents(offer, before, TUDOR));
+    expect(totals(offer, state).projectedViews - totals(offer, before).projectedViews).toBe(2 * 820_000);
+    const cpm = creatorCpmCents(offer, state, TUDOR);
+    expect(highCpm(offer, cpm, totals(offer, state).cpmCents)).toBe(false);
+  });
+
+  it("flags a creator at three times the offer CPM or more", () => {
+    expect(highCpm(offer, 3456, 1152)).toBe(true);
+    expect(highCpm(offer, 3455, 1152)).toBe(false);
+    expect(highCpm(offer, 5000, null)).toBe(false);
+    expect(highCpm(offer, null, 1152)).toBe(false);
+    expect(highCpm({ ...offer, reach: null }, 5000, 1000)).toBe(false);
   });
 });
 
@@ -272,5 +366,201 @@ describe("benchEffectCents", () => {
   it("is null when the brief states no budget", () => {
     const o = withBudget(null);
     expect(benchEffectCents(o, initialState(o), SORINA)).toBeNull();
+  });
+});
+
+describe("deliverables (#131)", () => {
+  /** Tudor at €3,500.00 (350K views × €10), the YouTube formats and the default package. */
+  const at3500: Offer = {
+    ...offer,
+    tier1: {
+      ...offer.tier1,
+      creators: offer.tier1.creators.map((c) =>
+        c.creator_id === TUDOR
+          ? {
+              ...c,
+              median_views_10: 350_000,
+              price_eur: 3500,
+              deliverables: c.deliverables.map((d) => ({ ...d, unit_eur: 3500, total_eur: 3500 })),
+            }
+          : c,
+      ),
+    },
+  };
+  const addShort = { type: "setQuantity", id: TUDOR, format: "youtube_short", quantity: 1 } as const;
+
+  it("starts at the run's package", () => {
+    expect(initialState(offer).creators[TUDOR]?.deliverables).toEqual({ youtube_integration: 1 });
+    expect(initialState(offer).creators[MARA]?.deliverables).toEqual({ tiktok_video: 1 });
+  });
+
+  it("one more Short adds a quarter of the price: €3,500.00 → €4,375.00", () => {
+    const state = run(at3500, addShort);
+    expect(state.creators[TUDOR]?.deliverables).toEqual({ youtube_integration: 1, youtube_short: 1 });
+    expect(unitPriceCents(at3500, state, TUDOR)).toBe(350_000);
+    expect(priceCents(at3500, state, TUDOR)).toBe(437_500);
+    expect(priceCents(at3500, initialState(at3500), TUDOR)).toBe(350_000);
+  });
+
+  it("reprices the total without a request, and counts as unsaved", () => {
+    const state = run(offer, addShort);
+    expect(priceCents(offer, state, TUDOR)).toBe(820_000 + 205_000);
+    expect(totals(offer, state).totalCents).toBe(3_190_000 + 205_000);
+    expect(unsavedCount(offer, state)).toBe(1);
+    expect(differsFromRun(offer, state)).toBe(true);
+  });
+
+  it("a deliverable rides on an edited CPM", () => {
+    const state = run(at3500, { type: "setCpm", id: TUDOR, cpmEur: 12 }, addShort);
+    expect(unitPriceCents(at3500, state, TUDOR)).toBe(420_000);
+    expect(priceCents(at3500, state, TUDOR)).toBe(525_000);
+  });
+
+  it("clamps to 10 and never empties the package", () => {
+    const many = run(at3500, { type: "setQuantity", id: TUDOR, format: "youtube_short", quantity: 25 });
+    expect(many.creators[TUDOR]?.deliverables.youtube_short).toBe(10);
+    const state = initialState(at3500);
+    const reduce = offerReducer(at3500);
+    expect(reduce(state, { type: "setQuantity", id: TUDOR, format: "youtube_integration", quantity: 0 })).toBe(state);
+    expect(reduce(state, { type: "setQuantity", id: TUDOR, format: "instagram_reel", quantity: 1 })).toBe(state);
+    const swapped = run(
+      at3500,
+      { type: "setQuantity", id: TUDOR, format: "youtube_dedicated", quantity: 1 },
+      { type: "setQuantity", id: TUDOR, format: "youtube_integration", quantity: 0 },
+    );
+    expect(swapped.creators[TUDOR]?.deliverables).toEqual({ youtube_dedicated: 1 });
+    expect(priceCents(at3500, swapped, TUDOR)).toBe(700_000); // a dedicated video at 2.0
+  });
+
+  it("editsBody omits the default package and sends a changed one", () => {
+    expect(editsBody(offer, run(offer, addShort))).toEqual({
+      [TUDOR]: { included: true, deliverables: { youtube_integration: 1, youtube_short: 1 } },
+    });
+    const back = run(offer, addShort, { type: "setQuantity", id: TUDOR, format: "youtube_short", quantity: 0 });
+    expect(editsBody(offer, back)).toEqual({});
+    expect(differsFromRun(offer, back)).toBe(false);
+  });
+
+  it("a saved package loads, is priced, and is not unsaved", () => {
+    const o: Offer = {
+      ...at3500,
+      edits: { [TUDOR]: { included: true, deliverables: { youtube_integration: 1, youtube_short: 1 } } },
+    };
+    const state = initialState(o);
+    expect(state.creators[TUDOR]?.deliverables).toEqual({ youtube_integration: 1, youtube_short: 1 });
+    expect(priceCents(o, state, TUDOR)).toBe(437_500);
+    expect(unsavedCount(o, state)).toBe(0);
+    expect(editsBody(o, state)).toEqual(o.edits);
+  });
+
+  it("an offer saved before deliverables keeps its price and cannot change its package", () => {
+    const old: Offer = {
+      ...offer,
+      tier1: {
+        ...offer.tier1,
+        creators: offer.tier1.creators.map((c) => ({ ...c, formats: [], deliverables: [] })),
+      },
+    };
+    const state = initialState(old);
+    expect(state.creators[TUDOR]?.deliverables).toEqual({});
+    expect(priceCents(old, state, TUDOR)).toBe(820_000);
+    expect(offerReducer(old)(state, addShort)).toBe(state);
+    expect(totals(old, state).totalCents).toBe(3_190_000);
+    expect(editsBody(old, state)).toEqual({});
+  });
+});
+
+describe("deal terms (#131)", () => {
+  const threeMonths = { type: "setTerms", terms: { ...NO_TERMS, exclusivity: "3_months" } } as const;
+  const allThree = {
+    type: "setTerms",
+    terms: { exclusivity: "3_months", usage_rights: true, peak_season: true },
+  } as const;
+  /** Tudor at €3,500.00 with the default package. */
+  const at3500: Offer = {
+    ...offer,
+    tier1: {
+      ...offer.tier1,
+      creators: offer.tier1.creators.map((c) =>
+        c.creator_id === TUDOR ? { ...c, median_views_10: 350_000, price_eur: 3500 } : c,
+      ),
+    },
+  };
+
+  it("starts from the saved terms, none on the fixture", () => {
+    expect(initialState(offer).terms).toEqual(NO_TERMS);
+    const old: Offer = { ...offer };
+    delete (old as Partial<Offer>).terms;
+    expect(initialState(old).terms).toEqual(NO_TERMS);
+  });
+
+  it("€3,500.00 with 3 months of exclusivity is €4,550.00; with all three €7,098.00", () => {
+    expect(priceCents(at3500, run(at3500, threeMonths), TUDOR)).toBe(455_000);
+    expect(priceCents(at3500, run(at3500, allThree), TUDOR)).toBe(709_800);
+    expect(packageCents(at3500, run(at3500, allThree), TUDOR)).toBe(350_000);
+  });
+
+  it("multiplies the package, not only the creator price", () => {
+    const state = run(at3500, { type: "setQuantity", id: TUDOR, format: "youtube_short", quantity: 1 }, threeMonths);
+    expect(packageCents(at3500, state, TUDOR)).toBe(437_500);
+    expect(priceCents(at3500, state, TUDOR)).toBe(568_750); // 4375 × 1.3
+  });
+
+  it("reprices every included creator and the total without a request", () => {
+    const state = run(offer, threeMonths);
+    expect(priceCents(offer, state, MARA)).toBe(585_000);
+    expect(totals(offer, state).totalCents).toBe(4_147_000); // (8200 + 4500 + 16800 + 2400) × 1.3
+  });
+
+  it("a Bench price carries the terms", () => {
+    const state = run(offer, threeMonths);
+    expect(priceCents(offer, state, SORINA)).toBe(1_950_000);
+    expect(benchEffectCents(offer, state, SORINA)).toBe(4_000_000 - (4_147_000 + 1_950_000));
+  });
+
+  it("a Tier 2 total adds the slots and events unchanged", () => {
+    const state = run(offer, threeMonths);
+    expect(tier2ExtrasCents(offer)).toBe(3_500_000);
+    expect(totals(offer, state, 2).totalCents).toBe(4_147_000 + 3_500_000);
+  });
+
+  it("setting a term counts as one unsaved change; setting it back as none", () => {
+    const state = run(offer, allThree);
+    expect(unsavedCount(offer, state)).toBe(1);
+    expect(differsFromRun(offer, state)).toBe(true);
+    expect(editsBody(offer, state)).toEqual({});
+    const back = run(offer, allThree, { type: "setTerms", terms: NO_TERMS });
+    expect(unsavedCount(offer, back)).toBe(0);
+    expect(differsFromRun(offer, back)).toBe(false);
+  });
+
+  it("saved terms load priced, are not unsaved, and resetAll and clearEdits handle them", () => {
+    const o: Offer = { ...at3500, terms: { ...NO_TERMS, exclusivity: "3_months" } };
+    const state = initialState(o);
+    expect(priceCents(o, state, TUDOR)).toBe(455_000);
+    expect(unsavedCount(o, state)).toBe(0);
+    const reduce = offerReducer(o);
+    const changed = reduce(state, allThree);
+    expect(reduce(changed, { type: "resetAll" }).terms).toEqual(o.terms);
+    const cleared = reduce(state, { type: "clearEdits" });
+    expect(cleared.terms).toEqual(NO_TERMS);
+    expect(unsavedCount(o, cleared)).toBe(1);
+  });
+
+  it("the saved action keeps terms changed while the save was in flight", () => {
+    const sent = run(offer, threeMonths);
+    const savedOffer: Offer = { ...offer, terms: sent.terms };
+    const after = offerReducer(offer)(sent, { type: "saved", sent, offer: savedOffer });
+    expect(after.terms).toEqual(sent.terms);
+    expect(unsavedCount(savedOffer, after)).toBe(0);
+    const during = offerReducer(offer)(sent, allThree);
+    const kept = offerReducer(offer)(during, { type: "saved", sent, offer: savedOffer });
+    expect(kept.terms).toEqual(allThree.terms);
+    expect(unsavedCount(savedOffer, kept)).toBe(1);
+  });
+
+  it("no options prices no terms", () => {
+    const o: Offer = { ...offer, term_options: null };
+    expect(priceCents(o, run(o, threeMonths), TUDOR)).toBe(820_000);
   });
 });

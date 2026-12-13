@@ -19,7 +19,7 @@ import {
 } from "./use-creator-polling";
 
 function row(id: number, index_status: CreatorSummary["index_status"]): CreatorSummary {
-  return { id, name: `C${id}`, is_roster: true, handles: {}, index_status, paid_exposures_count: 0, active_cooldowns_count: 0, is_premium: false, refused_categories: [], category_factors: {} };
+  return { id, name: `C${id}`, is_roster: true, handles: {}, index_status, paid_exposures_count: 0, active_cooldowns_count: 0, is_premium: false, refused_categories: [], category_factors: {}, platforms: [] };
 }
 const ok = (data: unknown) => Promise.resolve({ data, response: new Response(null, { status: 200 }) });
 

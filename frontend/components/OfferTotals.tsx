@@ -1,8 +1,10 @@
-import { CircleCheck, Loader2, RotateCcw, Save, TriangleAlert, Undo2 } from "lucide-react";
+import { CircleCheck, Loader2, RotateCcw, Save, Target, TriangleAlert, Undo2 } from "lucide-react";
 import { cn } from "cn";
 import { budgetShare } from "@/lib/deals";
+import { servingLine, type FunnelStage } from "@/lib/funnel";
 import type { Totals } from "@/lib/offer-state";
 import { formatEur } from "@/lib/pricing";
+import { ReachFigures } from "./offer/ReachFigures";
 
 export interface OfferTotalsProps {
   totals: Totals;
@@ -17,6 +19,13 @@ export interface OfferTotalsProps {
   onSave(): void;
   onDiscard(): void;
   onClearEdits(): void;
+  /** A Won deal (#131): no Save and no "Back to the run's offer"; unsaved edits can only be discarded. */
+  locked?: boolean;
+  /**
+   * How many included lines serve the brief's stage (#131, `servingCount`): "1 of 3 lines serve
+   * awareness". Null or left out when the brief has no stage: no line.
+   */
+  funnel?: { serving: number; lines: number; stage: FunnelStage } | null;
   /** Positioning (sticky) belongs to the page layout. */
   className?: string;
 }
@@ -35,6 +44,8 @@ export function OfferTotals({
   onSave,
   onDiscard,
   onClearEdits,
+  locked = false,
+  funnel = null,
   className,
 }: OfferTotalsProps) {
   const { tier, totalCents, includedCount, editableCount, budgetCents } = totals;
@@ -100,6 +111,15 @@ export function OfferTotals({
         {blockedCount > 0 ? ` · ${blockedCount} blocked` : ""}
       </p>
 
+      <ReachFigures projectedViews={totals.projectedViews} cpmCents={totals.cpmCents} />
+
+      {funnel && (
+        <p className="flex items-center gap-1.5 text-sm text-muted-foreground tabular-nums">
+          <Target aria-hidden className="size-4" />
+          {servingLine(funnel, funnel.stage)}
+        </p>
+      )}
+
       <div className="flex flex-col gap-3 border-t border-border pt-3">
         {unsaved === 0 ? (
           <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
@@ -112,19 +132,21 @@ export function OfferTotals({
               {unsaved === 1 ? "1 unsaved change" : `${unsaved} unsaved changes`}
             </p>
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={onSave}
-                disabled={saving}
-                className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground outline-none transition-colors hover:bg-primary/90 focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-60"
-              >
-                {saving ? (
-                  <Loader2 aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
-                ) : (
-                  <Save aria-hidden className="size-4" />
-                )}
-                {saving ? "Saving" : "Save"}
-              </button>
+              {!locked && (
+                <button
+                  type="button"
+                  onClick={onSave}
+                  disabled={saving}
+                  className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground outline-none transition-colors hover:bg-primary/90 focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-60"
+                >
+                  {saving ? (
+                    <Loader2 aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
+                  ) : (
+                    <Save aria-hidden className="size-4" />
+                  )}
+                  {saving ? "Saving" : "Save"}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onDiscard}
@@ -143,7 +165,7 @@ export function OfferTotals({
             {saveError}
           </p>
         ) : null}
-        {differsFromRun && (
+        {differsFromRun && !locked && (
           <button
             type="button"
             onClick={onClearEdits}
