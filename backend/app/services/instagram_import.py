@@ -73,7 +73,8 @@ def _post(item: dict[str, JsonValue], owner: str | None) -> IngestedPost | None:
         caption=_caption(item),
         hashtags=[tag for t in as_list(item.get("hashtags")) if (tag := as_str(t))],
         posted_at=as_str(item.get("timestamp")),
-        views=as_int(item.get("videoViewCount")),
+        # Reel plays when the export has no view count (#158)
+        views=as_int(item.get("videoViewCount")) or as_int(item.get("videoPlayCount")),
         comments_count=as_int(item.get("commentsCount")),
         cover_image_url=None,
         is_sponsored=item.get("paidPartnershipLabel") is True or item.get("isSponsored") is True,

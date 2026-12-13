@@ -42,6 +42,40 @@ export interface paths {
         patch: operations["update_contact_status"];
         trace?: never;
     };
+    "/api/brand-outreach": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Brand Outreach */
+        post: operations["create_brand_outreach"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/brand-outreach/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Latest Brand Outreach */
+        get: operations["get_latest_brand_outreach"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/briefs/parse": {
         parameters: {
             query?: never;
@@ -1085,7 +1119,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Sponsors */
+        /**
+         * List Sponsors
+         * @description The roster's sponsors: added by hand, or paid for by a roster creator (#182).
+         *     `include_market` adds the market brands, for the screens that look a brand up.
+         */
         get: operations["list_sponsors"];
         put?: never;
         /** Create Sponsor */
@@ -1563,6 +1601,11 @@ export interface components {
             /** Brand */
             brand: string;
             /**
+             * Channel
+             * @enum {string}
+             */
+            channel: "email" | "form" | "phone";
+            /**
              * Found At
              * Format: date
              */
@@ -1585,6 +1628,31 @@ export interface components {
             status: "unverified" | "verified" | "bounced" | "opted_out";
             /** Value */
             value: string;
+        };
+        /**
+         * BrandOutreach
+         * @description One logged contact with a brand. It is kept per brand, so it outlives Radar rescans.
+         */
+        BrandOutreach: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "copy_email" | "copy_form" | "open_form";
+            /** Brand */
+            brand: string;
+            /**
+             * Channel
+             * @enum {string}
+             */
+            channel: "email" | "form";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: number;
         };
         /** BriefRunRequest */
         BriefRunRequest: {
@@ -1636,6 +1704,11 @@ export interface components {
              * Format: date
              */
             last_seen: string;
+            /**
+             * Spend Is Floor
+             * @default false
+             */
+            spend_is_floor: boolean;
             /** Total Views */
             total_views: number | null;
             /** Views Estimated */
@@ -2224,6 +2297,8 @@ export interface components {
         Exposure: {
             /** Brand */
             brand: string;
+            /** Captured At */
+            captured_at?: string | null;
             /** Category */
             category: string;
             /** Confidence */
@@ -2791,6 +2866,11 @@ export interface components {
             /** Brand */
             brand: string;
             /**
+             * Budget Is Floor
+             * @default false
+             */
+            budget_is_floor: boolean;
+            /**
              * Budget Tier
              * @enum {string}
              */
@@ -2816,8 +2896,14 @@ export interface components {
              * @enum {string}
              */
             kind: "same_brand" | "competitor";
+            last_outreach?: components["schemas"]["BrandOutreach"] | null;
             /** Score */
             score: number;
+            /**
+             * Score Parts
+             * @default []
+             */
+            score_parts: components["schemas"]["ScorePart"][];
             /** Why Now */
             why_now: string;
         };
@@ -2839,6 +2925,25 @@ export interface components {
         OrganizationCreate: {
             /** Name */
             name: string;
+        };
+        /**
+         * OutreachCreate
+         * @description A rep copied a pitch or opened a brand's contact form (#160): the brand was contacted.
+         */
+        OutreachCreate: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "copy_email" | "copy_form" | "open_form";
+            /** Brand */
+            brand: string;
+            /** Campaign Id */
+            campaign_id?: number | null;
+            /** Contact Id */
+            contact_id?: number | null;
+            /** Offer Id */
+            offer_id?: number | null;
         };
         /**
          * OwnAsset
@@ -2972,11 +3077,12 @@ export interface components {
         };
         /**
          * PitchEmail
-         * @description LLM schema: a pitch email to a brand.
+         * @description A pitch email to a brand, with its best contact.
          */
         PitchEmail: {
             /** Body */
             body: string;
+            contact?: components["schemas"]["BrandContact"] | null;
             /** Evidence Bullets */
             evidence_bullets: string[];
             /** Subject */
@@ -3518,6 +3624,33 @@ export interface components {
             /** Subtle Lines */
             subtle_lines: string[];
         };
+        /**
+         * ScorePart
+         * @description One part of an opportunity's score (#158): `value` 0..1, `points` = weight × value.
+         */
+        ScorePart: {
+            /**
+             * Estimated
+             * @default false
+             */
+            estimated: boolean;
+            /**
+             * Key
+             * @enum {string}
+             */
+            key: "recency" | "paid_posts" | "creators" | "views" | "budget_tier" | "contact";
+            /** Label */
+            label: string;
+            /** Points */
+            points: number;
+            /**
+             * Unknown
+             * @default false
+             */
+            unknown: boolean;
+            /** Value */
+            value: number;
+        };
         /** ScoreParts */
         ScoreParts: {
             /** Audience Fit */
@@ -3840,10 +3973,14 @@ export interface components {
             id: number;
             /** Is Ecosystem Partner */
             is_ecosystem_partner: boolean;
+            /** Is Roster Sponsor */
+            is_roster_sponsor?: boolean | null;
             /** Name Variants */
             name_variants: string[];
             /** Notes */
             notes?: string | null;
+            /** Roster Paid Posts */
+            roster_paid_posts?: number | null;
         };
         /** SponsorCreate */
         SponsorCreate: {
@@ -4290,6 +4427,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BrandContact"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_brand_outreach: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OutreachCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrandOutreach"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_latest_brand_outreach: {
+        parameters: {
+            query: {
+                brand: string;
+            };
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrandOutreach"] | null;
                 };
             };
             /** @description Validation Error */
@@ -6223,7 +6428,9 @@ export interface operations {
     };
     list_sponsors: {
         parameters: {
-            query?: never;
+            query?: {
+                include_market?: boolean;
+            };
             header?: {
                 "x-org-id"?: number | null;
             };

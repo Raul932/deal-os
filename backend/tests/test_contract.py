@@ -279,6 +279,24 @@ REAL_CASES: list[Case] = [
         None,
         json={"status": "verified"},
     ),
+    # The outreach log (#160): tested in test_brand_outreach.py. Contact 999 is not the
+    # org's → 404; no row for the brand → null.
+    Case(
+        "POST",
+        "/api/brand-outreach",
+        "/api/brand-outreach",
+        404,
+        None,
+        json={"brand": "Lidl", "action": "copy_email", "contact_id": 999},
+    ),
+    Case(
+        "GET",
+        "/api/brand-outreach/latest",
+        "/api/brand-outreach/latest",
+        200,
+        None,
+        params={"brand": "Lidl"},
+    ),
     # Cooldowns: tested in test_cooldowns.py and test_radar_api.py; empty database → [].
     Case("GET", "/api/radar/cooldowns", "/api/radar/cooldowns", 200, None),
     # Future Stars: tested in test_future_stars.py and test_radar_api.py; an empty database
@@ -395,9 +413,9 @@ def declared_operations() -> set[tuple[str, str]]:
     }
 
 
-def test_the_contract_has_74_operations_and_each_one_has_a_test() -> None:  # AC 1
+def test_the_contract_has_76_operations_and_each_one_has_a_test() -> None:  # AC 1
     covered = {(c.method, c.template) for c in REAL_CASES} | UNSCOPED
-    assert declared_operations() == covered and len(covered) == 74
+    assert declared_operations() == covered and len(covered) == 76
 
 
 def test_operation_ids_are_unique_function_names() -> None:  # Decision 9

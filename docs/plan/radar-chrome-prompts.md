@@ -91,8 +91,10 @@ YOUR JOB: Instagram. Session name for the discovery file: ig.
       and write an item to ROOT\apify\instagram\<handle>.json (merge by shortCode):
       {"shortCode", "url", "caption", "ownerUsername", "coauthors": [accounts],
        "hashtags": [no #], "timestamp": ISO, "videoViewCount": number|null,
-       "commentsCount": number|null, "paidPartnershipLabel": true|false,
-      (write videoViewCount and commentsCount when Instagram shows them: reels show plays)
+       "videoPlayCount": number|null, "commentsCount": number|null,
+       "paidPartnershipLabel": true|false,
+      (write videoViewCount and commentsCount when Instagram shows them; for every reel,
+      write videoPlayCount: the play count Instagram shows on the reel, as an exact number)
        "isSponsored": false, "adDecision": "paid|suspected|none", "adReason": "..."}
       For "paid": also ROOT\chrome\instagram\screens\<shortCode>.png showing the label, and
       a discovery row (found_via "artist").
@@ -124,6 +126,7 @@ YOUR JOB: TikTok, then YouTube. Session name for the discovery file: tt.
       ROOT\apify\tiktok\<handle>.json (merge by id):
       {"id", "webVideoUrl", "text", "hashtags": [{"name": "..."}], "createTimeISO",
        "playCount", "commentCount", "isSponsored": true|false,
+       (playCount is required whenever TikTok shows it: it is public on every video)
        "authorMeta": {"name": "handle"}, "videoMeta": {"coverUrl": null},
        "adDecision": "paid|suspected|none", "adReason": "..."}
       For "paid": also the screenshot and a discovery row (found_via "artist").
@@ -151,21 +154,30 @@ rows may have arrived), plus each of their competitors from
 C:\Users\Emanuel Marcu\Documents\Github\deal-os\backend\seed\brands.csv.
 Start with the Priority A categories of the targets file.
 
-For each brand, look in this order and stop when you have a good one:
-1) the brand's own Romanian website: contact, press ("presă"), marketing, partnerships,
-   "colaborări", "sponsorizări" pages;
-2) the brand's Instagram business profile "Email" / "Contact" button;
-3) the brand's agency page, if the brand names its agency.
-A named person only if the company itself publishes the name with that role. Never use
-LinkedIn. Never guess an address from a pattern. Never fill a form or send anything.
+For each brand, look in this order and stop when you have a good one. An email beats a
+contact form, and a contact form beats a phone number:
+1) the brand's own Romanian website: contact, marketing, partnerships, "colaborări",
+   "sponsorizări" pages;
+2) the brand's Instagram business profile: the "Email" button (shown in the Instagram app),
+   else its "Contact" button;
+3) the brand's agency page, if the brand names its agency;
+4) press and media pages: "presă", "media", "newsroom", press releases and their contact
+   footer;
+5) the agency credited in the brand's posts or in the press (e.g. "campanie realizată de");
+6) the parent company's marketing or PR contact, when the brand has none of its own.
+A named person only if the company itself publishes the name with that role.
+Never use LinkedIn. Never guess an address from a pattern.
+Never fill a form or send anything.
 
 Write ROOT\chrome\contacts\brands.json (merge by brand + value):
 {"brand": "name as in brands.csv, or as tagged", "handles": ["brand's Instagram/TikTok
  accounts, no @"], "value": "email, phone or contact-form URL",
- "kind": "generic|person|agency", "sourceUrl": "the page where you saw it",
+ "channel": "email|form|phone", "kind": "generic|person|agency",
+ "sourceUrl": "the page where you saw it",
  "foundAt": "YYYY-MM-DD"}
 
-REPORT at the end: brands with a contact (and kind), brands with no public contact.
+REPORT at the end: brands with a contact (with channel and kind), brands with no public
+contact.
 ```
 
 ## Backfill: follower counts (run once, about 5 minutes)

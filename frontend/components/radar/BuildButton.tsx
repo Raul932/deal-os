@@ -2,7 +2,7 @@
 
 import { Swords } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ErrorNote } from "@/components/BriefIntake";
 import { RunProgress } from "@/components/RunProgress";
 import { Button } from "@/components/ui/button";
@@ -10,15 +10,20 @@ import { briefErrorMessage } from "@/lib/brief-form";
 import { streamRun, upsertStep, type RunEvent } from "@/lib/sse";
 import { useBuildLock } from "./BuildLock";
 
-/** Builds a Deal Room offer for the brand, shows the run, then opens the offer. */
+/**
+ * Builds a Deal Room offer for the brand, shows the run, then opens the offer. `beside` sits in
+ * the same row as the button (the card's Write pitch), above the run's progress.
+ */
 export function BuildButton({
   opportunityId,
   brand,
   label = "Build counter-campaign",
+  beside,
 }: {
   opportunityId: number;
   brand: string;
   label?: string;
+  beside?: ReactNode;
 }) {
   const [steps, setSteps] = useState<RunEvent[]>([]);
   const [running, setRunning] = useState(false);
@@ -77,16 +82,19 @@ export function BuildButton({
 
   return (
     <div className="flex flex-col gap-3">
-      <Button
-        type="button"
-        className="min-h-11 w-fit gap-2 px-4"
-        disabled={running || lock.busy}
-        onClick={build}
-        aria-label={`${label} for ${brand}`}
-      >
-        <Swords aria-hidden />
-        {running ? "Building…" : label}
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          className="min-h-11 w-fit gap-2 px-4"
+          disabled={running || lock.busy}
+          onClick={build}
+          aria-label={`${label} for ${brand}`}
+        >
+          <Swords aria-hidden />
+          {running ? "Building…" : label}
+        </Button>
+        {beside}
+      </div>
       <RunProgress steps={steps} />
       {error ? <ErrorNote message={error} /> : null}
     </div>

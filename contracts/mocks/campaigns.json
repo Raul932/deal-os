@@ -120,7 +120,8 @@
         "confidence": 0.94,
         "is_story": false
       }
-    ]
+    ],
+    "spend_is_floor": false
   },
   {
     "id": 2,
@@ -172,6 +173,7 @@
         "confidence": 0.9,
         "is_story": false
       }
-    ]
+    ],
+    "spend_is_floor": false
   }
 ]

@@ -106,3 +106,9 @@ def test_a_new_demo_org_gets_the_festivals_once(conn: sqlite3.Connection) -> Non
     delete_asset(conn, org.id, list_assets(conn, org.id)[0].id)
     seed_demo_org(conn)
     assert [a.name for a in list_assets(conn, org.id)] == ["NIBIRU"]
+
+
+def test_seed_brands_are_market_brands(conn: sqlite3.Connection) -> None:  # #182
+    seed_demo_org(conn)
+    marked = conn.execute("SELECT COUNT(*) FROM sponsor_catalog WHERE added_by_user = 1")
+    assert marked.fetchone()[0] == 0

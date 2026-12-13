@@ -15,6 +15,7 @@ from app.config import (
     DeliverableFormat,
     Exclusivity,
     Platform,
+    ScorePartKey,
     load_pricing,
 )
 
@@ -91,6 +92,10 @@ class Sponsor(BaseModel):
     is_ecosystem_partner: bool
     name_variants: list[str]
     notes: str | None = None
+    # #182: a roster sponsor was added by hand or has a `paid_ad` by a roster creator.
+    # None = not computed: only GET /api/sponsors and the sponsor write paths fill them.
+    is_roster_sponsor: bool | None = None
+    roster_paid_posts: int | None = None
 
 
 class SponsorCreate(BaseModel):
@@ -259,6 +264,8 @@ class Exposure(BaseModel):
     # True: an Instagram or TikTok story; the evidence frame is the saved screenshot (#114).
     # Optional like in_catalog, so older clients and fixtures need no value (None = not a story).
     is_story: bool | None = None
+    # When the Chrome session saved the story's screenshot; None for posts and older rows (#164).
+    captured_at: datetime | None = None
 
 
 class AudienceEstimate(BaseModel):
@@ -1285,6 +1292,7 @@ class Campaign(BaseModel):
     est_spend_eur: float | None  # None: the spend is unknown, not €0
     est_spend_is_estimate: bool = True
     views_estimated: bool | None = None  # Instagram views from followers × reach rate (#114)
+    spend_is_floor: bool = False  # no creator price known: the budget-tier floor (#158)
     angle_summary: str
     key_messages: list[str]
     evidence: list[Exposure]
@@ -1292,6 +1300,7 @@ class Campaign(BaseModel):
 
 ContactKind = Literal["generic", "person", "agency"]
 ContactStatus = Literal["unverified", "verified", "bounced", "opted_out"]
+ContactChannel = Literal["email", "form", "phone"]  # the medium, inferred from the value
 OpportunityKind = Literal["same_brand", "competitor"]
 
 
@@ -1302,6 +1311,7 @@ class BrandContact(BaseModel):
     brand: str
     handles: list[str]  # the brand's Instagram/TikTok accounts, lower case, no `@`
     value: str  # email, phone or contact-form URL
+    channel: ContactChannel
     kind: ContactKind
     source_url: str
     found_at: date
@@ -1312,6 +1322,31 @@ class ContactStatusUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     status: ContactStatus
+
+
+OutreachAction = Literal["copy_email", "copy_form", "open_form"]
+
+
+class OutreachCreate(BaseModel):
+    """A rep copied a pitch or opened a brand's contact form (#160): the brand was contacted."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    brand: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    action: OutreachAction
+    contact_id: int | None = None
+    offer_id: int | None = None
+    campaign_id: int | None = None
+
+
+class BrandOutreach(BaseModel):
+    """One logged contact with a brand. It is kept per brand, so it outlives Radar rescans."""
+
+    id: int
+    brand: str
+    channel: Literal["email", "form"]  # email for copy_email, form for the other two
+    action: OutreachAction
+    created_at: datetime
 
 
 class LeadEvidence(BaseModel):
@@ -1341,6 +1376,17 @@ class RadarLead(BaseModel):
     contact: BrandContact | None = None
 
 
+class ScorePart(BaseModel):
+    """One part of an opportunity's score (#158): `value` 0..1, `points` = weight × value."""
+
+    key: ScorePartKey
+    label: str
+    value: float
+    points: float
+    estimated: bool = False  # only on `views`, when the campaign's views are estimated
+    unknown: bool = False  # only on `views`, when the views are unknown: value 0 is no real 0
+
+
 class Opportunity(BaseModel):
     id: int
     campaign_id: int
@@ -1357,6 +1403,11 @@ class Opportunity(BaseModel):
     kind: OpportunityKind = "competitor"
     # The brand's best contact that is not opted out or bounced; None when there is none.
     contact: BrandContact | None = None
+    # The newest logged contact with this brand (#160); None when the brand was never contacted.
+    last_outreach: BrandOutreach | None = None
+    # The score's six parts (#158); empty for rows saved before #158.
+    score_parts: list[ScorePart] = []
+    budget_is_floor: bool = False  # est_budget_eur is the budget-tier floor (#158)
 
 
 class PitchRequest(BaseModel):
@@ -1367,11 +1418,13 @@ class PitchRequest(BaseModel):
 
 
 class PitchEmail(BaseModel):
-    """LLM schema: a pitch email to a brand."""
+    """A pitch email to a brand, with its best contact."""
 
     subject: str
     body: str
     evidence_bullets: list[str]
+    # The brand's best usable contact (never bounced or opted out); None when there is none.
+    contact: BrandContact | None = None
 
 
 AdRating = Literal["yes", "caution", "no"]
