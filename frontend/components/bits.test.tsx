@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { Meter, PageHeader, Pill, Segmented } from "./bits";
+import { Meter, PageContainer, PageHeader, Pill, Segmented } from "./bits";
 
 describe("PageHeader", () => {
   it("shows the eyebrow, the title as the h1, the lede and the actions", () => {
@@ -40,6 +40,38 @@ describe("Segmented", () => {
     expect(screen.getByRole("radio", { name: "B" })).toHaveAttribute("aria-checked", "false");
     fireEvent.click(screen.getByRole("radio", { name: "B" }));
     expect(onChange).toHaveBeenCalledWith("b");
+  });
+
+  it("lights no option when the value is null, and a click still picks one", () => {
+    const onChange = vi.fn();
+    render(
+      <Segmented<"a" | "b">
+        label="Stage"
+        value={null}
+        onChange={onChange}
+        options={[
+          { value: "a", label: "A" },
+          { value: "b", label: "B" },
+        ]}
+      />,
+    );
+    for (const radio of screen.getAllByRole("radio")) {
+      expect(radio).toHaveAttribute("aria-checked", "false");
+    }
+    fireEvent.click(screen.getByRole("radio", { name: "A" }));
+    expect(onChange).toHaveBeenCalledWith("a");
+  });
+});
+
+describe("PageContainer", () => {
+  it("adds its className after the column classes", () => {
+    const { container } = render(
+      <PageContainer size="6xl" className="gap-10">
+        <p>x</p>
+      </PageContainer>,
+    );
+    expect(container.firstElementChild).toHaveClass("max-w-6xl", "gap-10");
+    expect(container.firstElementChild).not.toHaveClass("gap-8");
   });
 });
 

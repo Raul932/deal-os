@@ -1,21 +1,23 @@
 import { STATUS_LABEL, type OfferStatus } from "@/lib/deals";
 import { cn } from "@/lib/utils";
 
-const TONE: Record<OfferStatus, string> = {
-  draft: "border-border text-muted-foreground",
-  sent: "border-primary/40 bg-primary/10 text-primary",
-  won: "border-severity-clean/40 bg-severity-clean/10 text-severity-clean",
-  lost: "border-severity-hard/40 bg-severity-hard/10 text-severity-hard",
+// v0 `deal-room/deals-list.tsx` `statusTone`.
+const TONE: Record<OfferStatus | "archived", string> = {
+  draft: "bg-muted text-muted-foreground",
+  sent: "bg-primary/15 text-primary",
+  won: "bg-clean/15 text-clean",
+  lost: "bg-block/15 text-block",
+  archived: "bg-muted text-muted-foreground/70",
 };
 
-/** A deal's status, set by hand: Draft, Sent, Won or Lost. */
-export function StatusPill({ status }: { status: OfferStatus }) {
+/** A deal's status, set by hand: Draft, Sent, Won or Lost; "Archived" in the Archived view. */
+export function StatusPill({ status }: { status: OfferStatus | "archived" }) {
   return (
     <span
       data-status={status}
-      className={cn("inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium", TONE[status])}
+      className={cn("inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium", TONE[status])}
     >
-      {STATUS_LABEL[status]}
+      {status === "archived" ? "Archived" : STATUS_LABEL[status]}
     </span>
   );
 }

@@ -33,13 +33,15 @@ export function PageHeader({
 /** The page's centred column: `6xl` for Deal Room and Setup, `7xl` elsewhere. */
 export function PageContainer({
   size = "7xl",
+  className,
   children,
 }: {
   size?: "6xl" | "7xl";
+  className?: string;
   children: React.ReactNode;
 }) {
   return (
-    <div className={cn("mx-auto flex flex-col gap-8", size === "6xl" ? "max-w-6xl" : "max-w-7xl")}>
+    <div className={cn("mx-auto flex flex-col gap-8", size === "6xl" ? "max-w-6xl" : "max-w-7xl", className)}>
       {children}
     </div>
   );
@@ -154,7 +156,8 @@ export function Segmented<T extends string>({
   label,
   size = "md",
 }: {
-  value: T;
+  /** `null` lights no option (nothing picked yet). */
+  value: T | null;
   onChange: (v: T) => void;
   options: { value: T; label: React.ReactNode }[];
   label: string;

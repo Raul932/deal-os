@@ -60,6 +60,30 @@ describe("ChipInput", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it("colours the chips by tone", () => {
+    setup({ tone: "block" });
+    expect(screen.getByText("Coca-Cola").closest("li")).toHaveClass("text-block");
+  });
+
+  it("shows a note under the field", () => {
+    setup({ note: "From your catalog" });
+    expect(screen.getByText("From your catalog")).toBeInTheDocument();
+  });
+
+  it("names the group by its label", () => {
+    setup();
+    expect(screen.getByRole("group", { name: "Competitors" })).toBeInTheDocument();
+  });
+
+  it("shows an add button while there is a draft, and it adds the chip", async () => {
+    const { onChange, input } = setup();
+    expect(screen.queryByRole("button", { name: /^Add "/ })).not.toBeInTheDocument();
+    await userEvent.type(input, "Fanta");
+    await userEvent.click(screen.getByRole("button", { name: 'Add "Fanta"' }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith(["Coca-Cola", "Fanta"]);
+  });
+
   it("disables the field and the remove buttons", () => {
     const { input } = setup({ disabled: true });
     expect(input).toBeDisabled();
