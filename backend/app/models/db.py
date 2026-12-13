@@ -551,6 +551,7 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("star_prospect_checks", "content_style_reason", "TEXT"),
     ("star_prospect_checks", "ad_risks_json", "TEXT"),
     ("star_prospect_checks", "ad_risks_reason", "TEXT"),
+    ("placement_slots", "still_path", "TEXT"),
 )
 
 # Created after `_ensure_columns`, because they may index an added column.
