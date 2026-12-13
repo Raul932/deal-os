@@ -19,6 +19,7 @@ vi.mock("@/lib/api", async (importOriginal) => ({
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh }) }));
 
+import { REACH_LABEL } from "@/components/offer/ReachFigures";
 import { DealHistoryList } from "./DealHistoryList";
 
 const DEALS = offersFixture as OfferSummary[];
@@ -77,6 +78,22 @@ describe("DealHistoryList", () => {
     render(<DealHistoryList deals={DEALS} />);
     expect(within(rowOf("Pepsi")).getByRole("meter")).toHaveAttribute("aria-valuenow", "74");
     expect(within(rowOf("eMAG")).queryByRole("meter")).not.toBeInTheDocument();
+  });
+
+  it("has a Reach column with the projected views and the offer CPM (#131)", () => {
+    render(<DealHistoryList deals={DEALS} />);
+    expect(screen.getByRole("columnheader", { name: "Reach" })).toBeInTheDocument();
+    // S1: the list says these are a projection, like every other place that shows them.
+    expect(screen.getByRole("columnheader", { name: "Reach" })).toHaveAttribute("title", REACH_LABEL);
+    expect(within(rowOf("Pepsi")).getByText("2.5M views")).toBeInTheDocument();
+    expect(within(rowOf("Pepsi")).getByText("€11.94 CPM")).toBeInTheDocument();
+  });
+
+  it("says 0 views and no CPM for a deal with no included creator", () => {
+    const pepsi = DEALS[0] as OfferSummary;
+    render(<DealHistoryList deals={[{ ...pepsi, included_count: 0, projected_views: 0, cpm_eur: null }]} />);
+    expect(within(rowOf("Pepsi")).getByText("0 views")).toBeInTheDocument();
+    expect(within(rowOf("Pepsi")).getByText("no CPM")).toBeInTheDocument();
   });
 
   it("opens the earlier runs with their links", async () => {

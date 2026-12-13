@@ -1,10 +1,14 @@
 """SQLite schema and connection. Every row belongs to one organization, directly or
 through its creator or production (plan: Organizations and setup)."""
 
+import csv
+import logging
 import sqlite3
 from pathlib import Path
 
-from app.config import db_path
+from app.config import SEED_DIR, db_path
+
+log = logging.getLogger(__name__)
 
 TABLES: tuple[str, ...] = (
     "organizations",
@@ -72,6 +76,7 @@ CREATE TABLE IF NOT EXISTS creators (
     refused_categories_json TEXT NOT NULL DEFAULT '[]',
     instagram_followers INTEGER,
     category_factors_json TEXT NOT NULL DEFAULT '{}',
+    content_profile TEXT,
     UNIQUE (org_id, name)
 );
 
@@ -116,7 +121,9 @@ CREATE TABLE IF NOT EXISTS star_prospects (
     status TEXT NOT NULL DEFAULT 'new',
     note TEXT,
     first_seen TEXT NOT NULL,
-    last_seen TEXT NOT NULL
+    last_seen TEXT NOT NULL,
+    growth_pct REAL,
+    growth_months INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS star_prospect_reasons (
@@ -127,6 +134,21 @@ CREATE TABLE IF NOT EXISTS star_prospect_reasons (
     evidence_url TEXT NOT NULL,
     seen_on TEXT NOT NULL,
     UNIQUE (prospect_id, source, subject)
+);
+
+CREATE TABLE IF NOT EXISTS star_prospect_checks (
+    id INTEGER PRIMARY KEY,
+    prospect_id INTEGER NOT NULL UNIQUE REFERENCES star_prospects(id),
+    checked_at TEXT NOT NULL,
+    found INTEGER NOT NULL,
+    private INTEGER NOT NULL,
+    followers INTEGER,
+    account_kind TEXT,
+    account_kind_reason TEXT,
+    romanian INTEGER,
+    romanian_reason TEXT,
+    posts_json TEXT NOT NULL DEFAULT '[]',
+    screenshot_rel TEXT
 );
 
 CREATE TABLE IF NOT EXISTS content_items (
@@ -149,6 +171,7 @@ CREATE TABLE IF NOT EXISTS content_items (
     ad_decision TEXT,
     ad_reason TEXT,
     ad_brand TEXT,
+    captured_at TEXT,
     UNIQUE (creator_id, platform, external_id)
 );
 
@@ -183,6 +206,7 @@ CREATE TABLE IF NOT EXISTS sponsor_catalog (
     name_variants_json TEXT NOT NULL DEFAULT '[]',
     target_audience TEXT,
     notes TEXT,
+    added_by_user INTEGER NOT NULL DEFAULT 0,
     UNIQUE (org_id, brand)
 );
 
@@ -269,17 +293,20 @@ CREATE TABLE IF NOT EXISTS brand_contacts (
     source_url TEXT NOT NULL,
     found_at TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'unverified',
+    channel TEXT NOT NULL DEFAULT '',
     UNIQUE (org_id, brand, value)
 );
 
--- A rep dismissed an unconfirmed lead's item (#161). Its own table: the Chrome re-import
--- overwrites `content_items.ad_decision`, so a flag there would bring the lead back.
-CREATE TABLE IF NOT EXISTS lead_dismissals (
+CREATE TABLE IF NOT EXISTS brand_outreach (
     id INTEGER PRIMARY KEY,
     org_id INTEGER NOT NULL REFERENCES organizations(id),
-    content_item_id INTEGER NOT NULL REFERENCES content_items(id),
-    dismissed_at TEXT NOT NULL,
-    UNIQUE (org_id, content_item_id)
+    brand TEXT NOT NULL,
+    channel TEXT NOT NULL,
+    contact_id INTEGER,
+    offer_id INTEGER,
+    campaign_id INTEGER,
+    action TEXT NOT NULL,
+    created_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS opportunities (
@@ -318,7 +345,22 @@ CREATE TABLE IF NOT EXISTS offers (
     status TEXT NOT NULL DEFAULT 'draft',
     edits_json TEXT NOT NULL DEFAULT '{}',
     updated_at TEXT,
-    archived_at TEXT
+    archived_at TEXT,
+    selection_note TEXT,
+    terms_json TEXT NOT NULL DEFAULT '{}',
+    answer_json TEXT,
+    landing_url TEXT
+);
+
+-- The last proof run on each included creator's published post of a Won deal (#131): a check
+-- again replaces it.
+CREATE TABLE IF NOT EXISTS proof_reports (
+    offer_id INTEGER NOT NULL REFERENCES offers(id),
+    creator_id INTEGER NOT NULL,
+    url TEXT NOT NULL,
+    report_json TEXT NOT NULL,
+    checked_at TEXT NOT NULL,
+    PRIMARY KEY (offer_id, creator_id)
 );
 
 -- A deal's activity. The "built" event is not stored: it comes from the offer itself.
@@ -450,6 +492,7 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("content_items", "ad_decision", "TEXT"),
     ("content_items", "ad_reason", "TEXT"),
     ("content_items", "ad_brand", "TEXT"),
+    ("content_items", "captured_at", "TEXT"),
     ("opportunities", "score_parts_json", "TEXT NOT NULL DEFAULT '[]'"),
     ("campaigns", "spend_is_floor", "INTEGER NOT NULL DEFAULT 0"),
     ("productions", "analysis_status", "TEXT NOT NULL DEFAULT 'ready'"),
@@ -467,6 +510,15 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("offers", "archived_at", "TEXT"),
     ("placement_slots", "asset_key", "TEXT"),
     ("own_assets", "category_reasons_json", "TEXT NOT NULL DEFAULT '{}'"),
+    ("star_prospects", "growth_pct", "REAL"),
+    ("star_prospects", "growth_months", "INTEGER"),
+    ("creators", "content_profile", "TEXT"),
+    ("offers", "selection_note", "TEXT"),
+    ("offers", "terms_json", "TEXT NOT NULL DEFAULT '{}'"),
+    ("offers", "answer_json", "TEXT"),
+    ("offers", "landing_url", "TEXT"),
+    ("sponsor_catalog", "added_by_user", "INTEGER NOT NULL DEFAULT 0"),
+    ("brand_contacts", "channel", "TEXT NOT NULL DEFAULT ''"),
 )
 
 # Created after `_ensure_columns`, because they may index an added column.
@@ -474,17 +526,44 @@ INDEXES = (
     "CREATE UNIQUE INDEX IF NOT EXISTS ux_exposure_detector"
     " ON brand_exposures (content_item_id, brand, detector)",
     "CREATE INDEX IF NOT EXISTS ix_voice_snippets_creator ON voice_snippets (creator_id)",
+    "CREATE INDEX IF NOT EXISTS ix_brand_outreach_org ON brand_outreach (org_id, created_at)",
     # One track per video and organization, also under two simultaneous adds (#138).
     "CREATE UNIQUE INDEX IF NOT EXISTS ux_own_assets_video"
     " ON own_assets (org_id, content_item_id) WHERE content_item_id IS NOT NULL",
 )
 
 
-def _ensure_columns(conn: sqlite3.Connection) -> None:
+def _ensure_columns(conn: sqlite3.Connection) -> set[tuple[str, str]]:
+    """Adds the missing `ADDED_COLUMNS`; returns the (table, column) pairs it added."""
+    added: set[tuple[str, str]] = set()
     for table, column, ddl in ADDED_COLUMNS:
         existing = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
         if existing and column not in existing:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+            added.add((table, column))
+    return added
+
+
+def _backfill_added_by_user(conn: sqlite3.Connection) -> None:
+    """Runs once, when `sponsor_catalog.added_by_user` is added to an older database (#182):
+    a catalog brand that is not in `seed/brands.csv` was added by a user, so it is marked."""
+    from app.services.orgs import brand_key  # the service imports this module
+
+    seed = SEED_DIR / "brands.csv"
+    if not seed.is_file():
+        return
+    with seed.open(encoding="utf-8", newline="") as f:
+        seeded = {brand_key(row.get("brand") or "") for row in csv.DictReader(f)} - {""}
+    marked = [
+        (r[0], r[1], r[2])
+        for r in conn.execute("SELECT id, org_id, brand FROM sponsor_catalog").fetchall()
+        if brand_key(r[2]) not in seeded
+    ]
+    conn.executemany(
+        "UPDATE sponsor_catalog SET added_by_user = 1 WHERE id = ?", [(m[0],) for m in marked]
+    )
+    for _, org_id, brand in marked:
+        log.info("added_by_user backfill: org %s, %s", org_id, brand)
 
 
 def _ensure_autoincrement(conn: sqlite3.Connection) -> None:
@@ -503,6 +582,34 @@ def _ensure_autoincrement(conn: sqlite3.Connection) -> None:
     conn.execute("DROP TABLE own_assets_old")
 
 
+_OLD_REASON_KEY = "UNIQUE (prospect_id, source, subject, evidence_url)"
+
+
+def _ensure_reason_key(conn: sqlite3.Connection) -> None:
+    """A `star_prospect_reasons` table made when a reason was one per post (unique with its
+    `evidence_url`) breaks discovery, which keeps one reason per source and subject: rebuild it
+    with the newest row of each (prospect, source, subject) kept."""
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'star_prospect_reasons'"
+    ).fetchone()
+    if row is None or _OLD_REASON_KEY not in row[0]:
+        return
+    conn.execute("ALTER TABLE star_prospect_reasons RENAME TO star_prospect_reasons_old")
+    conn.execute(
+        "CREATE TABLE star_prospect_reasons (id INTEGER PRIMARY KEY,"
+        " prospect_id INTEGER NOT NULL REFERENCES star_prospects(id), source TEXT NOT NULL,"
+        " subject TEXT NOT NULL, evidence_url TEXT NOT NULL, seen_on TEXT NOT NULL,"
+        " UNIQUE (prospect_id, source, subject))"
+    )
+    conn.execute(
+        "INSERT INTO star_prospect_reasons (id, prospect_id, source, subject, evidence_url,"
+        " seen_on) SELECT id, prospect_id, source, subject, evidence_url, seen_on FROM ("
+        " SELECT *, ROW_NUMBER() OVER (PARTITION BY prospect_id, source, subject"
+        " ORDER BY seen_on DESC, id DESC) AS n FROM star_prospect_reasons_old) WHERE n = 1"
+    )
+    conn.execute("DROP TABLE star_prospect_reasons_old")
+
+
 def _has_table(conn: sqlite3.Connection, name: str) -> bool:
     return (
         conn.execute(
@@ -512,14 +619,30 @@ def _has_table(conn: sqlite3.Connection, name: str) -> bool:
     )
 
 
+def _backfill_contact_channels(conn: sqlite3.Connection) -> None:
+    """Contacts stored before `channel` existed (#160) get it from their value."""
+    from app.services.brand_contacts import contact_channel  # the service imports this module
+
+    rows = conn.execute("SELECT id, value FROM brand_contacts WHERE channel = ''").fetchall()
+    for contact_id, value in rows:
+        conn.execute(
+            "UPDATE brand_contacts SET channel = ? WHERE id = ?",
+            (contact_channel(value), contact_id),
+        )
+
+
 def create_tables(conn: sqlite3.Connection) -> None:
     """Creates what is missing. The first time it creates `own_assets`, it imports the events
     of `internal_assets.yaml` (#138); after that the app is their only editor, so an event
     deleted in the app stays deleted."""
     import_assets = not _has_table(conn, "own_assets")
     conn.executescript(SCHEMA)
-    _ensure_columns(conn)
+    added = _ensure_columns(conn)
+    if ("sponsor_catalog", "added_by_user") in added:
+        _backfill_added_by_user(conn)
     _ensure_autoincrement(conn)
+    _ensure_reason_key(conn)
+    _backfill_contact_channels(conn)
     for ddl in INDEXES:
         conn.execute(ddl)
     if import_assets:

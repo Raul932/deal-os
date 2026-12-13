@@ -1,6 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import fixture from "../../contracts/mocks/offer.json";
+import { categoryLabel } from "@/lib/creator-pricing";
 
 const serverGet = vi.fn();
 vi.mock("@/lib/api.server", () => ({ serverApi: { GET: (...args: unknown[]) => serverGet(...args) } }));
@@ -65,5 +66,31 @@ describe("BriefIntakeFromOffer", () => {
       unmount();
     }
     expect(serverGet).not.toHaveBeenCalled();
+  });
+
+  it("a Vault link opens a new brief with its brand and category, with no parse request", async () => {
+    serverGet.mockResolvedValueOnce(ok([]));
+    clientGet.mockImplementation((path: string) =>
+      Promise.resolve(ok(path === "/api/categories" ? ["soft_drinks", "food_delivery"] : [])),
+    );
+    render(await view({ brand: "Bolt Food", category: "food_delivery" }));
+    expect(serverGet).toHaveBeenCalledWith("/api/sponsors", { params: { query: { include_market: true } } });
+    expect(screen.getByRole("textbox", { name: "Brand" })).toHaveValue("Bolt Food");
+    expect(await screen.findByRole("option", { name: categoryLabel("food_delivery") })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Category" })).toHaveValue("food_delivery");
+    expect(screen.getByRole("button", { name: "Run" })).toBeInTheDocument();
+    expect(clientPost).not.toHaveBeenCalled();
+  });
+
+  it("a Vault link still opens when the catalog cannot be read", async () => {
+    serverGet.mockRejectedValueOnce(new TypeError("fetch failed"));
+    render(await view({ brand: "Bolt Food", category: "food_delivery" }));
+    expect(screen.getByRole("textbox", { name: "Brand" })).toHaveValue("Bolt Food");
+  });
+
+  it("an offer id wins over a Vault brand", async () => {
+    serverGet.mockResolvedValueOnce(ok({ ...fixture, id: 40 }));
+    render(await view({ from: "40", brand: "Bolt Food", category: "food_delivery" }));
+    expect(screen.getByRole("textbox", { name: "Brand" })).toHaveValue(fixture.brand);
   });
 });

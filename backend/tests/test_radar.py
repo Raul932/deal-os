@@ -8,6 +8,7 @@ from app.config import SCORE_PART_KEYS, PricingConfig, load_pricing
 from app.graphs.radar import (
     Cluster,
     PaidPost,
+    _spend,  # pyright: ignore[reportPrivateUsage]
     cluster_campaigns,
     creator_spend,
     describe_campaign,
@@ -29,7 +30,7 @@ from app.models.schemas import (
 from app.services.brand_contacts import import_contacts
 from app.services.creator_pricing import BrandPricing, price_creator
 from app.services.creators import CreatorTerms
-from app.services.orgs import add_sponsor, create_org
+from app.services.orgs import add_sponsor, create_org, list_sponsors
 from app.services.pricing import creator_price, offer_total, premium_price
 from app.services.radar import CampaignDraft, OpportunityDraft
 from tests.test_inbound import (
@@ -863,3 +864,27 @@ def test_radar_spend_uses_the_creators_own_rule(
                               brand, CFG).price_eur  # fmt: skip
     assert (inna_price, ana_price) == (30000.0, 3000.0)
     assert draft.est_spend_eur == offer_total([inna_price, ana_price]) == 33000.0
+
+
+def test_competitors_that_are_market_brands_still_expand(  # #182 AC 5
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    wolt_catalog(conn, org)  # added without by_user: every brand is a market brand
+    assert not any(s.is_roster_sponsor for s in list_sponsors(conn, org.id))
+    opps = rivals(score_opportunities(conn, org.id, [draft()], [], TODAY, CFG))
+    assert sorted(o.brand for o in opps) == ["Bolt Food", "Glovo", "Uber Eats"]
+
+
+def test_counter_brief_never_words_a_floor_as_measured_spend() -> None:  # review I3 (#186)
+    assert _spend(None) == "unknown"
+    assert _spend(2500.0) == "est. €2,500.00"
+    floor = _spend(2500.0, True)
+    assert floor == "at least €2,500.00 (budget-tier floor estimate)"
+    assert "est." not in floor
+
+
+def test_unknown_views_part_is_marked_unknown() -> None:  # review S4 (#186)
+    views = part(parts(), "views")
+    assert (views.points, views.unknown) == (0.0, True)
+    assert not part(parts(views=10_000), "views").unknown
+    assert not part(parts(views=10_000), "paid_posts").unknown

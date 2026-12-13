@@ -59,6 +59,12 @@ describe("formatEngagement", () => {
     expect(formatEngagement(0.021)).toBe("2.1%");
     expect(formatEngagement(0)).toBe("0.0%");
   });
+  it("keeps two significant digits below 1% so small ratios never read as zero", () => {
+    expect(formatEngagement(0.0005)).toBe("0.05%");
+    expect(formatEngagement(0.0027)).toBe("0.27%");
+    expect(formatEngagement(0.00013)).toBe("0.013%");
+    expect(formatEngagement(0.0099)).toBe("0.99%");
+  });
   it("shows a dash for missing values", () => {
     expect(formatEngagement(null)).toBe("—");
     expect(formatEngagement(undefined)).toBe("—");

@@ -22,6 +22,7 @@ const anda: CreatorSummary = {
   is_premium: false,
   refused_categories: [],
   category_factors: {},
+  platforms: [],
 };
 
 describe("CreatorCard", () => {

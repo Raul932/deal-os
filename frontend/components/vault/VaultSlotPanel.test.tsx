@@ -259,3 +259,55 @@ describe("VaultSlotPanel", () => {
     expect(get).not.toHaveBeenCalled();
   });
 });
+
+describe("Start an offer with it (#142)", () => {
+  const foodSlot = byId(8);
+
+  it("links to the Deal Room with the chosen brand and the slot's category", async () => {
+    render(<VaultSlotPanel slot={foodSlot} brands={["Bolt Food", "Tazz"]} />);
+    const start = screen.getByRole("link", { name: "Start an offer with it" });
+    expect(start).toHaveAttribute("href", "/deal-room?brand=Bolt%20Food&category=food_delivery");
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Brand for the offer" }), "Tazz");
+    expect(start).toHaveAttribute("href", "/deal-room?brand=Tazz&category=food_delivery");
+  });
+
+  it.each([
+    ["a reserved slot", () => reserved, "Reserved by another deal: it joins an offer only once released."],
+    ["a sold slot", () => sold, "Already sold: an offer cannot include it."],
+    ["an unsafe slot", () => ({ ...foodSlot, safety_flag: true }), "Flagged unsafe: an offer leaves it out."],
+    [
+      "a slot not yet available",
+      () => ({ ...foodSlot, available_from: "2999-01-01" }),
+      "Not available until 2999-01-01.",
+    ],
+    [
+      "a slot whose availability ended",
+      () => ({ ...foodSlot, available_to: "2000-01-01" }),
+      "Availability ended on 2000-01-01.",
+    ],
+  ])("is disabled, with its reason, on %s", (_name, make, reason) => {
+    render(<VaultSlotPanel slot={make()} brands={["Orange"]} />);
+    expect(screen.queryByRole("link", { name: "Start an offer with it" })).not.toBeInTheDocument();
+    const button = screen.getByRole("button", { name: "Start an offer with it" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription(reason);
+    expect(screen.getByRole("combobox", { name: "Brand for the offer" })).toBeDisabled();
+  });
+
+  it("is a link on a published, safe slot inside its dates", () => {
+    render(<VaultSlotPanel slot={{ ...foodSlot, available_from: "2000-01-01", available_to: "2999-01-01" }} brands={["Tazz"]} />);
+    expect(screen.getByRole("link", { name: "Start an offer with it" })).toHaveAttribute(
+      "href",
+      "/deal-room?brand=Tazz&category=food_delivery",
+    );
+  });
+
+  it("opens the category alone when the slot has no brand to offer", () => {
+    render(<VaultSlotPanel slot={foodSlot} />);
+    expect(screen.queryByRole("combobox", { name: "Brand for the offer" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Start an offer with it" })).toHaveAttribute(
+      "href",
+      "/deal-room?category=food_delivery",
+    );
+  });
+});

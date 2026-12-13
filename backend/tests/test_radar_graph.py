@@ -130,17 +130,3 @@ def test_get_campaign_include_past(conn: sqlite3.Connection, org: Organization) 
     assert get_campaign(conn, org.id, listed.id, "/") is None
     past = get_campaign(conn, org.id, listed.id, "/", include_past=True)
     assert past is not None and past.brand == "Wolt"
-
-
-def test_confirmed_lead_makes_a_campaign(conn: sqlite3.Connection, org: Organization) -> None:
-    """#161: a rep confirms a suspected story; the next scan makes it a campaign."""
-    from app.services.radar_leads import confirm_leads
-    from tests.test_radar_leads import item, outsider
-
-    story = item(conn, outsider(conn, org, "Alina"), "story-1", day="2026-12-11")
-    confirm_leads(conn, org.id, [story], "Link sticker to the shop")
-    assert run_scan(org.id, TODAY, FakeClient([ANSWER])).campaigns == 1
-    [found] = list_campaigns(conn, org.id, "http://test/")
-    assert found.brand == "tasihomestudio"
-    [evidence] = found.evidence
-    assert (evidence.content_item_id, evidence.matched_text) == (story, "Link sticker to the shop")

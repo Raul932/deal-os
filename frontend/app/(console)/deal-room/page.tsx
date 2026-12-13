@@ -18,7 +18,8 @@ export default function Page(props: PageProps<"/deal-room">) {
       {/* The gate reads the org cookie and calls the backend per request, so it streams in. */}
       <Suspense fallback={<SetupListSkeleton label="the Deal Room" />}>
         <DealRoomGate>
-          {/* `?from=<offer id>` opens the brief filled from that offer, to run it again. */}
+          {/* `?from=<offer id>` opens the brief filled from that offer, to run it again;
+              `?brand=…&category=…` opens a new brief for a Vault slot ("Start an offer with it"). */}
           <BriefIntakeFromOffer searchParams={props.searchParams} />
           {/* Its own boundary: the brief box works while the history loads, or if it fails. */}
           <Suspense fallback={<DealHistorySkeleton />}>

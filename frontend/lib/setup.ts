@@ -205,3 +205,12 @@ export function checklistSteps(status: SetupStatus, readyCount: number): Checkli
 export function canRunBrief(readyCount: number): boolean {
   return readyCount > 0;
 }
+
+/** A Setup sponsor row's count of the roster's paid posts; 0 means the user added it (#182).
+ * null means the count was not computed: no line, never "0 paid posts". */
+export function paidPostsLine(sponsor: Pick<Sponsor, "roster_paid_posts">): string {
+  const n = sponsor.roster_paid_posts;
+  if (n == null) return "";
+  if (n === 0) return "Added by hand";
+  return `${n} paid post${n === 1 ? "" : "s"}`;
+}

@@ -17,10 +17,10 @@ from app.config import load_pricing
 from app.graphs import radar
 from app.models.schemas import (
     Campaign,
+    CheckImport,
+    CheckQueue,
     Cooldown,
     FutureStars,
-    LeadConfirmRequest,
-    LeadDismissRequest,
     Opportunity,
     Prospect,
     ProspectDiscovery,
@@ -30,18 +30,13 @@ from app.models.schemas import (
     ScanCounts,
     ShortlistRequest,
 )
-from app.services import future_stars, prospects
+from app.services import future_stars, prospect_checks, prospects
 from app.services import radar as radar_store
 from app.services.creators import expiring_cooldowns
 from app.services.future_stars import load_future_stars
 from app.services.indexing import IndexDeps
 from app.services.llm import ModelClient
-from app.services.radar_leads import (
-    LeadNotFoundError,
-    confirm_leads,
-    dismiss_leads,
-    list_leads,
-)
+from app.services.radar_leads import list_leads
 
 router = APIRouter(tags=["radar"])
 
@@ -67,33 +62,8 @@ def list_opportunities(org: CurrentOrg, conn: Db) -> list[Opportunity]:
 @router.get("/radar/leads", response_model=list[RadarLead])
 def list_radar_leads(org: CurrentOrg, conn: Db, request: Request) -> list[RadarLead]:
     """Unconfirmed leads: watchlist creators' suspected ads with no paid label, per brand,
-    newest first (#114). A creator's stories for the brand on one day are one row (#161).
-    They never reach the audit, Build or a pitch until a rep confirms them."""
+    newest first (#114). Read only: they never reach the audit, Build or a pitch."""
     return list_leads(conn, org.id, creators_api.today(), str(request.base_url), load_pricing())
-
-
-LEAD_NOT_FOUND = "Lead not found"
-
-
-@router.post("/radar/leads/confirm", status_code=204)
-def confirm_radar_leads(body: LeadConfirmRequest, org: CurrentOrg, conn: Db) -> None:
-    """Writes the lead's items to the ledger as paid ads by the rep, with the note; the next
-    scan clusters them into a campaign (#161). 404, and nothing written, when an item is not
-    a current lead of the org."""
-    try:
-        confirm_leads(conn, org.id, body.content_item_ids, body.note)
-    except LeadNotFoundError:
-        raise HTTPException(404, LEAD_NOT_FOUND) from None
-
-
-@router.post("/radar/leads/dismiss", status_code=204)
-def dismiss_radar_leads(body: LeadDismissRequest, org: CurrentOrg, conn: Db) -> None:
-    """Hides the lead's items, also after a re-import (#161). 404, and nothing written, when
-    an item is not a current lead of the org."""
-    try:
-        dismiss_leads(conn, org.id, body.content_item_ids)
-    except LeadNotFoundError:
-        raise HTTPException(404, LEAD_NOT_FOUND) from None
 
 
 @router.get("/radar/cooldowns", response_model=list[Cooldown])
@@ -156,10 +126,17 @@ PROSPECT_NOT_FOUND = "Prospect not found"
 def discover_prospects(
     org: CurrentOrg, conn: Db, deps: Annotated[IndexDeps, Depends(index_deps)]
 ) -> ProspectDiscovery:
-    """Searches TikTok and YouTube for new Romanian creators and records them as prospects.
-    `notes` says which source or seed was skipped and why."""
+    """Searches TikTok, YouTube and Influencers.club (fastest-growing Romanian creators) for new
+    creators and records them as prospects. `notes` says which source or seed was skipped and
+    why, and how many Influencers.club credits are left."""
     return prospects.discover_prospects(
-        conn, org.id, deps.youtube, deps.tiktok_token, deps.http, creators_api.today()
+        conn,
+        org.id,
+        deps.youtube,
+        deps.tiktok_token,
+        deps.http,
+        creators_api.today(),
+        ic_key=deps.influencers_club_key,
     )
 
 
@@ -189,3 +166,18 @@ def dismiss_prospect(prospect_id: int, org: CurrentOrg, conn: Db) -> Prospect:
     if result is None:
         raise HTTPException(404, PROSPECT_NOT_FOUND)
     return result
+
+
+@router.post("/radar/future-stars/checks/queue", response_model=CheckQueue)
+def prepare_profile_checks(org: CurrentOrg, conn: Db) -> CheckQueue:
+    """Writes the next prospects for the Chrome profile check session to the organisation's
+    `imports/chrome/prospect_checks/<org id>/queue.json` and returns them: the first ones in list
+    order that are not dismissed and not checked yet. Overwrites the file."""
+    return prospect_checks.write_queue(conn, org.id, datetime.now(UTC))
+
+
+@router.post("/radar/future-stars/checks/import", response_model=CheckImport)
+def import_profile_checks(org: CurrentOrg, conn: Db) -> CheckImport:
+    """Loads the check files the Chrome session wrote. A newer check replaces an older one;
+    a file that does not fit is skipped, and `warnings` says why."""
+    return prospect_checks.import_checks(conn, org.id)

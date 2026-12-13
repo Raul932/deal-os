@@ -54,6 +54,34 @@ export function groupOpportunities(
   return { groups, orphans };
 }
 
+/** Campaigns whose last post is more than this many days old go under "Earlier" (#166). */
+export const EARLIER_AFTER_DAYS = 30;
+
+/**
+ * Splits the feed into recent campaigns and those whose last post is more than
+ * `EARLIER_AFTER_DAYS` days before `today` (UTC days). Both keep the given order (#166).
+ */
+export function splitByAge(
+  groups: readonly CampaignGroup[],
+  today: Date,
+): { recent: CampaignGroup[]; earlier: CampaignGroup[] } {
+  const todayUtc = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
+  const cutoff = todayUtc - EARLIER_AFTER_DAYS * DAY_MS;
+  const recent: CampaignGroup[] = [];
+  const earlier: CampaignGroup[] = [];
+  for (const g of groups) {
+    (Date.parse(`${g.campaign.last_seen}T00:00:00Z`) < cutoff ? earlier : recent).push(g);
+  }
+  return { recent, earlier };
+}
+
+/** "N roster creator(s)" when a campaign mixes roster and outside creators; else null (#166). */
+export function rosterNote(c: Campaign): string | null {
+  const roster = c.creators.filter((cr) => cr.is_roster).length;
+  if (roster === 0 || roster === c.creators.length) return null;
+  return `${roster} roster ${roster === 1 ? "creator" : "creators"}`;
+}
+
 export function formatScore(score: number): string {
   return `${Math.round(score * 100)}%`;
 }
@@ -153,24 +181,50 @@ export function scanSummary(c: ScanCounts): string {
   return `Scanned ${c.exposures_scanned} exposures: ${c.campaigns} campaigns, ${c.opportunities} opportunities.`;
 }
 
-const LOCAL_TIME = new Intl.DateTimeFormat("en-GB", {
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-  timeZone: "Europe/Bucharest",
+export type Cooldown = components["schemas"]["Cooldown"];
+
+const COOLDOWN_DATE = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
 });
 
-/** "23:02–23:31": a story series' first and last story, in local (Bucharest) time (#161). */
-export function formatTimeRange(first: string, last: string): string {
-  return `${LOCAL_TIME.format(new Date(first))}–${LOCAL_TIME.format(new Date(last))}`;
+/** A cooldown's end (#37): `{date: "15 Dec 2026", left: "in 2 days"}`; "today" when it ends today. */
+export function formatCooldownEnd(ends_at: string, days_left: number): { date: string; left: string } {
+  // A calendar date with no time: read and printed in UTC so no time zone shifts the day.
+  const date = COOLDOWN_DATE.format(new Date(`${ends_at.slice(0, 10)}T00:00:00Z`));
+  const left = days_left <= 0 ? "today" : days_left === 1 ? "in 1 day" : `in ${days_left} days`;
+  return { date, left };
 }
 
-/** "Story series · 4 stories": a creator's stories for one brand on one day (#161). */
-export function seriesLabel(count: number): string {
-  return `Story series · ${count} stories`;
+export type BrandOutreach = components["schemas"]["BrandOutreach"];
+export type OutreachCreate = components["schemas"]["OutreachCreate"];
+
+/** How a contact is reached (#160): the medium, inferred by the backend from the value. */
+export const CONTACT_CHANNEL_LABEL: Record<BrandContact["channel"], string> = {
+  email: "Email",
+  form: "Contact form",
+  phone: "Phone",
+};
+
+const DAY_MS = 86_400_000;
+
+/**
+ * When the brand was last contacted (#160), counted in local calendar days: "Contacted today",
+ * "Contacted yesterday", "Contacted 2 days ago", and from 30 days on "Contacted on 11 Dec".
+ */
+export function formatContacted(iso: string, now: Date, timeZone?: string): string {
+  const at = new Date(iso);
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
+  const days = Math.round((Date.parse(day.format(now)) - Date.parse(day.format(at))) / DAY_MS);
+  if (days <= 0) return "Contacted today";
+  if (days === 1) return "Contacted yesterday";
+  if (days < 30) return `Contacted ${days} days ago`;
+  return `Contacted on ${new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "short" }).format(at)}`;
 }
 
-/** Every content item of a lead, a series' stories included: what Confirm and Dismiss send. */
-export function leadItemIds(lead: RadarLead): number[] {
-  return lead.evidence.flatMap((e) => e.content_item_ids);
+/** "Contacted 2 days ago · Email": the outreach line on the Radar card and the offer header. */
+export function contactedLine(outreach: BrandOutreach, now: Date, timeZone?: string): string {
+  return `${formatContacted(outreach.created_at, now, timeZone)} · ${CONTACT_CHANNEL_LABEL[outreach.channel]}`;
 }

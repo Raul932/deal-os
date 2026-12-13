@@ -26,7 +26,11 @@ export function formatViews(n: number | null | undefined): string {
 }
 
 export function formatEngagement(ratio: number | null | undefined): string {
-  return ratio == null ? MISSING : `${(ratio * 100).toFixed(1)}%`;
+  if (ratio == null) return MISSING;
+  const percent = ratio * 100;
+  // Below 1%, one decimal rounds most real ratios (about 0.05%) to zero: keep 2 significant digits.
+  if (percent > 0 && percent < 1) return `${Number(percent.toPrecision(2))}%`;
+  return `${percent.toFixed(1)}%`;
 }
 
 export function initials(name: string): string {
