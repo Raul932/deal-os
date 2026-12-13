@@ -16,6 +16,8 @@ vi.mock("@/lib/api", async (importOriginal) => ({
 }));
 const refresh = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push: vi.fn() }) }));
+// A fixed "now" for the Contacted line: the mock's outreach is from 2026-12-11 09:30 UTC.
+vi.mock("@/lib/use-now", () => ({ useNow: () => new Date("2026-12-13T12:00:00Z") }));
 
 import { SPEND_FORMULA } from "@/lib/radar";
 import { RadarFeed } from "./RadarFeed";
@@ -219,6 +221,14 @@ describe("RadarFeed", () => {
     const glovo = within(screen.getByRole("heading", { level: 3, name: "Glovo" }).closest("li")!);
     expect(glovo.getByText("Competitor")).toBeInTheDocument();
     expect(glovo.getByText("No contact found yet")).toBeInTheDocument();
+  });
+
+  it("a contacted brand's card says when and how (#160)", async () => {
+    await renderFeed();
+    const wolt = within(within(card("Wolt")).getByRole("heading", { level: 3, name: "Wolt" }).closest("li")!);
+    expect(wolt.getByText("Contacted 2 days ago · Email")).toBeInTheDocument();
+    const glovo = within(screen.getByRole("heading", { level: 3, name: "Glovo" }).closest("li")!);
+    expect(glovo.queryByText(/^Contacted/)).toBeNull();
   });
 
   it("a story evidence item shows a Story badge and its platform", async () => {

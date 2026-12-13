@@ -11,6 +11,7 @@ import {
   type Opportunity,
 } from "@/lib/radar";
 import { BuildButton } from "./BuildButton";
+import { ContactedLine } from "./ContactedLine";
 import { ContactRow } from "./ContactRow";
 
 /** A brand to pitch: the campaign brand itself, or a competitor while its rival's campaign runs. */
@@ -54,6 +55,7 @@ export function OpportunityCard({ opportunity: o }: { opportunity: Opportunity }
         </p>
       )}
       <ContactRow key={o.contact?.id ?? "none"} contact={o.contact} />
+      <ContactedLine outreach={o.last_outreach} />
       <BuildButton
         opportunityId={o.id}
         brand={o.brand}

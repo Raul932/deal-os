@@ -11,6 +11,7 @@ import { ApiError, api, unwrap } from "@/lib/api";
 import { loadErrorMessage } from "@/lib/creators";
 import { termLines } from "@/lib/deal-terms";
 import type { OfferStatus } from "@/lib/deals";
+import type { BrandOutreach } from "@/lib/radar";
 import {
   assetRole,
   creatorRole,
@@ -87,7 +88,14 @@ function saveErrorMessage(error: unknown): string {
  * Once the saved status is Won, the Results section (#131 Part C) opens above the terms: the
  * landing page, each creator's tracked link and promo code, and the proof check of their post.
  */
-export function OfferEditor({ offer: loaded }: { offer: Offer }) {
+export function OfferEditor({
+  offer: loaded,
+  contacted = null,
+}: {
+  offer: Offer;
+  /** The brand's newest outreach (#160), for the header's "Contacted" line. */
+  contacted?: BrandOutreach | null;
+}) {
   const router = useRouter();
   const [offer, setOffer] = useState(loaded);
   const [seen, setSeen] = useState(loaded);
@@ -244,6 +252,7 @@ export function OfferEditor({ offer: loaded }: { offer: Offer }) {
           status={status}
           onStatus={(s) => void changeStatus(s)}
           statusBusy={statusBusy}
+          contacted={contacted}
           actions={
             <>
               <Link
