@@ -271,7 +271,7 @@ def still_prompt(
 
 def generate_image_cached(prompt: str, packshot: bytes | None, client: ImageClient) -> bytes:
     """The raw (unstamped) image for `prompt` and `packshot` (None: no reference image),
-    cached as base64."""
+    cached as base64 in the shared image store: made once for every data folder."""
     request: dict[str, JsonValue] = {
         "model": client.model_id,
         "prompt": prompt,
@@ -286,7 +286,7 @@ def generate_image_cached(prompt: str, packshot: bytes | None, client: ImageClie
                 return base64.b64encode(data).decode("ascii")
         raise LlmError("Gemini image: the answer is not a valid image")
 
-    encoded = as_str(cached("images", request, fetch))
+    encoded = as_str(cached("images", request, fetch, shared=True))
     if encoded is None:
         raise LlmError("Gemini image: the cached answer is empty")
     return base64.b64decode(encoded)

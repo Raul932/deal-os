@@ -258,7 +258,7 @@ def test_claim_skips_in_flight(
     assert claim([want]) == [want]  # the claim itself was released
 
 
-def test_failed_want_waits_for_cooldown(
+def test_failed_want_is_never_retried_on_its_own(
     conn: sqlite3.Connection,
     org: Organization,
     slot_ids: dict[str, int],
@@ -271,10 +271,13 @@ def test_failed_want_waits_for_cooldown(
     failing = FakeImages(fail=True)
     run(org.id, claim([want]), BASE, failing)  # does not raise
     assert len(failing.calls) == 1
-    clock[0] += vault_images.FAILED_COOLDOWN_S - 1
+    assert vault_images.has_failed(want)
+    clock[0] += 24 * 3600
     assert claim([want]) == []
-    clock[0] += 2
-    assert claim([want]) == [want]
+    vault_images.reset()  # a backend restart forgets what is in memory, not the failure
+    assert claim([want]) == []
+    other = Want(sid, "Pepsi", "hero")
+    assert claim([other]) == [other]  # only that picture is held back
 
 
 def test_run_makes_brand_preview_and_still(
@@ -314,7 +317,7 @@ def test_run_falls_back_to_still_on_preview_error(
     ((_, reference),) = fake.calls
     assert reference is None
     assert len(list((tmp_path / "media/previews").glob(f"slot-{sid}-still-*.png"))) == 1
-    assert claim([want]) == []  # the brand want waits out the cooldown, no retry per read
+    assert claim([want]) == []  # the brand want is not retried on its own
 
 
 def test_stale_claim_is_taken_back(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -68,6 +68,14 @@ class NoImages:
 
 
 @pytest.fixture(autouse=True)
+def own_image_store(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Generated pictures go to the shared image store: each test gets its own, never the real."""
+    monkeypatch.setenv("IMAGE_STORE_DIR", str(tmp_path_factory.mktemp("image-store")))
+
+
+@pytest.fixture(autouse=True)
 def fresh_vault_images() -> Iterator[None]:
     """Vault picture claims and failures are process-wide: every test starts without any."""
     vault_images.reset()

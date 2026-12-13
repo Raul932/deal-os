@@ -9,8 +9,9 @@ import { dataDir, worktreeRoot } from "./paths.mjs";
 
 const RELEASE = "data-snapshot";
 const ARCHIVE = "data-snapshot.tar.gz";
+// image-store holds every generated picture once (#219), so no laptop pays for one twice.
 // Raw MP4s (media/tiktok) stay local: they are large and can be downloaded again.
-const ENTRIES = ["deal_os.db", "chroma", "cache", "media/sheets", "media/frames", "media/previews"];
+const ENTRIES = ["deal_os.db", "chroma", "cache", "image-store", "image-store", "media/sheets", "media/frames", "media/previews"];
 
 // Windows ships bsdtar in System32. Git Bash puts GNU tar first on PATH, which reads "C:" as a host.
 const tar =

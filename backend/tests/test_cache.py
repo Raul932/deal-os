@@ -88,3 +88,34 @@ def test_shared_root_is_main_checkout() -> None:
     assert shared_root() == Path(common).parent
     if Path(common).parent.resolve() == REPO_ROOT.resolve():
         assert shared_root().resolve() == REPO_ROOT.resolve()
+
+
+def test_shared_namespace_is_made_once_for_every_data_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("IMAGE_STORE_DIR", str(tmp_path / "store"))
+    fetch = Counter("picture")
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "copy-a"))
+    assert cached("images", {"prompt": "p"}, fetch, shared=True) == "picture"
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "copy-b"))
+    assert cached("images", {"prompt": "p"}, fetch, shared=True) == "picture"
+    assert fetch.calls == 1
+    assert len(list((tmp_path / "store" / "images").glob("*.json"))) == 1
+    assert not (tmp_path / "copy-a" / "cache" / "images").exists()
+
+
+def test_shared_namespace_takes_a_picture_from_the_old_local_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("IMAGE_STORE_DIR", str(tmp_path / "store"))
+    old = Counter("old picture")
+    cached("images", {"prompt": "p"}, old)  # written to this data folder's own cache
+    fetch = Counter("new picture")
+    assert cached("images", {"prompt": "p"}, fetch, shared=True) == "old picture"
+    assert fetch.calls == 0
+    assert len(list((tmp_path / "store" / "images").glob("*.json"))) == 1
+
+
+def test_image_store_defaults_to_the_main_checkout(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("IMAGE_STORE_DIR", raising=False)
+    assert cache.image_store_dir() == shared_root() / "data" / "image-store"

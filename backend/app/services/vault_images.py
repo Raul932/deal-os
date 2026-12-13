@@ -3,10 +3,14 @@
 A reserved or sold slot shows its buyer's product, an available one the first suggested brand
 that has a product image, and every other slot an unbranded still of its scene. `decorate`
 sets the picture on each slot and lists the ones still missing; `claim` and `run` make those in
-the background, two at a time. A picture that failed is not tried again for ten minutes, so a
-broken image model never slows the Vault down or is called on every read."""
+the background, two at a time. A picture that failed is saved as failed in the data folder and
+never made again on its own, not even after a restart: a broken image model never spends
+credits on every read. Asking for the preview by hand (`POST /slots/{id}/preview`) still
+makes it."""
 
+import json
 import logging
+import os
 import re
 import sqlite3
 import threading
@@ -15,7 +19,10 @@ from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import dataclass, field
+from pathlib import Path
+from typing import cast
 
+from app.config import data_dir
 from app.models.db import connect
 from app.models.schemas import ImageKind, PreviewVariant, VaultSlot
 from app.services.cache import CacheMissError
@@ -34,7 +41,7 @@ from app.services.vault import INVENTORY, brand_is_blocked
 
 logger = logging.getLogger(__name__)
 
-FAILED_COOLDOWN_S = 600
+FAILED_FILE = "vault-picture-failures.json"  # under the data folder's cache/
 CLAIM_TTL_S = 300  # a claim whose job never reported back is taken as free after this
 BACKOFF_S = 600  # every picture waits this long after a quota or billing answer
 WORKERS = 2
@@ -53,7 +60,6 @@ class Want:
 
 _lock = threading.Lock()
 _in_flight: dict[Want, float] = {}  # want -> when it was claimed
-_failed: dict[Want, float] = {}
 _backoff_until = 0.0  # no picture is made before this time (quota or billing answer)
 # At most `WORKERS` pictures are made at once, across every request and publish.
 _gate = threading.BoundedSemaphore(WORKERS)
@@ -68,8 +74,43 @@ def reset() -> None:
     global _backoff_until
     with _lock:
         _in_flight.clear()
-        _failed.clear()
         _backoff_until = 0.0
+
+
+def _failure_key(want: Want) -> str:
+    return f"{want.slot_id}|{fold(want.brand) if want.brand else ''}|{want.variant}"
+
+
+def _failures_path() -> Path:
+    return data_dir() / "cache" / FAILED_FILE
+
+
+def _load_failed() -> set[str]:
+    """The keys of the pictures that failed in this data folder. Call with `_lock` held."""
+    try:
+        keys: object = json.loads(_failures_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    if not isinstance(keys, list):
+        return set()
+    return {k for k in cast(list[object], keys) if isinstance(k, str)}
+
+
+def _remember_failed(want: Want) -> None:
+    """Saves the want as failed, so it is never claimed again. Call with `_lock` held."""
+    keys = _load_failed()
+    keys.add(_failure_key(want))
+    path = _failures_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    temp.write_text(json.dumps(sorted(keys)), encoding="utf-8")
+    os.replace(temp, path)
+
+
+def has_failed(want: Want) -> bool:
+    """Whether the want's picture failed before in this data folder."""
+    with _lock:
+        return _failure_key(want) in _load_failed()
 
 
 def _holder(slot: VaultSlot) -> str | None:
@@ -170,18 +211,17 @@ def _live(want: Want, now: float) -> bool:
 
 
 def claim(wants: Iterable[Want]) -> list[Want]:
-    """The wants that may be made now, marked in flight: not already being made, not failed
-    within `FAILED_COOLDOWN_S`, and none at all while the model is backing off."""
+    """The wants that may be made now, marked in flight: not already being made, never failed
+    in this data folder, and none at all while the model is backing off."""
     now = _now()
     claimed: list[Want] = []
     with _lock:
         if now < _backoff_until:
             return []
+        failed = _load_failed()
         for want in wants:
-            failed_at = _failed.get(want)
-            if _live(want, now) or (failed_at is not None and now - failed_at < FAILED_COOLDOWN_S):
+            if _live(want, now) or _failure_key(want) in failed:
                 continue
-            _failed.pop(want, None)
             _in_flight[want] = now
             claimed.append(want)
     return claimed
@@ -233,10 +273,15 @@ def _one(org_id: int, want: Want, media_base: str, client: ImageClient) -> None:
                 _back_off()
     with _lock:
         _in_flight.pop(want, None)
-        if made:
-            _failed.pop(want, None)
-        else:  # failed, or fell back: do not try again on every read
-            _failed[want] = _now()
+        if not made:  # failed, or fell back: never tried again on its own
+            _remember_failed_quietly(want)
+
+
+def _remember_failed_quietly(want: Want) -> None:
+    try:
+        _remember_failed(want)
+    except OSError as error:
+        logger.warning("vault pictures: could not save failure of slot=%s: %s", want.slot_id, error)
 
 
 def run(org_id: int, wants: Sequence[Want], media_base: str, client: ImageClient) -> None:
@@ -252,7 +297,7 @@ def run(org_id: int, wants: Sequence[Want], media_base: str, client: ImageClient
             for want in wants:
                 if want in _in_flight:
                     del _in_flight[want]
-                    _failed[want] = _now()
+                    _remember_failed_quietly(want)
 
 
 def decorate(
