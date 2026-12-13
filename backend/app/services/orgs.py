@@ -254,18 +254,23 @@ def _sponsor(row: sqlite3.Row) -> Sponsor:
     )
 
 
-# Pure functions of one string, called for every catalog name on every match (#178): cached.
-@lru_cache(maxsize=8192)
 def fold(text: str) -> str:
     """Case- and diacritic-insensitive form of a name, for matching brands."""
     decomposed = unicodedata.normalize("NFKD", text.strip())
     return "".join(c for c in decomposed if not unicodedata.combining(c)).casefold()
 
 
+# `fold` itself stays uncached: it also folds whole scripts and transcripts. Brand names are
+# short and folded for every catalog name on every match (#178), so only they are cached.
+@lru_cache(maxsize=4096)
+def _fold_name(name: str) -> str:
+    return fold(name)
+
+
 @lru_cache(maxsize=8192)
 def brand_key(name: str) -> str:
     """A brand name with case, diacritics, spaces and punctuation ignored: Coca Cola = Coca-Cola."""
-    return re.sub(r"[\W_]+", "", fold(name))
+    return re.sub(r"[\W_]+", "", _fold_name(name))
 
 
 def match_sponsor(sponsors: Sequence[Sponsor], brand: str) -> Sponsor | None:
@@ -273,7 +278,7 @@ def match_sponsor(sponsors: Sequence[Sponsor], brand: str) -> Sponsor | None:
     ignoring case and diacritics, else the same under `brand_key` (Coca Cola = Coca-Cola),
     else the longest catalog name that opens `brand` at a word boundary ("Pepsi Max Zero"
     finds "Pepsi Max"). The first sponsor wins a clash."""
-    wanted = fold(brand)
+    wanted = _fold_name(brand)
     if not wanted:
         return None
     key = brand_key(brand)
@@ -281,7 +286,7 @@ def match_sponsor(sponsors: Sequence[Sponsor], brand: str) -> Sponsor | None:
     best: tuple[int, Sponsor] | None = None
     for sponsor in sponsors:
         for name in (sponsor.brand, *sponsor.name_variants):
-            folded = fold(name)
+            folded = _fold_name(name)
             if folded == wanted:
                 return sponsor
             if by_key is None and key and brand_key(name) == key:
