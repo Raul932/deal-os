@@ -1029,9 +1029,13 @@ class ContactStatusUpdate(BaseModel):
 
 
 class LeadEvidence(BaseModel):
-    """One suspected ad behind an unconfirmed lead: no paid label, so never in the ledger."""
+    """One suspected ad behind an unconfirmed lead: no paid label, so never in the ledger. A
+    creator's stories for the brand on one day are one row, a story series (#161): the row
+    shows the first story and lists every item in `content_item_ids`."""
 
-    content_item_id: int
+    content_item_id: int  # the first item of the row
+    content_item_ids: list[int]  # every item of the row, oldest first; one for a post
+    last_posted_at: datetime | None = None  # the last story of a series; None for one item
     creator_id: int
     creator_name: str
     platform: Platform
@@ -1043,16 +1047,32 @@ class LeadEvidence(BaseModel):
 
 
 class RadarLead(BaseModel):
-    """A brand that watchlist creators seem to promote without a paid label (#114). Read only:
-    never a campaign, never in the conflict audit, Build or a pitch."""
+    """A brand that watchlist creators seem to promote without a paid label (#114). Never a
+    campaign, never in the conflict audit, Build or a pitch, until a rep confirms it (#161)."""
 
-    brand: str  # the catalog name, else the handle as `@handle`
+    brand: str  # the catalog name, else the contacts file's brand name, else `@handle`
     category: str | None
     creators: list[str]
     first_seen: date
     last_seen: date
     evidence: list[LeadEvidence]  # oldest first
     contact: BrandContact | None = None
+
+
+MAX_LEAD_ITEMS = 200
+
+
+class LeadConfirmRequest(BaseModel):
+    """Confirm these items of an unconfirmed lead as paid ads, with the rep's note (#161)."""
+
+    content_item_ids: list[int] = Field(min_length=1, max_length=MAX_LEAD_ITEMS)
+    note: str | None = Field(default=None, max_length=500)
+
+
+class LeadDismissRequest(BaseModel):
+    """Hide these items of an unconfirmed lead (#161)."""
+
+    content_item_ids: list[int] = Field(min_length=1, max_length=MAX_LEAD_ITEMS)
 
 
 class ScorePart(BaseModel):
