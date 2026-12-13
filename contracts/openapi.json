@@ -3059,7 +3059,7 @@
             "items": {
               "type": "integer"
             },
-            "maxItems": 200,
+            "maxItems": 1000,
             "minItems": 1,
             "title": "Content Item Ids",
             "type": "array"
@@ -3090,7 +3090,7 @@
             "items": {
               "type": "integer"
             },
-            "maxItems": 200,
+            "maxItems": 1000,
             "minItems": 1,
             "title": "Content Item Ids",
             "type": "array"

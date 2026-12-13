@@ -453,9 +453,7 @@ def test_confirm_and_dismiss_routes(
     )
 
 
-def test_story_series_day_is_the_bucharest_day(
-    conn: sqlite3.Connection, org: Organization
-) -> None:
+def test_story_series_day_is_the_bucharest_day(conn: sqlite3.Connection, org: Organization) -> None:
     alina = outsider(conn, org, "Alina")
     # Across UTC midnight, within one Bucharest day (01:30 and 02:20 on 11 Dec): one series.
     item(conn, alina, "a1", day="2026-12-10", time="23:30:00")
