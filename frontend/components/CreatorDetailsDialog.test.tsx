@@ -55,7 +55,7 @@ describe("CreatorDetailsDialog", () => {
     expect(nameField()).toHaveValue("INNA");
     expect(agency()).toHaveValue("1");
     expect(screen.getByRole("button", { name: "Roster" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: "Watchlist" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("button", { name: "Market creator" })).toHaveAttribute("aria-pressed", "false");
     expect(dialog).toHaveTextContent(HANDLES_NOTE);
     expect(saveButton()).toBeDisabled();
   });
@@ -90,7 +90,7 @@ describe("CreatorDetailsDialog", () => {
   it("sends is_roster false for Watchlist", async () => {
     patch.mockImplementation(() => ok({ ...INNA, is_roster: false }));
     await open();
-    await userEvent.click(screen.getByRole("button", { name: "Watchlist" }));
+    await userEvent.click(screen.getByRole("button", { name: "Market creator" }));
     await userEvent.click(saveButton());
     expect(patch).toHaveBeenCalledWith("/api/creators/{creator_id}", {
       params: { path: { creator_id: 3 } },

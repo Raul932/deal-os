@@ -27,8 +27,8 @@ export function CreatorCard({ creator }: { creator: CreatorSummary }) {
           )}
         </div>
         {!creator.is_roster && (
-          <span className="ml-auto rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground">
-            Watchlist
+          <span className="ml-auto shrink-0 whitespace-nowrap rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground">
+            Market creator
           </span>
         )}
       </div>

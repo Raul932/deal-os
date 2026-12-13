@@ -148,7 +148,7 @@ export function CreatorFilters({
           value={filters.list ?? ""}
           onChange={(v) => set({ list: LISTS.find((l) => l === v) ?? null })}
         >
-          <option value="">Roster and watchlist</option>
+          <option value="">Roster and market creators</option>
           {LISTS.map((l) => (
             <option key={l} value={l}>
               {LIST_NAME[l]}

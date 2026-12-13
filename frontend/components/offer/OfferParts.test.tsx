@@ -34,6 +34,17 @@ describe("BriefSummary", () => {
     expect(term("Competitors")).toHaveTextContent("Coca-Cola · 60-day cooldown");
   });
 
+  it("labels a category default target, not the brand's own audience (#159)", () => {
+    const radar: Offer = {
+      ...offer,
+      parsed_brief: { ...offer.parsed_brief, target_default: "beauty" },
+    };
+    render(<BriefSummary offer={radar} />);
+    expect(term("Audience")).toHaveTextContent(
+      "default for beauty, not the brand's measured audience",
+    );
+  });
+
   it("reads Not stated for what the brief left out", () => {
     const empty: Offer = {
       ...offer,

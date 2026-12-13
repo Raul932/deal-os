@@ -66,9 +66,9 @@ describe("CreatorCard", () => {
 
   it("tags watchlist creators only", () => {
     const { rerender } = render(<CreatorCard creator={anda} />);
-    expect(screen.queryByText("Watchlist")).toBeNull();
+    expect(screen.queryByText("Market creator")).toBeNull();
     rerender(<CreatorCard creator={{ ...anda, is_roster: false }} />);
-    expect(screen.getByText("Watchlist")).toBeInTheDocument();
+    expect(screen.getByText("Market creator")).toBeInTheDocument();
   });
 
   it("shows a dash for metrics a creator does not have yet", () => {

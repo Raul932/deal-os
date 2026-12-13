@@ -133,6 +133,10 @@
             "unit_eur": 8200.0,
             "total_eur": 8200.0
           }
+        ],
+        "why": [
+          "Audience fit 90%: 18-24, RO",
+          "Momentum 80%: posting and engaging recently"
         ]
       },
       {
@@ -251,6 +255,10 @@
             "unit_eur": 4500.0,
             "total_eur": 4500.0
           }
+        ],
+        "why": [
+          "Audience fit 82%: 18-24, RO",
+          "Momentum 75%: posting and engaging recently"
         ]
       },
       {
@@ -372,6 +380,10 @@
             "unit_eur": 16800.0,
             "total_eur": 16800.0
           }
+        ],
+        "why": [
+          "Audience fit 78%: 18-24, RO",
+          "Talks about the brief's topics: 90% affinity"
         ]
       },
       {
@@ -467,6 +479,10 @@
             "unit_eur": 2400.0,
             "total_eur": 2400.0
           }
+        ],
+        "why": [
+          "Audience fit 80%: 18-24, RO",
+          "Momentum 85%: posting and engaging recently"
         ]
       },
       {
@@ -550,7 +566,8 @@
             "unit_eur": 15000.0,
             "total_eur": 15000.0
           }
-        ]
+        ],
+        "why": []
       }
     ],
     "slots": [],
@@ -657,6 +674,10 @@
             "unit_eur": 8200.0,
             "total_eur": 8200.0
           }
+        ],
+        "why": [
+          "Audience fit 90%: 18-24, RO",
+          "Momentum 80%: posting and engaging recently"
         ]
       },
       {
@@ -775,6 +796,10 @@
             "unit_eur": 4500.0,
             "total_eur": 4500.0
           }
+        ],
+        "why": [
+          "Audience fit 82%: 18-24, RO",
+          "Momentum 75%: posting and engaging recently"
         ]
       },
       {
@@ -896,6 +921,10 @@
             "unit_eur": 16800.0,
             "total_eur": 16800.0
           }
+        ],
+        "why": [
+          "Audience fit 78%: 18-24, RO",
+          "Talks about the brief's topics: 90% affinity"
         ]
       },
       {
@@ -991,6 +1020,10 @@
             "unit_eur": 2400.0,
             "total_eur": 2400.0
           }
+        ],
+        "why": [
+          "Audience fit 80%: 18-24, RO",
+          "Momentum 85%: posting and engaging recently"
         ]
       },
       {
@@ -1074,7 +1107,8 @@
             "unit_eur": 15000.0,
             "total_eur": 15000.0
           }
-        ]
+        ],
+        "why": []
       }
     ],
     "slots": [
@@ -1247,7 +1281,8 @@
       "bench_reason": null,
       "main_platform": null,
       "formats": [],
-      "deliverables": []
+      "deliverables": [],
+      "why": []
     },
     {
       "creator_id": 11,
@@ -1311,7 +1346,8 @@
       "bench_reason": null,
       "main_platform": null,
       "formats": [],
-      "deliverables": []
+      "deliverables": [],
+      "why": []
     }
   ],
   "share_token": "mock-share-token-1",

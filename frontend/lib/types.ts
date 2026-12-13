@@ -2946,6 +2946,8 @@ export interface components {
              * @enum {string}
              */
             severity: "hard_block" | "soft_warning" | "clean" | "prior_partner";
+            /** Why */
+            why?: string[];
         };
         /** OfferEvent */
         OfferEvent: {
@@ -3276,6 +3278,8 @@ export interface components {
             target_age_bands: ("13-17" | "18-24" | "25-34" | "35+")[];
             /** Target Countries */
             target_countries: string[];
+            /** Target Default */
+            target_default?: string | null;
             /** Timeline */
             timeline?: string | null;
         };
@@ -4028,6 +4032,8 @@ export interface components {
             target_age_bands: ("13-17" | "18-24" | "25-34" | "35+")[];
             /** Target Countries */
             target_countries: string[];
+            /** Target Default */
+            target_default?: string | null;
             /**
              * Term Lines
              * @default []

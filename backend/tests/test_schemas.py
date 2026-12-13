@@ -38,6 +38,7 @@ LLM_KEY_FIELDS: dict[type[BaseModel], set[str]] = {  # the implementation plan's
         "max_under18_share",
         "creators_wanted",  # #131: the brief parse asks for it; DEMO_MODE replays the old key
         "objective_stage",  # #131 Part G: the funnel stage; older cached requests lack it
+        "target_default",  # #159: set by code on a Radar build, never asked of the model
     },
     CompetitorExpansion: {
         "category",
