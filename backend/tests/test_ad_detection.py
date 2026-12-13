@@ -1,10 +1,26 @@
 """The analyzer's ad check: evidence checks, model input, merge and verdict (#183)."""
 
+from pathlib import Path
+
+import pytest
+
 from app.models.schemas import AdBrand
-from app.services.ad_detection import AdFindings, ModelBrand, ModelEvidence, check_evidence
+from app.services.ad_detection import (
+    MAX_TRANSCRIPT_CHARS,
+    AdFindings,
+    ModelBrand,
+    ModelEvidence,
+    ad_input,
+    ad_verdict,
+    check_evidence,
+    merge_brands,
+    run_ad_check,
+)
 from app.services.content import IngestedPost
-from app.services.detection import Brand, BrandTerm, VisualFinding
+from app.services.detection import AudioHit, Brand, BrandTerm, Detection, VisualFinding
+from app.services.llm import LlmError
 from app.services.transcripts import Chunk, TranscriptLine, chunk_transcript
+from tests.analyze_fakes import FailingModel, FakeAdModel, SlowModel
 
 RED_BULL = Brand("Red Bull", "energy_drinks", (BrandTerm("Red Bull", "Red Bull", "word"),))
 GLOVO = Brand("Glovo", "food_delivery", (BrandTerm("Glovo", "Glovo", "word"),))
@@ -185,3 +201,147 @@ def test_catalog_brand_takes_the_catalog_spelling_and_merges() -> None:
     )
     kept, _ = check_evidence(answer, post(), RED_BULL_CHUNKS, [], [RED_BULL])
     assert [b.brand for b in kept] == ["Red Bull"] and len(kept[0].evidence) == 2
+
+
+# --- model input, call, merge, verdict ------------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def isolated_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+
+
+def long_chunks(chars: int) -> list[Chunk]:
+    line = "vorbim despre vreme si despre mare azi "  # 39 characters
+    return chunk_transcript([TranscriptLine(float(i), line) for i in range(chars // len(line) + 1)])
+
+
+def ad(
+    brand: str, kind: str, source: str = "speech", quote: str = "q", ts: int | None = 10
+) -> AdBrand:
+    return AdBrand.model_validate(
+        {
+            "brand": brand,
+            "in_catalog": brand in {"Glovo", "Red Bull"},
+            "kind": kind,
+            "evidence": [{"source": source, "quote": quote, "timestamp_sec": ts}],
+        }
+    )
+
+
+def layer1(brand: str) -> Detection:
+    return Detection(brand, "food_delivery", 0.9, "cod GLOVO20 [#ad]")
+
+
+def audio(brand: str, sponsored: bool) -> AudioHit:
+    return AudioHit(brand, "energy_drinks", sponsored, "multumim red bull", 61, 0.9)
+
+
+def test_input_lists_every_part_and_marks_no_transcript() -> None:
+    text, cut = ad_input(post(title="Haul", caption=""), [], [], [])
+    assert "PAID FLAG: no" in text and "TITLE: Haul" in text
+    assert "TRANSCRIPT: (none)" in text and cut is None
+
+
+def test_input_has_caption_seconds_screen_items_and_text_brands() -> None:
+    text, _ = ad_input(
+        post(sponsored=True), RED_BULL_CHUNKS, [seen("Lidl", 4, "Lidl bag")], ["Glovo"]
+    )
+    assert "PAID FLAG: yes" in text and "[61] multumim red bull pentru" in text
+    assert "tile 4, product: Lidl (Lidl bag)" in text and "ALREADY FOUND IN THE TEXT: Glovo" in text
+
+
+def test_long_transcript_is_cut_at_a_caption_line() -> None:
+    text, cut = ad_input(post(), long_chunks(60_000), [], [])
+    assert cut is not None and len(text) <= MAX_TRANSCRIPT_CHARS + 2_000
+    assert f"[{cut}] " not in text
+
+
+def test_run_ad_check_drops_made_up_quotes() -> None:
+    model = FakeAdModel(
+        [
+            {
+                "brand": "Brand X",
+                "kind": "promotional",
+                "evidence": [{"source": "speech", "quote": "not said"}],
+            }
+        ]
+    )
+    check = run_ad_check(post(), RED_BULL_CHUNKS, [], [], [], client=model, limit_s=5)
+    assert check.brands == [] and check.dropped == 1 and model.calls == 1
+
+
+def test_run_ad_check_keeps_checked_brands_and_reports_the_cut() -> None:
+    model = FakeAdModel(
+        [
+            {
+                "brand": "Red Bull",
+                "kind": "disclosed",
+                "evidence": [{"source": "speech", "quote": "multumim red bull"}],
+            }
+        ]
+    )
+    check = run_ad_check(post(), RED_BULL_CHUNKS, [], [], [RED_BULL], client=model, limit_s=5)
+    assert [b.brand for b in check.brands] == ["Red Bull"] and check.cut_at_sec is None
+
+
+def test_run_ad_check_times_out() -> None:
+    with pytest.raises(TimeoutError):
+        run_ad_check(post(), [], [], [], [], client=SlowModel(seconds=2), limit_s=0.1)
+
+
+def test_run_ad_check_raises_a_model_failure() -> None:
+    with pytest.raises(LlmError):
+        run_ad_check(post(), [], [], [], [], client=FailingModel(), limit_s=5)
+
+
+def test_disclosed_beats_promotional_in_the_merge() -> None:
+    merged = merge_brands([ad("Glovo", "promotional")], [layer1("Glovo")], [], [GLOVO])
+    assert len(merged) == 1 and merged[0].kind == "disclosed"
+    assert {e.source for e in merged[0].evidence} == {"speech", "description"}
+
+
+def test_sponsored_audio_hit_is_disclosed_speech() -> None:
+    merged = merge_brands([], [], [audio("Red Bull", sponsored=True)], [RED_BULL])
+    assert merged[0].kind == "disclosed" and merged[0].evidence[0].timestamp_sec == 61
+    assert merged[0].in_catalog
+
+
+def test_unsponsored_audio_mention_is_not_an_ad() -> None:
+    assert merge_brands([], [], [audio("Red Bull", sponsored=False)], [RED_BULL]) == []
+
+
+def test_merge_puts_disclosed_brands_first() -> None:
+    merged = merge_brands([ad("Brand X", "promotional"), ad("Glovo", "disclosed")], [], [], [GLOVO])
+    assert [b.brand for b in merged] == ["Glovo", "Brand X"]
+
+
+@pytest.mark.parametrize(
+    ("flag", "kinds", "verdict"),
+    [
+        (True, [], "ad"),
+        (False, ["disclosed"], "ad"),
+        (False, ["promotional"], "likely_ad"),
+        (False, [], "not_ad"),
+    ],
+)
+def test_verdict_rules(flag: bool, kinds: list[str], verdict: str) -> None:
+    merged = [ad(f"Brand {i}", k) for i, k in enumerate(kinds)]
+    assert ad_verdict(flag, merged).verdict == verdict
+
+
+def test_paid_flag_adds_evidence_and_leads_the_reason() -> None:
+    result = ad_verdict(True, [ad("Glovo", "promotional", source="description", ts=None)])
+    assert result.reason == "Paid flag on; Glovo in the description"
+    assert result.brands[0].kind == "disclosed"
+    assert result.brands[0].evidence[0].source == "paid_flag"
+
+
+def test_reason_for_an_undisclosed_promo() -> None:
+    assert ad_verdict(False, [ad("Brand X", "promotional", ts=252)]).reason == (
+        "Brand X at 4:12, no disclosure"
+    )
+
+
+def test_reason_for_no_ad() -> None:
+    assert ad_verdict(False, []).reason == "No brand is advertised"
