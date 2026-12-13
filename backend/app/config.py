@@ -17,6 +17,7 @@ SEED_DIR = BACKEND_ROOT / "seed"
 PRICING_PATH = BACKEND_ROOT / "config" / "pricing.yaml"
 CATEGORIES_PATH = BACKEND_ROOT / "config" / "categories.yaml"
 INTERNAL_ASSETS_PATH = BACKEND_ROOT / "config" / "internal_assets.yaml"
+CATEGORY_AUDIENCE_PATH = BACKEND_ROOT / "config" / "category_audience.yaml"
 FRONTEND_URL = "http://localhost:3000"
 
 
@@ -222,3 +223,45 @@ def load_categories() -> tuple[str, ...]:
     if not isinstance(raw, list) or not all(isinstance(c, str) for c in raw):  # pyright: ignore[reportUnknownVariableType]
         raise ValueError(f"{CATEGORIES_PATH.name} must be a list of names")
     return tuple(str(c) for c in raw)  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
+
+
+# The age bands of `schemas.AgeBand` (schemas imports this module, so they are repeated here).
+TargetAgeBand = Literal["13-17", "18-24", "25-34", "35+"]
+CountryCode = Annotated[str, Field(pattern=r"^[A-Z]{2}$")]
+
+
+class CategoryTarget(BaseModel):
+    """A category's default target audience (#159): the age bands and the countries a
+    counter-campaign aims at when the campaign creators have no audience data."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    age_bands: list[TargetAgeBand] = Field(min_length=1)
+    countries: list[CountryCode] = Field(min_length=1)
+
+
+class CategoryAudienceConfig(BaseModel):
+    """Every category of categories.yaml with its default target, no other category."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    by_category: dict[str, CategoryTarget]
+
+    @model_validator(mode="after")
+    def _every_category_once(self) -> Self:
+        known = set(load_categories())
+        unknown = sorted(set(self.by_category) - known)
+        missing = sorted(known - set(self.by_category))
+        if unknown or missing:
+            raise ValueError(
+                "category_audience.yaml must name every category of categories.yaml and no"
+                f" other: unknown {unknown or 'none'}, missing {missing or 'none'}"
+            )
+        return self
+
+
+def load_category_audience(path: Path | None = None) -> dict[str, CategoryTarget]:
+    """The default target audience of each sponsor category, by category name."""
+    source = path or CATEGORY_AUDIENCE_PATH
+    raw: object = yaml.safe_load(source.read_text(encoding="utf-8"))
+    return CategoryAudienceConfig.model_validate({"by_category": raw}).by_category

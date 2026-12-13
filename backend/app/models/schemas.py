@@ -451,6 +451,9 @@ class OfferCreator(BaseModel):
     concepts: list[InVoiceConcept]
     pricing_mode: PricingMode = "cpm"
     price_build: PriceBuild | None = None  # None on an offer saved before #117
+    # Why this creator (#159): up to 2 reasons from the score parts, on Tier 1 creators only;
+    # empty on excluded creators and on offers saved before #159
+    why: list[str] = Field(default_factory=list)
 
 
 class InternalAsset(BaseModel):

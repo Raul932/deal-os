@@ -61,7 +61,7 @@ order of weighted points (weight × value), each with a value > 0. Texts:
   creator's share passes the target thresholds of `combined_target`)
 - momentum: "Momentum 74%: posting and engaging recently"
 - category: "Talks about the brief's topics: 61% affinity"
-- tone: "Tone fits the campaign angle: 90%"
+- tone: "Tone fits the brief: 90%"
 When no part has a value > 0 (all unknown), one reason: "Ranked #k of N candidates".
 So every included creator has at least one reason. `OfferCreator` gets
 `why: list[str] = []` (empty on offers saved before #159 and on blocked or excluded

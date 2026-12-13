@@ -1222,3 +1222,29 @@ def test_run_saves_offer_when_a_concepts_call_is_late(
     assert by_id[ids["Alpha"]].concepts == []
     assert len(by_id[ids["Bravo"]].concepts) == 3
     assert "concepts unavailable: timed out (Alpha)" in _detail_of(events, "generate_concepts")
+
+
+# --- Tier 1 count and "why this creator" (#159) ---------------------------------------------
+
+
+def test_assemble_text_counts_included_creators_only(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    seed_run(conn, org)  # Alpha €1,000, Bravo €500, Selly blocked
+    events = collect(org.id, run_request(budget_eur=1000))
+    offer = saved_offer(conn, org, events)
+    included = [c for c in offer.tier1.creators if c.included]
+    over = [c for c in offer.tier1.creators if not c.included]
+    assert (len(included), len(over)) == (1, 1)
+    assert _detail_of(events, "assemble_offer") == (
+        f"1 creator in Tier 1 · 1 over budget · {len(offer.excluded)} excluded"
+        f" · total €{offer.tier1.total_eur:,.2f}"
+    )
+
+
+def test_every_tier1_creator_has_a_why(conn: sqlite3.Connection, org: Organization) -> None:
+    seed_run(conn, org)
+    offer = saved_offer(conn, org, collect(org.id, run_request(budget_eur=1000)))
+    assert offer.tier1.creators
+    assert all(1 <= len(c.why) <= 2 for c in offer.tier1.creators)
+    assert offer.excluded and all(c.why == [] for c in offer.excluded)

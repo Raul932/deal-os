@@ -95,7 +95,11 @@
           "category_factor": 1.0,
           "factor_source": "default",
           "partner_factor": 1.0
-        }
+        },
+        "why": [
+          "Audience fit 90%: 18-24, RO",
+          "Momentum 80%: posting and engaging recently"
+        ]
       },
       {
         "creator_id": 3,
@@ -182,7 +186,11 @@
           "category_factor": 1.0,
           "factor_source": "default",
           "partner_factor": 1.0
-        }
+        },
+        "why": [
+          "Audience fit 82%: 18-24, RO",
+          "Momentum 75%: posting and engaging recently"
+        ]
       },
       {
         "creator_id": 4,
@@ -272,7 +280,11 @@
           "category_factor": 1.0,
           "factor_source": "default",
           "partner_factor": 1.0
-        }
+        },
+        "why": [
+          "Audience fit 78%: 18-24, RO",
+          "Talks about the brief's topics: 90% affinity"
+        ]
       },
       {
         "creator_id": 5,
@@ -336,7 +348,11 @@
           "category_factor": 1.25,
           "factor_source": "org",
           "partner_factor": 1.0
-        }
+        },
+        "why": [
+          "Audience fit 80%: 18-24, RO",
+          "Momentum 85%: posting and engaging recently"
+        ]
       },
       {
         "creator_id": 10,
@@ -388,7 +404,11 @@
           "category_factor": 1.5,
           "factor_source": "creator",
           "partner_factor": 1.0
-        }
+        },
+        "why": [
+          "Audience fit 70%: 18-24, RO",
+          "Momentum 72%: posting and engaging recently"
+        ]
       }
     ],
     "slots": [],
@@ -459,7 +479,11 @@
           "category_factor": 1.0,
           "factor_source": "default",
           "partner_factor": 1.0
-        }
+        },
+        "why": [
+          "Audience fit 90%: 18-24, RO",
+          "Momentum 80%: posting and engaging recently"
+        ]
       },
       {
         "creator_id": 3,
@@ -546,7 +570,11 @@
           "category_factor": 1.0,
           "factor_source": "default",
           "partner_factor": 1.0
-        }
+        },
+        "why": [
+          "Audience fit 82%: 18-24, RO",
+          "Momentum 75%: posting and engaging recently"
+        ]
       },
       {
         "creator_id": 4,
@@ -636,7 +664,11 @@
           "category_factor": 1.0,
           "factor_source": "default",
           "partner_factor": 1.0
-        }
+        },
+        "why": [
+          "Audience fit 78%: 18-24, RO",
+          "Talks about the brief's topics: 90% affinity"
+        ]
       },
       {
         "creator_id": 5,
@@ -700,7 +732,11 @@
           "category_factor": 1.25,
           "factor_source": "org",
           "partner_factor": 1.0
-        }
+        },
+        "why": [
+          "Audience fit 80%: 18-24, RO",
+          "Momentum 85%: posting and engaging recently"
+        ]
       },
       {
         "creator_id": 10,
@@ -752,7 +788,11 @@
           "category_factor": 1.5,
           "factor_source": "creator",
           "partner_factor": 1.0
-        }
+        },
+        "why": [
+          "Audience fit 70%: 18-24, RO",
+          "Momentum 72%: posting and engaging recently"
+        ]
       }
     ],
     "slots": [
@@ -919,7 +959,8 @@
         "category_factor": 1.0,
         "factor_source": "default",
         "partner_factor": 1.0
-      }
+      },
+      "why": []
     },
     {
       "creator_id": 11,
@@ -977,7 +1018,8 @@
         "category_factor": 1.0,
         "factor_source": "default",
         "partner_factor": 1.0
-      }
+      },
+      "why": []
     }
   ],
   "share_token": "mock-share-token-1",

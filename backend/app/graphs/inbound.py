@@ -78,7 +78,7 @@ from app.services.internal_assets import (
     owned_events,
 )
 from app.services.llm import ModelClient, call_llm
-from app.services.match_score import match_score
+from app.services.match_score import match_score, why_reasons
 from app.services.orgs import catalog_categories, find_sponsor, fold, suggest_sponsor
 from app.services.own_assets import list_assets
 from app.services.pricing import (
@@ -844,8 +844,23 @@ def assemble_offer(
         *(x.refused.creator_id for x in refusals),
     ]
     profiles = _profiles(conn, org_id, ids)
+    ranked = sorted(
+        (p.candidate for p in (*tier1.picked, *tier1.over_budget)),
+        key=lambda c: (-c.match_score, c.name.casefold(), c.creator_id),
+    )
+    rank = {c.creator_id: i for i, c in enumerate(ranked, 1)}
 
-    def from_pick(p: PricedCandidate, included: bool) -> OfferCreator:
+    def why(c: Candidate) -> list[str]:
+        return why_reasons(
+            c.score_parts,
+            c.audience,
+            brief.target_age_bands,
+            brief.target_countries,
+            rank=rank[c.creator_id],
+            total=len(ranked),
+        )
+
+    def from_pick(p: PricedCandidate, included: bool, tier1_row: bool = True) -> OfferCreator:
         c = p.candidate
         avatar, entity = profiles.get(c.creator_id, (None, None))
         findings = sorted(
@@ -869,6 +884,7 @@ def assemble_offer(
             concepts=list((concepts or {}).get(c.creator_id, [])) if included else [],
             pricing_mode=p.build.mode if p.build else "cpm",
             price_build=p.build,
+            why=why(c) if tier1_row else [],
         )
 
     def from_exclusion(x: PricedExclusion) -> OfferCreator:
@@ -973,7 +989,7 @@ def assemble_offer(
             total_eur=tier2.total_eur,
         ),
         excluded=[
-            *(from_pick(p, False) for p in tier1.blocked),
+            *(from_pick(p, False, tier1_row=False) for p in tier1.blocked),
             *(from_exclusion(x) for x in exclusions),
             *(from_refusal(x) for x in refusals),
             *(from_audience(x) for x in audience_exclusions),
@@ -1360,9 +1376,11 @@ def _assemble_node(state: InboundState) -> Update:
 
 def _assemble_detail(state: InboundState, update: Update) -> str:
     offer: Offer = update["offer"]
+    included = sum(c.included for c in offer.tier1.creators)
+    over = len(offer.tier1.creators) - included
     return (
-        f"{len(offer.tier1.creators)} creators in Tier 1 · {len(offer.excluded)} excluded"
-        f" · total {_eur(offer.tier1.total_eur)}"
+        f"{included} creator{'' if included == 1 else 's'} in Tier 1 · {over} over budget"
+        f" · {len(offer.excluded)} excluded · total {_eur(offer.tier1.total_eur)}"
     )
 
 

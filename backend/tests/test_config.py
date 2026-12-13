@@ -4,12 +4,20 @@ from typing import Any, cast
 
 import pytest
 import yaml
+from pydantic import ValidationError
 
-from app.config import PRICING_PATH, data_dir, db_path, load_pricing
+from app.config import (
+    PRICING_PATH,
+    data_dir,
+    db_path,
+    load_categories,
+    load_category_audience,
+    load_pricing,
+)
 from app.services.severity import EXCLUSION_CATEGORIES
 
 
-def test_pricing_yaml_has_the_twenty_keys() -> None:
+def test_pricing_yaml_has_the_twenty_two_keys() -> None:
     raw = cast(dict[str, Any], yaml.safe_load(PRICING_PATH.read_text(encoding="utf-8")))
     assert set(raw) == {
         "creator_cpm_eur",
@@ -32,6 +40,8 @@ def test_pricing_yaml_has_the_twenty_keys() -> None:
         "brand_factor",
         "instagram_reach_rate",
         "future_stars",
+        "opportunity_score",
+        "radar_spend_floor_eur",
     }
 
 
@@ -118,3 +128,41 @@ def test_future_stars_discovery_config() -> None:
     assert fs.discovery.youtube_max_searches * 100 <= 1000  # at most a tenth of the daily quota
     assert fs.seeds.tiktok_hashtags and fs.seeds.tiktok_queries and fs.seeds.youtube_queries
     assert not any(tag.startswith("#") for tag in fs.seeds.tiktok_hashtags)
+
+
+# --- Category default audience (#159) ----------------------------------------------------
+
+
+def test_category_audience_covers_every_category() -> None:
+    defaults = load_category_audience()
+    assert set(defaults) == set(load_categories())
+    for target in defaults.values():
+        assert target.age_bands
+        assert target.countries
+        assert all(len(c) == 2 and c.isupper() for c in target.countries)
+
+
+def test_category_audience_rejects_an_unknown_category(tmp_path: Path) -> None:
+    raw = {c: {"age_bands": ["18-24"], "countries": ["RO"]} for c in load_categories()}
+    raw["space_travel"] = {"age_bands": ["18-24"], "countries": ["RO"]}
+    path = tmp_path / "category_audience.yaml"
+    path.write_text(json.dumps(raw), encoding="utf-8")  # JSON is YAML
+    with pytest.raises(ValidationError):
+        load_category_audience(path)
+
+
+def test_category_audience_rejects_a_missing_category(tmp_path: Path) -> None:
+    raw = {c: {"age_bands": ["18-24"], "countries": ["RO"]} for c in load_categories()[1:]}
+    path = tmp_path / "category_audience.yaml"
+    path.write_text(json.dumps(raw), encoding="utf-8")  # JSON is YAML
+    with pytest.raises(ValidationError):
+        load_category_audience(path)
+
+
+def test_category_audience_rejects_a_bad_band(tmp_path: Path) -> None:
+    raw = {c: {"age_bands": ["18-24"], "countries": ["RO"]} for c in load_categories()}
+    raw["beauty"] = {"age_bands": ["20-30"], "countries": ["RO"]}
+    path = tmp_path / "category_audience.yaml"
+    path.write_text(json.dumps(raw), encoding="utf-8")  # JSON is YAML
+    with pytest.raises(ValidationError):
+        load_category_audience(path)
