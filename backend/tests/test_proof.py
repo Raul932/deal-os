@@ -31,6 +31,7 @@ from app.services.post_url import UnsupportedUrlError
 from app.services.proof import (
     NOT_ON_CHANNEL,
     TIKTOK_NOTE,
+    ProofDemoMiss,
     ProofDeps,
     ProofNotFound,
     ProofNotWon,
@@ -112,6 +113,19 @@ def test_both_quote_the_first_hit() -> None:
     found = check_tracking(f"Cod MAJII42, link {LINK}", LINK, CODE)
     assert (found.link_found, found.code_found) == (True, True)
     assert found.quote is not None and found.quote.endswith("[promo code]")
+
+
+def test_a_landing_with_its_own_utm_source_gives_the_creator_a_link_of_their_own() -> None:
+    """I3: the creator's `utm_source` replaces the landing's; nobody else's link, nor the bare
+    landing, counts as this creator's."""
+    landing = "https://www.pepsi.ro/zero?utm_source=newsletter&a=1"
+    mine = tracked_link(landing, "Pepsi", 42, "Majii")
+    other = tracked_link(landing, "Pepsi", 42, "Bravo")
+    assert mine.count("utm_source=") == 1 and "a=1" in mine and "newsletter" not in mine
+    assert check_tracking(f"vezi {mine}", mine, CODE).link_found
+    assert not check_tracking(f"vezi {other}", mine, CODE).link_found
+    assert not check_tracking(f"vezi {landing}", mine, CODE).link_found
+    assert not check_tracking("vezi https://www.pepsi.ro/zero", mine, CODE).link_found
 
 
 def test_neither() -> None:
@@ -340,12 +354,17 @@ COMMENT_LABELS = labels(
 
 
 def youtube_client(
-    *, channel_id: str = "UC1", views: str = "140000", description: str = "Vara cu Pepsi #ad"
+    *,
+    channel_id: str = "UC1",
+    views: str = "140000",
+    description: str = "Vara cu Pepsi #ad",
+    video_id: str = VIDEO_ID,
+    refresh: bool = True,
 ) -> YouTubeClient:
     def handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.path.endswith("/videos"):
             item = {
-                "id": VIDEO_ID,
+                "id": video_id,
                 "snippet": {
                     "publishedAt": "2026-12-10T18:00:00Z",
                     "channelId": channel_id,
@@ -367,7 +386,7 @@ def youtube_client(
         return httpx2.Response(404)
 
     http = httpx2.Client(transport=httpx2.MockTransport(handler))
-    return YouTubeClient("KEY", http, refresh=True)
+    return YouTubeClient("KEY", http, refresh=refresh)
 
 
 def tiktok_http() -> httpx2.Client:
@@ -560,3 +579,55 @@ def test_refusals_store_nothing(conn: sqlite3.Connection, org: Organization) -> 
     with pytest.raises(UnsupportedUrlError):
         _run(conn, org, sent_id, majii, url="https://www.instagram.com/p/Cx1/")
     assert conn.execute("SELECT COUNT(*) FROM proof_reports").fetchone()[0] == 0
+
+
+def test_a_recheck_with_another_post_replaces_the_first_exposure(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    """I4: the wrong video, then the right one: the ledger keeps one paid exposure, for the
+    right one. The same post again stays one row."""
+    offer_id, majii = won_deal(conn, org)
+    wrong = _run(conn, org, offer_id, majii)
+    right_url = "https://www.youtube.com/watch?v=abcdefghijk"
+    right = _run(
+        conn,
+        org,
+        offer_id,
+        majii,
+        url=right_url,
+        youtube=youtube_client(video_id="abcdefghijk"),
+    )
+    assert wrong.new_exposure is not None and right.new_exposure is not None
+    assert right.new_exposure.content_item_id != wrong.new_exposure.content_item_id
+    rows = conn.execute("SELECT evidence_url FROM brand_exposures").fetchall()
+    assert [r["evidence_url"] for r in rows] == [right_url]
+    again = _run(
+        conn,
+        org,
+        offer_id,
+        majii,
+        url=right_url,
+        youtube=youtube_client(video_id="abcdefghijk"),
+    )
+    assert again.new_exposure is not None and again.new_exposure.id == right.new_exposure.id
+    assert conn.execute("SELECT COUNT(*) FROM brand_exposures").fetchone()[0] == 1
+    # A check that finds the post on another channel removes the exposure too.
+    off = _run(conn, org, offer_id, majii, youtube=youtube_client(channel_id="UC-someone"))
+    assert off.new_exposure is None
+    assert conn.execute("SELECT COUNT(*) FROM brand_exposures").fetchone()[0] == 0
+
+
+def test_demo_mode_reads_the_cache_and_a_miss_is_a_demo_miss(
+    conn: sqlite3.Connection, org: Organization, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S2: with DEMO_MODE the proof reads the cache (no forced refresh); an uncached post is a
+    ProofDemoMiss, not a 502."""
+    offer_id, majii = won_deal(conn, org)
+    monkeypatch.setenv("DEMO_MODE", "1")
+    with pytest.raises(ProofDemoMiss):
+        _run(conn, org, offer_id, majii, youtube=youtube_client(refresh=False))
+    monkeypatch.delenv("DEMO_MODE")
+    _run(conn, org, offer_id, majii, youtube=youtube_client(refresh=False))  # warms the cache
+    monkeypatch.setenv("DEMO_MODE", "1")
+    report = _run(conn, org, offer_id, majii, youtube=youtube_client(refresh=False))
+    assert report.views == 140_000

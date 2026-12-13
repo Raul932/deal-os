@@ -35,7 +35,7 @@ from app.models.schemas import (
     SentimentSplit,
 )
 from app.services import offers, pricing
-from app.services.cache import CacheMissError
+from app.services.cache import CacheMissError, demo_mode
 from app.services.content import IngestedPost, upsert_content_items
 from app.services.creators import EXPOSURE_SELECT, exposure_from_row
 from app.services.detection import (
@@ -329,6 +329,10 @@ class ProofUnavailable(ProofError):
     """The platform's key or token is not set (503)."""
 
 
+class ProofDemoMiss(ProofError):
+    """DEMO_MODE is on and the post's request is not in the cache (503)."""
+
+
 class ProofFetchError(ProofError):
     """The platform did not answer (502)."""
 
@@ -365,7 +369,9 @@ def _fetch_youtube(target: PostUrl, deps: ProofDeps, channel_id: str | None) -> 
     assert video_id is not None  # parse_post_url always sets it for YouTube
     try:
         meta = deps.youtube.video(video_id)
-    except (YouTubeError, CacheMissError) as error:
+    except CacheMissError as error:
+        raise ProofDemoMiss(str(error)) from None
+    except YouTubeError as error:
         raise ProofFetchError(str(error) or type(error).__name__) from None
     if meta is None:
         raise ProofPostMissing("Video not found or private")
@@ -387,8 +393,11 @@ def _fetch_tiktok(target: PostUrl, deps: ProofDeps, handle: str | None) -> _Fetc
     if not deps.tiktok_token:
         raise ProofUnavailable("APIFY_TOKEN is not set")
     try:
-        found = fetch_post(target.url, deps.tiktok_token, deps.http, refresh=True)
-    except (ApifyError, CacheMissError) as error:
+        # Fresh figures, except in DEMO_MODE, which only ever reads the cache.
+        found = fetch_post(target.url, deps.tiktok_token, deps.http, refresh=not demo_mode())
+    except CacheMissError as error:
+        raise ProofDemoMiss(str(error)) from None
+    except ApifyError as error:
         raise ProofFetchError(str(error) or type(error).__name__) from None
     if found is None:
         raise ProofPostMissing("TikTok post not found or private")
@@ -409,6 +418,23 @@ ON CONFLICT (content_item_id, brand, detector) DO UPDATE SET
 """
 
 
+def _proof_text(offer: Offer) -> str:
+    return f"Proof run for the {offer.brand} deal #{offer.id}"
+
+
+def _drop_exposures(
+    conn: sqlite3.Connection, creator_id: int, offer: Offer, keep: int | None
+) -> None:
+    """Removes the paid exposures an earlier proof run of this deal wrote for the creator, on
+    any post but `keep` (its content item), so a re-check with another post leaves no exposure,
+    and no competitor cooldown, for the first post. Runs in the caller's transaction."""
+    conn.execute(
+        "DELETE FROM brand_exposures WHERE creator_id = ? AND brand = ? AND detector = ?"
+        " AND matched_text = ? AND (? IS NULL OR content_item_id != ?)",
+        (creator_id, offer.brand, PROOF_DETECTOR, _proof_text(offer), keep, keep),
+    )
+
+
 def _write_exposure(
     conn: sqlite3.Connection, org_id: int, creator_id: int, post: IngestedPost, offer: Offer
 ) -> tuple[Exposure | None, str | None]:
@@ -422,7 +448,9 @@ def _write_exposure(
         (creator_id, post.platform, post.external_id),
     ).fetchone()
     if row["posted_at"] is None:
+        _drop_exposures(conn, creator_id, offer, None)
         return None, "The post has no date: nothing written to the ledger"
+    _drop_exposures(conn, creator_id, offer, row["id"])
     conn.execute(
         PROOF_UPSERT_SQL,
         (
@@ -431,7 +459,7 @@ def _write_exposure(
             offer.brand,
             offer.category,
             post.url,
-            f"Proof run for the {offer.brand} deal #{offer.id}",
+            _proof_text(offer),
             row["posted_at"],
             PROOF_DETECTOR,
         ),
@@ -470,9 +498,9 @@ def run_proof(
     """Checks one included creator's published post for a Won deal and stores the report (a
     second check replaces it). Raises `ProofNotFound` (unknown offer, or a creator not included
     after the saved edits), `ProofNotWon`, `UnsupportedUrlError` (Instagram or anything but one
-    YouTube or TikTok video), `ProofPostMissing`, `ProofUnavailable` (no key or token) and
-    `ProofFetchError` (the platform failed). A failed model call is a note, not a failure: the
-    platform's figures are still reported."""
+    YouTube or TikTok video), `ProofPostMissing`, `ProofUnavailable` (no key or token),
+    `ProofFetchError` (the platform failed) and `ProofDemoMiss` (DEMO_MODE, not cached). A failed
+    model call is a note, not a failure: the platform's figures are still reported."""
     offer = offers.get_offer(conn, org_id, request.offer_id)
     if offer is None:
         raise ProofNotFound(f"Unknown offer: {request.offer_id}")
@@ -533,6 +561,7 @@ def run_proof(
         if note:
             notes.append(note)
     else:
+        _drop_exposures(conn, creator.creator_id, offer, None)
         notes.append(NOT_ON_CHANNEL.format(name=creator.name))
 
     report = ProofReport(

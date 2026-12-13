@@ -17,7 +17,7 @@ from tests.test_proof import proof_deps as fake_proof_deps
 
 @pytest.fixture
 def fakes() -> Iterator[None]:
-    app.dependency_overrides[proof_deps] = fake_proof_deps
+    app.dependency_overrides[proof_deps] = lambda: fake_proof_deps()
     yield
     app.dependency_overrides.pop(proof_deps, None)
 

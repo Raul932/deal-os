@@ -54,7 +54,20 @@ function CreatorResults({ offer, entry, onOffer }: { offer: Offer; entry: Creato
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const busy = useRef(false);
+  const abort = useRef<AbortController | null>(null);
   const inputId = `proof-url-${entry.creator_id}`;
+
+  // Leaving the page, or hiding it in Activity, stops the request and drops its stale result.
+  useEffect(
+    () => () => {
+      abort.current?.abort();
+      abort.current = null;
+      busy.current = false;
+      setChecking(false);
+      setError(null);
+    },
+    [],
+  );
 
   async function check() {
     const pasted = url.trim();
@@ -62,19 +75,28 @@ function CreatorResults({ offer, entry, onOffer }: { offer: Offer; entry: Creato
     busy.current = true;
     setChecking(true);
     setError(null);
+    const controller = new AbortController();
+    abort.current = controller;
     try {
       const next = await unwrap(
-        api.POST("/api/proof", { body: { offer_id: offer.id, creator_id: entry.creator_id, url: pasted } }),
+        api.POST("/api/proof", {
+          body: { offer_id: offer.id, creator_id: entry.creator_id, url: pasted },
+          signal: controller.signal,
+        }),
       );
+      if (controller.signal.aborted) return;
       onOffer((current) => ({
         ...current,
         proofs: [...current.proofs.filter((p) => p.creator_id !== next.creator_id), next],
       }));
     } catch (e) {
+      if (controller.signal.aborted) return;
       setError(proofErrorMessage(e));
     } finally {
-      busy.current = false;
-      setChecking(false);
+      if (!controller.signal.aborted) {
+        busy.current = false;
+        setChecking(false);
+      }
     }
   }
 
@@ -137,27 +159,47 @@ export function ResultsSection({ offer, onOffer }: { offer: Offer; onOffer: Offe
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const savingRef = useRef(false);
+  const saveAbort = useRef<AbortController | null>(null);
   const unchanged = landing.trim() === (offer.landing_url ?? "");
+
+  // Leaving the page, or hiding it in Activity, stops the request and drops its stale result.
+  useEffect(
+    () => () => {
+      saveAbort.current?.abort();
+      saveAbort.current = null;
+      savingRef.current = false;
+      setSaving(false);
+      setError(null);
+    },
+    [],
+  );
 
   async function saveLanding() {
     if (savingRef.current || unchanged) return;
     savingRef.current = true;
     setSaving(true);
     setError(null);
+    const controller = new AbortController();
+    saveAbort.current = controller;
     try {
       const next = await unwrap(
         api.PATCH("/api/offers/{offer_id}", {
           params: { path: { offer_id: offer.id } },
           body: { landing_url: landing.trim() },
+          signal: controller.signal,
         }),
       );
+      if (controller.signal.aborted) return;
       setLanding(next.landing_url ?? "");
       onOffer((current) => ({ ...current, landing_url: next.landing_url, tracking: next.tracking, proofs: next.proofs }));
     } catch (e) {
+      if (controller.signal.aborted) return;
       setError(`Not saved. ${proofErrorMessage(e)}`);
     } finally {
-      savingRef.current = false;
-      setSaving(false);
+      if (!controller.signal.aborted) {
+        savingRef.current = false;
+        setSaving(false);
+      }
     }
   }
 

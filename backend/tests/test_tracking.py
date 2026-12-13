@@ -1,6 +1,6 @@
 """Tracked links and promo codes (#131, Part C): pure functions."""
 
-from app.services.tracking import promo_codes, slug, tracked_link, valid_landing
+from app.services.tracking import promo_codes, slug, tracked_link, utm_sources, valid_landing
 
 
 def test_slug_folds_and_joins() -> None:
@@ -53,3 +53,26 @@ def test_the_same_inputs_give_the_same_link_and_code() -> None:  # C1
     assert first == tracked_link("https://www.pepsi.ro/zero", "Pepsi", 45, "Majii")
     assert promo_codes(45, [(1, "Majii")]) == promo_codes(45, [(1, "Majii")]) == {1: "MAJII45"}
     assert tracked_link("https://www.pepsi.ro/zero", "Pepsi", 46, "Majii") != first
+
+
+def test_a_utm_the_landing_has_is_replaced_not_repeated() -> None:  # I3
+    link = tracked_link(
+        "https://x.ro/p?utm_source=newsletter&a=1&utm_medium=mail#top", "Pepsi", 42, "Ioana Pop"
+    )
+    assert link == (
+        "https://x.ro/p?a=1&utm_source=ioana-pop&utm_medium=creator&utm_campaign=pepsi-42#top"
+    )
+
+
+def test_creators_whose_names_share_a_slug_get_their_own_source() -> None:  # S1
+    sources = utm_sources([(7, "Ana Pop"), (9, "Ana-Pop"), (4, "Bogdan"), (5, "!!!"), (6, "?")])
+    assert sources == {
+        7: "ana-pop-7",
+        9: "ana-pop-9",
+        4: "bogdan",
+        5: "creator-5",
+        6: "creator-6",
+    }
+    one, two = (tracked_link("https://x.ro/p", "Pepsi", 42, "Ana Pop", sources[i]) for i in (7, 9))
+    assert one != two
+    assert utm_sources([(7, "Ana Pop")]) == {7: "ana-pop"}

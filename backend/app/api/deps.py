@@ -17,7 +17,7 @@ from app.graphs.url_analysis import AnalyzeDeps
 from app.models.db import connect
 from app.models.schemas import Organization
 from app.services import images
-from app.services.cache import CacheMissError
+from app.services.cache import CacheMissError, demo_mode
 from app.services.google_oauth import OAuthConfig, oauth_config
 from app.services.indexing import IndexDeps
 from app.services.ledger import AudioDeps, default_audio_deps
@@ -134,12 +134,13 @@ def track_deps() -> TranscriptSources:
 
 def proof_deps() -> ProofDeps:
     """The proof run's clients from `.env` (#131): YouTube with `refresh=True` (the post's
-    figures are read now, never from the cache), the Apify token, captions only (no Whisper, no
-    vector store) and the fast-tier model for the message and comment checks."""
+    figures are read now, never from the cache; in DEMO_MODE the cache is all there is), the
+    Apify token, captions only (no Whisper, no vector store) and the fast-tier model for the
+    message and comment checks."""
     load_env()
     key = os.environ.get("YOUTUBE_API_KEY") or None
     return ProofDeps(
-        youtube=YouTubeClient(key, refresh=True) if key else None,
+        youtube=YouTubeClient(key, refresh=not demo_mode()) if key else None,
         tiktok_token=os.environ.get("APIFY_TOKEN") or None,
         http=_analyze_http,
         audio=AudioDeps(sources=track_deps(), collection=None),

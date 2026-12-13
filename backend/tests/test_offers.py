@@ -1206,3 +1206,26 @@ def test_codes_stay_put_when_a_creator_is_switched(
     )
     assert off is not None
     assert [(t.creator_id, t.code) for t in off.tracking] == [(1, f"ALPHA{saved.id}-1")]
+
+
+def test_twin_names_get_different_tracked_links(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    """S1: two creators whose names share a slug never share a link; each link is stable."""
+    offer = sample_offer()
+    alpha, bravo = offer.tier1.creators
+    twins = offer.tier1.model_copy(
+        update={"creators": [alpha, bravo.model_copy(update={"name": "ALPHA", "included": True})]}
+    )
+    saved = save_offer(conn, org.id, offer.model_copy(update={"tier1": twins, "landing_url": None}))
+    won = update_offer(
+        conn, org.id, saved.id, OfferPatch(landing_url="https://www.pepsi.ro/zero"), NOW
+    )
+    assert won is not None
+    links = {t.creator_id: t.link for t in won.tracking}
+    assert links[1] != links[2]
+    assert "utm_source=alpha-1&" in (links[1] or "") and "utm_source=alpha-2&" in (links[2] or "")
+    off = update_offer(
+        conn, org.id, saved.id, OfferPatch(edits={2: CreatorEdit(included=False)}), NOW
+    )
+    assert off is not None and [t.link for t in off.tracking] == [links[1]]

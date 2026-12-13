@@ -248,6 +248,7 @@ def tracking_of(offer: Offer) -> list[CreatorTracking]:
     changes another's code; the link is None without a landing page."""
     editable = current_creators(offer)
     codes = tracking.promo_codes(offer.id, [(c.creator_id, c.name) for c in editable])
+    sources = tracking.utm_sources([(c.creator_id, c.name) for c in editable])
     landing = offer.landing_url
     return [
         CreatorTracking(
@@ -255,7 +256,9 @@ def tracking_of(offer: Offer) -> list[CreatorTracking]:
             name=c.name,
             code=codes[c.creator_id],
             link=(
-                tracking.tracked_link(landing, offer.brand, offer.id, c.name) if landing else None
+                tracking.tracked_link(landing, offer.brand, offer.id, c.name, sources[c.creator_id])
+                if landing
+                else None
             ),
         )
         for c in editable
@@ -680,7 +683,9 @@ def shared_offer(offer: Offer, organization: str) -> SharedOffer:
     reach = _reach(creators)
     brief = offer.parsed_brief
     roles = offer.roles
-    tracked = {t.creator_id: t for t in tracking_of(offer)}
+    # The code and link are the client's only once the deal is Won: a deal still open, or one
+    # the client turned down, has handed out nothing.
+    tracked = {t.creator_id: t for t in tracking_of(offer)} if offer.status == "won" else {}
     return SharedOffer(
         organization=organization,
         brand=offer.brand,
@@ -708,8 +713,8 @@ def shared_offer(offer: Offer, organization: str) -> SharedOffer:
                     SharedDeliverable(format=d.format, quantity=d.quantity) for d in c.deliverables
                 ],
                 role=roles.creators.get(c.creator_id),
-                code=tracked[c.creator_id].code,
-                link=tracked[c.creator_id].link,
+                code=tracked[c.creator_id].code if c.creator_id in tracked else None,
+                link=tracked[c.creator_id].link if c.creator_id in tracked else None,
             )
             for c in creators
         ],

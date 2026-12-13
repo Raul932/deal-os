@@ -4,7 +4,7 @@ redirect service, out of scope."""
 
 import re
 from collections.abc import Sequence
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from app.services.detection import fold
 
@@ -36,18 +36,36 @@ def valid_landing(url: str) -> bool:
     return parts.scheme.lower() in ("http", "https") and bool(host)
 
 
-def tracked_link(landing_url: str, brand: str, offer_id: int, creator_name: str) -> str:
-    """The landing page with `utm_source=<creator>`, `utm_medium=creator` and
-    `utm_campaign=<brand>-<deal id>` added after its own query; its fragment stays at the end."""
+def utm_sources(creators: Sequence[tuple[int, str]]) -> dict[int, str]:
+    """One `utm_source` per (creator id, name): the name's slug ("creator" when it has none).
+    Two creators of the deal whose slugs would be the same each get `-<creator id>` added, the
+    way `promo_codes` does, so no two creators share a link."""
+    base = {creator_id: slug(name) or "creator" for creator_id, name in creators}
+    counts: dict[str, int] = {}
+    for value in base.values():
+        counts[value] = counts.get(value, 0) + 1
+    return {
+        creator_id: f"{value}-{creator_id}" if counts[value] > 1 else value
+        for creator_id, value in base.items()
+    }
+
+
+def tracked_link(
+    landing_url: str, brand: str, offer_id: int, creator_name: str, source: str | None = None
+) -> str:
+    """The landing page with `utm_source` (`source`, else the creator's slug), `utm_medium=creator`
+    and `utm_campaign=<brand>-<deal id>` set: a UTM parameter the landing already has is replaced,
+    never repeated, and its other parameters and fragment stay."""
     parts = urlsplit(landing_url)
-    utm = "&".join(
-        [
-            f"utm_source={slug(creator_name) or 'creator'}",
-            "utm_medium=creator",
-            f"utm_campaign={slug(brand) or 'campaign'}-{offer_id}",
-        ]
-    )
-    query = f"{parts.query}&{utm}" if parts.query else utm
+    set_params = {
+        "utm_source": source or slug(creator_name) or "creator",
+        "utm_medium": "creator",
+        "utm_campaign": f"{slug(brand) or 'campaign'}-{offer_id}",
+    }
+    kept = [
+        (k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k not in set_params
+    ]
+    query = urlencode(kept + list(set_params.items()), safe="-_.~")
     return urlunsplit((parts.scheme, parts.netloc, parts.path, query, parts.fragment))
 
 
