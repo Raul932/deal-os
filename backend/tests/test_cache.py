@@ -118,6 +118,22 @@ def test_an_answer_in_the_old_local_cache_is_copied_not_fetched(
     assert len(list((tmp_path / "shared" / "images").glob("*.json"))) == 1
 
 
+def test_is_cached_sees_the_shared_cache_and_the_old_local_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    request: dict[str, JsonValue] = {"prompt": "p"}
+    assert not cache.is_cached("images", request)
+    cached("images", request, Counter("old picture"))  # this data folder's own cache
+    assert cache.is_cached("images", request)  # in the folder's old local cache only
+    monkeypatch.setattr(cache, "cache_root", real_cache_root)
+    monkeypatch.setenv("CACHE_DIR", str(tmp_path / "shared"))
+    assert cache.is_cached("images", request)  # still: it is free to read
+    assert not cache.is_cached("images", {"prompt": "other"})
+    cached("images", request, Counter("new"), refresh=True)  # written to the shared cache
+    assert (tmp_path / "shared" / "images").is_dir()
+    assert cache.is_cached("images", request)
+
+
 def test_cache_root_defaults_to_the_main_checkout(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("CACHE_DIR", raising=False)
     assert real_cache_root() == shared_root() / "data" / "cache"

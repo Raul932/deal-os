@@ -76,8 +76,14 @@ def cache_follows_data_dir(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
-def fresh_vault_images() -> Iterator[None]:
-    """Vault picture claims and failures are process-wide: every test starts without any."""
+def fresh_vault_images(
+    monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[None]:
+    """Vault picture claims are process-wide: every test starts without any. The failures file
+    is a tmp path of its own, so no test reads or writes the developer's real one (a test that
+    sets DATA_DIR still gets a fresh file next to it)."""
+    failures = tmp_path_factory.mktemp("vault-failures") / vault_images.FAILED_FILE
+    monkeypatch.setattr(vault_images, "_failures_path", lambda: failures)
     vault_images.reset()
     yield
     vault_images.reset()

@@ -3,11 +3,14 @@
 A reserved or sold slot shows its buyer's product, an available one the first suggested brand
 that has a product image, and every other slot an unbranded still of its scene. `decorate`
 sets the picture on each slot and lists the ones still missing; `claim` and `run` make those in
-the background, two at a time. A picture that failed is saved as failed in the data folder and
-never made again on its own, not even after a restart: a broken image model never spends
-credits on every read. Asking for the preview by hand (`POST /slots/{id}/preview`) still
-makes it."""
+the background, two at a time. A picture whose paid call returned an unusable answer is saved
+as failed in the data folder (not in the shared cache: failures are per machine) and never made
+again on its own, not even after a restart, until what it depicts changes (the scene, the
+packshot): a broken image model never spends credits on every read. A quota or billing answer,
+a demo-mode cache miss, a disk or database error costs nothing to retry and is left to the
+back-off. Asking for the preview by hand (`POST /slots/{id}/preview`) still makes it."""
 
+import hashlib
 import json
 import logging
 import os
@@ -18,7 +21,7 @@ import time
 from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import cast
 
@@ -26,7 +29,7 @@ from app.config import data_dir
 from app.models.db import connect
 from app.models.schemas import ImageKind, PreviewVariant, VaultSlot
 from app.services.cache import CacheMissError
-from app.services.images import ImageClient, packshot_path
+from app.services.images import ImageClient, ImageRejectedError, packshot_path
 from app.services.llm import LlmError
 from app.services.orgs import brand_key, fold
 from app.services.previews import (
@@ -41,7 +44,7 @@ from app.services.vault import INVENTORY, brand_is_blocked
 
 logger = logging.getLogger(__name__)
 
-FAILED_FILE = "vault-picture-failures.json"  # under the data folder's cache/
+FAILED_FILE = "vault-picture-failures.json"  # in the data folder, outside the shared cache/
 CLAIM_TTL_S = 300  # a claim whose job never reported back is taken as free after this
 BACKOFF_S = 600  # every picture waits this long after a quota or billing answer
 WORKERS = 2
@@ -56,6 +59,8 @@ class Want:
     brand: str | None  # None: the unbranded scene still
     variant: PreviewVariant
     suggested: bool = field(default=False, compare=False)  # a suggested brand, not the buyer
+    # What the picture depicts (scene, category, level, packshot): part of its failure key.
+    inputs: str = field(default="", compare=False)
 
 
 _lock = threading.Lock()
@@ -70,7 +75,8 @@ def _now() -> float:
 
 
 def reset() -> None:
-    """Forgets every claim and failure (tests start from a clean state)."""
+    """Forgets every claim and the back-off (tests start from a clean state). Failures live in
+    the data folder and are not forgotten."""
     global _backoff_until
     with _lock:
         _in_flight.clear()
@@ -78,11 +84,15 @@ def reset() -> None:
 
 
 def _failure_key(want: Want) -> str:
-    return f"{want.slot_id}|{fold(want.brand) if want.brand else ''}|{want.variant}"
+    """Slot, brand, variant, kind (buyer, suggested or still) and a hash of what the picture
+    depicts: a changed scene or packshot, or a reused slot id, is a new picture."""
+    kind = "still" if want.brand is None else ("suggested" if want.suggested else "buyer")
+    brand = fold(want.brand) if want.brand else ""
+    return f"{want.slot_id}|{brand}|{want.variant}|{kind}|{want.inputs}"
 
 
 def _failures_path() -> Path:
-    return data_dir() / "cache" / FAILED_FILE
+    return data_dir() / FAILED_FILE
 
 
 def _load_failed() -> set[str]:
@@ -260,20 +270,23 @@ def _one(org_id: int, want: Want, media_base: str, client: ImageClient) -> None:
             with _lock:
                 _in_flight.pop(want, None)
             return
+        permanent = False  # saved as failed: the model was paid and its answer was unusable
         try:
             with closing(connect()) as conn:
-                made = _make(conn, org_id, want, media_base, client)
+                permanent = not _make(conn, org_id, want, media_base, client)
         except (LlmError, CacheMissError, PreviewError, OSError, sqlite3.Error) as error:
             logger.warning(
                 "vault picture failed slot=%s brand=%s: %s", want.slot_id, want.brand, error
             )
-            made = False
+            # A quota or billing answer, a demo-mode miss, a disk or database error cost
+            # nothing to retry: the claim is released and the back-off decides when.
+            permanent = isinstance(error, ImageRejectedError)
             if isinstance(error, LlmError) and _QUOTA_ERROR.search(str(error)):
                 logger.warning("vault pictures: the image model is out of quota, backing off")
                 _back_off()
     with _lock:
         _in_flight.pop(want, None)
-        if not made:  # failed, or fell back: never tried again on its own
+        if permanent:  # never tried again on its own
             _remember_failed_quietly(want)
 
 
@@ -286,18 +299,16 @@ def _remember_failed_quietly(want: Want) -> None:
 
 def run(org_id: int, wants: Sequence[Want], media_base: str, client: ImageClient) -> None:
     """Makes the claimed wants, at most `WORKERS` at a time, each on its own connection. Never
-    raises: a failure is logged and waits out the cooldown. Every claim is released."""
+    raises: a failure is logged. Every claim is released."""
     try:
         with ThreadPoolExecutor(max_workers=WORKERS) as pool:
             for future in [pool.submit(_one, org_id, w, media_base, client) for w in wants]:
                 future.result()
     except Exception:  # a bug in a worker must not kill the background task runner
         logger.exception("vault pictures: run failed")
-        with _lock:
+        with _lock:  # release only: a crash is not a failed picture, and some never started
             for want in wants:
-                if want in _in_flight:
-                    del _in_flight[want]
-                    _remember_failed_quietly(want)
+                _in_flight.pop(want, None)
 
 
 def decorate(
@@ -320,10 +331,29 @@ def decorate(
         names = {brand_key(brand)}
         return any(brand_is_blocked(conn, org_id, b.brand, names) for b in slot.blocked_brands)
 
+    shas: dict[str, str] = {}
+
+    def packshot_sha(brand: str) -> str:
+        key = fold(brand)
+        if key not in shas:
+            path = packshot_path(org_id, brand)
+            shas[key] = hashlib.sha256(path.read_bytes()).hexdigest()[:16] if path else ""
+        return shas[key]
+
     decorated: list[VaultSlot] = []
     unmet: list[Want] = []
     for slot in slots:
         want = want_for(slot, has_image, blocked)
+        if want is not None:
+            depicts = still_key(
+                slot.production_id,
+                slot.scene_number,
+                slot.scene_heading,
+                slot.category,
+                slot.integration_level,
+            )
+            sha = packshot_sha(want.brand) if want.brand else ""
+            want = replace(want, inputs=f"{depicts}:{sha}")
         url, brand = shown(slot, want)
         kind: ImageKind | None = None
         if url is not None and want is not None:

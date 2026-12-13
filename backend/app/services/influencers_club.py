@@ -106,7 +106,7 @@ def parse_page(platform: Platform, answer: JsonValue) -> IcPage:
 def is_cached(platform: Platform, cfg: FutureStarsInfluencersClub, page: int) -> bool:
     """True when this page is in the disk cache: reading it makes no call and costs no credit."""
     body = request_body(platform, cfg, page)
-    return cache._path(NAMESPACE, body).is_file()  # pyright: ignore[reportPrivateUsage]
+    return cache.is_cached(NAMESPACE, body)
 
 
 def fetch_page(

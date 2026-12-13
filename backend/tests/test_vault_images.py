@@ -18,6 +18,9 @@ from app.models.schemas import (
     VaultSlot,
 )
 from app.services import vault_images
+from app.services.cache import CacheMissError
+from app.services.images import ImageRejectedError
+from app.services.llm import LlmError
 from app.services.previews import still_key, still_rel_path
 from app.services.slots import save_analysis
 from app.services.vault_images import Want, claim, decorate, run, shown, want_for
@@ -27,6 +30,15 @@ from tests.test_slots_api import UNSAFE_SPOT
 from tests.test_slots_service import DRINK, FOOD, SCENES_A, production
 
 BASE = "http://testserver/"
+REAL_FAILURES_PATH = vault_images._failures_path  # pyright: ignore[reportPrivateUsage]
+
+
+class RejectedImages(FakeImages):
+    """The model answers (and is paid) but the answer is unusable."""
+
+    def generate_image(self, prompt: str, reference_png: bytes | None) -> bytes:
+        self.calls.append((prompt, reference_png))
+        raise ImageRejectedError("Gemini image: no image in the answer (blocked or empty)")
 
 
 def vslot(**overrides: Any) -> VaultSlot:
@@ -268,7 +280,7 @@ def test_failed_want_is_never_retried_on_its_own(
     monkeypatch.setattr(vault_images, "_now", lambda: clock[0])
     sid = slot_ids["soft_drinks"]
     want = Want(sid, None, "hero")
-    failing = FakeImages(fail=True)
+    failing = RejectedImages()
     run(org.id, claim([want]), BASE, failing)  # does not raise
     assert len(failing.calls) == 1
     assert vault_images.has_failed(want)
@@ -278,6 +290,99 @@ def test_failed_want_is_never_retried_on_its_own(
     assert claim([want]) == []
     other = Want(sid, "Pepsi", "hero")
     assert claim([other]) == [other]  # only that picture is held back
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        LlmError("Gemini image: returned 402"),
+        LlmError("Gemini image: rate limit, try again in a minute"),
+        LlmError("Gemini image: returned 500"),
+        CacheMissError("images: not cached and DEMO_MODE is on"),
+        OSError("disk full"),
+        sqlite3.OperationalError("database is locked"),
+    ],
+)
+def test_error_that_costs_nothing_to_retry_is_not_a_permanent_failure(
+    conn: sqlite3.Connection,
+    org: Organization,
+    slot_ids: dict[str, int],
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+) -> None:
+    clock = [1000.0]
+    monkeypatch.setattr(vault_images, "_now", lambda: clock[0])
+
+    def boom(*_args: object) -> bool:
+        raise error
+
+    monkeypatch.setattr(vault_images, "_make", boom)
+    want = Want(slot_ids["soft_drinks"], None, "hero")
+    run(org.id, claim([want]), BASE, FakeImages())
+    assert not vault_images.has_failed(want)
+    assert not vault_images.is_pending(want)
+    clock[0] += vault_images.BACKOFF_S + 1  # a quota answer's back-off is over
+    assert claim([want]) == [want]
+
+
+def test_crash_in_run_marks_no_want_as_failed(
+    conn: sqlite3.Connection,
+    org: Organization,
+    slot_ids: dict[str, int],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def crash(*_args: object) -> None:
+        raise RuntimeError("a bug in a worker")
+
+    monkeypatch.setattr(vault_images, "_one", crash)
+    wants = [
+        Want(slot_ids["soft_drinks"], None, "hero"),
+        Want(slot_ids["food_delivery"], None, "hero"),
+    ]
+    run(org.id, claim(wants), BASE, FakeImages())  # does not raise
+    for want in wants:
+        assert not vault_images.has_failed(want)
+        assert not vault_images.is_pending(want)  # the claim is released
+    assert claim(wants) == wants
+
+
+def test_failure_is_keyed_on_what_the_picture_depicts(
+    conn: sqlite3.Connection,
+    org: Organization,
+    slot_ids: dict[str, int],
+    pepsi_image: None,
+    tmp_path: Path,
+) -> None:
+    sid = slot_ids["soft_drinks"]
+    slot = vslot(id=sid, suggested_brands=suggested("Pepsi"))
+    (want,) = decorate(org.id, [slot])[1]
+    run(org.id, claim([want]), BASE, RejectedImages())
+    assert vault_images.has_failed(want)
+    same, _ = decorate(org.id, [slot])
+    assert claim(decorate(org.id, [slot])[1]) == []  # the same picture stays failed
+    assert same[0].image_pending is False
+    # the scene changed: a fresh attempt
+    (changed,) = decorate(org.id, [slot.model_copy(update={"scene_heading": "EXT. PLAJA"})])[1]
+    assert claim([changed]) == [changed]
+    vault_images.reset()
+    # the packshot changed: a fresh attempt
+    (tmp_path / "packshots" / "pepsi.png").write_bytes(png("blue", (40, 40)))
+    (repacked,) = decorate(org.id, [slot])[1]
+    assert claim([repacked]) == [repacked]
+    # a buyer's picture and a suggested one are different pictures
+    assert vault_images._failure_key(Want(1, "Pepsi", "hero")) != vault_images._failure_key(  # pyright: ignore[reportPrivateUsage]
+        Want(1, "Pepsi", "hero", suggested=True)
+    )
+
+
+def test_failures_file_is_outside_the_shared_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("CACHE_DIR", str(tmp_path / "shared-cache"))
+    path = REAL_FAILURES_PATH()
+    assert path == tmp_path / vault_images.FAILED_FILE
+    assert "cache" not in path.relative_to(tmp_path).parts
 
 
 def test_run_makes_brand_preview_and_still(

@@ -150,6 +150,11 @@ def save_packshot(org_id: int, brand: str, data: bytes) -> Path:
     return path
 
 
+class ImageRejectedError(LlmError):
+    """The image model answered (and was paid) but the answer is unusable: no image, a blocked
+    or empty answer, bad data. Retrying costs money again, so the Vault never does it alone."""
+
+
 class ImageClient(Protocol):
     @property
     def model_id(self) -> str: ...
@@ -198,7 +203,7 @@ class GeminiImageClient:
         try:
             data = cast(JsonValue, response.json())
         except ValueError:
-            raise LlmError("Gemini image: the body is not JSON") from None
+            raise ImageRejectedError("Gemini image: the body is not JSON") from None
         candidates = as_list(as_dict(data).get("candidates"))
         parts = (
             as_list(as_dict(as_dict(candidates[0]).get("content")).get("parts"))
@@ -213,8 +218,8 @@ class GeminiImageClient:
                 try:
                     return base64.b64decode(encoded, validate=True)
                 except ValueError:
-                    raise LlmError("Gemini image: the image data is not base64") from None
-        raise LlmError("Gemini image: no image in the answer (blocked or empty)")
+                    raise ImageRejectedError("Gemini image: the image data is not base64") from None
+        raise ImageRejectedError("Gemini image: no image in the answer (blocked or empty)")
 
 
 @lru_cache(maxsize=1)
@@ -284,7 +289,7 @@ def generate_image_cached(prompt: str, packshot: bytes | None, client: ImageClie
             data = client.generate_image(prompt, packshot)
             if is_image(data):
                 return base64.b64encode(data).decode("ascii")
-        raise LlmError("Gemini image: the answer is not a valid image")
+        raise ImageRejectedError("Gemini image: the answer is not a valid image")
 
     encoded = as_str(cached("images", request, fetch))
     if encoded is None:

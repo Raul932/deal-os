@@ -28,6 +28,12 @@ export const sharedRoot = findMainCheckout();
 
 export const envFile = path.join(sharedRoot, ".env");
 
+/** Where every cached answer lives (the backend's `cache_root`): `CACHE_DIR`, else the main
+ *  checkout's `data/cache`, whatever `DATA_DIR` is (#219). */
+export const cacheDir = process.env.CACHE_DIR
+  ? path.resolve(process.env.CACHE_DIR)
+  : path.join(sharedRoot, "data", "cache");
+
 export const dataDir = process.env.DATA_DIR
   ? path.resolve(process.env.DATA_DIR)
   : path.join(sharedRoot, "data");

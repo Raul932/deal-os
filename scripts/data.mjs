@@ -5,12 +5,15 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
-import { dataDir, worktreeRoot } from "./paths.mjs";
+import { cacheDir, dataDir, worktreeRoot } from "./paths.mjs";
 
 const RELEASE = "data-snapshot";
 const ARCHIVE = "data-snapshot.tar.gz";
 // Raw MP4s (media/tiktok) stay local: they are large and can be downloaded again.
-const ENTRIES = ["deal_os.db", "chroma", "cache", "media/sheets", "media/frames", "media/previews"];
+// The answer cache is not in this list: it is packed from `cacheDir` (CACHE_DIR, else the main
+// checkout's data/cache), the folder the backend really reads, not from `dataDir`.
+const ENTRIES = ["deal_os.db", "chroma", "media/sheets", "media/frames", "media/previews"];
+const CACHE_ENTRY = "cache";
 
 // Windows ships bsdtar in System32. Git Bash puts GNU tar first on PATH, which reads "C:" as a host.
 const tar =
@@ -33,12 +36,22 @@ function releaseExists() {
 
 function push() {
   const present = ENTRIES.filter((entry) => existsSync(path.join(dataDir, entry)));
-  if (present.length === 0) {
-    console.error(`Nothing to push: none of ${ENTRIES.join(", ")} exist in ${dataDir}`);
+  const withCache = existsSync(cacheDir);
+  if (present.length === 0 && !withCache) {
+    console.error(`Nothing to push: none of ${ENTRIES.join(", ")} exist in ${dataDir}, and no cache in ${cacheDir}`);
     process.exit(1);
   }
+  if (withCache) {
+    if (path.basename(cacheDir) !== CACHE_ENTRY) {
+      console.error(`CACHE_DIR must end in "${CACHE_ENTRY}" to be packed: ${cacheDir}`);
+      process.exit(1);
+    }
+    present.push(CACHE_ENTRY);
+  }
   rmSync(path.join(dataDir, ARCHIVE), { force: true });
-  run(tar, ["-czf", ARCHIVE, ...present], dataDir);
+  const tarArgs = ["-czf", ARCHIVE, ...present.filter((entry) => entry !== CACHE_ENTRY)];
+  if (withCache) tarArgs.push("-C", path.dirname(cacheDir), CACHE_ENTRY);
+  run(tar, tarArgs, dataDir);
   const sizeMb = (statSync(path.join(dataDir, ARCHIVE)).size / 1024 / 1024).toFixed(1);
   console.log(`Packed ${present.join(", ")} (${sizeMb} MB)`);
 
@@ -57,9 +70,14 @@ function push() {
 function pull() {
   mkdirSync(dataDir, { recursive: true });
   run("gh", ["release", "download", RELEASE, "--pattern", ARCHIVE, "--dir", dataDir, "--clobber"], worktreeRoot);
-  run(tar, ["-xzf", ARCHIVE], dataDir);
+  // Everything but the cache goes into the data folder, the cache into the shared cache folder.
+  run(tar, ["-xzf", ARCHIVE, `--exclude=${CACHE_ENTRY}`], dataDir);
+  if (path.basename(cacheDir) === CACHE_ENTRY) {
+    mkdirSync(path.dirname(cacheDir), { recursive: true });
+    run(tar, ["-xzf", path.join(dataDir, ARCHIVE), "-C", path.dirname(cacheDir), CACHE_ENTRY], dataDir);
+  }
   rmSync(path.join(dataDir, ARCHIVE), { force: true });
-  console.log(`Snapshot unpacked into ${dataDir}`);
+  console.log(`Snapshot unpacked into ${dataDir} (cache into ${cacheDir})`);
 }
 
 const action = process.argv[2];

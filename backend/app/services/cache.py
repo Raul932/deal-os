@@ -91,6 +91,12 @@ def _local_path(namespace: str, request: Mapping[str, JsonValue]) -> Path:
     return data_dir() / "cache" / namespace / f"{request_key(namespace, request)}.json"
 
 
+def is_cached(namespace: str, request: Mapping[str, JsonValue]) -> bool:
+    """Whether `cached` would serve this request without a call: from the shared cache or from
+    this data folder's own old `cache/`."""
+    return _path(namespace, request).is_file() or _local_path(namespace, request).is_file()
+
+
 def demo_mode() -> bool:
     return os.environ.get("DEMO_MODE", "").strip().lower() in {"1", "true", "yes"}
 
