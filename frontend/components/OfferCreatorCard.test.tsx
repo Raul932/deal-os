@@ -227,16 +227,15 @@ describe("OfferCreatorCard", () => {
       expect(parts.getByRole("meter", { name: "Momentum match" })).toHaveAttribute("aria-valuenow", "33");
       expect(parts.getByText("79")).toBeInTheDocument();
       expect(parts.getByText("33")).toBeInTheDocument();
-      expect(parts.getAllByText("no data")).toHaveLength(3);
+      expect(parts.getAllByText("no data")).toHaveLength(1);
       expect(parts.getAllByRole("meter")).toHaveLength(2);
     });
 
-    it("lists brand fit first, then audience, momentum, category and tone", () => {
-      editable({ ...TUDOR, score_parts: { ...TUDOR.score_parts, brand_fit: 0.8 } });
+    it("lists audience, momentum and category only: no AI brand fit or tone", () => {
+      editable({ ...TUDOR, score_parts: { ...TUDOR.score_parts, brand_fit: 0.8, tone_fit: 0.5 } });
       const parts = within(screen.getByRole("list", { name: "Match parts" }));
       const labels = parts.getAllByRole("listitem").map((li) => li.firstElementChild?.textContent);
-      expect(labels).toEqual(["Brand fit", "Audience", "Momentum", "Category", "Tone"]);
-      expect(parts.getByRole("meter", { name: "Brand fit match" })).toHaveAttribute("aria-valuenow", "80");
+      expect(labels).toEqual(["Audience", "Momentum", "Category"]);
     });
   });
 

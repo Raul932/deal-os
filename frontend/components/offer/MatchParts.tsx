@@ -3,14 +3,12 @@ import type { OfferCreator } from "@/lib/offer-state";
 type ScoreParts = OfferCreator["score_parts"];
 
 const PARTS: readonly { key: keyof ScoreParts; label: string }[] = [
-  { key: "brand_fit", label: "Brand fit" },
   { key: "audience_fit", label: "Audience" },
   { key: "engagement_momentum", label: "Momentum" },
   { key: "category_affinity", label: "Category" },
-  { key: "tone_fit", label: "Tone" },
 ];
 
-/** The five parts of the match score, each a bar out of 100; a part with no data says so. */
+/** The three parts of the match score (no AI judgement), each a bar out of 100; a part with no data says so. */
 export function MatchParts({ parts }: { parts: ScoreParts }) {
   return (
     <ul aria-label="Match parts" className="flex flex-col gap-1.5 text-sm">

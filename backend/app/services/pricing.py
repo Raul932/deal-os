@@ -59,6 +59,17 @@ def creator_price(median_views_10: int, cpm_eur: float) -> float:
     return cents(median_views_10 / 1000 * cpm_eur)
 
 
+def starting_fee(
+    median_views_10: int, default_cpm_eur: float | None, cfg: PricingConfig | None = None
+) -> float:
+    """The base fee of a creator who has none set yet: their old views × CPM price, rounded
+    half-up to whole euros. Every creator is priced from a base fee; this only fills the gap
+    until someone types one in the pricing editor."""
+    cpm = creator_cpm(median_views_10, default_cpm_eur, cfg)
+    exact = Decimal(median_views_10) / 1000 * Decimal(repr(cpm))
+    return float(exact.quantize(Decimal(1), ROUND_HALF_UP))
+
+
 def cpm_base(views: int, cpm_eur: float) -> float:
     """views / 1000 × CPM in exact decimals, not rounded to cents: the base the category and
     partner multipliers apply to (`offer_price` rounds once, half-up)."""

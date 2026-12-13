@@ -55,10 +55,9 @@ from app.services.audience import (
     creator_audience,
     under18_share,
 )
-from app.services.brand_fit import BrandFit, brand_fits
+from app.services.brand_fit import BrandFit
 from app.services.cache import CacheMissError
 from app.services.concepts import generate_concepts
-from app.services.content_profile import profile_inputs
 from app.services.creator_pricing import (
     NO_BRAND,
     BrandPricing,
@@ -108,7 +107,7 @@ from app.services.severity import (
 )
 from app.services.vault import query_vault
 from app.services.vectors import transcripts_collection
-from app.services.voice import brief_query, category_affinity, tone_fits, tone_summaries
+from app.services.voice import brief_query, category_affinity
 
 logger = logging.getLogger(__name__)
 
@@ -485,7 +484,7 @@ def match_creators(
         "SELECT id, name, median_views_10, comments_to_views, default_cpm_eur,"
         " verified_audience_json, estimated_audience_json,"
         " is_premium, base_fee_eur, refused_categories_json, category_factors_json FROM creators"
-        " WHERE org_id = ? ORDER BY name COLLATE NOCASE, id",
+        " WHERE org_id = ? AND is_roster = 1 ORDER BY name COLLATE NOCASE, id",
         (org_id,),
     ).fetchall()
     snapshot = None if indexed_ids is None else set(indexed_ids)
@@ -1347,28 +1346,10 @@ def _match_node(state: InboundState) -> Update:
     ids = state["indexed_ids"]
     with closing(connect()) as conn:
         pricing = brand_pricing(conn, state["org_id"], brief.brand, category)
-        summaries = tone_summaries(conn, state["org_id"], ids)
-        tones = tone_fits(brief, summaries, client=state["llm"])
-        # Brand fit judges the creators with a content profile: without one the model would
-        # guess. The counter-campaign runs without a strong client: it scores without it.
-        strong: ModelClient | None = state.get("strong")
-        judged = {
-            cid: x
-            for cid, x in profile_inputs(conn, state["org_id"], ids).items()
-            if x.content_profile
-        }
-        started: float = state.get("started") or time.monotonic()
-        window = started + RUN_TIMEOUT_S - CONCEPTS_MARGIN_S - CONCEPTS_RESERVE_S
-        fits = (
-            brand_fits(
-                brief,
-                judged,
-                client=strong,
-                timeout_s=min(BRAND_FIT_BUDGET_S, window - time.monotonic()),
-            )
-            if strong is not None
-            else None
-        )
+        # No AI judgement ranks or recommends creators: the match is audience fit, category
+        # history and momentum only, from the creators' own data.
+        tones: dict[int, float] = {}
+        fits: dict[int, BrandFit] = {}
         return {
             "pricing": pricing,
             "price_cfg": org_pricing(conn, state["org_id"]),
@@ -1383,12 +1364,12 @@ def _match_node(state: InboundState) -> Update:
                 under18_limit=brief_under18_limit(conn, state["org_id"], brief),
                 category=pricing.category,
                 affinities=_affinities(state["org_id"], ids, brief_query(brief)),
-                tone_fits=tones or {},
-                brand_fits=fits or {},
+                tone_fits=tones,
+                brand_fits=fits,
             ),
-            "tone_fit_unavailable": tones is None,
-            "brand_fit_unavailable": fits is None,
-            "brand_fits": fits or {},
+            "tone_fit_unavailable": False,
+            "brand_fit_unavailable": False,
+            "brand_fits": fits,
         }
 
 

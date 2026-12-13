@@ -33,7 +33,8 @@ AGE_BANDS: tuple[AgeBand, ...] = get_args(AgeBand)  # youngest first
 
 @dataclass(frozen=True)
 class CreatorTerms:
-    """A creator's pricing rules. `base_fee_eur` is None for a creator priced by views × CPM;
+    """A creator's pricing rules. `base_fee_eur` is None for a creator with no fee set yet (priced
+    from `starting_fee`);
     the refused categories and own multipliers count for every creator."""
 
     base_fee_eur: float | None
