@@ -9,7 +9,7 @@ natural product placement spots in them. Each scene starts with a line "SCENE <n
    - An unsafe scene gets no placement spot at all.
 
 2. opportunities: the placement spots in the safe scenes: every spot a sales person could
-   honestly offer, strong or modest, at most 3 per scene. A scene with no spot gets none.
+   honestly offer, strong or modest, at most 3 per scene and at most one per category in a scene. A scene with no spot gets none.
    For each spot:
    - scene_number: the scene the spot is in.
    - source_lines: 1 to 4 lines of that scene, copied verbatim, character for character,
