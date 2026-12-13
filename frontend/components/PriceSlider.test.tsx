@@ -52,4 +52,12 @@ describe("PriceSlider", () => {
     expect(screen.queryByRole("button", { name: "Reset CPM" })).toBeNull();
     expect(onChange).not.toHaveBeenCalled();
   });
+
+  it("a Won deal shows the CPM without a slider", () => {
+    render(
+      <PriceSlider label="CPM for Ana" valueEur={8} offerCpmEur={8} onChange={() => {}} onReset={() => {}} disabled />,
+    );
+    expect(screen.getByText("€8.00 CPM")).toBeInTheDocument();
+    expect(screen.queryByRole("slider")).toBeNull();
+  });
 });
