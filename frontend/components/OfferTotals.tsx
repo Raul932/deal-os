@@ -18,6 +18,8 @@ export interface OfferTotalsProps {
   onSave(): void;
   onDiscard(): void;
   onClearEdits(): void;
+  /** A Won deal (#131): no Save and no "Back to the run's offer"; unsaved edits can only be discarded. */
+  locked?: boolean;
   /** Positioning (sticky) belongs to the page layout. */
   className?: string;
 }
@@ -36,6 +38,7 @@ export function OfferTotals({
   onSave,
   onDiscard,
   onClearEdits,
+  locked = false,
   className,
 }: OfferTotalsProps) {
   const { tier, totalCents, includedCount, editableCount, budgetCents } = totals;
@@ -115,19 +118,21 @@ export function OfferTotals({
               {unsaved === 1 ? "1 unsaved change" : `${unsaved} unsaved changes`}
             </p>
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={onSave}
-                disabled={saving}
-                className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground outline-none transition-colors hover:bg-primary/90 focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-60"
-              >
-                {saving ? (
-                  <Loader2 aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
-                ) : (
-                  <Save aria-hidden className="size-4" />
-                )}
-                {saving ? "Saving" : "Save"}
-              </button>
+              {!locked && (
+                <button
+                  type="button"
+                  onClick={onSave}
+                  disabled={saving}
+                  className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground outline-none transition-colors hover:bg-primary/90 focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-60"
+                >
+                  {saving ? (
+                    <Loader2 aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
+                  ) : (
+                    <Save aria-hidden className="size-4" />
+                  )}
+                  {saving ? "Saving" : "Save"}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onDiscard}
@@ -146,7 +151,7 @@ export function OfferTotals({
             {saveError}
           </p>
         ) : null}
-        {differsFromRun && (
+        {differsFromRun && !locked && (
           <button
             type="button"
             onClick={onClearEdits}

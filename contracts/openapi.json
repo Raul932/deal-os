@@ -946,6 +946,148 @@
         "title": "CheckQueue",
         "type": "object"
       },
+      "ClientAnswer": {
+        "description": "The answer stored on the deal. `tier` and `total_eur` (the Tier 1 or Tier 2 total when it\nwas accepted) are None for \"changes\".",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "declined_slot_ids": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Declined Slot Ids",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "accepted",
+              "changes"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "tier": {
+            "anyOf": [
+              {
+                "enum": [
+                  "tier1",
+                  "tier2"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tier"
+          },
+          "total_eur": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Eur"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "note",
+          "tier",
+          "total_eur",
+          "at"
+        ],
+        "title": "ClientAnswer",
+        "type": "object"
+      },
+      "ClientAnswerRequest": {
+        "additionalProperties": false,
+        "description": "`POST /api/share/{token}/answer`: the client's name, an optional note and, for an accept,\nwhat is accepted (`tier1` when not sent).",
+        "properties": {
+          "kind": {
+            "enum": [
+              "accepted",
+              "changes"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "shown_total_cents": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shown Total Cents"
+          },
+          "tier": {
+            "anyOf": [
+              {
+                "enum": [
+                  "tier1",
+                  "tier2"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tier"
+          }
+        },
+        "required": [
+          "kind",
+          "name"
+        ],
+        "title": "ClientAnswerRequest",
+        "type": "object"
+      },
       "CompetitorExpansion": {
         "description": "LLM schema: the competitor set for a brand.",
         "properties": {
@@ -1007,6 +1149,166 @@
           "status"
         ],
         "title": "ContactStatusUpdate",
+        "type": "object"
+      },
+      "ContractCreator": {
+        "description": "One included creator in the contract draft: what they deliver and one price (terms in).",
+        "properties": {
+          "deliverables": {
+            "items": {
+              "$ref": "#/components/schemas/SharedDeliverable"
+            },
+            "title": "Deliverables",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "price_eur": {
+            "title": "Price Eur",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "deliverables",
+          "price_eur"
+        ],
+        "title": "ContractCreator",
+        "type": "object"
+      },
+      "ContractDraft": {
+        "description": "`GET /api/offers/{id}/contract`: a printable draft built from the saved offer. `total_eur`\nis the deal page's total (the Tier 2 total when the client accepted the extras).\n`exclusivity_line` is the exclusivity set on the deal, else the brief's cooldown, else None.",
+        "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClientAnswer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "brand": {
+            "title": "Brand",
+            "type": "string"
+          },
+          "creators": {
+            "items": {
+              "$ref": "#/components/schemas/ContractCreator"
+            },
+            "title": "Creators",
+            "type": "array"
+          },
+          "exclusivity_line": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exclusivity Line"
+          },
+          "extras": {
+            "items": {
+              "$ref": "#/components/schemas/ContractExtra"
+            },
+            "title": "Extras",
+            "type": "array"
+          },
+          "mandatory_messages": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Mandatory Messages",
+            "type": "array"
+          },
+          "offer_id": {
+            "title": "Offer Id",
+            "type": "integer"
+          },
+          "organization": {
+            "title": "Organization",
+            "type": "string"
+          },
+          "saved_at": {
+            "format": "date-time",
+            "title": "Saved At",
+            "type": "string"
+          },
+          "term_lines": {
+            "items": {
+              "$ref": "#/components/schemas/TermLine"
+            },
+            "title": "Term Lines",
+            "type": "array"
+          },
+          "timeline": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeline"
+          },
+          "total_eur": {
+            "title": "Total Eur",
+            "type": "number"
+          }
+        },
+        "required": [
+          "offer_id",
+          "organization",
+          "brand",
+          "saved_at",
+          "creators",
+          "extras",
+          "total_eur",
+          "timeline",
+          "mandatory_messages",
+          "term_lines",
+          "exclusivity_line",
+          "answer"
+        ],
+        "title": "ContractDraft",
+        "type": "object"
+      },
+      "ContractExtra": {
+        "description": "A Tier 2 slot or owned event, listed only when the client accepted the Tier 2 extras.",
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "price_eur": {
+            "title": "Price Eur",
+            "type": "number"
+          }
+        },
+        "required": [
+          "label",
+          "detail",
+          "price_eur"
+        ],
+        "title": "ContractExtra",
         "type": "object"
       },
       "Cooldown": {
@@ -2664,6 +2966,16 @@
       },
       "Offer": {
         "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClientAnswer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "archived_at": {
             "anyOf": [
               {
@@ -3091,7 +3403,8 @@
               "status",
               "archived",
               "restored",
-              "terms"
+              "terms",
+              "client"
             ],
             "title": "Kind",
             "type": "string"
@@ -5689,9 +6002,24 @@
       "SharedOffer": {
         "description": "The client view of an offer (`GET /api/share/{token}`): the creators included after the\nsaved edits, at their saved prices. No blocked or excluded creator, findings or scores.",
         "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClientAnswer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "brand": {
             "title": "Brand",
             "type": "string"
+          },
+          "can_answer": {
+            "default": false,
+            "title": "Can Answer",
+            "type": "boolean"
           },
           "category": {
             "title": "Category",
@@ -5730,6 +6058,11 @@
             },
             "title": "Creators",
             "type": "array"
+          },
+          "has_tier2": {
+            "default": false,
+            "title": "Has Tier2",
+            "type": "boolean"
           },
           "internal_assets": {
             "items": {
@@ -8633,6 +8966,65 @@
         ]
       }
     },
+    "/api/offers/{offer_id}/contract": {
+      "get": {
+        "description": "The deal's contract draft (#131), built from the saved offer: its total is the deal\npage's. 404 outside the organization.",
+        "operationId": "get_contract_draft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "offer_id",
+            "required": true,
+            "schema": {
+              "title": "Offer Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractDraft"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Contract Draft",
+        "tags": [
+          "offers"
+        ]
+      }
+    },
     "/api/orgs": {
       "get": {
         "operationId": "list_organizations",
@@ -10651,6 +11043,59 @@
           }
         },
         "summary": "Get Shared Offer",
+        "tags": [
+          "share"
+        ]
+      }
+    },
+    "/api/share/{token}/answer": {
+      "post": {
+        "description": "The client accepts the offer or asks for changes. An accept sets the deal Won. 404 for an\nunknown link, 409 when the link is closed (already answered, Won, Lost, archived or with no\ncreator), 422 for a Tier 2 accept on an offer without Tier 2 extras.",
+        "operationId": "answer_shared_offer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientAnswerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedOffer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Answer Shared Offer",
         "tags": [
           "share"
         ]

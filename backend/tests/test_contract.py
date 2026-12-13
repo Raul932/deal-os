@@ -109,6 +109,8 @@ REAL_CASES: list[Case] = [
     ),
     # 404 on the empty test database: saved offers are tested in test_offers.py.
     Case("GET", "/api/offers/1", "/api/offers/{offer_id}", 404, None),
+    # The contract draft (#131): tested in test_contract_draft.py.
+    Case("GET", "/api/offers/1/contract", "/api/offers/{offer_id}/contract", 404, None),
     Case("GET", "/api/offers", "/api/offers", 200, None),
     Case("PATCH", "/api/offers/1", "/api/offers/{offer_id}", 404, None, json={"status": "sent"}),
     # SSE: the run's events are tested in test_briefs_run.py.
@@ -390,6 +392,7 @@ UNSCOPED = {
     ("GET", "/api/connect/youtube/start"),
     ("GET", "/api/connect/youtube/callback"),
     ("GET", "/api/share/{token}"),  # public: the token is the key (test_share_api.py)
+    ("POST", "/api/share/{token}/answer"),  # public too: the client answers (test_share_api.py)
 }
 
 

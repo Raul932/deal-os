@@ -11,6 +11,7 @@ from app.api.mocks import mock, mock_events, mock_list
 from app.config import MOCKS_DIR
 from app.models.schemas import (
     AnalyzeUrlEvent,
+    ContractDraft,
     CreatorSummary,
     Offer,
     OfferCreator,
@@ -19,6 +20,7 @@ from app.models.schemas import (
     SharedOffer,
     UrlAnalysis,
 )
+from app.services.contract import contract_draft
 from app.services.offers import current_total, reach_of, shared_offer
 from tests.registry import FIXTURES
 
@@ -48,7 +50,7 @@ def walk(value: Any) -> Iterator[Any]:
 
 def test_every_fixture_file_is_registered_and_none_is_missing() -> None:
     assert {p.stem for p in MOCKS_DIR.glob("*.json")} == set(FIXTURES)
-    assert len(FIXTURES) == 39
+    assert len(FIXTURES) == 40
 
 
 @pytest.mark.parametrize("name", FIXTURES)
@@ -105,6 +107,16 @@ def test_shared_offer_fixture_is_the_offer_fixture_client_view() -> None:
     # The reach (#131): the fixture's figures are the backend's.
     assert offer.reach == reach_of(offer)
     assert (shared.projected_views, shared.cpm_eur) == (2_470_000, 11.94)
+    # The client's answer (#131): the fixture deal is Sent and not answered.
+    assert (shared.answer, shared.can_answer, shared.has_tier2) == (None, True, True)
+
+
+def test_contract_draft_fixture_is_the_offer_fixture_draft() -> None:
+    offer = mock("offer", Offer)
+    draft = mock("contract_draft", ContractDraft)
+    assert draft == contract_draft(offer, draft.organization)
+    assert draft.total_eur == current_total(offer) == 29500
+    assert draft.exclusivity_line is not None and draft.answer is None
 
 
 def test_offer_fixture_has_price_builds_and_a_refusal() -> None:

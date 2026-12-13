@@ -4,21 +4,26 @@ edits) for listings.
 
 A deal is an offer. The run's tiers are never rewritten: saved edits are overrides on the
 editable Tier 1 creators, repriced here through `pricing`; the deal terms (#131), saved in
-`terms_json`, multiply every editable creator's price. The "built" event is computed from
-the offer; the other events are rows of `offer_events`."""
+`terms_json`, multiply every editable creator's price. The client's answer on the link (#131)
+is saved in `answer_json`; an accept sets the deal Won, and a Won deal takes no edits or terms.
+The "built" event is computed from the offer; the other events are rows of `offer_events`."""
 
 import hashlib
 import json
 import secrets
 import sqlite3
 from collections.abc import Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from datetime import datetime
 
 from pydantic import TypeAdapter
 
 from app.config import load_pricing
 from app.models.schemas import (
+    AcceptTier,
     Audience,
+    ClientAnswer,
+    ClientAnswerRequest,
     CreatorEdit,
     DealTerms,
     Deliverable,
@@ -55,8 +60,30 @@ _SOURCE_NAMES = {"brief": "a brief", "radar": "the Radar", "production": "a prod
 
 
 class EditError(ValueError):
-    """Saved edits the offer cannot take: a creator that is not editable, or a price of the
-    wrong kind. Nothing is saved."""
+    """Saved edits the offer cannot take: a creator that is not editable, a price of the
+    wrong kind, or any edit or term on a Won deal. Nothing is saved."""
+
+
+class AnswerError(ValueError):
+    """The client link is closed (answered, Won, Lost, archived, or no creator in the offer):
+    the answer is refused and nothing is saved (409)."""
+
+
+class AnswerChangedError(ValueError):
+    """The offer changed since the client opened the link: the shown total is not the current one
+    (409). Nothing is saved."""
+
+
+class AnswerTierError(ValueError):
+    """An accept of the Tier 2 extras on an offer that has none (422). Nothing is saved."""
+
+
+CHANGED_SINCE_OPENED = "The offer changed since you opened it. Please reload."
+WON_LOCKED = "The deal is Won: set the status back to Sent or Draft to change it"
+_TIER_NAMES: dict[AcceptTier, str] = {
+    "tier1": "Creators only",
+    "tier2": "Creators and Tier 2 extras",
+}
 
 
 def _eur(x: float) -> str:
@@ -117,6 +144,7 @@ def save_offer(conn: sqlite3.Connection, org_id: int, offer: Offer) -> Offer:
             "edits": {},
             "updated_at": None,
             "archived_at": None,
+            "answer": None,
         }
     )
     return saved.model_copy(
@@ -166,6 +194,9 @@ def _offer(row: sqlite3.Row) -> Offer:
         selection_note=row["selection_note"],
         terms=terms,
         term_factors=factors,
+        answer=(
+            ClientAnswer.model_validate_json(row["answer_json"]) if row["answer_json"] else None
+        ),
     )
 
 
@@ -616,10 +647,14 @@ def _shared_audience(audience: Audience | None) -> SharedAudience | None:
     )
 
 
-def shared_offer(offer: Offer, organization: str) -> SharedOffer:
+def shared_offer(
+    offer: Offer, organization: str, unavailable: AbstractSet[int] = frozenset()
+) -> SharedOffer:
     """The client view: the creators included after the saved edits, at their saved prices
     (deal terms included), each with its deliverables, and one line per set term; Tier 2 adds
-    the run's slots and owned events, never surcharged, to that Tier 1 total."""
+    the run's slots and owned events, never surcharged, to that Tier 1 total. The slots in
+    `unavailable` (#144: gone, bought by another deal) are left out of Tier 2 and its total."""
+    slots = [s for s in offer.tier2.slots if s.id not in unavailable]
     creators = [c for c in current_creators(offer) if c.included]
     tier1_total = pricing.offer_total(c.price_eur for c in creators)
     reach = _reach(creators)
@@ -654,18 +689,37 @@ def shared_offer(offer: Offer, organization: str) -> SharedOffer:
             for c in creators
         ],
         tier1_total_eur=tier1_total,
-        slots=[_shared_slot(s, offer.brand) for s in offer.tier2.slots],
+        slots=[_shared_slot(s, offer.brand) for s in slots],
         internal_assets=offer.tier2.internal_assets,
         tier2_total_eur=pricing.offer_total(
             [
                 tier1_total,
-                *(s.value_eur for s in offer.tier2.slots),
+                *(s.value_eur for s in slots),
                 *(a.price_eur for a in offer.tier2.internal_assets),
             ]
         ),
         term_lines=term_lines(offer),
         projected_views=reach.projected_views,
         cpm_eur=reach.cpm_eur,
+        answer=offer.answer,
+        can_answer=_can_answer(offer, creators),
+        has_tier2=bool(slots or offer.tier2.internal_assets),
+    )
+
+
+def has_tier2(offer: Offer) -> bool:
+    """The offer has Tier 2 extras (Vault slots or owned events) the client may accept."""
+    return bool(offer.tier2.slots or offer.tier2.internal_assets)
+
+
+def _can_answer(offer: Offer, included: Sequence[OfferCreator]) -> bool:
+    """The link takes an answer: the deal is Draft or Sent, not archived, not answered, and has
+    an included creator."""
+    return (
+        offer.status in ("draft", "sent")
+        and offer.archived_at is None
+        and offer.answer is None
+        and len(included) > 0
     )
 
 
@@ -681,7 +735,108 @@ def get_shared_offer(conn: sqlite3.Connection, token: str) -> SharedOffer | None
     ).fetchone()
     if row is None:
         return None
-    return shared_offer(_offer(row), row["org_name"])
+    offer = _offer(row)
+    return shared_offer(offer, row["org_name"], _unavailable_slots(conn, row["org_id"], offer))
+
+
+# What #144 says a deal can no longer get: out of the Vault, bought by another deal, or not held.
+_LOST_SLOT_STATES = ("gone", "sold_elsewhere", "not_held")
+
+
+def _unavailable_slots(conn: sqlite3.Connection, org_id: int, offer: Offer) -> set[int]:
+    """The offer's Tier 2 slots the client can no longer be sold. Empty once answered: the
+    answered view lists what the deal was built with."""
+    if offer.answer is not None or not offer.tier2.slots:
+        return set()
+    states = holds.offer_slot_states(conn, org_id, offer.id, [s.id for s in offer.tier2.slots])
+    return {slot_id for slot_id, state in states.items() if state in _LOST_SLOT_STATES}
+
+
+def _quoted(note: str | None) -> str:
+    return f": “{note}”" if note else ""
+
+
+def answer_offer(
+    conn: sqlite3.Connection, token: str, body: ClientAnswerRequest, now: datetime
+) -> SharedOffer | None:
+    """Saves the client's answer on the link with this token (#131) and returns the client view;
+    None for an unknown or empty token. Raises `AnswerError` when the link is closed and
+    `AnswerTierError` for a Tier 2 accept without Tier 2 extras; nothing is saved then.
+
+    An accept ("tier1" unless sent) sets the deal Won with the accepted total and writes a
+    "status" event and a "client" event ("Accepted by Maria · Creators only · €9,457.50"); with
+    "Creators only" the deal's Vault slots are released, not sold. "Changes" writes the client
+    event ("Changes asked by Maria") and keeps the status. Both store the answer, which closes
+    the link. The write lock is taken before the row is read, so a second answer sent at the
+    same time reads the first one and gets `AnswerError`."""
+    if not token:
+        return None
+    try:
+        if not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT o.*, g.name AS org_name FROM offers o JOIN organizations g ON g.id = o.org_id"
+            " WHERE o.share_token = ?",
+            (token,),
+        ).fetchone()
+        if row is None:
+            conn.rollback()
+            return None
+        offer = _offer(row)
+        shared = shared_offer(
+            offer, row["org_name"], _unavailable_slots(conn, row["org_id"], offer)
+        )
+        if not shared.can_answer:
+            if offer.answer is not None:
+                raise AnswerError("This offer was already answered")
+            if not shared.creators:
+                raise AnswerError("This offer has no creator to accept")
+            raise AnswerError("This offer can no longer be answered")
+        note = body.note or None
+        if body.kind == "accepted":
+            tier: AcceptTier = body.tier or "tier1"
+            if tier == "tier2" and not has_tier2(offer):
+                raise AnswerTierError("This offer has no Tier 2 extras to accept")
+            total = shared.tier2_total_eur if tier == "tier2" else shared.tier1_total_eur
+            if body.shown_total_cents != round(total * 100):
+                raise AnswerChangedError(CHANGED_SINCE_OPENED)
+            declined = [s.id for s in offer.tier2.slots] if tier == "tier1" else []
+            answer = ClientAnswer(
+                kind="accepted",
+                name=body.name,
+                note=note,
+                tier=tier,
+                total_eur=total,
+                at=now,
+                declined_slot_ids=declined,
+            )
+            conn.execute(
+                "UPDATE offers SET status = 'won', answer_json = ? WHERE id = ?",
+                (answer.model_dump_json(), offer.id),
+            )
+            if offer.status != "won":
+                _add_event(conn, offer.id, now, "status", "Status set to Won")
+            detail = f"Accepted by {body.name} · {_TIER_NAMES[tier]} · {_eur(total)}"
+            _add_event(conn, offer.id, now, "client", detail + _quoted(note))
+            # Creators only: the deal's Vault slots stay declined (they are in the saved answer,
+            # which holds reads), so they are not sold, also after an archive and a restore.
+            holds.sync_slot_statuses(conn, row["org_id"])
+        else:
+            answer = ClientAnswer(
+                kind="changes", name=body.name, note=note, tier=None, total_eur=None, at=now
+            )
+            conn.execute(
+                "UPDATE offers SET answer_json = ? WHERE id = ?",
+                (answer.model_dump_json(), offer.id),
+            )
+            _add_event(
+                conn, offer.id, now, "client", f"Changes asked by {body.name}{_quoted(note)}"
+            )
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+    return get_shared_offer(conn, token)
 
 
 def describe_terms(before: DealTerms, after: DealTerms) -> list[str]:
@@ -732,21 +887,43 @@ def update_offer(
     conn: sqlite3.Connection, org_id: int, offer_id: int, patch: OfferPatch, now: datetime
 ) -> Offer | None:
     """Applies the patch in one transaction and returns the offer, or None outside the
-    organization. Raises `EditError` (nothing saved) for edits the offer cannot take."""
-    offer = get_offer(conn, org_id, offer_id)
-    if offer is None:
-        return None
-    edits = normalize_edits(offer, patch.edits) if patch.edits is not None else None
-    terms = patch.terms if patch.terms is not None and patch.terms != offer.terms else None
-    # The edited event's total is the one saved: with the new terms when they change too.
-    termed = (
-        offer.model_copy(update={"terms": terms, "term_factors": _kept_factors(offer, terms)})
-        if terms is not None
-        else offer
-    )
-    changed = False
+    organization. Raises `EditError` (nothing saved) for edits the offer cannot take, and for
+    new edits or terms on a Won deal that the patch does not move out of Won (#131).
+
+    The client's answer (#131): new edits or terms clear a "changes" answer (the link opens
+    again); a status leaving Won clears an accept and the slots it declined.
+    The write lock is taken before the offer is read."""
+    # The write lock comes first: the Won lock below reads the status inside it, so a client's
+    # accept racing this save cannot be overwritten with edits (#131).
+    if not conn.in_transaction:
+        conn.execute("BEGIN IMMEDIATE")
     try:
-        if edits is not None and edits != offer.edits:
+        offer = get_offer(conn, org_id, offer_id)
+        if offer is None:
+            conn.rollback()
+            return None
+        edits = normalize_edits(offer, patch.edits) if patch.edits is not None else None
+        terms = patch.terms if patch.terms is not None and patch.terms != offer.terms else None
+        new_edits = edits is not None and edits != offer.edits
+        stays_won = offer.status == "won" and patch.status in (None, "won")
+        if stays_won and (new_edits or terms is not None):
+            raise EditError(WON_LOCKED)
+        leaves_won = offer.status == "won" and patch.status is not None and patch.status != "won"
+        # The edited event's total is the one saved: with the new terms when they change too.
+        termed = (
+            offer.model_copy(update={"terms": terms, "term_factors": _kept_factors(offer, terms)})
+            if terms is not None
+            else offer
+        )
+        changed = False
+        answer = offer.answer
+        if answer is not None and (
+            (answer.kind == "changes" and (new_edits or terms is not None))
+            or (answer.kind == "accepted" and leaves_won)
+        ):
+            conn.execute("UPDATE offers SET answer_json = NULL WHERE id = ?", (offer_id,))
+        if new_edits:
+            assert edits is not None
             edited = termed.model_copy(update={"edits": edits})
             conn.execute(
                 "UPDATE offers SET edits_json = ?, total_eur = ? WHERE id = ?",

@@ -44,7 +44,9 @@ class _Tier2(BaseModel):
 class Deal:
     """One saved offer, as the Vault sees it. `status_at` is the time it last became a live
     candidate for a slot: its last status change or restore (ISO text), or its creation time
-    when neither happened. `restored` says that the last of those was a restore."""
+    when neither happened. `restored` says that the last of those was a restore. `declined` is
+    the slots a client accept ("Creators only") left out: they stay off the deal after an archive
+    and a restore, because the answer is saved with the deal (#131)."""
 
     offer_id: int
     brand: str
@@ -55,6 +57,26 @@ class Deal:
     asset_keys: tuple[str, ...]
     status_at: str
     restored: bool = False
+    declined: frozenset[int] = frozenset()
+
+
+class _Answer(BaseModel):
+    """The parts of a saved client answer this module needs."""
+
+    kind: str
+    declined_slot_ids: list[int] = []
+
+
+def _declined(offer_id: int, raw: str | None) -> frozenset[int]:
+    """The slots the client's accept declined; none for no answer or one that cannot be read."""
+    if not raw:
+        return frozenset()
+    try:
+        answer = _Answer.model_validate_json(raw)
+    except ValidationError as error:
+        logger.warning("holds: offer %s has an answer that cannot be read: %s", offer_id, error)
+        return frozenset()
+    return frozenset(answer.declined_slot_ids) if answer.kind == "accepted" else frozenset()
 
 
 def _tier2(offer_id: int, raw: str | None) -> _Tier2:
@@ -72,6 +94,7 @@ def org_deals(conn: sqlite3.Connection, org_id: int) -> list[Deal]:
     cannot be read lists no slot and no asset."""
     rows = conn.execute(
         "SELECT o.id, o.brand, o.status, o.created_at, o.archived_at, o.tier2_json,"
+        " o.answer_json,"
         " (SELECT e.at FROM offer_events e WHERE e.offer_id = o.id"
         "  AND e.kind IN ('status', 'restored') ORDER BY e.id DESC LIMIT 1) AS status_at,"
         " (SELECT e.kind FROM offer_events e WHERE e.offer_id = o.id"
@@ -93,6 +116,7 @@ def org_deals(conn: sqlite3.Connection, org_id: int) -> list[Deal]:
                 asset_keys=tuple(dict.fromkeys(a.id for a in tier2.internal_assets)),
                 status_at=row["status_at"] or row["created_at"],
                 restored=row["last_kind"] == "restored",
+                declined=_declined(row["id"], row["answer_json"]),
             )
         )
     return deals
@@ -119,6 +143,11 @@ def _ref(deal: Deal, hold: SlotHold, released: bool) -> DealRef:
     )
 
 
+def _off(deal: Deal, slot_id: int, released: AbstractSet[tuple[int, int]]) -> bool:
+    """The deal does not hold the slot: released in the Vault or declined by a client accept."""
+    return (slot_id, deal.offer_id) in released or slot_id in deal.declined
+
+
 def slot_deals(
     deals: Sequence[Deal], released: AbstractSet[tuple[int, int]]
 ) -> dict[int, list[DealRef]]:
@@ -138,9 +167,7 @@ def slot_deals(
     result: dict[int, list[DealRef]] = {}
     for slot_id, listed in by_slot.items():
         candidates = {
-            d.offer_id: d
-            for d in listed
-            if d.status in HOLDING and (slot_id, d.offer_id) not in released
+            d.offer_id: d for d in listed if d.status in HOLDING and not _off(d, slot_id, released)
         }
         won = [
             d
@@ -166,7 +193,7 @@ def slot_deals(
                     hold = "sold"
             elif deal.offer_id in candidates and deal.offer_id not in guarded:
                 hold = "reserved"
-            was_released = deal.status in HOLDING and (slot_id, deal.offer_id) in released
+            was_released = deal.status in HOLDING and _off(deal, slot_id, released)
             refs.append(_ref(deal, hold, was_released))
         result[slot_id] = refs
     return result

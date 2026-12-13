@@ -16,10 +16,20 @@ export interface BenchRowProps {
   /** The CPM is at the configured multiple of the offer CPM or more: "High price for the reach". */
   highCpm?: boolean;
   onAdd(): void;
+  /** A Won deal (#131): Add is disabled. */
+  disabled?: boolean;
 }
 
 /** A creator who fits the brief but is not in the offer: one line, why the run left them out, and Add. */
-export function BenchRow({ creator, priceCents, effectCents, cpmCents = null, highCpm = false, onAdd }: BenchRowProps) {
+export function BenchRow({
+  creator,
+  priceCents,
+  effectCents,
+  cpmCents = null,
+  highCpm = false,
+  onAdd,
+  disabled = false,
+}: BenchRowProps) {
   const over = effectCents !== null && effectCents < 0;
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
@@ -47,8 +57,9 @@ export function BenchRow({ creator, priceCents, effectCents, cpmCents = null, hi
       <button
         type="button"
         onClick={onAdd}
+        disabled={disabled}
         aria-label={`Add ${creator.name} to the offer`}
-        className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-border px-3 text-sm font-medium outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
+        className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-border px-3 text-sm font-medium outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50"
       >
         <Plus aria-hidden className="size-4" />
         Add
