@@ -689,7 +689,13 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create Proof */
+        /**
+         * Create Proof
+         * @description Fetches the post fresh (up to a minute) and returns the stored report; a second check of
+         *     the same creator replaces it. 404: unknown offer or a creator not included; 409: the deal is
+         *     not Won; 422: not one YouTube or TikTok video (Instagram included), or no such post; 502:
+         *     the platform did not answer; 503: its key or token is not set.
+         */
         post: operations["create_proof"];
         delete?: never;
         options?: never;
@@ -1950,6 +1956,22 @@ export interface components {
             top_age_band?: ("13-17" | "18-24" | "25-34" | "35+") | null;
         };
         /**
+         * CreatorTracking
+         * @description An included creator's promo code and tracked link (#131), from `services/tracking.py`:
+         *     the same brand, deal and creator always give the same code and link. `link` is None until
+         *     the deal has a landing page.
+         */
+        CreatorTracking: {
+            /** Code */
+            code: string;
+            /** Creator Id */
+            creator_id: number;
+            /** Link */
+            link: string | null;
+            /** Name */
+            name: string;
+        };
+        /**
          * CreatorUpdate
          * @description A creator's details and pricing rules. A field that is not sent keeps the stored
          *     value. `entity_id` and `default_cpm_eur` sent as null are cleared (read
@@ -2391,7 +2413,14 @@ export interface components {
             excluded: components["schemas"]["OfferCreator"][];
             /** Id */
             id: number;
+            /** Landing Url */
+            landing_url?: string | null;
             parsed_brief: components["schemas"]["ParsedBrief"];
+            /**
+             * Proofs
+             * @default []
+             */
+            proofs: components["schemas"]["ProofReport"][];
             reach?: components["schemas"]["OfferReach"] | null;
             /**
              * @default {
@@ -2441,6 +2470,11 @@ export interface components {
             terms: components["schemas"]["DealTerms"];
             tier1: components["schemas"]["OfferTier"];
             tier2: components["schemas"]["OfferTier"];
+            /**
+             * Tracking
+             * @default []
+             */
+            tracking: components["schemas"]["CreatorTracking"][];
             /** Updated At */
             updated_at?: string | null;
         };
@@ -2524,6 +2558,8 @@ export interface components {
             edits?: {
                 [key: string]: components["schemas"]["CreatorEdit"];
             } | null;
+            /** Landing Url */
+            landing_url?: string | null;
             /** Status */
             status?: ("draft" | "sent" | "won" | "lost") | null;
             terms?: components["schemas"]["DealTerms"] | null;
@@ -3043,23 +3079,67 @@ export interface components {
             /** Type */
             type?: ("film" | "youtube_show" | "music_video") | null;
         };
-        /** ProofReport */
+        /**
+         * ProofReport
+         * @description One proof run on a creator's published post for a Won deal (#131, #41), stored per deal
+         *     and creator. Every figure is the platform's at `checked_at` or comes from `pricing.py`; none
+         *     from a model. `actual_cpm_eur` is the creator's price over the actual views,
+         *     `projected_cpm_eur` over the creator's median views on the offer (`projected_views`); both
+         *     None without views. The sentiment splits are None on TikTok, and when the comments could not
+         *     be read. `new_exposure` is the paid exposure written to the ledger: None when the post is not
+         *     on the creator's channel. `notes` say what was not checked and why.
+         */
         ProofReport: {
+            /** Actual Cpm Eur */
+            actual_cpm_eur: number | null;
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /** Code Found */
+            code_found: boolean;
+            /** Comments */
+            comments: number | null;
             /** Creator Id */
             creator_id: number;
-            creator_sentiment: components["schemas"]["SentimentSplit"];
+            creator_sentiment?: components["schemas"]["SentimentSplit"] | null;
             /** Disclosure Found */
             disclosure_found: boolean;
             /** Disclosure Term */
             disclosure_term?: string | null;
+            /** Likes */
+            likes: number | null;
+            /** Link Found */
+            link_found: boolean;
             /** Messages */
             messages: components["schemas"]["MessageCheck"][];
-            new_exposure: components["schemas"]["Exposure"];
+            new_exposure?: components["schemas"]["Exposure"] | null;
+            /**
+             * Notes
+             * @default []
+             */
+            notes: string[];
             /** Offer Id */
             offer_id: number;
-            sponsor_sentiment: components["schemas"]["SentimentSplit"];
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "youtube" | "tiktok" | "instagram";
+            /** Price Eur */
+            price_eur: number;
+            /** Projected Cpm Eur */
+            projected_cpm_eur: number | null;
+            /** Projected Views */
+            projected_views: number;
+            sponsor_sentiment?: components["schemas"]["SentimentSplit"] | null;
+            /** Tracking Quote */
+            tracking_quote: string | null;
             /** Url */
             url: string;
+            /** Views */
+            views: number | null;
         };
         /** ProofRequest */
         ProofRequest: {
@@ -3329,6 +3409,8 @@ export interface components {
             audience: components["schemas"]["SharedAudience"] | null;
             /** Avatar Url */
             avatar_url: string | null;
+            /** Code */
+            code?: string | null;
             /** Concepts */
             concepts: components["schemas"]["SharedConcept"][];
             /**
@@ -3338,6 +3420,8 @@ export interface components {
             deliverables: components["schemas"]["SharedDeliverable"][];
             /** Entity Name */
             entity_name: string | null;
+            /** Link */
+            link?: string | null;
             /** Median Views 10 */
             median_views_10: number;
             /** Name */

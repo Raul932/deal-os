@@ -1951,6 +1951,42 @@
         "title": "CreatorSummary",
         "type": "object"
       },
+      "CreatorTracking": {
+        "description": "An included creator's promo code and tracked link (#131), from `services/tracking.py`:\nthe same brand, deal and creator always give the same code and link. `link` is None until\nthe deal has a landing page.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "creator_id": {
+            "title": "Creator Id",
+            "type": "integer"
+          },
+          "link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "creator_id",
+          "name",
+          "code",
+          "link"
+        ],
+        "title": "CreatorTracking",
+        "type": "object"
+      },
       "CreatorUpdate": {
         "additionalProperties": false,
         "description": "A creator's details and pricing rules. A field that is not sent keeps the stored\nvalue. `entity_id` and `default_cpm_eur` sent as null are cleared (read\n`model_fields_set`); null on any other field keeps it. An unknown field is a 422.",
@@ -3079,8 +3115,27 @@
             "title": "Id",
             "type": "integer"
           },
+          "landing_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Landing Url"
+          },
           "parsed_brief": {
             "$ref": "#/components/schemas/ParsedBrief"
+          },
+          "proofs": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ProofReport"
+            },
+            "title": "Proofs",
+            "type": "array"
           },
           "reach": {
             "anyOf": [
@@ -3194,6 +3249,14 @@
           },
           "tier2": {
             "$ref": "#/components/schemas/OfferTier"
+          },
+          "tracking": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CreatorTracking"
+            },
+            "title": "Tracking",
+            "type": "array"
           },
           "updated_at": {
             "anyOf": [
@@ -3482,6 +3545,18 @@
               }
             ],
             "title": "Edits"
+          },
+          "landing_url": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Landing Url"
           },
           "status": {
             "anyOf": [
@@ -5007,13 +5082,52 @@
         "type": "object"
       },
       "ProofReport": {
+        "description": "One proof run on a creator's published post for a Won deal (#131, #41), stored per deal\nand creator. Every figure is the platform's at `checked_at` or comes from `pricing.py`; none\nfrom a model. `actual_cpm_eur` is the creator's price over the actual views,\n`projected_cpm_eur` over the creator's median views on the offer (`projected_views`); both\nNone without views. The sentiment splits are None on TikTok, and when the comments could not\nbe read. `new_exposure` is the paid exposure written to the ledger: None when the post is not\non the creator's channel. `notes` say what was not checked and why.",
         "properties": {
+          "actual_cpm_eur": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Cpm Eur"
+          },
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "code_found": {
+            "title": "Code Found",
+            "type": "boolean"
+          },
+          "comments": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comments"
+          },
           "creator_id": {
             "title": "Creator Id",
             "type": "integer"
           },
           "creator_sentiment": {
-            "$ref": "#/components/schemas/SentimentSplit"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SentimentSplit"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "disclosure_found": {
             "title": "Disclosure Found",
@@ -5030,6 +5144,21 @@
             ],
             "title": "Disclosure Term"
           },
+          "likes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Likes"
+          },
+          "link_found": {
+            "title": "Link Found",
+            "type": "boolean"
+          },
           "messages": {
             "items": {
               "$ref": "#/components/schemas/MessageCheck"
@@ -5038,29 +5167,110 @@
             "type": "array"
           },
           "new_exposure": {
-            "$ref": "#/components/schemas/Exposure"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Exposure"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notes": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
           },
           "offer_id": {
             "title": "Offer Id",
             "type": "integer"
           },
+          "platform": {
+            "enum": [
+              "youtube",
+              "tiktok",
+              "instagram"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "price_eur": {
+            "title": "Price Eur",
+            "type": "number"
+          },
+          "projected_cpm_eur": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projected Cpm Eur"
+          },
+          "projected_views": {
+            "title": "Projected Views",
+            "type": "integer"
+          },
           "sponsor_sentiment": {
-            "$ref": "#/components/schemas/SentimentSplit"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SentimentSplit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tracking_quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracking Quote"
           },
           "url": {
             "title": "Url",
             "type": "string"
+          },
+          "views": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Views"
           }
         },
         "required": [
           "offer_id",
           "creator_id",
           "url",
+          "platform",
+          "checked_at",
+          "views",
+          "likes",
+          "comments",
+          "projected_views",
+          "price_eur",
+          "actual_cpm_eur",
+          "projected_cpm_eur",
+          "link_found",
+          "code_found",
+          "tracking_quote",
           "messages",
-          "disclosure_found",
-          "sponsor_sentiment",
-          "creator_sentiment",
-          "new_exposure"
+          "disclosure_found"
         ],
         "title": "ProofReport",
         "type": "object"
@@ -5767,6 +5977,17 @@
             ],
             "title": "Avatar Url"
           },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
           "concepts": {
             "items": {
               "$ref": "#/components/schemas/SharedConcept"
@@ -5792,6 +6013,17 @@
               }
             ],
             "title": "Entity Name"
+          },
+          "link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link"
           },
           "median_views_10": {
             "title": "Median Views 10",
@@ -10045,6 +10277,7 @@
     },
     "/api/proof": {
       "post": {
+        "description": "Fetches the post fresh (up to a minute) and returns the stored report; a second check of\nthe same creator replaces it. 404: unknown offer or a creator not included; 409: the deal is\nnot Won; 422: not one YouTube or TikTok video (Instagram included), or no such post; 502:\nthe platform did not answer; 503: its key or token is not set.",
         "operationId": "create_proof",
         "parameters": [
           {

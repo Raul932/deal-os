@@ -1350,5 +1350,27 @@
     "assets": {
       "owned-event-beach-festival": "awareness"
     }
-  }
+  },
+  "landing_url": "https://example.com/mock/pepsi-max-zero",
+  "tracking": [
+    {
+      "creator_id": 2,
+      "name": "Tudor Pavel (mock)",
+      "code": "TUDORPAVEL1",
+      "link": "https://example.com/mock/pepsi-max-zero?utm_source=tudor-pavel-mock&utm_medium=creator&utm_campaign=pepsi-1"
+    },
+    {
+      "creator_id": 3,
+      "name": "Mara Stan (mock)",
+      "code": "MARASTANMO1",
+      "link": "https://example.com/mock/pepsi-max-zero?utm_source=mara-stan-mock&utm_medium=creator&utm_campaign=pepsi-1"
+    },
+    {
+      "creator_id": 4,
+      "name": "Vlad Dobre (mock)",
+      "code": "VLADDOBREM1",
+      "link": "https://example.com/mock/pepsi-max-zero?utm_source=vlad-dobre-mock&utm_medium=creator&utm_campaign=pepsi-1"
+    }
+  ],
+  "proofs": []
 }

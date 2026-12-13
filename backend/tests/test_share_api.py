@@ -514,3 +514,34 @@ def test_old_client_link_gets_roles_from_the_database(
     shared = client.get(f"/api/share/{saved.share_token}").json()
     assert [(c["name"], c["role"]) for c in shared["creators"]] == [("Alpha", "awareness")]
     assert shared["objective_stage"] is None
+
+
+# --- Tracked links and promo codes (#131, Part C) --------------------------------------------
+
+
+def test_client_view_carries_the_code_and_the_link(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    """C1: each included creator's code, and its tracked link once the deal has a landing page."""
+    saved = save_offer(conn, org.id, _two_included())
+    before = client.get(f"/api/share/{saved.share_token}").json()
+    assert [(c["name"], c["code"], c["link"]) for c in before["creators"]] == [
+        ("Alpha", f"ALPHA{saved.id}", None),
+        ("Bravo", f"BRAVO{saved.id}", None),
+    ]
+    r = client.patch(
+        f"/api/offers/{saved.id}",
+        headers=org_headers,
+        json={"landing_url": "https://www.pepsi.ro/zero"},
+    )
+    assert r.status_code == 200, r.text
+    after = client.get(f"/api/share/{saved.share_token}").json()
+    campaign = f"utm_medium=creator&utm_campaign=pepsi-{saved.id}"
+    assert [(c["code"], c["link"]) for c in after["creators"]] == [
+        (f"ALPHA{saved.id}", f"https://www.pepsi.ro/zero?utm_source=alpha&{campaign}"),
+        (f"BRAVO{saved.id}", f"https://www.pepsi.ro/zero?utm_source=bravo&{campaign}"),
+    ]
+    deal = _deal(client, saved.id, org_headers)
+    assert [(t["code"], t["link"]) for t in deal["tracking"]] == [
+        (c["code"], c["link"]) for c in after["creators"]
+    ]

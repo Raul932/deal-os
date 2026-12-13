@@ -4,6 +4,7 @@ import json
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -1100,3 +1101,108 @@ def test_roles_change_no_price_or_total(conn: sqlite3.Connection, org: Organizat
     assert current_creators(no_roles) == current_creators(with_roles)
     assert current_total(no_roles) == current_total(with_roles)
     assert reach_of(no_roles) == reach_of(with_roles)
+
+
+# --- Tracked links and promo codes (#131, Part C) --------------------------------------------
+
+LANDING = "https://www.pepsi.ro/zero?src=ig#buy"
+
+
+def _landing(
+    client: TestClient, offer_id: int, headers: dict[str, str], url: str
+) -> dict[str, Any]:
+    r = client.patch(f"/api/offers/{offer_id}", headers=headers, json={"landing_url": url})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_included_creators_get_a_code_before_the_landing_page(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    """C1: the code needs no landing page; the link does. Only included creators are listed."""
+    saved = save_offer(conn, org.id, sample_offer())
+    assert saved.landing_url is None
+    assert [(t.creator_id, t.name, t.link) for t in saved.tracking] == [(1, "Alpha", None)]
+    assert saved.tracking[0].code == f"ALPHA{saved.id}"
+    offer = get_offer(conn, org.id, saved.id)
+    assert offer is not None and offer.tracking == saved.tracking and offer.proofs == []
+
+
+def test_the_patch_saves_and_clears_the_landing_page(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    saved = save_offer(conn, org.id, sample_offer())
+    body = _landing(client, saved.id, org_headers, f"  {LANDING} ")
+    assert body["landing_url"] == LANDING
+    assert body["tracking"] == [
+        {
+            "creator_id": 1,
+            "name": "Alpha",
+            "code": f"ALPHA{saved.id}",
+            "link": "https://www.pepsi.ro/zero?src=ig&utm_source=alpha&utm_medium=creator"
+            f"&utm_campaign=pepsi-{saved.id}#buy",
+        }
+    ]
+    again = client.get(f"/api/offers/{saved.id}", headers=org_headers).json()
+    assert again["tracking"] == body["tracking"]
+    # No event and no new "saved on": the landing page prices nothing.
+    assert again["events"] == saved.model_dump(mode="json")["events"]
+    assert again["updated_at"] is None
+    cleared = _landing(client, saved.id, org_headers, "")
+    assert cleared["landing_url"] is None
+    assert [t["link"] for t in cleared["tracking"]] == [None]
+
+
+def test_a_bad_landing_page_is_refused_and_nothing_saved(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:  # Review Focus 3
+    saved = save_offer(conn, org.id, sample_offer())
+    for bad in ("javascript:alert(1)", "pepsi.ro/zero", "ftp://pepsi.ro/x"):
+        r = client.patch(f"/api/offers/{saved.id}", headers=org_headers, json={"landing_url": bad})
+        assert r.status_code == 422, bad
+        assert r.json()["detail"] == "The landing page must be an http or https link"
+    too_long = "https://pepsi.ro/" + "a" * 500
+    r = client.patch(f"/api/offers/{saved.id}", headers=org_headers, json={"landing_url": too_long})
+    assert r.status_code == 422
+    after = client.get(f"/api/offers/{saved.id}", headers=org_headers).json()
+    assert after["landing_url"] is None
+
+
+def test_a_won_deal_takes_the_landing_page(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    """The Won lock refuses edits and terms, never the landing page (Part A, plan C.1)."""
+    saved = save_offer(conn, org.id, sample_offer())
+    r = client.patch(f"/api/offers/{saved.id}", headers=org_headers, json={"status": "won"})
+    assert r.status_code == 200, r.text
+    body = _landing(client, saved.id, org_headers, LANDING)
+    assert body["status"] == "won" and body["landing_url"] == LANDING
+    assert body["tracking"][0]["link"] is not None
+
+
+def test_codes_stay_put_when_a_creator_is_switched(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    """Codes are made over every editable creator: switching one out changes no other code."""
+    offer = sample_offer()
+    alpha, bravo = offer.tier1.creators
+    twins = offer.tier1.model_copy(
+        update={
+            "creators": [
+                alpha,
+                bravo.model_copy(update={"name": "alpha", "included": True}),
+            ]
+        }
+    )
+    saved = save_offer(conn, org.id, offer.model_copy(update={"tier1": twins}))
+    codes = {t.creator_id: t.code for t in saved.tracking}
+    assert codes == {1: f"ALPHA{saved.id}-1", 2: f"ALPHA{saved.id}-2"}
+    off = update_offer(
+        conn,
+        org.id,
+        saved.id,
+        OfferPatch(edits={2: CreatorEdit(included=False)}),
+        NOW,
+    )
+    assert off is not None
+    assert [(t.creator_id, t.code) for t in off.tracking] == [(1, f"ALPHA{saved.id}-1")]
