@@ -1,10 +1,14 @@
 """SQLite schema and connection. Every row belongs to one organization, directly or
 through its creator or production (plan: Organizations and setup)."""
 
+import csv
+import logging
 import sqlite3
 from pathlib import Path
 
-from app.config import db_path
+from app.config import SEED_DIR, db_path
+
+log = logging.getLogger(__name__)
 
 TABLES: tuple[str, ...] = (
     "organizations",
@@ -167,6 +171,7 @@ CREATE TABLE IF NOT EXISTS content_items (
     ad_decision TEXT,
     ad_reason TEXT,
     ad_brand TEXT,
+    captured_at TEXT,
     UNIQUE (creator_id, platform, external_id)
 );
 
@@ -201,6 +206,7 @@ CREATE TABLE IF NOT EXISTS sponsor_catalog (
     name_variants_json TEXT NOT NULL DEFAULT '[]',
     target_audience TEXT,
     notes TEXT,
+    added_by_user INTEGER NOT NULL DEFAULT 0,
     UNIQUE (org_id, brand)
 );
 
@@ -486,6 +492,7 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("content_items", "ad_decision", "TEXT"),
     ("content_items", "ad_reason", "TEXT"),
     ("content_items", "ad_brand", "TEXT"),
+    ("content_items", "captured_at", "TEXT"),
     ("opportunities", "score_parts_json", "TEXT NOT NULL DEFAULT '[]'"),
     ("campaigns", "spend_is_floor", "INTEGER NOT NULL DEFAULT 0"),
     ("productions", "analysis_status", "TEXT NOT NULL DEFAULT 'ready'"),
@@ -510,6 +517,7 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("offers", "terms_json", "TEXT NOT NULL DEFAULT '{}'"),
     ("offers", "answer_json", "TEXT"),
     ("offers", "landing_url", "TEXT"),
+    ("sponsor_catalog", "added_by_user", "INTEGER NOT NULL DEFAULT 0"),
     ("brand_contacts", "channel", "TEXT NOT NULL DEFAULT ''"),
 )
 
@@ -525,11 +533,37 @@ INDEXES = (
 )
 
 
-def _ensure_columns(conn: sqlite3.Connection) -> None:
+def _ensure_columns(conn: sqlite3.Connection) -> set[tuple[str, str]]:
+    """Adds the missing `ADDED_COLUMNS`; returns the (table, column) pairs it added."""
+    added: set[tuple[str, str]] = set()
     for table, column, ddl in ADDED_COLUMNS:
         existing = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
         if existing and column not in existing:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+            added.add((table, column))
+    return added
+
+
+def _backfill_added_by_user(conn: sqlite3.Connection) -> None:
+    """Runs once, when `sponsor_catalog.added_by_user` is added to an older database (#182):
+    a catalog brand that is not in `seed/brands.csv` was added by a user, so it is marked."""
+    from app.services.orgs import brand_key  # the service imports this module
+
+    seed = SEED_DIR / "brands.csv"
+    if not seed.is_file():
+        return
+    with seed.open(encoding="utf-8", newline="") as f:
+        seeded = {brand_key(row.get("brand") or "") for row in csv.DictReader(f)} - {""}
+    marked = [
+        (r[0], r[1], r[2])
+        for r in conn.execute("SELECT id, org_id, brand FROM sponsor_catalog").fetchall()
+        if brand_key(r[2]) not in seeded
+    ]
+    conn.executemany(
+        "UPDATE sponsor_catalog SET added_by_user = 1 WHERE id = ?", [(m[0],) for m in marked]
+    )
+    for _, org_id, brand in marked:
+        log.info("added_by_user backfill: org %s, %s", org_id, brand)
 
 
 def _ensure_autoincrement(conn: sqlite3.Connection) -> None:
@@ -603,7 +637,9 @@ def create_tables(conn: sqlite3.Connection) -> None:
     deleted in the app stays deleted."""
     import_assets = not _has_table(conn, "own_assets")
     conn.executescript(SCHEMA)
-    _ensure_columns(conn)
+    added = _ensure_columns(conn)
+    if ("sponsor_catalog", "added_by_user") in added:
+        _backfill_added_by_user(conn)
     _ensure_autoincrement(conn)
     _ensure_reason_key(conn)
     _backfill_contact_channels(conn)

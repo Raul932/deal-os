@@ -34,20 +34,22 @@ class IngestedPost(BaseModel):
     ad_decision: AdDecision | None = None  # the Chrome session's ad call, never Layer 1's
     ad_reason: str | None = None
     ad_brand: str | None = None  # brand handle guess for an unconfirmed lead
+    captured_at: str | None = None  # when the Chrome session saved a story (#164)
 
 
 UPSERT_SQL = """
 INSERT INTO content_items (creator_id, platform, external_id, url, title, caption,
     hashtags_json, posted_at, views, comments_count, cover_image_url, is_sponsored, is_story,
-    ad_decision, ad_reason, ad_brand)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ad_decision, ad_reason, ad_brand, captured_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (creator_id, platform, external_id) DO UPDATE SET
     url = excluded.url, title = excluded.title, caption = excluded.caption,
     hashtags_json = excluded.hashtags_json, posted_at = excluded.posted_at,
     views = excluded.views, comments_count = excluded.comments_count,
     cover_image_url = excluded.cover_image_url, is_sponsored = excluded.is_sponsored,
     is_story = excluded.is_story, ad_decision = excluded.ad_decision,
-    ad_reason = excluded.ad_reason, ad_brand = excluded.ad_brand
+    ad_reason = excluded.ad_reason, ad_brand = excluded.ad_brand,
+    captured_at = COALESCE(excluded.captured_at, content_items.captured_at)
 """
 
 # Median and comments-to-views over the 10 most recent posts with views, all platforms
@@ -90,6 +92,7 @@ def upsert_content_items(
                 p.ad_decision,
                 p.ad_reason,
                 p.ad_brand,
+                p.captured_at,
             )
             for p in posts
         ],

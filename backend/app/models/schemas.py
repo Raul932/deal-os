@@ -92,6 +92,10 @@ class Sponsor(BaseModel):
     is_ecosystem_partner: bool
     name_variants: list[str]
     notes: str | None = None
+    # #182: a roster sponsor was added by hand or has a `paid_ad` by a roster creator.
+    # None = not computed: only GET /api/sponsors and the sponsor write paths fill them.
+    is_roster_sponsor: bool | None = None
+    roster_paid_posts: int | None = None
 
 
 class SponsorCreate(BaseModel):
@@ -260,6 +264,8 @@ class Exposure(BaseModel):
     # True: an Instagram or TikTok story; the evidence frame is the saved screenshot (#114).
     # Optional like in_catalog, so older clients and fixtures need no value (None = not a story).
     is_story: bool | None = None
+    # When the Chrome session saved the story's screenshot; None for posts and older rows (#164).
+    captured_at: datetime | None = None
 
 
 class AudienceEstimate(BaseModel):
