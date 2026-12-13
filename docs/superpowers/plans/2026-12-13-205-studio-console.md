@@ -91,9 +91,10 @@
 
 ## Rulings made while building
 
-- `creators/page.tsx` is left out of Task 4: open PR #204 (opened after this plan) rewrites the
-  lede inside the same `<header>`. The Creators header moves to the Creators screen PR (D), after
-  #204 merges. Every other workspace page gets its `PageHeader` here.
+- `creators/page.tsx` is left out of Task 4: PR #204 (opened after this plan, merged while this was
+  built) rewrites the
+  lede inside the same `<header>`. The Creators header moves to the Creators screen PR (D), which
+  starts from a main that has #204. Every other workspace page gets its `PageHeader` here.
 - Ledes that would repeat the headline: v0's headline for Radar and Script-to-Sponsors is the
   page's current sentence, and for Vault and Setup it is the first half of it. So the lede is
   what the headline leaves out: Vault "Placements in productions, events and catalog tracks.",
