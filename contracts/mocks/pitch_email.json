@@ -12,6 +12,7 @@
       "glovo_ro"
     ],
     "value": "marketing@glovo.ro",
+    "channel": "email",
     "kind": "generic",
     "source_url": "https://example.com/mock/glovo/contact",
     "found_at": "2026-12-12",

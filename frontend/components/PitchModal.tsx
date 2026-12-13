@@ -1,7 +1,8 @@
 "use client";
 
-import { Check, Copy, FileDown, Mail, RotateCcw, TriangleAlert } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { Check, Copy, ExternalLink, FileDown, Mail, RotateCcw, TriangleAlert } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useEffect, useId, useRef, useState } from "react";
 import { cn } from "cn";
 
 import { PitchToLine } from "@/components/pitch/PitchToLine";
@@ -23,7 +24,7 @@ import {
   type PitchEmail,
   type PitchRequest,
 } from "@/lib/pitch";
-import { isContactUsable } from "@/lib/radar";
+import { isContactUsable, type BrandOutreach, type OutreachCreate } from "@/lib/radar";
 
 export type PitchAction = "copy_email" | "copy_form" | "open_form";
 
@@ -31,7 +32,22 @@ type FetchPitch = (request: PitchRequest, signal: AbortSignal) => Promise<PitchE
 
 const postPitch: FetchPitch = (body, signal) => unwrap(api.POST("/api/pitches", { body, signal }));
 
+type LogOutreach = (body: OutreachCreate) => Promise<BrandOutreach>;
+
+const postOutreach: LogOutreach = (body) => unwrap(api.POST("/api/brand-outreach", { body }));
+
+/** The outreach log's fields that come from the pitch request: the brand and where it came from. */
+function outreachBase(request: PitchRequest, brand: string): Omit<OutreachCreate, "action" | "contact_id"> {
+  return {
+    brand,
+    ...(request.offer_id != null ? { offer_id: request.offer_id } : {}),
+    ...(request.campaign_id != null ? { campaign_id: request.campaign_id } : {}),
+  };
+}
+
 const ACTION = "min-h-11 gap-2 px-4";
+/** How long after a logged copy or open another one is ignored. */
+const DOUBLE_CLICK_MS = 600;
 const COPIED_MS = 2500;
 const FIELD =
   "w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -43,10 +59,14 @@ interface PitchModalProps {
   warning?: string | null;
   open: boolean;
   onOpenChange(open: boolean): void;
-  /** Called after a successful copy or open (the outreach log hooks in here, #160). */
+  /** Called after a successful copy or open, before it is logged. */
   onCopied?(action: PitchAction, contactId: number | null): void;
+  /** Called once a copy or open is in the outreach log (#160), e.g. to re-read the page. */
+  onLogged?(): void;
   /** Injectable for tests; defaults to `POST /api/pitches`. */
   fetchPitch?: FetchPitch;
+  /** Injectable for tests; defaults to `POST /api/brand-outreach`. */
+  logOutreach?: LogOutreach;
 }
 
 /**
@@ -61,7 +81,9 @@ export function PitchModal({
   open,
   onOpenChange,
   onCopied,
+  onLogged,
   fetchPitch = postPitch,
+  logOutreach = postOutreach,
 }: PitchModalProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -77,7 +99,14 @@ export function PitchModal({
           </p>
         ) : null}
         {/* Mounted only while open: closing unmounts it, which aborts the request and drops edits. */}
-        <PitchLoader request={request} brand={brand} fetchPitch={fetchPitch} onCopied={onCopied} />
+        <PitchLoader
+          request={request}
+          brand={brand}
+          fetchPitch={fetchPitch}
+          onCopied={onCopied}
+          onLogged={onLogged}
+          logOutreach={logOutreach}
+        />
       </DialogContent>
     </Dialog>
   );
@@ -90,11 +119,15 @@ function PitchLoader({
   brand,
   fetchPitch,
   onCopied,
+  onLogged,
+  logOutreach,
 }: {
   request: PitchRequest;
   brand: string;
   fetchPitch: FetchPitch;
   onCopied?: PitchModalProps["onCopied"];
+  onLogged?: PitchModalProps["onLogged"];
+  logOutreach: LogOutreach;
 }) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
@@ -141,7 +174,16 @@ function PitchLoader({
       </div>
     );
   }
-  return <PitchEditor pitch={load.pitch} brand={brand} onCopied={onCopied} />;
+  return (
+    <PitchEditor
+      pitch={load.pitch}
+      brand={brand}
+      request={request}
+      onCopied={onCopied}
+      onLogged={onLogged}
+      logOutreach={logOutreach}
+    />
+  );
 }
 
 type CopyState =
@@ -157,15 +199,24 @@ const COPY_LABEL: Record<"copy_email" | "copy_form", string> = {
 function PitchEditor({
   pitch,
   brand,
+  request,
   onCopied,
+  onLogged,
+  logOutreach,
 }: {
   pitch: PitchEmail;
   brand: string;
+  request: PitchRequest;
   onCopied?: PitchModalProps["onCopied"];
+  onLogged?: PitchModalProps["onLogged"];
+  logOutreach: LogOutreach;
 }) {
   const [subject, setSubject] = useState(pitch.subject);
   const [body, setBody] = useState(pitch.body);
   const [copy, setCopy] = useState<CopyState>({ kind: "idle" });
+  const [notLogged, setNotLogged] = useState(false);
+  // One copy or open at a time: a double click must not log twice, refresh twice or open two tabs.
+  const busy = useRef(false);
   const subjectId = useId();
   const bodyId = useId();
   const evidence = pitch.evidence_bullets;
@@ -178,16 +229,46 @@ function PitchEditor({
   }, [copy]);
 
   async function copyText(action: "copy_email" | "copy_form") {
+    if (busy.current) return;
+    busy.current = true;
     const text = action === "copy_email" ? emailText({ subject, body, evidence }) : formText({ body, evidence });
     try {
       // No clipboard outside a secure context: the TypeError lands in the catch too.
       await navigator.clipboard.writeText(text);
     } catch {
+      busy.current = false;
       setCopy({ kind: "failed", text });
       return;
     }
     setCopy({ kind: "copied", action });
-    onCopied?.(action, contact?.id ?? null);
+    done(action);
+  }
+
+  /** The copy or open happened: report it and log it (#160). A failed log never undoes it. */
+  function done(action: PitchAction) {
+    const contactId = contact?.id ?? null;
+    onCopied?.(action, contactId);
+    setNotLogged(false);
+    logOutreach({
+      ...outreachBase(request, brand),
+      action,
+      ...(contactId != null ? { contact_id: contactId } : {}),
+    }).then(
+      () => onLogged?.(),
+      () => setNotLogged(true),
+    ).finally(() => {
+      // Hold a moment past the log: a double click's second press can land after it settled.
+      window.setTimeout(() => {
+        busy.current = false;
+      }, DOUBLE_CLICK_MS);
+    });
+  }
+
+  function openForm() {
+    if (contact?.channel !== "form" || busy.current) return;
+    busy.current = true;
+    window.open(contact.value, "_blank", "noopener,noreferrer");
+    done("open_form");
   }
 
   function openPdf() {
@@ -247,6 +328,9 @@ function PitchEditor({
         ) : null}
       </div>
       <div className="-mx-4 -mb-4 flex flex-wrap justify-end gap-2 rounded-b-xl border-t bg-muted/50 p-4">
+        {notLogged ? (
+          <p className="mr-auto self-center text-xs text-muted-foreground">Not logged</p>
+        ) : null}
         <Button variant="outline" className={ACTION} onClick={openPdf}>
           <FileDown aria-hidden className="size-4" />
           PDF
@@ -266,6 +350,12 @@ function PitchEditor({
             </Button>
           );
         })}
+        {contact?.channel === "form" ? (
+          <Button variant="outline" className={ACTION} onClick={openForm}>
+            <ExternalLink aria-hidden className="size-4" />
+            Open form
+          </Button>
+        ) : null}
         <span role="status" className="sr-only">
           {copy.kind === "copied" ? "Pitch copied" : ""}
         </span>
@@ -310,6 +400,7 @@ export function WritePitchButton({
   /** Unsaved edits of the offer: the pitch is written from the last saved offer, so it waits for a save. */
   unsaved?: number;
 }) {
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const noteId = useId();
   const stale = unsaved > 0;
@@ -331,7 +422,15 @@ export function WritePitchButton({
           Save first: the pitch uses the last saved offer.
         </p>
       ) : null}
-      <PitchModal request={request} brand={brand} warning={warning} open={open} onOpenChange={setOpen} />
+      <PitchModal
+        request={request}
+        brand={brand}
+        warning={warning}
+        open={open}
+        onOpenChange={setOpen}
+        // The card and the offer header show "Contacted today" once the server re-reads them.
+        onLogged={() => router.refresh()}
+      />
     </>
   );
 }

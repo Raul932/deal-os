@@ -30,7 +30,7 @@ describe("ContactRow", () => {
   it("shows the value, kind, status badge and a Source link in a new tab", () => {
     render(<ContactRow contact={contact} />);
     expect(screen.getByText(contact.value)).toBeInTheDocument();
-    expect(screen.getByText("Generic")).toBeInTheDocument();
+    expect(screen.getByText("Email · Generic")).toBeInTheDocument();
     expect(screen.getByText("Unverified")).toBeInTheDocument();
     const source = screen.getByRole("link", { name: /Source/ });
     expect(source).toHaveAttribute("href", contact.source_url);
@@ -99,5 +99,20 @@ describe("ContactRow", () => {
   it("says No contact found yet without a contact", () => {
     render(<ContactRow contact={null} />);
     expect(screen.getByText("No contact found yet")).toBeInTheDocument();
+  });
+
+  it("links a contact form instead of printing its URL (#160)", () => {
+    const url = "https://www.persil.ro/contact.html";
+    render(<ContactRow contact={{ ...contact, value: url, channel: "form" }} />);
+    const form = screen.getByRole("link", { name: "Contact form" });
+    expect(form).toHaveAttribute("href", url);
+    expect(form).toHaveAttribute("target", "_blank");
+    expect(screen.queryByText(url)).toBeNull();
+  });
+
+  it("shows a phone number with its channel (#160)", () => {
+    render(<ContactRow contact={{ ...contact, value: "031 630.53.33", channel: "phone" }} />);
+    expect(screen.getByText("031 630.53.33")).toBeInTheDocument();
+    expect(screen.getByText("Phone · Generic")).toBeInTheDocument();
   });
 });

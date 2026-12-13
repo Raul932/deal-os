@@ -1,0 +1,7 @@
+{
+  "id": 1,
+  "brand": "Glovo",
+  "channel": "email",
+  "action": "copy_email",
+  "created_at": "2026-12-11T09:30:00+00:00"
+}

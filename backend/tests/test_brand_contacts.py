@@ -1,14 +1,18 @@
 import json
 import sqlite3
 from datetime import date
+from pathlib import Path
 
 from app.config import data_dir
+from app.models.db import create_tables
 from app.models.schemas import Organization, SponsorCreate
 from app.services.brand_contacts import (
     best_contact,
+    contact_channel,
     contacts_file,
     import_contacts,
     import_contacts_file,
+    normalise_contact,
     set_status,
 )
 from app.services.cache import JsonValue
@@ -159,3 +163,117 @@ def test_import_file(conn: sqlite3.Connection, org: Organization) -> None:
     path.write_text(json.dumps([row()]), encoding="utf-8")
     assert import_contacts_file(conn, org.id, warnings) == 1
     assert warnings == []
+
+
+def test_contact_channel_from_value() -> None:
+    assert contact_channel("presa@lidl.ro") == "email"
+    assert contact_channel("https://www.persil.ro/contact.html") == "form"
+    assert contact_channel("http://x.ro/contact") == "form"
+    assert contact_channel("+4021.211.14.15") == "phone"
+    assert contact_channel("031 630.53.33") == "phone"
+
+
+def test_import_stores_the_channel(conn: sqlite3.Connection, org: Organization) -> None:
+    load(conn, org, row(), row(value="https://www.lidl.ro/contact"), row(value="031 630.53.33"))
+    stored = dict(conn.execute("SELECT value, channel FROM brand_contacts").fetchall())
+    assert stored == {
+        "presa@lidl.ro": "email",
+        "https://www.lidl.ro/contact": "form",
+        "031 630.53.33": "phone",
+    }
+    contact = best_contact(conn, org.id, "Lidl")
+    assert contact is not None and contact.channel == "email"
+
+
+def test_create_tables_backfills_the_channel(tmp_path: Path) -> None:
+    old = sqlite3.connect(tmp_path / "old_contacts.db")
+    old.row_factory = sqlite3.Row
+    old.execute(
+        "CREATE TABLE brand_contacts (id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL,"
+        " brand TEXT NOT NULL, handles_json TEXT NOT NULL DEFAULT '[]', value TEXT NOT NULL,"
+        " kind TEXT NOT NULL, source_url TEXT NOT NULL, found_at TEXT NOT NULL,"
+        " status TEXT NOT NULL DEFAULT 'unverified', UNIQUE (org_id, brand, value))"
+    )
+    for value in ("presa@lidl.ro", "https://www.persil.ro/contact.html", "+4021.211.14.15"):
+        old.execute(
+            "INSERT INTO brand_contacts (org_id, brand, value, kind, source_url, found_at)"
+            " VALUES (1, 'Lidl', ?, 'generic', 'https://lidl.ro', '2026-12-12')",
+            (value,),
+        )
+    old.commit()
+    create_tables(old)
+    stored = dict(old.execute("SELECT value, channel FROM brand_contacts").fetchall())
+    assert stored == {
+        "presa@lidl.ro": "email",
+        "https://www.persil.ro/contact.html": "form",
+        "+4021.211.14.15": "phone",
+    }
+    old.close()
+
+
+def test_email_beats_form_and_phone_but_verified_beats_all(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    load(
+        conn,
+        org,
+        row(value="031 630.53.33", foundAt="2026-12-13"),
+        row(value="https://www.lidl.ro/contact", foundAt="2026-12-13"),
+        row(value="presa@lidl.ro", foundAt="2026-12-01"),
+    )
+    first = best_contact(conn, org.id, "Lidl")
+    assert first is not None and first.value == "presa@lidl.ro"
+    phone = conn.execute("SELECT id FROM brand_contacts WHERE value = '031 630.53.33'").fetchone()
+    set_status(conn, org.id, phone["id"], "verified")
+    best = best_contact(conn, org.id, "Lidl")
+    assert best is not None and best.value == "031 630.53.33" and best.channel == "phone"
+
+
+def test_contact_channel_scheme_less_url_is_a_form() -> None:
+    assert contact_channel("www.lidl.ro/contact") == "form"
+    assert contact_channel("lidl.ro/contact") == "form"
+    assert contact_channel("mailto:presa@lidl.ro") == "email"
+    assert contact_channel("tel:+4021211") == "phone"
+
+
+def test_import_normalises_values_and_never_writes_an_empty_channel(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    load(
+        conn,
+        org,
+        row(value="www.lidl.ro/contact", channel="form"),
+        row(value="lidl.ro/ajutor"),
+        row(value="MAILTO:presa@lidl.ro", channel="phone"),
+        row(value="tel:031 630.53.33"),
+        row(value="https://www.lidl.ro/x", channel=""),
+        row(value="presa2@lidl.ro", channel="carrier pigeon"),
+    )
+    stored = dict(conn.execute("SELECT value, channel FROM brand_contacts").fetchall())
+    assert stored == {
+        "https://www.lidl.ro/contact": "form",
+        "https://lidl.ro/ajutor": "form",
+        "presa@lidl.ro": "email",
+        "031 630.53.33": "phone",
+        "https://www.lidl.ro/x": "form",
+        "presa2@lidl.ro": "email",
+    }
+
+
+def test_the_session_channel_is_used_when_it_fits_the_value() -> None:
+    assert normalise_contact("presa@lidl.ro", "email") == ("presa@lidl.ro", "email")
+    assert normalise_contact("presa@lidl.ro", "form") == ("presa@lidl.ro", "email")
+    assert normalise_contact("lidl.ro/contact", "form") == ("https://lidl.ro/contact", "form")
+    assert normalise_contact("lidl.ro/contact", None) == ("https://lidl.ro/contact", "form")
+
+
+def test_a_row_with_an_empty_channel_never_breaks_best_contact(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    # A checkout without #160 imports into the shared DB: its INSERT leaves channel ''.
+    load(conn, org, row(), row(value="https://www.lidl.ro/contact"))
+    conn.execute("UPDATE brand_contacts SET channel = ''")
+    conn.commit()
+    contact = best_contact(conn, org.id, "Lidl")
+    assert contact is not None
+    assert (contact.value, contact.channel) == ("presa@lidl.ro", "email")

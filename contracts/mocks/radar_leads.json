@@ -55,6 +55,7 @@
       "brand": "Fashion Brand (mock)",
       "handles": ["fashionbrand.mock"],
       "value": "hello@example.com",
+      "channel": "email",
       "kind": "generic",
       "source_url": "https://example.com/contact",
       "found_at": "2026-12-12",

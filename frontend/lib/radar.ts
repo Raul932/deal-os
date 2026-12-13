@@ -169,3 +169,34 @@ export function formatCooldownEnd(ends_at: string, days_left: number): { date: s
   const left = days_left <= 0 ? "today" : days_left === 1 ? "in 1 day" : `in ${days_left} days`;
   return { date, left };
 }
+
+export type BrandOutreach = components["schemas"]["BrandOutreach"];
+export type OutreachCreate = components["schemas"]["OutreachCreate"];
+
+/** How a contact is reached (#160): the medium, inferred by the backend from the value. */
+export const CONTACT_CHANNEL_LABEL: Record<BrandContact["channel"], string> = {
+  email: "Email",
+  form: "Contact form",
+  phone: "Phone",
+};
+
+const DAY_MS = 86_400_000;
+
+/**
+ * When the brand was last contacted (#160), counted in local calendar days: "Contacted today",
+ * "Contacted yesterday", "Contacted 2 days ago", and from 30 days on "Contacted on 11 Dec".
+ */
+export function formatContacted(iso: string, now: Date, timeZone?: string): string {
+  const at = new Date(iso);
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
+  const days = Math.round((Date.parse(day.format(now)) - Date.parse(day.format(at))) / DAY_MS);
+  if (days <= 0) return "Contacted today";
+  if (days === 1) return "Contacted yesterday";
+  if (days < 30) return `Contacted ${days} days ago`;
+  return `Contacted on ${new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "short" }).format(at)}`;
+}
+
+/** "Contacted 2 days ago · Email": the outreach line on the Radar card and the offer header. */
+export function contactedLine(outreach: BrandOutreach, now: Date, timeZone?: string): string {
+  return `${formatContacted(outreach.created_at, now, timeZone)} · ${CONTACT_CHANNEL_LABEL[outreach.channel]}`;
+}
