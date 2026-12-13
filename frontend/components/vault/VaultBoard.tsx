@@ -25,6 +25,7 @@ import {
   type VaultOverview,
   type VaultTab,
 } from "@/lib/vault";
+import { useRefreshWhile } from "@/lib/use-refresh-while";
 import { AssetForm, type AssetFormResult } from "./AssetForm";
 import { AssetPanel } from "./AssetPanel";
 import { NoPlacements } from "./NoPlacements";
@@ -96,6 +97,8 @@ export function VaultBoard({
   categories?: readonly string[];
 }) {
   const router = useRouter();
+  // A card whose picture is being made fills in without a reload.
+  useRefreshWhile(overview.slots.some((s) => s.image_pending), 4000);
   const idBase = useId();
   const listId = `${idBase}-list`;
   const layout = useSyncExternalStore(subscribe, readLayout, serverLayout);

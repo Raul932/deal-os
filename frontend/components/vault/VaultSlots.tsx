@@ -1,6 +1,6 @@
 "use client";
 
-import { Clapperboard, TriangleAlert } from "lucide-react";
+import { Clapperboard, Loader2, TriangleAlert } from "lucide-react";
 
 import { categoryLabel } from "@/lib/creator-pricing";
 import { toCents } from "@/lib/pricing";
@@ -46,27 +46,34 @@ export function SafetyFlag({ slot, detail }: { slot: VaultSlot; detail?: boolean
 
 const eur = (value: number) => formatEurWhole(toCents(value));
 const level = (slot: VaultSlot) => (slot.integration_level ? LEVEL_LABEL[slot.integration_level] : null);
-/** The newest preview: previews are stored in the order they were made. */
-const newestPreview = (slot: VaultSlot) => slot.previews.at(-1);
-
+/** The card's picture, chosen by the server: the buyer's or a suggested brand's concept
+ * preview, or an unbranded still of the scene. While it is being made the card says so. */
 function Preview({ slot, compact }: { slot: VaultSlot; compact?: boolean }) {
-  const preview = newestPreview(slot);
-  if (preview) {
+  if (slot.image_url) {
+    const label = slot.image_brand ? `Concept preview · ${slot.image_brand}` : "Scene still";
     return (
       <>
         {/* eslint-disable-next-line @next/next/no-img-element -- remote preview, any host */}
         <img
-          src={preview.image_url}
-          alt={`${preview.brand} ${preview.variant} concept preview`}
+          src={slot.image_url}
+          alt={slot.image_brand ? `${slot.image_brand} concept preview` : "Scene still"}
           loading="lazy"
           className="size-full object-cover"
         />
         {!compact && (
           <span className="absolute bottom-2 left-2 rounded-md bg-background/85 px-2 py-0.5 text-xs font-medium">
-            Concept preview
+            {label}
           </span>
         )}
       </>
+    );
+  }
+  if (slot.image_pending) {
+    return (
+      <span className="flex size-full flex-col items-center justify-center gap-1.5 text-xs text-muted-foreground">
+        <Loader2 aria-hidden className={cn("animate-spin motion-reduce:animate-none", compact ? "size-4" : "size-5")} />
+        {compact ? <span className="sr-only">Making preview…</span> : "Making preview…"}
+      </span>
     );
   }
   return (
