@@ -299,6 +299,8 @@ REAL_CASES: list[Case] = [
     ),
     # Cooldowns: tested in test_cooldowns.py and test_radar_api.py; empty database → [].
     Case("GET", "/api/radar/cooldowns", "/api/radar/cooldowns", 200, None),
+    # Ads this week: tested in test_ad_wall.py; empty database → [].
+    Case("GET", "/api/radar/ads-this-week", "/api/radar/ads-this-week", 200, None),
     # Future Stars: tested in test_future_stars.py and test_radar_api.py; an empty database
     # has no outside creators, so the run makes no LLM call and both answer empty lists.
     Case("GET", "/api/radar/future-stars", "/api/radar/future-stars", 200, None),
@@ -413,9 +415,9 @@ def declared_operations() -> set[tuple[str, str]]:
     }
 
 
-def test_the_contract_has_76_operations_and_each_one_has_a_test() -> None:  # AC 1
+def test_the_contract_has_77_operations_and_each_one_has_a_test() -> None:  # AC 1
     covered = {(c.method, c.template) for c in REAL_CASES} | UNSCOPED
-    assert declared_operations() == covered and len(covered) == 76
+    assert declared_operations() == covered and len(covered) == 77
 
 
 def test_operation_ids_are_unique_function_names() -> None:  # Decision 9

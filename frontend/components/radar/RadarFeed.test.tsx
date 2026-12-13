@@ -271,4 +271,22 @@ describe("RadarFeed", () => {
     const creators = within(within(card(campaigns[0]!.brand)).getByRole("list", { name: "Creators" }));
     expect(creators.getAllByText(/^~.* views/).length).toBe(campaigns[0]!.creators.length);
   });
+
+  it("focuses the campaign a wall item opened (#165)", async () => {
+    answer({
+      "/api/radar/campaigns": ok(campaigns),
+      "/api/radar/opportunities": ok(opportunities),
+      "/api/radar/leads": ok([]),
+    });
+    Element.prototype.scrollIntoView = vi.fn(); // jsdom has none
+    render(await RadarFeed({ campaign: 2 }));
+    const vodafone = card("Vodafone");
+    expect(vodafone).toHaveAttribute("id", "campaign-2");
+    expect(vodafone).toHaveAttribute("aria-current", "true");
+    expect(document.activeElement).toBe(vodafone);
+    const wolt = card("Wolt");
+    expect(wolt).toHaveAttribute("id", "campaign-1");
+    expect(wolt).not.toHaveAttribute("aria-current");
+    expect(wolt).not.toHaveAttribute("tabindex");
+  });
 });

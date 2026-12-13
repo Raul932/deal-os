@@ -16,9 +16,10 @@ import { OpportunityCard } from "./OpportunityCard";
 
 /**
  * Campaigns found on outside creators, each with the brand itself and its competitors to
- * pitch, then the unconfirmed leads: suspected ads with no paid label (#114).
+ * pitch, then the unconfirmed leads: suspected ads with no paid label (#114). `campaign`
+ * focuses that campaign's card, opened from the "Ads this week" wall (#165).
  */
-export async function RadarFeed() {
+export async function RadarFeed({ campaign }: { campaign?: number } = {}) {
   // Request-time IO (cookie, backend): keep it out of the prerendered shell.
   await io();
   let campaigns: Campaign[];
@@ -53,7 +54,7 @@ export async function RadarFeed() {
       ) : (
         <div className="grid gap-6 xl:grid-cols-2">
           {groups.map((g) => (
-            <CampaignCard key={g.campaign.id} group={g} />
+            <CampaignCard key={g.campaign.id} group={g} focused={g.campaign.id === campaign} />
           ))}
         </div>
       )}
