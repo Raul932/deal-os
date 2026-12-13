@@ -184,6 +184,27 @@ describe("SharedOfferSheet", () => {
     expect(screen.queryByText(/match/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/block/i)).not.toBeInTheDocument();
   });
+
+  it("puts each creator's tracked link and promo code under the name (#131)", () => {
+    render(<SharedOfferSheet offer={offer} />);
+    const [tier1] = screen.getAllByRole("table");
+    const tudor = bodyRows(tier1 as HTMLElement)[0] as HTMLElement;
+    const [first] = offer.creators;
+    expect(first?.link).toBeTruthy();
+    expect(tudor).toHaveTextContent(`Tracked link: ${first?.link}`);
+    expect(tudor).toHaveTextContent(`Promo code: ${first?.code}`);
+  });
+
+  it("shows the code alone before the landing page, and neither when the deal has none", () => {
+    const codeOnly = { ...offer, creators: offer.creators.map((c) => ({ ...c, link: null })) };
+    const { unmount } = render(<SharedOfferSheet offer={codeOnly} />);
+    expect(screen.queryByText(/Tracked link:/)).not.toBeInTheDocument();
+    expect(screen.getAllByText(/Promo code:/)).toHaveLength(offer.creators.length);
+    unmount();
+    const none = { ...offer, creators: offer.creators.map((c) => ({ ...c, link: null, code: null })) };
+    render(<SharedOfferSheet offer={none} />);
+    expect(screen.queryByText(/Promo code:/)).not.toBeInTheDocument();
+  });
 });
 
 describe("PrintButton", () => {

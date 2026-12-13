@@ -477,6 +477,18 @@ describe("OfferEditor: the client's answer and the Won lock (#131)", () => {
     expect(screen.queryByText(/This deal is locked/)).toBeNull();
   });
 
+  it("has no Results section before Won, and opens it once the deal is Won (#131 Part C)", () => {
+    const { rerender } = render(<OfferEditor offer={saved} />);
+    expect(screen.queryByRole("region", { name: "Results" })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Landing page" })).toBeNull();
+    rerender(<OfferEditor offer={{ ...saved, status: "draft" }} />);
+    expect(screen.queryByRole("region", { name: "Results" })).toBeNull();
+    rerender(<OfferEditor offer={won} />);
+    const results = region(/^Results$/);
+    expect(results.getByRole("textbox", { name: "Landing page" })).toBeEnabled();
+    for (const entry of saved.tracking) expect(results.getByText(entry.code)).toBeInTheDocument();
+  });
+
   it("links to the contract draft", () => {
     render(<OfferEditor offer={{ ...saved, id: 40 }} />);
     expect(screen.getByRole("link", { name: "Contract draft" })).toHaveAttribute("href", "/contract/40");
