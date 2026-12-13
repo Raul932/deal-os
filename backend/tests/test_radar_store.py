@@ -13,6 +13,7 @@ from app.services.radar import (
     get_campaign,
     list_campaigns,
     list_opportunities,
+    save_campaigns,
     save_scan,
 )
 from tests.test_inbound import _creator, add_exposure  # pyright: ignore[reportPrivateUsage]
@@ -299,3 +300,81 @@ def test_opportunity_partner_flag_follows_the_catalog_now(  # #166
     add_sponsor(conn, org.id, SponsorCreate(brand="Wolt", category="food_delivery"))
     assert [o.campaign_brand_is_partner for o in list_opportunities(conn, org.id)] == [False]
     assert [c.brand_is_partner for c in list_campaigns(conn, org.id, MEDIA)] == [False]
+
+
+def test_save_campaigns_keeps_the_rest_of_the_feed(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    wolt = exposures(conn, org.id, 2)
+    glovo = add_exposure(
+        conn,
+        _creator(conn, org.id, "Bia"),
+        "Glovo",
+        "food_delivery",
+        "paid_ad",
+        datetime(2026, 12, 3, 12),
+    )
+    save_scan(
+        conn,
+        org.id,
+        [campaign(wolt), campaign([glovo], brand="Glovo")],
+        [
+            opportunity("Bolt Food", 0.4),
+            opportunity("Glovo", 0.9, index=0),
+            opportunity("Wolt", 0.5, index=1),
+        ],
+    )
+    elfi = add_exposure(
+        conn,
+        _creator(conn, org.id, "Vlad"),
+        "Elfi",
+        "uncategorized",
+        "paid_ad",
+        datetime(2026, 12, 4, 12),
+    )
+    [elfi_id] = save_campaigns(
+        conn, org.id, [campaign([elfi], brand="Elfi")], [opportunity("Elfi", 0.3)]
+    )
+    assert sorted(c.brand for c in list_campaigns(conn, org.id, MEDIA)) == ["Elfi", "Glovo", "Wolt"]
+    opps = list_opportunities(conn, org.id)
+    assert len(opps) == 4
+    assert [o.campaign_id for o in opps if o.brand == "Elfi"] == [elfi_id]
+
+
+def test_save_campaigns_updates_a_campaign_that_shares_a_ledger_row(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    ids = exposures(conn, org.id, 3)
+    [first] = save_scan(conn, org.id, [campaign(ids[:2])], [opportunity("Glovo", 0.9)])
+    [glovo] = list_opportunities(conn, org.id)
+    [again] = save_campaigns(
+        conn, org.id, [campaign(ids, views=900_000)], [opportunity("Glovo", 0.8)]
+    )
+    assert again == first
+    [found] = list_campaigns(conn, org.id, MEDIA)
+    assert found.total_views == 900_000 and [e.id for e in found.evidence] == ids
+    [same] = list_opportunities(conn, org.id)
+    assert same.id == glovo.id and same.score == 0.8
+
+
+def test_save_campaigns_retires_the_stored_campaigns_a_draft_absorbs(  # review S1
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    ids = exposures(conn, org.id, 3)
+    first, second = save_scan(
+        conn, org.id, [campaign(ids[:1]), campaign(ids[2:])], [opportunity("Glovo", 0.5, 1)]
+    )
+    [bridge] = save_campaigns(conn, org.id, [campaign(ids)], [opportunity("Glovo", 0.6)])
+    assert bridge == first
+    assert [c.id for c in list_campaigns(conn, org.id, MEDIA)] == [first]
+    assert [o.campaign_id for o in list_opportunities(conn, org.id)] == [first]
+    assert conn.execute("SELECT COUNT(*) FROM campaigns WHERE id = ?", (second,)).fetchone()[0] == 0
+
+
+def test_save_campaigns_keeps_a_stored_campaign_of_another_brand(  # review S1
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    ids = exposures(conn, org.id, 2)
+    save_scan(conn, org.id, [campaign(ids[:1])], [])
+    save_campaigns(conn, org.id, [campaign(ids[1:], brand="Elfi")], [])
+    assert sorted(c.brand for c in list_campaigns(conn, org.id, MEDIA)) == ["Elfi", "Wolt"]

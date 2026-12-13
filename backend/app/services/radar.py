@@ -78,6 +78,136 @@ def _match_existing(
     return None
 
 
+def _upsert_campaign(
+    conn: sqlite3.Connection,
+    org_id: int,
+    draft: CampaignDraft,
+    existing: Sequence[sqlite3.Row],
+    taken: set[int],
+) -> int:
+    """Inserts the draft, or updates the org's stored campaign of the same brand that shares a
+    ledger row with it and is not in `taken`; returns the campaign id. Marks it current."""
+    values = (
+        draft.brand,
+        draft.category,
+        json.dumps([c.creator_id for c in draft.creators]),
+        draft.first_seen.isoformat(),
+        draft.last_seen.isoformat(),
+        draft.total_views,
+        draft.est_spend_eur,
+        draft.angle_summary,
+        json.dumps(draft.key_messages),
+        json.dumps(draft.exposure_ids),
+        _CREATORS.dump_json(draft.creators).decode(),
+        int(draft.views_estimated),
+        int(draft.spend_is_floor),
+    )
+    found = _match_existing(existing, draft, taken)
+    if found is None:
+        cur = conn.execute(
+            "INSERT INTO campaigns (brand, category, creator_ids_json, first_seen,"
+            " last_seen, total_views, est_spend_eur, angle_summary, key_messages_json,"
+            " exposure_ids_json, creators_json, views_estimated, spend_is_floor, org_id,"
+            " is_current) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+            (*values, org_id),
+        )
+        assert cur.lastrowid is not None
+        return cur.lastrowid
+    conn.execute(
+        "UPDATE campaigns SET brand = ?, category = ?, creator_ids_json = ?,"
+        " first_seen = ?, last_seen = ?, total_views = ?, est_spend_eur = ?,"
+        " angle_summary = ?, key_messages_json = ?, exposure_ids_json = ?,"
+        " creators_json = ?, views_estimated = ?, spend_is_floor = ?, is_current = 1"
+        " WHERE id = ? AND org_id = ?",
+        (*values, found, org_id),
+    )
+    return found
+
+
+def _upsert_opportunity(
+    conn: sqlite3.Connection, org_id: int, campaign_id: int, o: OpportunityDraft
+) -> None:
+    """Inserts the opportunity, or updates the one of the same campaign and brand (its id
+    stays, so offers built from it stay linked)."""
+    conn.execute(
+        "INSERT INTO opportunities (org_id, campaign_id, brand, category, is_active,"
+        " budget_tier, score, why_now, est_budget_eur, campaign_brand_is_partner, kind,"
+        " score_parts_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        " ON CONFLICT (campaign_id, brand) DO UPDATE SET category = excluded.category,"
+        " is_active = excluded.is_active, budget_tier = excluded.budget_tier,"
+        " score = excluded.score, why_now = excluded.why_now,"
+        " est_budget_eur = excluded.est_budget_eur,"
+        " campaign_brand_is_partner = excluded.campaign_brand_is_partner,"
+        " kind = excluded.kind, score_parts_json = excluded.score_parts_json",
+        (
+            org_id,
+            campaign_id,
+            o.brand,
+            o.category,
+            int(o.is_active),
+            o.budget_tier,
+            o.score,
+            o.why_now,
+            o.est_budget_eur or 0.0,  # unknown is read back from the campaign
+            int(o.campaign_brand_is_partner),
+            o.kind,
+            _PARTS.dump_json(o.score_parts).decode(),
+        ),
+    )
+
+
+def _existing_campaigns(conn: sqlite3.Connection, org_id: int) -> list[sqlite3.Row]:
+    if not conn.in_transaction:
+        # Take the write lock before reading, so overlapping saves run one after the other
+        # and the second sees the first one's rows.
+        conn.execute("BEGIN IMMEDIATE")
+    return conn.execute(
+        "SELECT id, brand, exposure_ids_json FROM campaigns WHERE org_id = ? ORDER BY id",
+        (org_id,),
+    ).fetchall()
+
+
+def _upsert_all(
+    conn: sqlite3.Connection,
+    org_id: int,
+    drafts: Sequence[CampaignDraft],
+    opportunities: Sequence[OpportunityDraft],
+    existing: Sequence[sqlite3.Row],
+) -> tuple[list[int], dict[int, set[str]]]:
+    """The campaign id of each draft, and per campaign the brands of its opportunities."""
+    ids: list[int] = []
+    for draft in drafts:
+        ids.append(_upsert_campaign(conn, org_id, draft, existing, set(ids)))
+    kept: dict[int, set[str]] = {campaign_id: set() for campaign_id in ids}
+    for o in opportunities:
+        campaign_id = ids[o.campaign_index]
+        kept[campaign_id].add(o.brand)
+        _upsert_opportunity(conn, org_id, campaign_id, o)
+    return ids, kept
+
+
+def _drop_other_opportunities(conn: sqlite3.Connection, kept: dict[int, set[str]]) -> None:
+    for campaign_id, brands in kept.items():
+        marks = ",".join("?" * len(brands))
+        conn.execute(
+            f"DELETE FROM opportunities WHERE campaign_id = ? AND brand NOT IN ({marks})",
+            (campaign_id, *sorted(brands)),
+        )
+
+
+def _retire_campaign(conn: sqlite3.Connection, campaign_id: int) -> None:
+    """Deletes the campaign with its opportunities, unless an offer refers to it: then it is
+    kept, hidden."""
+    conn.execute("DELETE FROM opportunities WHERE campaign_id = ?", (campaign_id,))
+    referenced = conn.execute(
+        "SELECT 1 FROM offers WHERE source_campaign_id = ? LIMIT 1", (campaign_id,)
+    ).fetchone()
+    if referenced:
+        conn.execute("UPDATE campaigns SET is_current = 0 WHERE id = ?", (campaign_id,))
+    else:
+        conn.execute("DELETE FROM campaigns WHERE id = ?", (campaign_id,))
+
+
 def save_scan(
     conn: sqlite3.Connection,
     org_id: int,
@@ -90,98 +220,39 @@ def save_scan(
     so offers built from them stay linked. A stored campaign the scan no longer finds is deleted
     with its opportunities, unless an offer refers to it: then it is kept, hidden."""
     with conn:
-        if not conn.in_transaction:
-            # Take the write lock before reading, so overlapping scans run one after the
-            # other and the second sees the first one's rows.
-            conn.execute("BEGIN IMMEDIATE")
-        existing = conn.execute(
-            "SELECT id, brand, exposure_ids_json FROM campaigns WHERE org_id = ? ORDER BY id",
-            (org_id,),
-        ).fetchall()
-        ids: list[int] = []
-        for draft in drafts:
-            values = (
-                draft.brand,
-                draft.category,
-                json.dumps([c.creator_id for c in draft.creators]),
-                draft.first_seen.isoformat(),
-                draft.last_seen.isoformat(),
-                draft.total_views,
-                draft.est_spend_eur,
-                draft.angle_summary,
-                json.dumps(draft.key_messages),
-                json.dumps(draft.exposure_ids),
-                _CREATORS.dump_json(draft.creators).decode(),
-                int(draft.views_estimated),
-                int(draft.spend_is_floor),
-            )
-            found = _match_existing(existing, draft, set(ids))
-            if found is None:
-                cur = conn.execute(
-                    "INSERT INTO campaigns (brand, category, creator_ids_json, first_seen,"
-                    " last_seen, total_views, est_spend_eur, angle_summary, key_messages_json,"
-                    " exposure_ids_json, creators_json, views_estimated, spend_is_floor, org_id,"
-                    " is_current) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
-                    (*values, org_id),
-                )
-                assert cur.lastrowid is not None
-                found = cur.lastrowid
-            else:
-                conn.execute(
-                    "UPDATE campaigns SET brand = ?, category = ?, creator_ids_json = ?,"
-                    " first_seen = ?, last_seen = ?, total_views = ?, est_spend_eur = ?,"
-                    " angle_summary = ?, key_messages_json = ?, exposure_ids_json = ?,"
-                    " creators_json = ?, views_estimated = ?, spend_is_floor = ?, is_current = 1"
-                    " WHERE id = ? AND org_id = ?",
-                    (*values, found, org_id),
-                )
-            ids.append(found)
+        existing = _existing_campaigns(conn, org_id)
+        ids, kept = _upsert_all(conn, org_id, drafts, opportunities, existing)
         for row in existing:
-            if row["id"] in ids:
+            if row["id"] not in ids:
+                _retire_campaign(conn, row["id"])
+        _drop_other_opportunities(conn, kept)
+    return ids
+
+
+def save_campaigns(
+    conn: sqlite3.Connection,
+    org_id: int,
+    drafts: Sequence[CampaignDraft],
+    opportunities: Sequence[OpportunityDraft],
+) -> list[int]:
+    """Adds or updates these campaigns and their opportunities, in one transaction, and leaves
+    the rest of the org's radar feed as it is (#199: one analyzed post). Matching and ids work
+    as in `save_scan`, so the next scan keeps them. Each campaign's opportunities become the
+    given ones, and a stored campaign of the same brand that they absorb is retired."""
+    with conn:
+        existing = _existing_campaigns(conn, org_id)
+        ids, kept = _upsert_all(conn, org_id, drafts, opportunities, existing)
+        _drop_other_opportunities(conn, kept)
+        # A stored campaign of the same brand whose ledger rows are all inside a saved draft
+        # is absorbed by it: retire it as a full scan does, so the feed has no duplicate.
+        covered: dict[str, set[int]] = {}
+        for draft in drafts:
+            covered.setdefault(draft.brand, set()).update(draft.exposure_ids)
+        for row in existing:
+            if row["id"] in ids or row["brand"] not in covered:
                 continue
-            conn.execute("DELETE FROM opportunities WHERE campaign_id = ?", (row["id"],))
-            referenced = conn.execute(
-                "SELECT 1 FROM offers WHERE source_campaign_id = ? LIMIT 1", (row["id"],)
-            ).fetchone()
-            if referenced:
-                conn.execute("UPDATE campaigns SET is_current = 0 WHERE id = ?", (row["id"],))
-            else:
-                conn.execute("DELETE FROM campaigns WHERE id = ?", (row["id"],))
-        kept: dict[int, set[str]] = {campaign_id: set() for campaign_id in ids}
-        for o in opportunities:
-            campaign_id = ids[o.campaign_index]
-            kept[campaign_id].add(o.brand)
-            conn.execute(
-                "INSERT INTO opportunities (org_id, campaign_id, brand, category, is_active,"
-                " budget_tier, score, why_now, est_budget_eur, campaign_brand_is_partner, kind,"
-                " score_parts_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-                " ON CONFLICT (campaign_id, brand) DO UPDATE SET category = excluded.category,"
-                " is_active = excluded.is_active, budget_tier = excluded.budget_tier,"
-                " score = excluded.score, why_now = excluded.why_now,"
-                " est_budget_eur = excluded.est_budget_eur,"
-                " campaign_brand_is_partner = excluded.campaign_brand_is_partner,"
-                " kind = excluded.kind, score_parts_json = excluded.score_parts_json",
-                (
-                    org_id,
-                    campaign_id,
-                    o.brand,
-                    o.category,
-                    int(o.is_active),
-                    o.budget_tier,
-                    o.score,
-                    o.why_now,
-                    o.est_budget_eur or 0.0,  # unknown is read back from the campaign
-                    int(o.campaign_brand_is_partner),
-                    o.kind,
-                    _PARTS.dump_json(o.score_parts).decode(),
-                ),
-            )
-        for campaign_id, brands in kept.items():
-            marks = ",".join("?" * len(brands))
-            conn.execute(
-                f"DELETE FROM opportunities WHERE campaign_id = ? AND brand NOT IN ({marks})",
-                (campaign_id, *sorted(brands)),
-            )
+            if set(json.loads(row["exposure_ids_json"])) <= covered[row["brand"]]:
+                _retire_campaign(conn, row["id"])
     return ids
 
 

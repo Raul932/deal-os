@@ -172,6 +172,7 @@ def test_create_tables_adds_url_analyses(conn: sqlite3.Connection) -> None:
         "creator_id",
         "result_json",
         "created_at",
+        "poster_json",
     ]
 
 

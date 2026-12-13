@@ -397,6 +397,15 @@ REAL_CASES: list[Case] = [
         None,
         json={"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"},
     ),
+    # #199: turning an analysis into opportunities is tested in test_analyze_url_api.py and
+    # test_analyzer_opportunities.py.
+    Case(
+        "POST",
+        "/api/analyze-url/1/opportunities",
+        "/api/analyze-url/{analysis_id}/opportunities",
+        404,
+        None,
+    ),
 ]
 
 
@@ -449,9 +458,9 @@ def declared_operations() -> set[tuple[str, str]]:
     }
 
 
-def test_the_contract_has_82_operations_and_each_one_has_a_test() -> None:  # AC 1
+def test_the_contract_has_83_operations_and_each_one_has_a_test() -> None:  # AC 1
     covered = {(c.method, c.template) for c in REAL_CASES} | UNSCOPED
-    assert declared_operations() == covered and len(covered) == 82
+    assert declared_operations() == covered and len(covered) == 83
 
 
 def test_operation_ids_are_unique_function_names() -> None:  # Decision 9

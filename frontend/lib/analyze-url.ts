@@ -234,3 +234,10 @@ export function rosterLabel(brand: AdBrand): string {
   if (brand.is_roster) return "roster sponsor";
   return brand.in_catalog ? "market brand, not a roster sponsor" : "not in catalog";
 }
+
+/** A post by a creator outside the roster that the ad check calls an ad can become Radar
+ * opportunities (#199): our own roster's ads are our deals, not leads. */
+export function canTurnIntoOpportunity(analysis: UrlAnalysis): boolean {
+  const verdict = analysis.ad?.verdict;
+  return !analysis.on_roster && (verdict === "ad" || verdict === "likely_ad");
+}

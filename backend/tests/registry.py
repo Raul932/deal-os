@@ -75,6 +75,7 @@ FIXTURES: dict[str, tuple[type[BaseModel], bool]] = {
     "scan_counts": (ScanCounts, False),
     "campaigns": (Campaign, True),
     "opportunities": (Opportunity, True),
+    "analyze_url_opportunities": (Opportunity, True),
     "radar_leads": (RadarLead, True),
     "events_radar_build": (RunEvent, True),
     "cooldowns": (Cooldown, True),
