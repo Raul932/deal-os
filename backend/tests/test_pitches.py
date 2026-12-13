@@ -377,3 +377,17 @@ def test_offer_facts_use_the_saved_edits() -> None:
     assert facts["tier1_total_eur"] == "0 €"
     bullets = offer_source(offer, "Test Org", None).evidence_bullets
     assert bullets == []
+
+
+def test_floor_spend_is_left_out_of_the_pitch_facts() -> None:  # review I3 (#186)
+    campaign = sample_campaign().model_copy(update={"spend_is_floor": True})
+    opportunity = sample_opportunity().model_copy(update={"budget_is_floor": True})
+    for facts in (
+        campaign_source(campaign, "Glovo", opportunity, "Org").facts,
+        same_brand_source(campaign, opportunity, "Org").facts,
+    ):
+        assert "estimated_competitor_spend_eur" not in facts
+        assert "budget_eur" not in facts
+    real = campaign_source(sample_campaign(), "Glovo", sample_opportunity(), "Org").facts
+    assert real["estimated_competitor_spend_eur"] == "12.400 €"
+    assert real["budget_eur"] == fmt_eur(25_000.0)

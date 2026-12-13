@@ -185,3 +185,45 @@ def test_views_estimated_round_trip(conn: sqlite3.Connection, org: Organization)
     save_scan(conn, org.id, [replace(estimated, views_estimated=False)], [])
     [saved] = list_campaigns(conn, org.id, "/")
     assert saved.views_estimated is False
+
+
+def test_score_parts_round_trip(conn: sqlite3.Connection, org: Organization) -> None:  # #158
+    from dataclasses import replace
+
+    from app.models.schemas import ScorePart
+
+    parts = [
+        ScorePart(key="recency", label="Recency", value=0.8, points=0.2),
+        ScorePart(key="views", label="Views", value=0.5, points=0.075, estimated=True),
+    ]
+    save_scan(
+        conn,
+        org.id,
+        [campaign(exposures(conn, org.id, 1))],
+        [replace(opportunity("Glovo", 0.275), score_parts=parts)],
+    )
+    [saved] = list_opportunities(conn, org.id)
+    assert saved.score_parts == parts
+
+
+def test_spend_is_floor_round_trip(conn: sqlite3.Connection, org: Organization) -> None:  # #158
+    from dataclasses import replace
+
+    floor = replace(campaign(exposures(conn, org.id, 1)), est_spend_eur=2500.0, spend_is_floor=True)
+    floor_opp = replace(opportunity("Glovo", 0.5), est_budget_eur=2500.0)
+    save_scan(conn, org.id, [floor], [floor_opp])
+    [saved] = list_campaigns(conn, org.id, "/")
+    assert saved.spend_is_floor is True
+    [opp] = list_opportunities(conn, org.id)
+    assert (opp.est_budget_eur, opp.budget_is_floor) == (2500.0, True)
+    save_scan(conn, org.id, [replace(floor, spend_is_floor=False)], [opportunity("Glovo", 0.5)])
+    assert list_campaigns(conn, org.id, "/")[0].spend_is_floor is False
+    assert list_opportunities(conn, org.id)[0].budget_is_floor is False
+
+
+def test_old_rows_have_no_parts(conn: sqlite3.Connection, org: Organization) -> None:  # #158
+    save_scan(conn, org.id, [campaign(exposures(conn, org.id, 1))], [opportunity("Glovo", 0.5)])
+    conn.execute("UPDATE opportunities SET score_parts_json = '[]'")  # a row from before #158
+    conn.commit()
+    [saved] = list_opportunities(conn, org.id)
+    assert saved.score_parts == []

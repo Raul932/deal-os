@@ -1,6 +1,13 @@
 import pytest
+from pydantic import ValidationError
 
-from app.config import load_categories, load_pricing
+from app.config import (
+    SCORE_PART_KEYS,
+    OpportunityScoreConfig,
+    PricingConfig,
+    load_categories,
+    load_pricing,
+)
 from app.services.pricing import (
     apply_terms,
     brand_factor,
@@ -30,6 +37,7 @@ from app.services.pricing import (
     premium_price,
     projected_views,
     slot_price,
+    spend_floor,
     term_lines,
     tier2_cap,
 )
@@ -217,6 +225,51 @@ def test_category_part_sources() -> None:
     assert category_part(None, {"betting": 5.0}, cfg) == (1.0, "default")
 
 
+# R1 (#158): Radar score weights and spend floor
+
+
+def _score_cfg(**weights: float) -> dict[str, object]:
+    base = {
+        "recency": 0.25,
+        "paid_posts": 0.20,
+        "creators": 0.15,
+        "views": 0.15,
+        "budget_tier": 0.15,
+        "contact": 0.10,
+    }
+    base.update(weights)
+    return {"weights": base, "paid_posts_cap": 5, "creators_cap": 3, "views_reference": 500000}
+
+
+def test_spend_floor_per_tier() -> None:
+    assert [spend_floor(t) for t in ("low", "mid", "high")] == [1000.0, 2500.0, 5000.0]
+
+
+def test_score_weights_sum_to_one() -> None:
+    weights = load_pricing().opportunity_score.weights
+    assert set(weights) == set(SCORE_PART_KEYS)
+    assert sum(weights.values()) == pytest.approx(1.0)
+
+
+def test_score_weights_must_sum_to_one() -> None:
+    with pytest.raises(ValidationError):
+        OpportunityScoreConfig.model_validate(_score_cfg(recency=0.5))
+
+
+def test_score_weights_need_every_key() -> None:
+    cfg = _score_cfg(recency=0.35)
+    weights = cfg["weights"]
+    assert isinstance(weights, dict)
+    del weights["contact"]
+    with pytest.raises(ValidationError):
+        OpportunityScoreConfig.model_validate(cfg)
+
+
+def test_paid_posts_weight_must_be_positive() -> None:
+    with pytest.raises(ValidationError):
+        OpportunityScoreConfig.model_validate(_score_cfg(paid_posts=0.0, recency=0.45))
+
+
 # Deliverables (#131): the same cases as packageTotalCents in frontend/lib/pricing.test.ts
 
 
@@ -300,3 +353,21 @@ def test_package_posts_and_views() -> None:
     # A 3-post package at 3 x the unit price has the CPM of 1 post at the unit price.
     assert effective_cpm(3 * 35.0, package_views(2_427, 3)) == effective_cpm(35.0, 2_427)
     assert offer_cpm(105.0, package_views(0, 3)) is None
+
+
+def _pricing_with_floor(floor: dict[str, float]) -> dict[str, object]:
+    raw = load_pricing().model_dump()
+    raw["radar_spend_floor_eur"] = floor
+    return raw
+
+
+def test_spend_floor_missing_tier_fails_at_load() -> None:
+    with pytest.raises(ValidationError, match="radar_spend_floor_eur"):
+        PricingConfig.model_validate(_pricing_with_floor({"low": 1000.0, "mid": 2500.0}))
+
+
+@pytest.mark.parametrize("bad", [-5.0, 0.0, float("inf"), float("nan")])
+def test_spend_floor_must_be_positive_and_finite(bad: float) -> None:
+    floor = {"low": 1000.0, "mid": bad, "high": 5000.0}
+    with pytest.raises(ValidationError, match="radar_spend_floor_eur"):
+        PricingConfig.model_validate(_pricing_with_floor(floor))

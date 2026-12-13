@@ -698,6 +698,11 @@
             "title": "Last Seen",
             "type": "string"
           },
+          "spend_is_floor": {
+            "default": false,
+            "title": "Spend Is Floor",
+            "type": "boolean"
+          },
           "total_views": {
             "anyOf": [
               {
@@ -3958,6 +3963,11 @@
             "title": "Brand",
             "type": "string"
           },
+          "budget_is_floor": {
+            "default": false,
+            "title": "Budget Is Floor",
+            "type": "boolean"
+          },
           "budget_tier": {
             "enum": [
               "low",
@@ -4034,6 +4044,14 @@
           "score": {
             "title": "Score",
             "type": "number"
+          },
+          "score_parts": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ScorePart"
+            },
+            "title": "Score Parts",
+            "type": "array"
           },
           "why_now": {
             "title": "Why Now",
@@ -6161,6 +6179,53 @@
           "hero_lines"
         ],
         "title": "SceneRewrite",
+        "type": "object"
+      },
+      "ScorePart": {
+        "description": "One part of an opportunity's score (#158): `value` 0..1, `points` = weight \u00d7 value.",
+        "properties": {
+          "estimated": {
+            "default": false,
+            "title": "Estimated",
+            "type": "boolean"
+          },
+          "key": {
+            "enum": [
+              "recency",
+              "paid_posts",
+              "creators",
+              "views",
+              "budget_tier",
+              "contact"
+            ],
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "points": {
+            "title": "Points",
+            "type": "number"
+          },
+          "unknown": {
+            "default": false,
+            "title": "Unknown",
+            "type": "boolean"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "value",
+          "points"
+        ],
+        "title": "ScorePart",
         "type": "object"
       },
       "ScoreParts": {
