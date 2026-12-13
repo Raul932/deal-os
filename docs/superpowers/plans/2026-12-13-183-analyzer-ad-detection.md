@@ -16,7 +16,7 @@
 - The model reports brands and evidence. The code sets the verdict: `ad`, `likely_ad`, `not_ad`.
 - Evidence quotes: verbatim, at most 20 words. Every quote must be found in its source, or it is dropped.
 - Transcript sent to the model: at most 40,000 characters, cut at a caption line.
-- Ad call time limits: YouTube 7 s, TikTok 30 s. Over the limit = failed ad check.
+- Ad call time limits: YouTube 15 s (raised from 7 s in Task 7: a real long transcript took 8.7 s), TikTok 30 s. Over the limit = failed ad check.
 - A failed ad check: `ad = None`, a note starting `Ad check failed:`, and the run still ends with `save_analysis` done.
 - AC-12: an uncached YouTube link finishes in under 10 s.
 - `ingestion` code paths (`detect_post`, `audio_hits`, `find_visual`, `contact_sheet_vision.md`) do not change.

@@ -84,7 +84,7 @@ The prompt lists the Layer 1 brands as "already found in the text" so the model 
 
 **Size and time limits** *(my call)*:
 - The transcript is capped at 40,000 characters. A longer one is cut at a caption line, and the step detail says "transcript cut at m:ss".
-- The YouTube ad call has its own 7 s limit; the TikTok call has 30 s. A call that goes over is a failed ad check (`ad = None`, see Failure), so the run still ends with `save_analysis` done inside `YOUTUBE_RUN_TIMEOUT_S` (30 s). The 10 s target (AC-12) is measured on the logged duration.
+- The YouTube ad call has its own 15 s limit (first set at 7 s; a real 40,000-character transcript took 8.7 s); the TikTok call has 30 s. A call that goes over is a failed ad check (`ad = None`, see Failure), so the run still ends with `save_analysis` done inside `YOUTUBE_RUN_TIMEOUT_S` (30 s). The 10 s target (AC-12) is measured on the logged duration.
 
 **Checks in code, after the answer:**
 

@@ -4,9 +4,11 @@ from pathlib import Path
 
 import pytest
 
+from app.graphs.url_analysis import YOUTUBE_RUN_TIMEOUT_S
 from app.models.schemas import AdBrand
 from app.services.ad_detection import (
     MAX_TRANSCRIPT_CHARS,
+    YOUTUBE_AD_LIMIT_S,
     AdFindings,
     ModelBrand,
     ModelEvidence,
@@ -345,3 +347,10 @@ def test_reason_for_an_undisclosed_promo() -> None:
 
 def test_reason_for_no_ad() -> None:
     assert ad_verdict(False, []).reason == "No brand is advertised"
+
+
+def test_youtube_ad_limit_fits_a_long_transcript_inside_the_run() -> None:
+    # A 40,000-character transcript took 8.7 s on Gemini Flash (real run, #183): 7 s was too
+    # tight. The call runs beside Layer 2, so it must still end well inside the run's limit.
+    assert YOUTUBE_AD_LIMIT_S >= 15
+    assert YOUTUBE_AD_LIMIT_S + 10 <= YOUTUBE_RUN_TIMEOUT_S

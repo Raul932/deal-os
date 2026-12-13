@@ -158,7 +158,7 @@ def check_evidence(
 # --- the model input and the call ----------------------------------------------------------
 
 MAX_TRANSCRIPT_CHARS = 40_000
-YOUTUBE_AD_LIMIT_S = 7.0
+YOUTUBE_AD_LIMIT_S = 15.0  # a 40,000-character transcript took 8.7 s on Gemini Flash
 TIKTOK_AD_LIMIT_S = 30.0
 PROMPT = "detect_ad"
 
