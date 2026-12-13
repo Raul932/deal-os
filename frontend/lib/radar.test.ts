@@ -10,6 +10,9 @@ import {
   OPPORTUNITY_KIND_LABEL,
   formatCooldownEnd,
   formatDateRange,
+  formatTimeRange,
+  leadItemIds,
+  seriesLabel,
   formatCampaignViews,
   LEAD_NOTICE,
   formatScore,
@@ -21,7 +24,9 @@ import {
   SPEND_FORMULA,
   type Campaign,
   type Opportunity,
+  type RadarLead,
 } from "./radar";
+import rawLeads from "../../contracts/mocks/radar_leads.json";
 
 const campaigns = rawCampaigns as Campaign[];
 const opportunities = rawOpportunities as Opportunity[];
@@ -220,5 +225,21 @@ describe("rosterNote (#166)", () => {
     expect(rosterNote(withCreators([true, true, false]))).toBe("2 roster creators");
     expect(rosterNote(withCreators([false, false]))).toBeNull();
     expect(rosterNote(withCreators([true]))).toBeNull();
+  });
+});
+
+describe("story series (#161)", () => {
+  it("formats a series time range in Bucharest time", () => {
+    expect(formatTimeRange("2026-12-11T21:02:57Z", "2026-12-11T21:31:10Z")).toBe("23:02–23:31");
+  });
+
+  it("counts the stories of a series", () => {
+    expect(seriesLabel(4)).toBe("Story series · 4 stories");
+  });
+
+  it("lists every item of a lead, series included", () => {
+    const [deco, fashion] = rawLeads as RadarLead[];
+    expect(leadItemIds(deco!)).toEqual([501, 504, 505, 502]);
+    expect(leadItemIds(fashion!)).toEqual([503]);
   });
 });
