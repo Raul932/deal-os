@@ -9,7 +9,7 @@ from app.models.schemas import Organization, SponsorCreate
 from app.services.cache import JsonValue
 from app.services.ledger import detect_creator
 from app.services.llm import LlmConfigError, LlmError, ModelClient
-from app.services.orgs import add_sponsor, create_org, list_sponsors
+from app.services.orgs import add_sponsor, find_sponsor, create_org, list_sponsors
 from tests.test_briefs_api import FakeClient
 from tests.test_ledger import make_creator_with_posts, youtube_post
 
@@ -411,3 +411,36 @@ def test_csv_import_marks_rows_as_added_by_hand(
     r = _upload(client, org_headers, b"brand,category\nFOREO,beauty\n")
     assert r.status_code == 200, r.text
     assert _brands(client, org_headers) == ["FOREO"]
+
+
+def test_posting_a_hidden_market_brand_promotes_it(  # #182 I1
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    add_sponsor(conn, org.id, SponsorCreate(brand="Braun", category="beauty"))  # seeded
+    assert _brands(client, org_headers) == []
+    body = {"brand": "braun", "category": "beauty"}
+    r = client.post("/api/sponsors", headers=org_headers, json=body)
+    assert r.status_code == 201, r.text
+    assert (r.json()["brand"], r.json()["is_roster_sponsor"]) == ("Braun", True)
+    assert _brands(client, org_headers) == ["Braun"]
+    assert _brands(client, org_headers, "?include_market=true") == ["Braun"]
+
+
+def test_posting_a_roster_sponsor_is_409(
+    client: TestClient, org_headers: dict[str, str]
+) -> None:
+    body = {"brand": "FOREO", "category": "beauty"}
+    assert client.post("/api/sponsors", headers=org_headers, json=body).status_code == 201
+    assert client.post("/api/sponsors", headers=org_headers, json=body).status_code == 409
+
+
+def test_roster_fields_are_real_on_the_list_and_none_in_find_sponsor(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:  # #182 S2
+    body = {"brand": "FOREO", "category": "beauty"}
+    assert client.post("/api/sponsors", headers=org_headers, json=body).status_code == 201
+    [row] = client.get("/api/sponsors", headers=org_headers).json()
+    assert (row["is_roster_sponsor"], row["roster_paid_posts"]) == (True, 0)
+    found = find_sponsor(conn, org.id, "FOREO")
+    assert found is not None
+    assert (found.is_roster_sponsor, found.roster_paid_posts) == (None, None)

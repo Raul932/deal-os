@@ -227,3 +227,15 @@ def test_backfill_runs_once(tmp_path: Path) -> None:
     create_tables(old)
     assert _marks(old) == {"Pepsi": 0, "FOREO": 0}
     old.close()
+
+
+def test_backfill_compares_names_without_case_or_diacritics(tmp_path: Path) -> None:  # #182 S1
+    old = _old_catalog(tmp_path / "old_catalog.db")
+    old.execute("UPDATE sponsor_catalog SET brand = 'PEPSI' WHERE brand = 'Pepsi'")
+    old.execute(
+        "INSERT INTO sponsor_catalog (org_id, brand, category) VALUES (1, 'Cöca-Cola', 'soft_drinks')"
+    )
+    old.commit()
+    create_tables(old)
+    assert _marks(old) == {"PEPSI": 0, "FOREO": 1, "Cöca-Cola": 0}
+    old.close()

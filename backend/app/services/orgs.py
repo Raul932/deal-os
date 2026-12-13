@@ -254,12 +254,15 @@ ROSTER_SPONSOR = f"(s.added_by_user = 1 OR {_ROSTER_PAID_POSTS} > 0)"
 
 def _sponsor(row: sqlite3.Row) -> Sponsor:
     """A catalog row. Roster status needs `SPONSOR_SELECT`'s `roster_paid_posts`: a plain
-    `SELECT *` row (the matching paths) reads as a market brand unless added by hand."""
+    `SELECT *` row (the matching paths) leaves both roster fields None, "not computed"."""
     keys = row.keys()
-    paid = int(row["roster_paid_posts"]) if "roster_paid_posts" in keys else 0
-    by_user = "added_by_user" in keys and bool(row["added_by_user"])
+    paid: int | None = None
+    is_roster: bool | None = None
+    if "roster_paid_posts" in keys:
+        paid = int(row["roster_paid_posts"])
+        is_roster = bool(row["added_by_user"]) or paid > 0
     return Sponsor(
-        is_roster_sponsor=by_user or paid > 0,
+        is_roster_sponsor=is_roster,
         roster_paid_posts=paid,
         id=row["id"],
         brand=row["brand"],
@@ -511,7 +514,7 @@ def sponsor_clash(
     return None
 
 
-def _get_sponsor(conn: sqlite3.Connection, org_id: int, sponsor_id: int) -> Sponsor | None:
+def get_sponsor(conn: sqlite3.Connection, org_id: int, sponsor_id: int) -> Sponsor | None:
     row = conn.execute(
         SPONSOR_SELECT + " WHERE s.id = ? AND s.org_id = ?", (sponsor_id, org_id)
     ).fetchone()
@@ -524,7 +527,7 @@ def update_sponsor(
     """Merges the fields that are not `None`. None when the sponsor is not in the org. Raises
     `SponsorExistsError` when a rename lands on another brand, `UnknownCategoryError` for a
     category outside the shared list."""
-    current = _get_sponsor(conn, org_id, sponsor_id)
+    current = get_sponsor(conn, org_id, sponsor_id)
     if current is None:
         return None
     changes = data.model_dump(exclude_none=True)
@@ -561,7 +564,7 @@ def update_sponsor(
         ),
     )
     conn.commit()
-    return _get_sponsor(conn, org_id, sponsor_id)
+    return get_sponsor(conn, org_id, sponsor_id)
 
 
 def delete_sponsor(conn: sqlite3.Connection, org_id: int, sponsor_id: int) -> bool:

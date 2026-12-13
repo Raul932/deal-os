@@ -240,5 +240,6 @@ describe("paidPostsLine", () => {
     expect(paidPostsLine({ roster_paid_posts: 0 })).toBe("Added by hand");
     expect(paidPostsLine({ roster_paid_posts: 1 })).toBe("1 paid post");
     expect(paidPostsLine({ roster_paid_posts: 4 })).toBe("4 paid posts");
+    expect(paidPostsLine({ roster_paid_posts: null })).toBe("");
   });
 });

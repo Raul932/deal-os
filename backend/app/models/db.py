@@ -2,10 +2,13 @@
 through its creator or production (plan: Organizations and setup)."""
 
 import csv
+import logging
 import sqlite3
 from pathlib import Path
 
 from app.config import SEED_DIR, db_path
+
+log = logging.getLogger(__name__)
 
 TABLES: tuple[str, ...] = (
     "organizations",
@@ -523,15 +526,23 @@ def _ensure_columns(conn: sqlite3.Connection) -> set[tuple[str, str]]:
 def _backfill_added_by_user(conn: sqlite3.Connection) -> None:
     """Runs once, when `sponsor_catalog.added_by_user` is added to an older database (#182):
     a catalog brand that is not in `seed/brands.csv` was added by a user, so it is marked."""
+    from app.services.orgs import brand_key  # the service imports this module
+
     seed = SEED_DIR / "brands.csv"
     if not seed.is_file():
         return
     with seed.open(encoding="utf-8", newline="") as f:
-        brands = sorted({(row.get("brand") or "").strip() for row in csv.DictReader(f)} - {""})
-    marks = ", ".join("?" * len(brands))
-    conn.execute(
-        f"UPDATE sponsor_catalog SET added_by_user = 1 WHERE brand NOT IN ({marks})", brands
+        seeded = {brand_key(row.get("brand") or "") for row in csv.DictReader(f)} - {""}
+    marked = [
+        (r[0], r[1], r[2])
+        for r in conn.execute("SELECT id, org_id, brand FROM sponsor_catalog").fetchall()
+        if brand_key(r[2]) not in seeded
+    ]
+    conn.executemany(
+        "UPDATE sponsor_catalog SET added_by_user = 1 WHERE id = ?", [(m[0],) for m in marked]
     )
+    for _, org_id, brand in marked:
+        log.info("added_by_user backfill: org %s, %s", org_id, brand)
 
 
 def _ensure_autoincrement(conn: sqlite3.Connection) -> None:
