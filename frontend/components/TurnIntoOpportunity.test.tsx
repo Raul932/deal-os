@@ -29,6 +29,7 @@ describe("TurnIntoOpportunity", () => {
     expect(screen.getAllByRole("button", { name: /Build/ })).toHaveLength(2);
     expect(screen.getByRole("link", { name: /Open in Market Radar/ })).toHaveAttribute("href", "/radar");
     expect(screen.queryByRole("button", { name: /Turn into opportunity/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Opportunities" })).toHaveFocus();
   });
 
   it("disables while it works and ignores a double click", async () => {

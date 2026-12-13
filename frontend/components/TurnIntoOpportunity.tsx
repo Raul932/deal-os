@@ -21,8 +21,13 @@ export function TurnIntoOpportunity({ analysisId }: { analysisId: number }) {
   // A ref, not state: a double click must not send a second request before the re-render.
   const workingRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => () => abortRef.current?.abort(), []);
+  // The button the rep pressed is gone: keyboard focus moves to what replaced it.
+  useEffect(() => {
+    if (found) headingRef.current?.focus();
+  }, [found]);
 
   async function turn() {
     if (workingRef.current) return;
@@ -54,7 +59,9 @@ export function TurnIntoOpportunity({ analysisId }: { analysisId: number }) {
   if (found) {
     return (
       <div className="flex flex-col gap-3">
-        <h4 className="text-sm font-semibold">Opportunities</h4>
+        <h4 ref={headingRef} tabIndex={-1} className="text-sm font-semibold outline-none">
+          Opportunities
+        </h4>
         {found.length === 0 ? (
           <p className="text-sm text-muted-foreground">No opportunity found for this post.</p>
         ) : (
