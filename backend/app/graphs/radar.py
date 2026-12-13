@@ -433,7 +433,8 @@ def score_opportunities(
     the catalog, tier `mid`; #114), then one per catalog competitor, best score first. A
     campaign brand outside the catalog gives no competitors. A competitor outside the catalog
     gets the campaign's category and tier `mid`. Active: a paid post of the competitor within
-    `opportunity_active_days`."""
+    `opportunity_active_days`. Scores are relative to `max_views`; None takes the largest of
+    `drafts` (a scan). #199 passes the org's stored campaigns' largest too."""
     if max_views is None:  # a scan: the views are relative to the scan's own campaigns
         max_views = max((d.total_views or 0 for d in drafts), default=0)
     recent = {
