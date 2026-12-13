@@ -1136,9 +1136,15 @@ class DealRef(BaseModel):
 
 
 class VaultSlot(Slot):
-    """A slot with the deals that list it, newest offer first. Archived deals are left out."""
+    """A slot with the deals that list it, newest offer first. Archived deals are left out.
+    `image_url` is the picture its card shows: the buyer's or a suggested brand's concept
+    preview (`image_brand`), or the unbranded scene still (`image_brand` null);
+    `image_pending` while that picture is being made."""
 
     deals: list[DealRef]
+    image_url: str | None = None
+    image_brand: str | None = None
+    image_pending: bool = False
 
 
 class StatusTotal(BaseModel):

@@ -23,7 +23,7 @@ from app.graphs.url_analysis import AnalyzeDeps
 from app.main import app
 from app.models.db import connect, create_tables
 from app.models.schemas import Organization
-from app.services import images, llm
+from app.services import images, llm, vault_images
 from app.services.cache import JsonValue
 from app.services.google_oauth import OAuthConfig
 from app.services.indexing import IndexDeps
@@ -65,6 +65,14 @@ class NoImages:
 
     def generate_image(self, prompt: str, reference_png: bytes | None) -> bytes:
         raise AssertionError("a test reached the real image model: inject a fake client")
+
+
+@pytest.fixture(autouse=True)
+def fresh_vault_images() -> Iterator[None]:
+    """Vault picture claims and failures are process-wide: every test starts without any."""
+    vault_images.reset()
+    yield
+    vault_images.reset()
 
 
 @pytest.fixture(autouse=True)
