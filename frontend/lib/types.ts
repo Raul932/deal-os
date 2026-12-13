@@ -2806,11 +2806,19 @@ export interface components {
             account_kind?: ("person" | "brand" | "fan_page" | "repost_page" | "unclear") | null;
             /** Account Kind Reason */
             account_kind_reason?: string | null;
+            /** Ad Risks */
+            ad_risks?: ("profanity" | "sexual" | "violence" | "drugs" | "alcohol_tobacco" | "gambling" | "politics" | "hate" | "dangerous" | "shock")[] | null;
+            /** Ad Risks Reason */
+            ad_risks_reason?: string | null;
             /**
              * Checked At
              * Format: date-time
              */
             checked_at: string;
+            /** Content Style */
+            content_style?: ("talks" | "performs" | "personal" | "edits" | "unclear") | null;
+            /** Content Style Reason */
+            content_style_reason?: string | null;
             /** Followers Seen */
             followers_seen?: number | null;
             /** Median Views */

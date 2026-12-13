@@ -5,6 +5,14 @@ The session only reads the page. Every number and the verdict come from `judge`,
 thresholds in `future_stars.profile_check` in pricing.yaml. A null value is unknown: it skips
 its own rule and never counts as 0. The verdict is computed when a prospect is read, so a
 threshold change applies without a new import.
+
+The content style (13 Dec) says what the posts show. Personal photos and clips, and edits set
+to music, are Rejected: a brand does not pay for them. Chrome cannot hear audio, so "talks"
+rests on what is visible: a face to camera, captions, a person speaking.
+
+The ad risks (13 Dec) list what a brand would not put an ad next to. Any one seen rejects;
+an empty list is ad-friendly; null is not checked. Profanity rests on captions, on-screen
+text and subtitles, for the same reason.
 """
 
 import json
@@ -22,8 +30,10 @@ from typing import cast, get_args
 from app.config import FutureStarsConfig, FutureStarsProfileCheck, data_dir, load_pricing
 from app.models.schemas import (
     AccountKind,
+    AdRisk,
     CheckImport,
     CheckQueue,
+    ContentStyle,
     ProfileCheck,
     QueueItem,
     Verdict,
@@ -34,6 +44,8 @@ from app.services.import_files import read_json
 QUEUE_FILE = "queue.json"
 MEDIA_FOLDER = "prospect_checks"  # under data/media
 _ACCOUNT_KINDS: frozenset[str] = frozenset(get_args(AccountKind))
+_CONTENT_STYLES: frozenset[str] = frozenset(get_args(ContentStyle))
+_AD_RISKS: frozenset[str] = frozenset(get_args(AdRisk))
 _HANDLE_FIELD: dict[str, str] = {
     "tiktok": "tiktok_handle",
     "youtube": "youtube_handle",
@@ -49,6 +61,22 @@ REJECTED_KINDS: dict[AccountKind, str] = {
     "brand": "a brand",
     "fan_page": "a fan page",
     "repost_page": "a repost page",
+}
+REJECTED_STYLES: dict[ContentStyle, str] = {
+    "personal": "Posts personal photos and clips, not content a brand pays for",
+    "edits": "Posts edits set to music, with no voice of its own",
+}
+AD_RISK_WORDS: dict[AdRisk, str] = {
+    "profanity": "profanity",
+    "sexual": "sexual content",
+    "violence": "violence",
+    "drugs": "drugs",
+    "alcohol_tobacco": "alcohol or tobacco",
+    "gambling": "gambling",
+    "politics": "politics",
+    "hate": "hate",
+    "dangerous": "dangerous stunts",
+    "shock": "shock content",
 }
 SAW_TOO_LITTLE = "The check saw too little: probably a login wall"
 
@@ -73,6 +101,10 @@ class CheckFacts:
     account_kind_reason: str | None
     romanian: bool | None
     romanian_reason: str | None
+    content_style: ContentStyle | None
+    content_style_reason: str | None
+    ad_risks: tuple[AdRisk, ...] | None  # () is ad-friendly; None is not checked
+    ad_risks_reason: str | None
     posts: tuple[CheckPost, ...]
     screenshot_url: str | None
 
@@ -87,6 +119,11 @@ def _rejections(facts: CheckFacts) -> list[str]:
         reasons.append(f"The account is {REJECTED_KINDS[facts.account_kind]}, not a person")
     if facts.romanian is False:
         reasons.append("Not a Romanian creator")
+    if facts.content_style in REJECTED_STYLES:
+        reasons.append(REJECTED_STYLES[facts.content_style])
+    if facts.ad_risks:
+        words = ", ".join(AD_RISK_WORDS[r] for r in facts.ad_risks)
+        reasons.append(f"Not ad-friendly: {words}")
     return reasons
 
 
@@ -121,6 +158,12 @@ def judge(
         doubts: list[str] = []
         if facts.account_kind is None or facts.account_kind == "unclear":
             doubts.append("Account kind unclear: not sure it is a person")
+        if facts.content_style is None:
+            doubts.append("Content style not checked yet")
+        elif facts.content_style == "unclear":
+            doubts.append("Content style unclear: not sure the creator talks or performs")
+        if facts.ad_risks is None:
+            doubts.append("Ad-friendliness not checked yet")
         if facts.romanian is None and not facts.posts:
             doubts.append(SAW_TOO_LITTLE)
         if facts.followers is not None and stored_followers:
@@ -156,6 +199,10 @@ def judge(
         account_kind=facts.account_kind,
         account_kind_reason=facts.account_kind_reason,
         romanian_reason=facts.romanian_reason,
+        content_style=facts.content_style,
+        content_style_reason=facts.content_style_reason,
+        ad_risks=None if facts.ad_risks is None else list(facts.ad_risks),
+        ad_risks_reason=facts.ad_risks_reason,
         screenshot_url=facts.screenshot_url,
     )
 
@@ -271,6 +318,18 @@ def _checked_at(value: JsonValue) -> datetime | None:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
+def _ad_risks(value: JsonValue) -> list[str] | None:
+    """The known risk names in the file's order, once each. None when the value is not a list:
+    the check did not look."""
+    if not isinstance(value, list):
+        return None
+    risks: list[str] = []
+    for item in value:
+        if isinstance(item, str) and item in _AD_RISKS and item not in risks:
+            risks.append(item)
+    return risks
+
+
 def _posts(value: JsonValue) -> list[dict[str, JsonValue]]:
     """The posts as stored: a TikTok post with no date gets the date from its video id."""
     posts: list[dict[str, JsonValue]] = []
@@ -372,15 +431,21 @@ def _import_one(conn: sqlite3.Connection, org_id: int, path: Path, warnings: lis
         if stored_at is not None and checked_at < stored_at:
             return skip(f"older than the stored check of {stored['checked_at']}")
     kind = as_str(body.get("accountKind"))
+    style = as_str(body.get("contentStyle"))
+    risks = _ad_risks(body.get("adRisks"))
     conn.execute(
         "INSERT INTO star_prospect_checks (prospect_id, checked_at, found, private, followers,"
-        " account_kind, account_kind_reason, romanian, romanian_reason, posts_json,"
-        " screenshot_rel) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        " account_kind, account_kind_reason, romanian, romanian_reason, content_style,"
+        " content_style_reason, ad_risks_json, ad_risks_reason, posts_json, screenshot_rel)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         " ON CONFLICT(prospect_id) DO UPDATE SET checked_at = excluded.checked_at,"
         " found = excluded.found, private = excluded.private, followers = excluded.followers,"
         " account_kind = excluded.account_kind,"
         " account_kind_reason = excluded.account_kind_reason, romanian = excluded.romanian,"
-        " romanian_reason = excluded.romanian_reason, posts_json = excluded.posts_json,"
+        " romanian_reason = excluded.romanian_reason, content_style = excluded.content_style,"
+        " content_style_reason = excluded.content_style_reason,"
+        " ad_risks_json = excluded.ad_risks_json, ad_risks_reason = excluded.ad_risks_reason,"
+        " posts_json = excluded.posts_json,"
         " screenshot_rel = excluded.screenshot_rel",
         (
             prospect_id,
@@ -392,6 +457,10 @@ def _import_one(conn: sqlite3.Connection, org_id: int, path: Path, warnings: lis
             as_str(body.get("accountKindReason")),
             _bool(body.get("romanian")),
             as_str(body.get("romanianReason")),
+            style if style in _CONTENT_STYLES else None,
+            as_str(body.get("contentStyleReason")),
+            None if risks is None else json.dumps(risks),
+            as_str(body.get("adRisksReason")),
             json.dumps(_posts(body.get("posts")), ensure_ascii=False),
             _copy_screenshot(body.get("screenshot")),
         ),
@@ -449,6 +518,8 @@ def load_check(
     )
     kind = row["account_kind"]
     romanian = row["romanian"]
+    style = row["content_style"]
+    risks = None if row["ad_risks_json"] is None else _ad_risks(json.loads(row["ad_risks_json"]))
     facts = CheckFacts(
         checked_at=checked_at,
         found=bool(row["found"]),
@@ -458,6 +529,10 @@ def load_check(
         account_kind_reason=row["account_kind_reason"],
         romanian=None if romanian is None else bool(romanian),
         romanian_reason=row["romanian_reason"],
+        content_style=cast(ContentStyle, style) if style in _CONTENT_STYLES else None,
+        content_style_reason=row["content_style_reason"],
+        ad_risks=None if risks is None else tuple(cast(list[AdRisk], risks)),
+        ad_risks_reason=row["ad_risks_reason"],
         posts=posts,
         screenshot_url=f"/{row['screenshot_rel']}" if row["screenshot_rel"] else None,
     )

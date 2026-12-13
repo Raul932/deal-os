@@ -1179,6 +1179,22 @@ class ProspectReason(BaseModel):
 
 Verdict = Literal["confirmed", "doubtful", "rejected"]
 AccountKind = Literal["person", "brand", "fan_page", "repost_page", "unclear"]
+# What the posts show: the creator talks to camera, performs a skill, posts personal photos
+# and clips, or posts edits set to music. Personal and edits are not content a brand pays for.
+ContentStyle = Literal["talks", "performs", "personal", "edits", "unclear"]
+# What a brand would not put an ad next to. Any one seen rejects the creator.
+AdRisk = Literal[
+    "profanity",
+    "sexual",
+    "violence",
+    "drugs",
+    "alcohol_tobacco",
+    "gambling",
+    "politics",
+    "hate",
+    "dangerous",
+    "shock",
+]
 
 
 class ProfileCheck(BaseModel):
@@ -1195,6 +1211,10 @@ class ProfileCheck(BaseModel):
     account_kind: AccountKind | None = None
     account_kind_reason: str | None = None
     romanian_reason: str | None = None
+    content_style: ContentStyle | None = None
+    content_style_reason: str | None = None
+    ad_risks: list[AdRisk] | None = None  # [] is ad-friendly; None is not checked
+    ad_risks_reason: str | None = None
     screenshot_url: str | None = None  # /media/... or None
 
 

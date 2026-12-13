@@ -142,6 +142,10 @@ CREATE TABLE IF NOT EXISTS star_prospect_checks (
     account_kind_reason TEXT,
     romanian INTEGER,
     romanian_reason TEXT,
+    content_style TEXT,
+    content_style_reason TEXT,
+    ad_risks_json TEXT,
+    ad_risks_reason TEXT,
     posts_json TEXT NOT NULL DEFAULT '[]',
     screenshot_rel TEXT
 );
@@ -472,6 +476,10 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("own_assets", "category_reasons_json", "TEXT NOT NULL DEFAULT '{}'"),
     ("star_prospects", "growth_pct", "REAL"),
     ("star_prospects", "growth_months", "INTEGER"),
+    ("star_prospect_checks", "content_style", "TEXT"),
+    ("star_prospect_checks", "content_style_reason", "TEXT"),
+    ("star_prospect_checks", "ad_risks_json", "TEXT"),
+    ("star_prospect_checks", "ad_risks_reason", "TEXT"),
 )
 
 # Created after `_ensure_columns`, because they may index an added column.

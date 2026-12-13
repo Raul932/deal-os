@@ -150,6 +150,12 @@ describe("FutureStars", () => {
     expect(d.getByText("+38% followers in 3 months · Influencers.club")).toBeInTheDocument();
     expect(d.getByText("12 posts seen, 2 in the last 30 days (needs 3)")).toBeInTheDocument();
     expect(d.getByText("3.8% of followers")).toBeInTheDocument();
+    expect(d.getByText("Content")).toBeInTheDocument();
+    expect(d.getByText("Talks to camera")).toBeInTheDocument();
+    expect(d.getByText(prospects[0]!.check!.content_style_reason!)).toBeInTheDocument();
+    expect(d.getByText("Ad-friendly")).toBeInTheDocument();
+    expect(d.getByText("Yes")).toBeInTheDocument();
+    expect(d.getByText(prospects[0]!.check!.ad_risks_reason!)).toBeInTheDocument();
     const shot = d.getByRole("link", { name: /Screenshot/ });
     expect(shot).toHaveAttribute("href", expect.stringMatching(/\/media\/prospect_checks\/4\.png$/));
     expect(shot).toHaveAttribute("target", "_blank");
