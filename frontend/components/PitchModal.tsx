@@ -2,7 +2,7 @@
 
 import { Check, Copy, ExternalLink, FileDown, Mail, RotateCcw, TriangleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { cn } from "cn";
 
 import { PitchToLine } from "@/components/pitch/PitchToLine";
@@ -46,6 +46,8 @@ function outreachBase(request: PitchRequest, brand: string): Omit<OutreachCreate
 }
 
 const ACTION = "min-h-11 gap-2 px-4";
+/** How long after a logged copy or open another one is ignored. */
+const DOUBLE_CLICK_MS = 600;
 const COPIED_MS = 2500;
 const FIELD =
   "w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -213,6 +215,8 @@ function PitchEditor({
   const [body, setBody] = useState(pitch.body);
   const [copy, setCopy] = useState<CopyState>({ kind: "idle" });
   const [notLogged, setNotLogged] = useState(false);
+  // One copy or open at a time: a double click must not log twice, refresh twice or open two tabs.
+  const busy = useRef(false);
   const subjectId = useId();
   const bodyId = useId();
   const evidence = pitch.evidence_bullets;
@@ -225,11 +229,14 @@ function PitchEditor({
   }, [copy]);
 
   async function copyText(action: "copy_email" | "copy_form") {
+    if (busy.current) return;
+    busy.current = true;
     const text = action === "copy_email" ? emailText({ subject, body, evidence }) : formText({ body, evidence });
     try {
       // No clipboard outside a secure context: the TypeError lands in the catch too.
       await navigator.clipboard.writeText(text);
     } catch {
+      busy.current = false;
       setCopy({ kind: "failed", text });
       return;
     }
@@ -249,11 +256,17 @@ function PitchEditor({
     }).then(
       () => onLogged?.(),
       () => setNotLogged(true),
-    );
+    ).finally(() => {
+      // Hold a moment past the log: a double click's second press can land after it settled.
+      window.setTimeout(() => {
+        busy.current = false;
+      }, DOUBLE_CLICK_MS);
+    });
   }
 
   function openForm() {
-    if (contact?.channel !== "form") return;
+    if (contact?.channel !== "form" || busy.current) return;
+    busy.current = true;
     window.open(contact.value, "_blank", "noopener,noreferrer");
     done("open_form");
   }

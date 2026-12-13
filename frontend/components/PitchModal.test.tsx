@@ -203,7 +203,8 @@ describe("PitchModal outreach (#160)", () => {
     const onLogged = vi.fn();
     renderModal({ onLogged });
     await ready();
-    expect(screen.getByText("Contact form")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Contact form" })).toHaveAttribute("href", FORM_URL);
+    expect(screen.queryByText(FORM_URL)).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Open form" }));
     expect(open).toHaveBeenCalledWith(FORM_URL, "_blank", "noopener,noreferrer");
     expect(outreachCalls()).toEqual([
@@ -213,6 +214,29 @@ describe("PitchModal outreach (#160)", () => {
       ],
     ]);
     await vi.waitFor(() => expect(onLogged).toHaveBeenCalledTimes(1));
+  });
+
+  it("opens one tab and logs once on a double click of Open form", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    answer(ok(formPitch));
+    const onLogged = vi.fn();
+    renderModal({ onLogged });
+    await ready();
+    await userEvent.dblClick(screen.getByRole("button", { name: "Open form" }));
+    await vi.waitFor(() => expect(onLogged).toHaveBeenCalledTimes(1));
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(outreachCalls()).toHaveLength(1);
+  });
+
+  it("logs once on a double click of Copy email", async () => {
+    stubClipboard(() => Promise.resolve());
+    answer(ok(pitch));
+    const onLogged = vi.fn();
+    renderModal({ onLogged });
+    await ready();
+    await userEvent.dblClick(screen.getByRole("button", { name: "Copy email" }));
+    await vi.waitFor(() => expect(onLogged).toHaveBeenCalledTimes(1));
+    expect(outreachCalls()).toHaveLength(1);
   });
 
   it("logs a copied email with the contact and the campaign", async () => {

@@ -16,9 +16,10 @@ from app.models.schemas import (
     Exposure,
     Opportunity,
     OpportunityKind,
+    Sponsor,
 )
 from app.services.brand_contacts import best_contact
-from app.services.brand_outreach import latest_outreach
+from app.services.brand_outreach import OutreachIndex, outreach_in, outreach_index
 from app.services.creators import EXPOSURE_SELECT, exposure_from_row
 
 _CREATORS = TypeAdapter(list[CampaignCreator])
@@ -246,7 +247,13 @@ _OPPORTUNITY_SELECT = (
 )
 
 
-def _opportunity_from_row(conn: sqlite3.Connection, r: sqlite3.Row) -> Opportunity:
+def _opportunity_from_row(
+    conn: sqlite3.Connection,
+    r: sqlite3.Row,
+    outreach: tuple[OutreachIndex, Sequence[Sponsor]] | None = None,
+) -> Opportunity:
+    # The feed reads the outreach log once and passes it in; a single opportunity reads it itself.
+    index, catalog = outreach if outreach is not None else outreach_index(conn, r["org_id"])
     return Opportunity(
         id=r["id"],
         campaign_id=r["campaign_id"],
@@ -261,7 +268,7 @@ def _opportunity_from_row(conn: sqlite3.Connection, r: sqlite3.Row) -> Opportuni
         est_budget_eur=None if r["campaign_spend"] is None else r["est_budget_eur"],
         kind=r["kind"],
         contact=best_contact(conn, r["org_id"], r["brand"]),
-        last_outreach=latest_outreach(conn, r["org_id"], r["brand"]),
+        last_outreach=outreach_in(index, catalog, r["brand"]),
     )
 
 
@@ -270,7 +277,8 @@ def list_opportunities(conn: sqlite3.Connection, org_id: int) -> list[Opportunit
     rows = conn.execute(
         _OPPORTUNITY_SELECT + " ORDER BY o.score DESC, o.id", (org_id, org_id)
     ).fetchall()
-    return [_opportunity_from_row(conn, r) for r in rows]
+    outreach = outreach_index(conn, org_id)
+    return [_opportunity_from_row(conn, r, outreach) for r in rows]
 
 
 def campaign_opportunity(

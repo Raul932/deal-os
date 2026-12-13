@@ -1,4 +1,4 @@
-import { BadgeCheck, ShieldQuestion } from "lucide-react";
+import { BadgeCheck, ExternalLink, ShieldQuestion } from "lucide-react";
 import { cn } from "cn";
 
 import { CONTACT_CHANNEL_LABEL, CONTACT_STATUS_LABEL, isContactUsable } from "@/lib/radar";
@@ -19,8 +19,23 @@ export function PitchToLine({ contact }: { contact: PitchContact | null | undefi
   return (
     <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
       <span className="text-muted-foreground">To</span>
-      <span className="min-w-0 font-medium break-all">{contact.value}</span>
-      <span className="text-muted-foreground">{CONTACT_CHANNEL_LABEL[contact.channel]}</span>
+      {contact.channel === "form" ? (
+        // A contact form is a page, not an address: link it rather than print the URL.
+        <a
+          href={contact.value}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1.5 font-medium text-primary underline-offset-4 hover:underline"
+        >
+          {CONTACT_CHANNEL_LABEL.form}
+          <ExternalLink aria-hidden className="size-3.5" />
+        </a>
+      ) : (
+        <>
+          <span className="min-w-0 font-medium break-all">{contact.value}</span>
+          <span className="text-muted-foreground">{CONTACT_CHANNEL_LABEL[contact.channel]}</span>
+        </>
+      )}
       <span
         className={cn(
           PILL,

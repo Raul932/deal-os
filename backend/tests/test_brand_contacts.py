@@ -12,6 +12,7 @@ from app.services.brand_contacts import (
     contacts_file,
     import_contacts,
     import_contacts_file,
+    normalise_contact,
     set_status,
 )
 from app.services.cache import JsonValue
@@ -226,3 +227,53 @@ def test_email_beats_form_and_phone_but_verified_beats_all(
     set_status(conn, org.id, phone["id"], "verified")
     best = best_contact(conn, org.id, "Lidl")
     assert best is not None and best.value == "031 630.53.33" and best.channel == "phone"
+
+
+def test_contact_channel_scheme_less_url_is_a_form() -> None:
+    assert contact_channel("www.lidl.ro/contact") == "form"
+    assert contact_channel("lidl.ro/contact") == "form"
+    assert contact_channel("mailto:presa@lidl.ro") == "email"
+    assert contact_channel("tel:+4021211") == "phone"
+
+
+def test_import_normalises_values_and_never_writes_an_empty_channel(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    load(
+        conn,
+        org,
+        row(value="www.lidl.ro/contact", channel="form"),
+        row(value="lidl.ro/ajutor"),
+        row(value="MAILTO:presa@lidl.ro", channel="phone"),
+        row(value="tel:031 630.53.33"),
+        row(value="https://www.lidl.ro/x", channel=""),
+        row(value="presa2@lidl.ro", channel="carrier pigeon"),
+    )
+    stored = dict(conn.execute("SELECT value, channel FROM brand_contacts").fetchall())
+    assert stored == {
+        "https://www.lidl.ro/contact": "form",
+        "https://lidl.ro/ajutor": "form",
+        "presa@lidl.ro": "email",
+        "031 630.53.33": "phone",
+        "https://www.lidl.ro/x": "form",
+        "presa2@lidl.ro": "email",
+    }
+
+
+def test_the_session_channel_is_used_when_it_fits_the_value() -> None:
+    assert normalise_contact("presa@lidl.ro", "email") == ("presa@lidl.ro", "email")
+    assert normalise_contact("presa@lidl.ro", "form") == ("presa@lidl.ro", "email")
+    assert normalise_contact("lidl.ro/contact", "form") == ("https://lidl.ro/contact", "form")
+    assert normalise_contact("lidl.ro/contact", None) == ("https://lidl.ro/contact", "form")
+
+
+def test_a_row_with_an_empty_channel_never_breaks_best_contact(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    # A checkout without #160 imports into the shared DB: its INSERT leaves channel ''.
+    load(conn, org, row(), row(value="https://www.lidl.ro/contact"))
+    conn.execute("UPDATE brand_contacts SET channel = ''")
+    conn.commit()
+    contact = best_contact(conn, org.id, "Lidl")
+    assert contact is not None
+    assert (contact.value, contact.channel) == ("presa@lidl.ro", "email")

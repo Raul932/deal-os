@@ -7,11 +7,12 @@ from datetime import UTC, datetime, timedelta
 from fastapi.testclient import TestClient
 
 from app.graphs.radar import run_scan
-from app.models.schemas import BrandOutreach, Organization, OutreachCreate
+from app.models.schemas import BrandOutreach, Organization, OutreachCreate, SponsorCreate
 from app.services.brand_contacts import best_contact, import_contacts
 from app.services.brand_outreach import latest_outreach, log_outreach
 from app.services.offers import save_offer
-from app.services.orgs import create_org
+from app.services.orgs import add_sponsor, create_org
+from app.services.radar import list_opportunities
 from tests.test_brand_contacts import row
 from tests.test_llm import FakeClient
 from tests.test_offers import sample_offer
@@ -153,3 +154,51 @@ def test_last_outreach_survives_a_rescan(
     assert glovo["last_outreach"]["channel"] == "email"
     others = [o for o in opportunities if o["brand"] != "Glovo"]
     assert others and all(o["last_outreach"] is None for o in others)
+
+
+def test_outreach_under_a_catalog_name_variant_shows_on_the_brand(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    add_sponsor(
+        conn,
+        org.id,
+        SponsorCreate(
+            brand="Coca-Cola", category="grocery_retail", name_variants=["Coca Cola Romania"]
+        ),
+    )
+    log_outreach(conn, org.id, OutreachCreate(brand="Coca Cola Romania", action="copy_email"), NOW)
+    found = latest_outreach(conn, org.id, "Coca-Cola")
+    assert found is not None and found.brand == "Coca Cola Romania"
+    assert latest_outreach(conn, org.id, "Pepsi") is None
+
+
+def test_the_feed_reads_the_outreach_log_once(
+    client: TestClient, conn: sqlite3.Connection, org: Organization
+) -> None:
+    scanned_campaign_id(conn, org)
+    for i in range(20):
+        log_outreach(conn, org.id, OutreachCreate(brand=f"Brand {i}", action="copy_email"), NOW)
+    log_outreach(conn, org.id, OutreachCreate(brand="Glovo", action="copy_form"), NOW)
+    reads: list[str] = []
+    conn.set_trace_callback(lambda sql: reads.append(sql) if "FROM brand_outreach" in sql else None)
+    try:
+        opportunities = list_opportunities(conn, org.id)
+    finally:
+        conn.set_trace_callback(None)
+    assert len(opportunities) > 1
+    assert len(reads) == 1
+    glovo = next(o for o in opportunities if o.brand == "Glovo")
+    assert glovo.last_outreach is not None and glovo.last_outreach.action == "copy_form"
+
+
+def test_a_contact_with_an_empty_channel_does_not_break_the_feed(
+    client: TestClient, conn: sqlite3.Connection, org: Organization
+) -> None:
+    scanned_campaign_id(conn, org)
+    import_contacts(conn, org.id, [row(brand="Glovo", value="presa@glovo.ro")], [])
+    conn.execute("UPDATE brand_contacts SET channel = ''")
+    conn.commit()
+    r = client.get("/api/radar/opportunities", headers={"X-Org-Id": str(org.id)})
+    assert r.status_code == 200
+    glovo = next(o for o in r.json() if o["brand"] == "Glovo")
+    assert glovo["contact"]["channel"] == "email"
