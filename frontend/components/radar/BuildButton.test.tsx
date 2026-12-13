@@ -35,7 +35,7 @@ describe("BuildButton", () => {
     const [path, options] = streamRun.mock.calls[0] as [string, Options];
     expect(path).toBe("/api/radar/opportunities/{opportunity_id}/build");
     expect(options.params).toEqual({ path: { opportunity_id: 3 } });
-    expect(await screen.findByText("Done")).toBeInTheDocument();
+    expect(await screen.findByText(/^Done/)).toBeInTheDocument();
     expect(push).toHaveBeenCalledWith("/offers/7");
   });
 

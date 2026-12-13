@@ -97,8 +97,6 @@ export function useProductionRun(productionId: number, initial: ProductionRun) {
  */
 export function RunningAnalysis({ production }: { production: Production }) {
   const { run, start, starting, error } = useProductionRun(production.id, production.run);
-  const started = new Set(run.events.map((e) => e.step));
-  const waiting = run.step_names.filter((step) => !started.has(step));
   const failed = run.status === "failed";
   return (
     <div className="flex max-w-3xl flex-col gap-6">
@@ -110,7 +108,7 @@ export function RunningAnalysis({ production }: { production: Production }) {
             : "Analyzing. You can leave this page: the results open here when it is done."}
         </p>
       </header>
-      <RunProgress steps={run.events} waiting={waiting} label={stepText} />
+      <RunProgress steps={run.events} order={run.step_names} timed={false} label={stepText} />
       {failed ? (
         <div className="flex flex-col items-start gap-3">
           {run.error && !run.events.some((e) => e.status === "error") ? <ErrorNote message={run.error} /> : null}

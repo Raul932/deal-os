@@ -225,6 +225,22 @@ export const STEP_LABELS: Readonly<Record<string, string>> = {
   save_offer: "Saved",
 };
 
+/** The Deal Room run's steps, in pipeline order (backend `graphs/inbound.py` `STEPS`). */
+export const OFFER_STEPS: readonly string[] = Object.keys(STEP_LABELS);
+
+/** A Radar build's steps, in pipeline order (backend `graphs/radar.py` `COUNTER_STEPS`). */
+export const COUNTER_STEPS: readonly string[] = [
+  "build_synthetic_brief",
+  "expand_competitors",
+  "match_creators",
+  "audit_exposures",
+  "query_vault",
+  "select_tiers",
+  "compute_pricing",
+  "assemble_offer",
+  "save_offer",
+];
+
 /** A step's plain name; any other step as words: `analyze_script` → "Analyze script". */
 export function stepLabel(step: string): string {
   const named = STEP_LABELS[step];

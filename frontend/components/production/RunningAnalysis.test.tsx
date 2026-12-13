@@ -55,7 +55,7 @@ describe("RunningAnalysis", () => {
     expect(items).toHaveLength(8);
     expect(items[0]).toHaveTextContent("Splitting the script into scenes");
     expect(items[1]).toHaveTextContent("Finding sponsor moments");
-    expect(items[2]).toHaveTextContent("Pricing the slotsWaiting");
+    expect(items[2]).toHaveTextContent("3Pricing the slotsWaiting");
   });
 
   it("polls every 2 s and re-reads the page once the run is ready", async () => {

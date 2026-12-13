@@ -7,7 +7,7 @@ import { ErrorNote } from "@/components/BriefIntake";
 import { RunProgress } from "@/components/RunProgress";
 import { Button } from "@/components/ui/button";
 import { briefErrorMessage } from "@/lib/brief-form";
-import { streamRun, upsertStep, type RunEvent } from "@/lib/sse";
+import { COUNTER_STEPS, streamRun, upsertStep, type RunEvent } from "@/lib/sse";
 import { useBuildLock } from "./BuildLock";
 
 /**
@@ -95,7 +95,7 @@ export function BuildButton({
         </Button>
         {beside}
       </div>
-      <RunProgress steps={steps} />
+      {running || steps.length > 0 ? <RunProgress steps={steps} order={COUNTER_STEPS} /> : null}
       {error ? <ErrorNote message={error} /> : null}
     </div>
   );

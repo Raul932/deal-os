@@ -181,8 +181,8 @@ describe("ProductionResults", () => {
     const steps = within(screen.getByRole("list", { name: "Run progress" })).getAllByRole("listitem");
     expect(steps).toHaveLength(8);
     expect(steps[0]).toHaveTextContent("Splitting the script into scenes");
-    expect(steps[7]).toHaveTextContent("Saving the slotsWaiting");
-    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(steps[7]).toHaveTextContent("8Saving the slotsWaiting");
+    expect(screen.queryByRole("progressbar", { name: "Budget covered" })).toBeNull();
   });
 
   it("shows the failed step and Run again when the first analysis failed", async () => {
@@ -197,7 +197,7 @@ describe("ProductionResults", () => {
     await renderResults(data);
     expect(screen.getByText("Gemini rate limit: try again in a minute")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Run again" })).toBeInTheDocument();
-    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(screen.queryByRole("progressbar", { name: "Budget covered" })).toBeNull();
   });
 
   it("keeps the results, locked, while a change re-runs the analysis", async () => {

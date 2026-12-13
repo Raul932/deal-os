@@ -1,6 +1,6 @@
-import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
-import type { RunEvent } from "@/lib/sse";
+import { act, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { OFFER_STEPS, type RunEvent } from "@/lib/sse";
 import { formatDuration, RunProgress } from "./RunProgress";
 
 const steps: RunEvent[] = [
@@ -8,13 +8,19 @@ const steps: RunEvent[] = [
   { step: "expand_competitors", status: "running", detail: "Looking up competitors" },
 ];
 
+const items = () => within(screen.getByRole("list", { name: "Run progress" })).getAllByRole("listitem");
+
 describe("RunProgress", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("lists the steps in arrival order", () => {
     render(<RunProgress steps={steps} />);
-    const items = within(screen.getByRole("list")).getAllByRole("listitem");
-    expect(items).toHaveLength(2);
-    expect(items[0]).toHaveTextContent("Brief");
-    expect(items[1]).toHaveTextContent("Competitors");
+    const rows = items();
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent("Brief");
+    expect(rows[1]).toHaveTextContent("Competitors");
   });
 
   it("names the steps plainly", () => {
@@ -32,7 +38,7 @@ describe("RunProgress", () => {
 
   it("shows how long a done step took", () => {
     render(<RunProgress steps={steps} durations={{ parse_brief: 1200, expand_competitors: 800 }} />);
-    const [done, running] = within(screen.getByRole("list")).getAllByRole("listitem");
+    const [done, running] = items();
     expect(done).toHaveTextContent("Done · 1.2 s");
     // Still running: no duration yet, even if one is known.
     expect(running).not.toHaveTextContent("0.8 s");
@@ -40,23 +46,23 @@ describe("RunProgress", () => {
 
   it("shows a done step with its status word and detail", () => {
     render(<RunProgress steps={steps} />);
-    const [done] = within(screen.getByRole("list")).getAllByRole("listitem");
+    const [done] = items();
     expect(done).toHaveTextContent("Done");
     expect(done).toHaveTextContent("Parsed Pepsi");
   });
 
   it("shows a running step with a spinner", () => {
     render(<RunProgress steps={steps} />);
-    const running = within(screen.getByRole("list")).getAllByRole("listitem")[1];
+    const running = items()[1];
     expect(running).toHaveTextContent("Running");
     expect(within(running).getByTestId("step-spinner")).toBeInTheDocument();
   });
 
-  it("shows a failed step with its error detail", () => {
+  it("shows a failed step with its error detail in red", () => {
     render(<RunProgress steps={[{ step: "audit_exposures", status: "error", detail: "Database locked" }]} />);
     const item = screen.getByRole("listitem");
     expect(item).toHaveTextContent("Failed");
-    expect(item).toHaveTextContent("Database locked");
+    expect(screen.getByText("Database locked")).toHaveClass("text-block");
   });
 
   it("announces updates politely", () => {
@@ -69,15 +75,87 @@ describe("RunProgress", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("greys the steps not started yet, after the started ones, with the given labels", () => {
+  it("shows every step of a known run from the start, the unstarted ones waiting with their number", () => {
+    render(<RunProgress steps={[{ step: "parse_brief", status: "running", detail: "" }]} order={OFFER_STEPS} />);
+    const rows = items();
+    expect(rows).toHaveLength(10);
+    expect(rows.filter((li) => li.textContent?.includes("Waiting"))).toHaveLength(9);
+    expect(rows[1]).toHaveTextContent(/^2Competitors/);
+    expect(rows[9]).toHaveTextContent(/^10Saved/);
+  });
+
+  it("shows the given order, with the given labels, and steps outside it after the others", () => {
     render(
-      <RunProgress steps={steps} waiting={["save_slots"]} label={(step) => step.toUpperCase()} />,
+      <RunProgress
+        steps={[{ step: "extra_step", status: "running", detail: "" }]}
+        order={["a", "b"]}
+        label={(step) => step.toUpperCase()}
+      />,
     );
-    const items = within(screen.getByRole("list", { name: "Run progress" })).getAllByRole("listitem");
-    expect(items.map((li) => li.textContent)).toEqual([
-      expect.stringContaining("PARSE_BRIEF"),
-      expect.stringContaining("EXPAND_COMPETITORS"),
-      "SAVE_SLOTSWaiting",
+    expect(items().map((li) => li.textContent)).toEqual([
+      "1AWaiting",
+      "2BWaiting",
+      expect.stringContaining("EXTRA_STEP"),
     ]);
+  });
+
+  it("spins every step that runs at once, and counts none of them as done", () => {
+    render(
+      <RunProgress
+        steps={[
+          { step: "match_creators", status: "running", detail: "" },
+          { step: "audit_exposures", status: "running", detail: "" },
+        ]}
+      />,
+    );
+    expect(screen.getAllByTestId("step-spinner")).toHaveLength(2);
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "0");
+  });
+
+  it("fills the bar by the share of steps done", () => {
+    render(
+      <RunProgress
+        steps={[
+          { step: "a", status: "done", detail: "" },
+          { step: "b", status: "running", detail: "" },
+        ]}
+        order={["a", "b", "c"]}
+      />,
+    );
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "33");
+  });
+
+  it("times a running step live, then shows how long it took", () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout", "performance", "Date"] });
+    const running: RunEvent = { step: "parse_brief", status: "running", detail: "" };
+    const { rerender } = render(<RunProgress steps={[running]} />);
+    act(() => {
+      vi.advanceTimersByTime(2300);
+    });
+    expect(screen.getByRole("listitem")).toHaveTextContent("Running · 2.3 s");
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    rerender(<RunProgress steps={[{ ...running, status: "done" }]} />);
+    expect(screen.getByRole("listitem")).toHaveTextContent("Done · 3.3 s");
+  });
+
+  it("shows only the words when not timed", () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout", "performance", "Date"] });
+    render(
+      <RunProgress
+        steps={[
+          { step: "a", status: "done", detail: "" },
+          { step: "b", status: "running", detail: "" },
+        ]}
+        timed={false}
+      />,
+    );
+    act(() => {
+      vi.advanceTimersByTime(2300);
+    });
+    const [done, running] = items();
+    expect(done).toHaveTextContent(/Done$/);
+    expect(running).toHaveTextContent(/Running$/);
   });
 });
