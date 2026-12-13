@@ -288,10 +288,15 @@ def match_sponsor(sponsors: Sequence[Sponsor], brand: str) -> Sponsor | None:
     return by_key or (best[1] if best else None)
 
 
+def catalog_by_id(conn: sqlite3.Connection, org_id: int) -> list[Sponsor]:
+    """The org's catalog in id order, the order `match_sponsor` breaks a clash by."""
+    rows = conn.execute("SELECT * FROM sponsor_catalog WHERE org_id = ? ORDER BY id", (org_id,))
+    return [_sponsor(row) for row in rows]
+
+
 def find_sponsor(conn: sqlite3.Connection, org_id: int, brand: str) -> Sponsor | None:
     """The org's catalog entry that `match_sponsor` finds for `brand`."""
-    rows = conn.execute("SELECT * FROM sponsor_catalog WHERE org_id = ? ORDER BY id", (org_id,))
-    return match_sponsor([_sponsor(row) for row in rows], brand)
+    return match_sponsor(catalog_by_id(conn, org_id), brand)
 
 
 def catalog_categories(conn: sqlite3.Connection, org_id: int) -> list[str]:

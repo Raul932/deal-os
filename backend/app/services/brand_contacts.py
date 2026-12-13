@@ -5,17 +5,17 @@ opted-out contact stays out. LinkedIn is never a source."""
 
 import json
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import date
 from pathlib import Path
 from typing import get_args
 from urllib.parse import urlparse
 
 from app.config import data_dir
-from app.models.schemas import BrandContact, ContactKind, ContactStatus
+from app.models.schemas import BrandContact, ContactKind, ContactStatus, Sponsor
 from app.services.cache import JsonValue, as_list, as_str
 from app.services.import_files import read_json
-from app.services.orgs import brand_key, find_sponsor, list_sponsors, match_sponsor
+from app.services.orgs import brand_key, catalog_by_id, match_sponsor
 
 _KINDS: tuple[str, ...] = get_args(ContactKind)
 _KIND_ORDER = {"generic": 0, "agency": 1, "person": 2}
@@ -107,29 +107,33 @@ def _contact(row: sqlite3.Row) -> BrandContact:
     )
 
 
-def _keys(conn: sqlite3.Connection, org_id: int, brand: str) -> set[str]:
+def _keys(sponsors: Sequence[Sponsor], brand: str) -> set[str]:
     """The brand's own key and, when the catalog knows it, its catalog brand's key."""
     keys = {brand_key(brand)}
-    sponsor = find_sponsor(conn, org_id, brand)
+    sponsor = match_sponsor(sponsors, brand)
     if sponsor is not None:
         keys.add(brand_key(sponsor.brand))
     return keys
+
+
+def _usable(conn: sqlite3.Connection, org_id: int) -> list[sqlite3.Row]:
+    return conn.execute(
+        "SELECT * FROM brand_contacts WHERE org_id = ? AND status NOT IN (?, ?)",
+        (org_id, *_HIDDEN),
+    ).fetchall()
 
 
 def best_contact(conn: sqlite3.Connection, org_id: int, brand: str) -> BrandContact | None:
     """The brand's best usable contact: matched by name, catalog name variant or account
     handle; never opted out or bounced. Verified first, then generic, agency, person, then the
     newest find."""
-    wanted = _keys(conn, org_id, brand)
+    sponsors = catalog_by_id(conn, org_id)  # read once: one read per contact took seconds
+    wanted = _keys(sponsors, brand)
     handle = _handle(brand)
-    rows = conn.execute(
-        "SELECT * FROM brand_contacts WHERE org_id = ? AND status NOT IN (?, ?)",
-        (org_id, *_HIDDEN),
-    ).fetchall()
     found = [
         r
-        for r in rows
-        if _keys(conn, org_id, r["brand"]) & wanted or handle in json.loads(r["handles_json"])
+        for r in _usable(conn, org_id)
+        if _keys(sponsors, r["brand"]) & wanted or handle in json.loads(r["handles_json"])
     ]
     if not found:
         return None
@@ -155,25 +159,16 @@ def set_status(
 
 
 def contact_checker(conn: sqlite3.Connection, org_id: int) -> Callable[[str], bool]:
-    """Answers `best_contact(conn, org_id, brand) is not None` for many brands: reads the
-    catalog and the contacts once, where `best_contact` reads the catalog once per contact."""
-    sponsors = sorted(list_sponsors(conn, org_id), key=lambda s: s.id)  # as `find_sponsor`
-
-    def keys(brand: str) -> set[str]:
-        found = {brand_key(brand)}
-        sponsor = match_sponsor(sponsors, brand)
-        if sponsor is not None:
-            found.add(brand_key(sponsor.brand))
-        return found
-
-    rows = conn.execute(
-        "SELECT brand, handles_json FROM brand_contacts WHERE org_id = ? AND status NOT IN (?, ?)",
-        (org_id, *_HIDDEN),
-    ).fetchall()
-    contacts = [(keys(r["brand"]), set(json.loads(r["handles_json"]))) for r in rows]
+    """Answers `best_contact(conn, org_id, brand) is not None` for many brands, reading the
+    catalog and the contacts once."""
+    sponsors = catalog_by_id(conn, org_id)
+    contacts = [
+        (_keys(sponsors, r["brand"]), set[str](json.loads(r["handles_json"])))
+        for r in _usable(conn, org_id)
+    ]
 
     def has_contact(brand: str) -> bool:
-        wanted = keys(brand)
+        wanted = _keys(sponsors, brand)
         handle = _handle(brand)
         return any(k & wanted or handle in handles for k, handles in contacts)
 
