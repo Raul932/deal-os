@@ -54,7 +54,8 @@ export function draftFromCreator(c: CreatorSummary): PricingDraft {
   }
   for (const category of c.refused_categories ?? []) rules[category] = { kind: "never" };
   return {
-    mode: c.is_premium && fee !== null && fee > 0 ? "premium" : "cpm",
+    // Every creator is priced from a base fee: the editor has no views × CPM mode.
+    mode: "premium",
     fee: fee === null ? "" : String(fee),
     cpm: c.default_cpm_eur == null ? "" : String(c.default_cpm_eur),
     rules,
@@ -158,7 +159,7 @@ const WHOLE_EUR = new Intl.NumberFormat("en-IE", {
 export function pricingSummary(c: CreatorSummary): string {
   const fee = c.base_fee_eur ?? null;
   const parts = [
-    c.is_premium && fee !== null && fee > 0 ? `Base fee ${WHOLE_EUR.format(fee)}` : "Views × CPM",
+    fee !== null && fee > 0 ? `Base fee ${WHOLE_EUR.format(fee)}` : "No base fee yet",
   ];
   for (const [category, factor] of Object.entries(c.category_factors ?? {})) {
     parts.push(`${categoryLabel(category)} × ${factor}`);

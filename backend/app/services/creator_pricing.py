@@ -19,12 +19,11 @@ from app.services.creators import CreatorTerms, check_rules, creator_terms
 from app.services.orgs import find_sponsor
 from app.services.pricing import (
     category_part,
-    cents,
-    cpm_base,
     creator_cpm,
     effective_cpm,
     offer_price,
     partner_factor,
+    starting_fee,
 )
 
 
@@ -125,30 +124,26 @@ def price_creator(
     brand: BrandPricing,
     cfg: PricingConfig,
 ) -> CreatorPrice:
-    """base × category multiplier × partner factor. The base is the fixed base fee, else
-    views / 1000 × the creator's CPM (their own, else the tier's). `cpm_eur` is that CPM while
-    the multipliers come to 1 on a CPM creator, else the CPM the price works out to over the
-    creator's views, so the card's CPM stays true."""
+    """base fee × category multiplier × partner factor. Every creator is priced from a base
+    fee: their own, else `starting_fee` (their old views × CPM price, in whole euros) until one
+    is set. `cpm_eur` is the CPM the price works out to over the creator's views, shown only."""
     factor, source = category_part(brand.category, terms.category_factors, cfg)
     partner = partner_factor(brand.is_partner, cfg)
-    if terms.base_fee_eur is not None:
-        base = terms.base_fee_eur
-        base_cpm = None
-    else:
-        base_cpm = creator_cpm(median_views_10, default_cpm_eur, cfg)
-        base = cpm_base(median_views_10, base_cpm)
+    base = (
+        terms.base_fee_eur
+        if terms.base_fee_eur is not None
+        else starting_fee(median_views_10, default_cpm_eur, cfg)
+    )
     price = offer_price(base, factor, partner)
     build = PriceBuild(
-        mode="premium" if base_cpm is None else "cpm",
+        mode="premium",
         base_eur=offer_price(base, 1.0, 1.0),
-        base_cpm_eur=base_cpm,
+        base_cpm_eur=None,
         category=brand.category,
         category_factor=factor,
         factor_source=source,
         partner_factor=partner,
     )
-    if base_cpm is not None and factor * partner == 1:
-        return CreatorPrice(base_cpm, price, build)
     return CreatorPrice(effective_cpm(price, median_views_10), price, build)
 
 
@@ -162,17 +157,15 @@ def pricing_view(
     """The pricing editor's view of one creator: the base, and one row per category that has
     a rule (the organization's own defaults, the creator's own multipliers and refusals) or
     that the editor added (`extra`), in categories.yaml order. Prices carry no partner
-    discount. A views × CPM creator with no median views yet has no base and no prices."""
+    discount. Every creator is priced from a base fee: their own, else `starting_fee` on
+    their median views; a creator with neither has no base and no prices yet."""
     categories = load_categories()
     tier_cpm = creator_cpm(views, None, cfg) if views is not None else None
-    if terms.base_fee_eur is not None:
-        cpm: float | None = None
-        base: float | None = terms.base_fee_eur
-        base_eur = base
-    else:
-        cpm = default_cpm_eur if default_cpm_eur is not None else tier_cpm
-        base = cpm_base(views, cpm) if views is not None and cpm is not None else None
-        base_eur = cents(base) if base is not None else None
+    cpm: float | None = None
+    base: float | None = terms.base_fee_eur
+    if base is None and views is not None:
+        base = starting_fee(views, default_cpm_eur, cfg)
+    base_eur = base
 
     factors = cfg.brand_factor
     wanted = {
@@ -198,7 +191,7 @@ def pricing_view(
             )
         )
     return CreatorPricing(
-        mode="premium" if terms.base_fee_eur is not None else "cpm",
+        mode="premium",
         base_eur=base_eur,
         cpm_eur=cpm,
         tier_cpm_eur=tier_cpm,

@@ -644,6 +644,23 @@ def _ensure_reason_key(conn: sqlite3.Connection) -> None:
     conn.execute("DROP TABLE star_prospect_reasons_old")
 
 
+def _backfill_base_fees(conn: sqlite3.Connection) -> None:
+    """Every creator is priced from a base fee: a creator still on views × CPM (not premium,
+    or no fee above 0) with indexed views gets their current price as a base fee, in whole
+    euros, and turns premium. Runs on every start; a creator with a base fee is never touched."""
+    from app.services.pricing import starting_fee  # the service imports the config
+
+    rows = conn.execute(
+        "SELECT id, median_views_10, default_cpm_eur FROM creators"
+        " WHERE (is_premium = 0 OR base_fee_eur IS NULL OR base_fee_eur <= 0)"
+        " AND median_views_10 IS NOT NULL"
+    ).fetchall()
+    conn.executemany(
+        "UPDATE creators SET is_premium = 1, base_fee_eur = ? WHERE id = ?",
+        [(starting_fee(r[1], r[2]), r[0]) for r in rows],
+    )
+
+
 def _has_table(conn: sqlite3.Connection, name: str) -> bool:
     return (
         conn.execute(
@@ -677,6 +694,7 @@ def create_tables(conn: sqlite3.Connection) -> None:
     _ensure_autoincrement(conn)
     _ensure_reason_key(conn)
     _backfill_contact_channels(conn)
+    _backfill_base_fees(conn)
     for ddl in INDEXES:
         conn.execute(ddl)
     if import_assets:

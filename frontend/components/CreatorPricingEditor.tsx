@@ -66,7 +66,7 @@ export function CreatorPricingEditor({
   const [notice, setNotice] = useState<string | null>(null);
   const propsKey = JSON.stringify([draftFromCreator(creator), initial]);
   const [syncedKey, setSyncedKey] = useState(propsKey);
-  const ids = { fee: useId(), cpm: useId(), add: useId(), error: useId() };
+  const ids = { fee: useId(), add: useId(), error: useId() };
 
   const categories = initial.categories;
   const rows = useMemo(() => {
@@ -235,85 +235,33 @@ export function CreatorPricingEditor({
 
   const listed = new Map(view.listed.map((r) => [r.category, r]));
   const addable = categories.filter((c) => !rows.includes(c));
-  const premium = draft.mode === "premium";
 
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-end gap-x-6 gap-y-4">
         <div className="flex flex-col gap-2">
-          <span id={`${ids.fee}-mode`} className="text-sm font-medium">
-            Price starts from
-          </span>
-          <div role="group" aria-labelledby={`${ids.fee}-mode`} className="flex rounded-lg border border-border bg-card p-1">
-            {(
-              [
-                ["premium", "Fixed base fee"],
-                ["cpm", "Views × CPM"],
-              ] as const
-            ).map(([mode, label]) => (
-              <button
-                key={mode}
-                type="button"
-                aria-pressed={draft.mode === mode}
-                onClick={() => edit((d) => ({ ...d, mode }))}
-                className={cn(
-                  "min-h-11 rounded-md px-4 text-sm font-medium",
-                  draft.mode === mode ? "bg-primary text-primary-foreground" : "text-muted-foreground",
-                )}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <label htmlFor={ids.fee} className="text-sm font-medium">
+            Base fee (€)
+          </label>
+          <input
+            id={ids.fee}
+            type="text"
+            inputMode="decimal"
+            value={draft.fee}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? ids.error : undefined}
+            onChange={(e) => edit((d) => ({ ...d, fee: e.target.value }))}
+            className={cn(FIELD, "w-40")}
+          />
         </div>
 
-        {premium ? (
-          <div className="flex flex-col gap-2">
-            <label htmlFor={ids.fee} className="text-sm font-medium">
-              Base fee (€)
-            </label>
-            <input
-              id={ids.fee}
-              type="text"
-              inputMode="decimal"
-              value={draft.fee}
-              aria-invalid={error && draft.mode === "premium" ? true : undefined}
-              aria-describedby={error ? ids.error : undefined}
-              onChange={(e) => edit((d) => ({ ...d, fee: e.target.value }))}
-              className={cn(FIELD, "w-40")}
-            />
-          </div>
-        ) : (
-          <div className="flex flex-col gap-2">
-            <label htmlFor={ids.cpm} className="text-sm font-medium">
-              CPM (€)
-            </label>
-            <input
-              id={ids.cpm}
-              type="text"
-              inputMode="decimal"
-              value={draft.cpm}
-              placeholder={view.tier_cpm_eur == null ? "Tier's CPM" : `${view.tier_cpm_eur} (tier)`}
-              aria-describedby={error ? ids.error : undefined}
-              onChange={(e) => edit((d) => ({ ...d, cpm: e.target.value }))}
-              className={cn(FIELD, "w-40")}
-            />
-          </div>
-        )}
-
         <p className="ml-auto flex min-h-11 flex-col items-end justify-center">
-          <span className="text-sm text-muted-foreground">{premium ? "Base fee" : "Base price"}</span>
+          <span className="text-sm text-muted-foreground">Base fee</span>
           <span className="text-xl font-semibold tabular-nums">
-            {error ? "—" : view.base_eur == null ? "No views yet" : money(view.base_eur)}
+            {error ? "—" : view.base_eur == null ? "Not set" : money(view.base_eur)}
           </span>
         </p>
       </div>
-
-      {view.base_eur == null && !premium && (
-        <p className="text-sm text-muted-foreground">
-          Prices show once the creator&apos;s views are indexed, or with a fixed base fee.
-        </p>
-      )}
 
       <table className="w-full text-sm">
         <thead>

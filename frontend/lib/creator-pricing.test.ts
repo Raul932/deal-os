@@ -46,10 +46,9 @@ describe("draftFromCreator", () => {
     });
   });
 
-  it("prices a premium flag without a fee by views × CPM", () => {
-    const d = draftFromCreator({ ...INNA, base_fee_eur: null, default_cpm_eur: 12.5 });
-    expect(d.cpm).toBe("12.5");
-    expect(d.mode).toBe("cpm");
+  it("edits every creator by base fee, also one without a fee yet", () => {
+    const d = draftFromCreator({ ...INNA, is_premium: false, base_fee_eur: null, default_cpm_eur: 12.5 });
+    expect(d.mode).toBe("premium");
     expect(d.fee).toBe("");
   });
 });
@@ -139,7 +138,7 @@ describe("labels", () => {
     expect(pricingSummary({ ...INNA, refused_categories: [] })).toBe("Base fee €25,000 · Betting × 5");
     expect(pricingSummary(INNA)).toBe("Base fee €25,000 · Betting × 5 · never spirits");
     expect(
-      pricingSummary({ ...INNA, is_premium: false, category_factors: {}, refused_categories: [] }),
-    ).toBe("Views × CPM");
+      pricingSummary({ ...INNA, base_fee_eur: null, category_factors: {}, refused_categories: [] }),
+    ).toBe("No base fee yet");
   });
 });
