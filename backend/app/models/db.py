@@ -1,10 +1,11 @@
 """SQLite schema and connection. Every row belongs to one organization, directly or
 through its creator or production (plan: Organizations and setup)."""
 
+import csv
 import sqlite3
 from pathlib import Path
 
-from app.config import db_path
+from app.config import SEED_DIR, db_path
 
 TABLES: tuple[str, ...] = (
     "organizations",
@@ -201,6 +202,7 @@ CREATE TABLE IF NOT EXISTS sponsor_catalog (
     name_variants_json TEXT NOT NULL DEFAULT '[]',
     target_audience TEXT,
     notes TEXT,
+    added_by_user INTEGER NOT NULL DEFAULT 0,
     UNIQUE (org_id, brand)
 );
 
@@ -493,6 +495,7 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("offers", "terms_json", "TEXT NOT NULL DEFAULT '{}'"),
     ("offers", "answer_json", "TEXT"),
     ("offers", "landing_url", "TEXT"),
+    ("sponsor_catalog", "added_by_user", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 # Created after `_ensure_columns`, because they may index an added column.
@@ -506,11 +509,29 @@ INDEXES = (
 )
 
 
-def _ensure_columns(conn: sqlite3.Connection) -> None:
+def _ensure_columns(conn: sqlite3.Connection) -> set[tuple[str, str]]:
+    """Adds the missing `ADDED_COLUMNS`; returns the (table, column) pairs it added."""
+    added: set[tuple[str, str]] = set()
     for table, column, ddl in ADDED_COLUMNS:
         existing = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
         if existing and column not in existing:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+            added.add((table, column))
+    return added
+
+
+def _backfill_added_by_user(conn: sqlite3.Connection) -> None:
+    """Runs once, when `sponsor_catalog.added_by_user` is added to an older database (#182):
+    a catalog brand that is not in `seed/brands.csv` was added by a user, so it is marked."""
+    seed = SEED_DIR / "brands.csv"
+    if not seed.is_file():
+        return
+    with seed.open(encoding="utf-8", newline="") as f:
+        brands = sorted({(row.get("brand") or "").strip() for row in csv.DictReader(f)} - {""})
+    marks = ", ".join("?" * len(brands))
+    conn.execute(
+        f"UPDATE sponsor_catalog SET added_by_user = 1 WHERE brand NOT IN ({marks})", brands
+    )
 
 
 def _ensure_autoincrement(conn: sqlite3.Connection) -> None:
@@ -572,7 +593,9 @@ def create_tables(conn: sqlite3.Connection) -> None:
     deleted in the app stays deleted."""
     import_assets = not _has_table(conn, "own_assets")
     conn.executescript(SCHEMA)
-    _ensure_columns(conn)
+    added = _ensure_columns(conn)
+    if ("sponsor_catalog", "added_by_user") in added:
+        _backfill_added_by_user(conn)
     _ensure_autoincrement(conn)
     _ensure_reason_key(conn)
     for ddl in INDEXES:

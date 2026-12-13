@@ -173,3 +173,57 @@ def test_create_tables_adds_url_analyses(conn: sqlite3.Connection) -> None:
         "result_json",
         "created_at",
     ]
+
+
+# --- #182: sponsor_catalog.added_by_user ---------------------------------------------------
+
+OLD_SPONSOR_CATALOG = (
+    "CREATE TABLE sponsor_catalog (id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL,"
+    " brand TEXT NOT NULL, category TEXT NOT NULL,"
+    " competitors_json TEXT NOT NULL DEFAULT '[]',"
+    " adjacent_categories_json TEXT NOT NULL DEFAULT '[]',"
+    " cooldown_days INTEGER NOT NULL DEFAULT 60, budget_tier TEXT NOT NULL DEFAULT 'mid',"
+    " age_restriction TEXT, is_ecosystem_partner INTEGER NOT NULL DEFAULT 0,"
+    " name_variants_json TEXT NOT NULL DEFAULT '[]', target_audience TEXT, notes TEXT,"
+    " UNIQUE (org_id, brand))"
+)
+
+
+def _old_catalog(path: Path) -> sqlite3.Connection:
+    """A database made before #182: two catalog rows, Pepsi (in `brands.csv`) and FOREO (not)."""
+    old = sqlite3.connect(path)
+    old.row_factory = sqlite3.Row
+    old.execute(OLD_SPONSOR_CATALOG)
+    old.executemany(
+        "INSERT INTO sponsor_catalog (org_id, brand, category) VALUES (1, ?, ?)",
+        [("Pepsi", "soft_drinks"), ("FOREO", "beauty")],
+    )
+    old.commit()
+    return old
+
+
+def _marks(conn: sqlite3.Connection) -> dict[str, int]:
+    rows = conn.execute("SELECT brand, added_by_user FROM sponsor_catalog")
+    return {r["brand"]: r["added_by_user"] for r in rows}
+
+
+def test_new_db_has_added_by_user(conn: sqlite3.Connection) -> None:
+    columns = {r["name"] for r in conn.execute("PRAGMA table_info(sponsor_catalog)")}
+    assert "added_by_user" in columns
+
+
+def test_backfill_marks_brands_outside_the_seed_file(tmp_path: Path) -> None:
+    old = _old_catalog(tmp_path / "old_catalog.db")
+    create_tables(old)
+    assert _marks(old) == {"Pepsi": 0, "FOREO": 1}
+    old.close()
+
+
+def test_backfill_runs_once(tmp_path: Path) -> None:
+    old = _old_catalog(tmp_path / "old_catalog.db")
+    create_tables(old)
+    old.execute("UPDATE sponsor_catalog SET added_by_user = 0 WHERE brand = 'FOREO'")
+    old.commit()
+    create_tables(old)
+    assert _marks(old) == {"Pepsi": 0, "FOREO": 0}
+    old.close()
