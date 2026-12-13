@@ -80,8 +80,8 @@ export async function RadarFeed() {
           <div className="flex flex-col gap-1">
             <h2 className="text-lg font-semibold">Unconfirmed leads</h2>
             <p className="max-w-prose text-sm text-muted-foreground">
-              Posts and stories that look like ads but carry no paid label. Check the evidence
-              before you contact the brand; they never count as campaigns.
+              Posts and stories that look like ads but carry no paid label. Check the evidence,
+              then confirm a lead as paid (it becomes a campaign at the next scan) or dismiss it.
             </p>
           </div>
           <div className="grid gap-6 xl:grid-cols-2">
