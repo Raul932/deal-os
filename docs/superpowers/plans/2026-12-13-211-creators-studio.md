@@ -189,3 +189,15 @@ the offer page (PR H), Setup's layout (PR F).
 
 I report that the plan is ready and stop. Nothing is created (issue, worktree, code) until Raul
 says go, and D starts only once PR B is open.
+
+## Rulings during the build (2026-12-13)
+
+1. `be/205-studio-console` did not yet contain #204 ("Watchlist" → "Market creators") when this branch was cut, and agents never merge `main` into a branch. #204's exact wording is carried by hand in the files D rewrites (`creators/page.tsx`, `CreatorList`, `CreatorCard`, `CreatorProfileView`, `CreatorDetailsDialog` and their tests, `lib/creator-filters.ts`), so those hunks match `main`.
+2. `setup/SetupCreators.test.tsx`: two lines change (the rule for a category is now a select, not three buttons). The shared editor's new look would otherwise break Setup's test; Setup's layout is untouched.
+3. `production/ProductionResults.test.tsx`: one line. The evidence dialog's title is now "{brand} · {exposure type}", so its name is matched with `/^Coca-Cola · /`.
+4. `CreatorPricingEditor` takes an optional `title` (the profile's "Pricing" `h2`), drawn left of the fee / CPM switch as in v0. Setup passes none.
+5. `CreatorCard`'s `index` is optional (default 0), so a card renders without a grid position.
+6. Cooldown lines and timeline items name the category with `categoryLabel` ("Soft drinks"), not the raw key.
+7. The pricing table has no multiplier column: the default factor is in the select ("Default (× 1.4)"), an own factor is the input beside it. "No ads" stays only on rows for an unknown category.
+8. The handles are v0's one muted mono line, without the external-link icon or the 44px tap height.
+9. A saved evidence image sits in v0's 16:9 media box with `object-contain`; a portrait story is letterboxed and still zooms.
