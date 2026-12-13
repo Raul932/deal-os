@@ -6,7 +6,7 @@ opted-out contact stays out. LinkedIn is never a source."""
 import json
 import re
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import date
 from pathlib import Path
 from typing import get_args
@@ -224,3 +224,27 @@ def set_status(
         "SELECT * FROM brand_contacts WHERE id = ? AND org_id = ?", (contact_id, org_id)
     ).fetchone()
     return _contact(row) if row else None
+
+
+def contact_checker(conn: sqlite3.Connection, org_id: int) -> Callable[[str], bool]:
+    """Answers `best_contact(conn, org_id, brand) is not None` for many brands, reading the
+    catalog and the contacts once. It matches exactly as `best_contact` does; the ranking
+    does not matter for existence."""
+    catalog = catalog_by_id(conn, org_id)
+    keys_of: dict[str, set[str]] = {}
+    contacts: list[tuple[set[str], list[str]]] = []
+    for r in conn.execute(
+        "SELECT brand, handles_json FROM brand_contacts WHERE org_id = ? AND status NOT IN (?, ?)",
+        (org_id, *_HIDDEN),
+    ):
+        name: str = r["brand"]
+        if name not in keys_of:
+            keys_of[name] = brand_keys(catalog, name)
+        contacts.append((keys_of[name], json.loads(r["handles_json"])))
+
+    def has_contact(brand: str) -> bool:
+        wanted = brand_keys(catalog, brand)
+        handle = _handle(brand)
+        return any(keys & wanted or handle in handles for keys, handles in contacts)
+
+    return has_contact

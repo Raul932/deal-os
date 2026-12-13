@@ -19,9 +19,10 @@ import { OpportunityCard } from "./OpportunityCard";
 
 /**
  * Campaigns found on outside creators, each with the brand itself and its competitors to
- * pitch, then the unconfirmed leads: suspected ads with no paid label (#114).
+ * pitch, then the unconfirmed leads: suspected ads with no paid label (#114). `campaign`
+ * focuses that campaign's card, opened from the "Ads this week" wall (#165).
  */
-export async function RadarFeed() {
+export async function RadarFeed({ campaign }: { campaign?: number } = {}) {
   // Request-time IO (cookie, backend): keep it out of the prerendered shell.
   await io();
   let campaigns: Campaign[];
@@ -56,11 +57,11 @@ export async function RadarFeed() {
       {noCampaigns ? (
         <NoCampaigns />
       ) : recent.length > 0 ? (
-        <CampaignGrid groups={recent} />
+        <CampaignGrid groups={recent} focus={campaign} />
       ) : groups.length > 0 ? (
         <p className="text-sm text-muted-foreground">No campaigns in the last 30 days.</p>
       ) : null}
-      {earlier.length > 0 && <EarlierCampaigns groups={earlier} />}
+      {earlier.length > 0 && <EarlierCampaigns groups={earlier} focus={campaign} />}
       {orphans.length > 0 && (
         <section aria-label="Other opportunities" className="flex flex-col gap-3">
           <h2 className="text-lg font-semibold">Other opportunities</h2>
@@ -100,20 +101,33 @@ export async function RadarFeed() {
   );
 }
 
-function CampaignGrid({ groups }: { groups: readonly CampaignGroup[] }) {
+function CampaignGrid({
+  groups,
+  focus,
+}: {
+  groups: readonly CampaignGroup[];
+  focus: number | undefined;
+}) {
   return (
     <div className="grid gap-6 xl:grid-cols-2">
       {groups.map((g) => (
-        <CampaignCard key={g.campaign.id} group={g} />
+        <CampaignCard key={g.campaign.id} group={g} focused={g.campaign.id === focus} />
       ))}
     </div>
   );
 }
 
 /** Campaigns whose last post is more than 30 days old, closed until the rep opens them (#166). */
-function EarlierCampaigns({ groups }: { groups: readonly CampaignGroup[] }) {
+function EarlierCampaigns({
+  groups,
+  focus,
+}: {
+  groups: readonly CampaignGroup[];
+  focus: number | undefined;
+}) {
   return (
-    <details className="group flex flex-col gap-3">
+    // Open when it holds the campaign opened from the "Ads this week" wall (#165).
+    <details open={groups.some((g) => g.campaign.id === focus)} className="group flex flex-col gap-3">
       <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
         <ChevronRight
           aria-hidden
@@ -123,7 +137,7 @@ function EarlierCampaigns({ groups }: { groups: readonly CampaignGroup[] }) {
       </summary>
       <div className="flex flex-col gap-3 pt-2">
         <p className="text-sm text-muted-foreground">Last post more than 30 days ago.</p>
-        <CampaignGrid groups={groups} />
+        <CampaignGrid groups={groups} focus={focus} />
       </div>
     </details>
   );
