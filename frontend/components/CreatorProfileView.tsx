@@ -62,7 +62,7 @@ export async function CreatorProfileView({ params }: { params: Promise<{ id: str
         <div className="flex min-w-0 flex-col gap-1">
           <h1 className="text-2xl font-semibold tracking-tight">{creator.name}</h1>
           <p className="text-sm text-muted-foreground">
-            {[creator.entity_name, creator.is_roster ? "Roster" : "Watchlist"]
+            {[creator.entity_name, creator.is_roster ? "Roster" : "Market creator"]
               .filter(Boolean)
               .join(" · ")}
           </p>

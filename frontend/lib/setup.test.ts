@@ -191,7 +191,7 @@ describe("belongsToOptions", () => {
   const entities: Entity[] = [{ id: 4, name: "Global Records", kind: "label" }];
   it("lists each own brand, then roster without a brand, then watchlist", () => {
     const options = belongsToOptions(entities);
-    expect(options.map((o) => o.label)).toEqual(["Global Records", "Roster, no brand", "Watchlist"]);
+    expect(options.map((o) => o.label)).toEqual(["Global Records", "Roster, no brand", "Market creator"]);
     expect(options[0]).toMatchObject({ value: "brand:4", belongsTo: { kind: "brand", entityId: 4 } });
   });
   it("defaults to the first own brand, else roster", () => {
