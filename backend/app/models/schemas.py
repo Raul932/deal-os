@@ -1377,6 +1377,14 @@ class RadarLead(BaseModel):
     contact: BrandContact | None = None
 
 
+class AdWallItem(BaseModel):
+    """One paid post or story of an outside creator on the "Ads this week" wall (#165)."""
+
+    exposure: Exposure  # the screenshot is `exposure.evidence_frame_url`
+    campaign_id: int | None  # the current campaign that holds it; None before a scan has
+    brand_has_contact: bool  # the brand has a usable contact (never opted out or bounced)
+
+
 class ScorePart(BaseModel):
     """One part of an opportunity's score (#158): `value` 0..1, `points` = weight × value."""
 

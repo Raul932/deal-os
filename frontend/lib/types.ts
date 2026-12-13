@@ -738,6 +738,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/radar/ads-this-week": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Ads This Week
+         * @description Every outside creator's paid post and story of the last 7 days (today included),
+         *     newest first, with the current campaign that holds it (#165). Read only.
+         */
+        get: operations["list_ads_this_week"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/radar/campaigns": {
         parameters: {
             query?: never;
@@ -1465,6 +1486,17 @@ export interface components {
              * @enum {string}
              */
             verdict: "ad" | "likely_ad" | "not_ad";
+        };
+        /**
+         * AdWallItem
+         * @description One paid post or story of an outside creator on the "Ads this week" wall (#165).
+         */
+        AdWallItem: {
+            /** Brand Has Contact */
+            brand_has_contact: boolean;
+            /** Campaign Id */
+            campaign_id: number | null;
+            exposure: components["schemas"]["Exposure"];
         };
         /**
          * AnalyzeUrlEvent
@@ -5837,6 +5869,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProofReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_ads_this_week: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdWallItem"][];
                 };
             };
             /** @description Validation Error */
