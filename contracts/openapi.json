@@ -2415,6 +2415,18 @@
             "title": "Brand",
             "type": "string"
           },
+          "captured_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captured At"
+          },
           "category": {
             "title": "Category",
             "type": "string"
@@ -7225,6 +7237,17 @@
             "title": "Is Ecosystem Partner",
             "type": "boolean"
           },
+          "is_roster_sponsor": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Roster Sponsor"
+          },
           "name_variants": {
             "items": {
               "type": "string"
@@ -7242,6 +7265,17 @@
               }
             ],
             "title": "Notes"
+          },
+          "roster_paid_posts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roster Paid Posts"
           }
         },
         "required": [
@@ -11983,8 +12017,19 @@
     },
     "/api/sponsors": {
       "get": {
+        "description": "The roster's sponsors: added by hand, or paid for by a roster creator (#182).\n`include_market` adds the market brands, for the screens that look a brand up.",
         "operationId": "list_sponsors",
         "parameters": [
+          {
+            "in": "query",
+            "name": "include_market",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Market",
+              "type": "boolean"
+            }
+          },
           {
             "in": "header",
             "name": "x-org-id",

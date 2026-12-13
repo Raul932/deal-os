@@ -47,7 +47,7 @@ async function vaultBrief(brand: string, category: string | null) {
   await io();
   let catalog: Sponsor[] | null = null;
   try {
-    catalog = await unwrap(serverApi.GET("/api/sponsors"));
+    catalog = await unwrap(serverApi.GET("/api/sponsors", { params: { query: { include_market: true } } }));
   } catch {
     // No catalog: the form says so, and the run uses the backend's.
   }

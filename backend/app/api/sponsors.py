@@ -39,8 +39,10 @@ def suggest_sponsor(
 
 
 @router.get("/sponsors", response_model=list[Sponsor])
-def list_sponsors(org: CurrentOrg, conn: Db) -> list[Sponsor]:
-    return orgs.list_sponsors(conn, org.id)
+def list_sponsors(org: CurrentOrg, conn: Db, include_market: bool = False) -> list[Sponsor]:
+    """The roster's sponsors: added by hand, or paid for by a roster creator (#182).
+    `include_market` adds the market brands, for the screens that look a brand up."""
+    return orgs.list_sponsors(conn, org.id, roster_only=not include_market)
 
 
 @router.post("/sponsors", status_code=201, response_model=Sponsor)
@@ -50,9 +52,22 @@ def create_sponsor(body: SponsorCreate, org: CurrentOrg, conn: Db) -> Sponsor:
     claimed = [body.brand.strip(), *(n for n in body.name_variants if n.strip())]
     clash = orgs.sponsor_clash(conn, org.id, claimed)
     if clash is not None:
-        raise HTTPException(409, f"{clash} is already in the catalog")
+        # A market brand hidden from Setup is promoted to a roster sponsor (#182).
+        found = orgs.find_sponsor(conn, org.id, clash)
+        full = orgs.get_sponsor(conn, org.id, found.id) if found else None
+        if (
+            found is None
+            or full is None
+            or full.is_roster_sponsor
+            or orgs.fold(body.brand) != orgs.fold(found.brand)
+        ):
+            raise HTTPException(409, f"{clash} is already in the catalog")
+        other = orgs.sponsor_clash(conn, org.id, claimed, exclude_id=found.id)
+        if other is not None:
+            raise HTTPException(409, f"{other} is already in the catalog")
+        body = body.model_copy(update={"brand": found.brand})
     with _category_errors():
-        sponsor, _ = add_sponsor(conn, org.id, body)
+        sponsor, _ = add_sponsor(conn, org.id, body, by_user=True)
     redetect_org(conn, org.id)
     return sponsor
 
@@ -62,7 +77,7 @@ def import_sponsors(file: Annotated[UploadFile, File()], org: CurrentOrg, conn: 
     """Seed columns (`backend/seed/brands.csv`). A row with an unknown category is skipped and
     reported. Layer 1 reruns once if anything was saved."""
     try:
-        counts = orgs.import_sponsors_csv(conn, org.id, csv_text(file))
+        counts = orgs.import_sponsors_csv(conn, org.id, csv_text(file), by_user=True)
     except ValueError as error:
         raise HTTPException(422, str(error)) from None
     if counts.created or counts.updated:

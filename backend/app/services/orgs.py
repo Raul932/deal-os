@@ -173,7 +173,9 @@ def setup_status(conn: sqlite3.Connection, org_id: int) -> SetupStatus:
         entities_count=_count(conn, "SELECT COUNT(*) FROM entities WHERE org_id = ?", org_id),
         creators_count=_count(conn, "SELECT COUNT(*) FROM creators WHERE org_id = ?", org_id),
         sponsors_count=_count(
-            conn, "SELECT COUNT(*) FROM sponsor_catalog WHERE org_id = ?", org_id
+            conn,
+            f"SELECT COUNT(*) FROM sponsor_catalog s WHERE s.org_id = ? AND {ROSTER_SPONSOR}",
+            org_id,
         ),
         creators_indexing=_count(
             conn,
@@ -238,8 +240,30 @@ def delete_entity(conn: sqlite3.Connection, org_id: int, entity_id: int) -> bool
 # --- Sponsors ----------------------------------------------------------------------------
 
 
+# A roster sponsor (#182): added by hand, or paid for by a roster creator of the org (a
+# `paid_ad` ledger row under the catalog brand). Read on every query, so a new paid post
+# promotes the brand and a creator leaving the roster takes its brands along.
+_ROSTER_PAID_POSTS = (
+    "(SELECT COUNT(*) FROM brand_exposures b JOIN creators c ON c.id = b.creator_id"
+    " WHERE c.org_id = s.org_id AND c.is_roster = 1 AND b.exposure_type = 'paid_ad'"
+    " AND b.brand = s.brand)"
+)
+SPONSOR_SELECT = f"SELECT s.*, {_ROSTER_PAID_POSTS} AS roster_paid_posts FROM sponsor_catalog s"
+ROSTER_SPONSOR = f"(s.added_by_user = 1 OR {_ROSTER_PAID_POSTS} > 0)"
+
+
 def _sponsor(row: sqlite3.Row) -> Sponsor:
+    """A catalog row. Roster status needs `SPONSOR_SELECT`'s `roster_paid_posts`: a plain
+    `SELECT *` row (the matching paths) leaves both roster fields None, "not computed"."""
+    keys = row.keys()
+    paid: int | None = None
+    is_roster: bool | None = None
+    if "roster_paid_posts" in keys:
+        paid = int(row["roster_paid_posts"])
+        is_roster = bool(row["added_by_user"]) or paid > 0
     return Sponsor(
+        is_roster_sponsor=is_roster,
+        roster_paid_posts=paid,
         id=row["id"],
         brand=row["brand"],
         category=row["category"],
@@ -400,9 +424,12 @@ def suggest_sponsor(brand: str, *, client: ModelClient | None = None) -> Competi
     )
 
 
-def add_sponsor(conn: sqlite3.Connection, org_id: int, data: SponsorCreate) -> tuple[Sponsor, bool]:
+def add_sponsor(
+    conn: sqlite3.Connection, org_id: int, data: SponsorCreate, *, by_user: bool = False
+) -> tuple[Sponsor, bool]:
     """Returns the sponsor and whether it was created. An existing brand is updated.
-    Raises `UnknownCategoryError` for a category outside the shared list."""
+    `by_user` marks the brand as added by hand, a roster sponsor (#182); an update never
+    clears the mark. Raises `UnknownCategoryError` for a category outside the shared list."""
     check_categories(data.category, data.adjacent_categories)
     changes: dict[str, object] = {"brand": data.brand.strip()}
     if "name_variants" in data.model_fields_set:
@@ -429,13 +456,14 @@ def add_sponsor(conn: sqlite3.Connection, org_id: int, data: SponsorCreate) -> t
             " adjacent_categories_json = ?, cooldown_days = ?, budget_tier = ?,"
             " age_restriction = COALESCE(?, age_restriction), is_ecosystem_partner = ?,"
             " name_variants_json = CASE WHEN ? THEN ? ELSE name_variants_json END,"
-            " notes = COALESCE(?, notes)"
+            " notes = COALESCE(?, notes), added_by_user = MAX(added_by_user, ?)"
             " WHERE id = ?",
             (
                 *values[:7],
                 "name_variants" in data.model_fields_set,
                 values[7],
                 values[8],
+                int(by_user),
                 sponsor_id,
             ),
         )
@@ -444,21 +472,27 @@ def add_sponsor(conn: sqlite3.Connection, org_id: int, data: SponsorCreate) -> t
             conn.execute(
                 "INSERT INTO sponsor_catalog (category, competitors_json,"
                 " adjacent_categories_json, cooldown_days, budget_tier, age_restriction,"
-                " is_ecosystem_partner, name_variants_json, notes, org_id, brand)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (*values, org_id, data.brand),
+                " is_ecosystem_partner, name_variants_json, notes, org_id, brand,"
+                " added_by_user)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (*values, org_id, data.brand, int(by_user)),
             )
         )
     conn.commit()
-    row = conn.execute("SELECT * FROM sponsor_catalog WHERE id = ?", (sponsor_id,)).fetchone()
+    row = conn.execute(SPONSOR_SELECT + " WHERE s.id = ?", (sponsor_id,)).fetchone()
     return _sponsor(row), existing is None
 
 
-def list_sponsors(conn: sqlite3.Connection, org_id: int) -> list[Sponsor]:
-    rows = conn.execute(
-        "SELECT * FROM sponsor_catalog WHERE org_id = ? ORDER BY brand COLLATE NOCASE, id",
-        (org_id,),
-    )
+def list_sponsors(
+    conn: sqlite3.Connection, org_id: int, *, roster_only: bool = False, with_roster: bool = True
+) -> list[Sponsor]:
+    """The org's catalog by brand name, with roster status and paid-post counts. Every brand
+    by default (Script-to-Sponsors proposes market brands); `roster_only` keeps the roster
+    sponsors (#182). `with_roster=False` skips the paid-post count, for the callers that only
+    need the catalog (roster fields are then None); `roster_only` needs it."""
+    where = " WHERE s.org_id = ?" + (f" AND {ROSTER_SPONSOR}" if roster_only else "")
+    select = SPONSOR_SELECT if with_roster or roster_only else "SELECT s.* FROM sponsor_catalog s"
+    rows = conn.execute(select + where + " ORDER BY s.brand COLLATE NOCASE, s.id", (org_id,))
     return [_sponsor(r) for r in rows]
 
 
@@ -480,9 +514,9 @@ def sponsor_clash(
     return None
 
 
-def _get_sponsor(conn: sqlite3.Connection, org_id: int, sponsor_id: int) -> Sponsor | None:
+def get_sponsor(conn: sqlite3.Connection, org_id: int, sponsor_id: int) -> Sponsor | None:
     row = conn.execute(
-        "SELECT * FROM sponsor_catalog WHERE id = ? AND org_id = ?", (sponsor_id, org_id)
+        SPONSOR_SELECT + " WHERE s.id = ? AND s.org_id = ?", (sponsor_id, org_id)
     ).fetchone()
     return _sponsor(row) if row else None
 
@@ -493,7 +527,7 @@ def update_sponsor(
     """Merges the fields that are not `None`. None when the sponsor is not in the org. Raises
     `SponsorExistsError` when a rename lands on another brand, `UnknownCategoryError` for a
     category outside the shared list."""
-    current = _get_sponsor(conn, org_id, sponsor_id)
+    current = get_sponsor(conn, org_id, sponsor_id)
     if current is None:
         return None
     changes = data.model_dump(exclude_none=True)
@@ -530,7 +564,7 @@ def update_sponsor(
         ),
     )
     conn.commit()
-    return _get_sponsor(conn, org_id, sponsor_id)
+    return get_sponsor(conn, org_id, sponsor_id)
 
 
 def delete_sponsor(conn: sqlite3.Connection, org_id: int, sponsor_id: int) -> bool:
@@ -773,9 +807,12 @@ def import_creators_csv(
     return import_creator_rows(conn, org_id, text, force_watchlist=force_watchlist)[0]
 
 
-def import_sponsors_csv(conn: sqlite3.Connection, org_id: int, text: str) -> ImportCounts:
+def import_sponsors_csv(
+    conn: sqlite3.Connection, org_id: int, text: str, *, by_user: bool = False
+) -> ImportCounts:
     """Columns: brand, category, competitors, adjacent_categories (`;`-separated),
-    cooldown_days (blank → 60), budget_tier, age_restriction, is_ecosystem_partner, notes."""
+    cooldown_days (blank → 60), budget_tier, age_restriction, is_ecosystem_partner, notes. `by_user`
+    marks every row as added by hand (the Setup import; the seed script leaves it off)."""
     counts = ImportCounts(created=0, updated=0, skipped=0, errors=[])
     for number, row in enumerate(_rows(text, ("brand", "category")), start=1):
         if not row.get("brand"):
@@ -802,7 +839,7 @@ def import_sponsors_csv(conn: sqlite3.Connection, org_id: int, text: str) -> Imp
             counts.errors.append(f"row {number}: {error}".splitlines()[0])
             continue
         try:
-            _, created = add_sponsor(conn, org_id, data)
+            _, created = add_sponsor(conn, org_id, data, by_user=by_user)
         except UnknownCategoryError as error:
             counts.skipped += 1
             counts.errors.append(f"row {number}: unknown category {error.args[0]}")

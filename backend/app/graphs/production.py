@@ -456,7 +456,9 @@ def cast_conflict_check(
     ids = sorted(set(creator_ids))
     if not ids:
         return result
-    catalog = list(sponsors) if sponsors is not None else list_sponsors(conn, org_id)
+    catalog = (
+        list(sponsors) if sponsors is not None else list_sponsors(conn, org_id, with_roster=False)
+    )
     marks = ", ".join("?" * len(ids))
     rows = conn.execute(
         EXPOSURE_SELECT + f" WHERE c.org_id = ? AND b.creator_id IN ({marks})"
@@ -770,7 +772,7 @@ def _price_detail(state: ProductionState, update: Update) -> str:
 
 def _conflicts_node(state: ProductionState) -> Update:
     with closing(connect()) as conn:
-        sponsors = list_sponsors(conn, state["org_id"])
+        sponsors = list_sponsors(conn, state["org_id"], with_roster=False)
         conflicts = cast_conflict_check(
             conn,
             state["org_id"],
