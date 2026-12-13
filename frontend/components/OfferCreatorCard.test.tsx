@@ -229,4 +229,26 @@ describe("OfferCreatorCard", () => {
       expect(within(build()!).getByText("INNA's own rule")).toBeInTheDocument();
     });
   });
+
+  it("lists why this creator is in Tier 1", () => {
+    editable(TUDOR);
+    const why = screen.getByRole("list", { name: "Why this creator" });
+    const items = within(why).getAllByRole("listitem").map((li) => li.textContent);
+    expect(items).toEqual(TUDOR.why);
+    expect(items.length).toBeGreaterThan(0);
+  });
+
+  it("shows no why list without reasons or on a blocked creator", () => {
+    const { unmount } = render(
+      <OfferCreatorCard
+        variant="blocked"
+        creator={{ ...ANDA, why: ["Audience fit 90%: 18-24, RO"] }}
+        priceCents={950_000}
+      />,
+    );
+    expect(screen.queryByRole("list", { name: "Why this creator" })).toBeNull();
+    unmount();
+    editable({ ...TUDOR, why: [] });
+    expect(screen.queryByRole("list", { name: "Why this creator" })).toBeNull();
+  });
 });

@@ -64,6 +64,8 @@ export function OfferCreatorCard(props: OfferCreatorCardProps) {
 
       {!blocked && <MatchParts parts={creator.score_parts} />}
 
+      {!blocked && <WhyList reasons={creator.why ?? []} />}
+
       <p className="text-sm text-muted-foreground">
         <span className="font-semibold text-foreground tabular-nums">
           {formatViews(creator.median_views_10)}
@@ -207,5 +209,24 @@ function IncludeSwitch({
         <span className="absolute top-0.5 left-0.5 size-5 rounded-full bg-muted-foreground transition-transform motion-reduce:transition-none group-aria-checked:translate-x-5 group-aria-checked:bg-background" />
       </span>
     </button>
+  );
+}
+
+/** Why the run put this creator in Tier 1: at most two reasons from the match parts. */
+function WhyList({ reasons }: { reasons: string[] }) {
+  if (reasons.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-1 text-sm">
+      <p aria-hidden className="text-muted-foreground">
+        Why this creator
+      </p>
+      <ul aria-label="Why this creator" className="flex flex-col gap-0.5">
+        {reasons.map((reason) => (
+          <li key={reason} className="text-foreground">
+            {reason}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
