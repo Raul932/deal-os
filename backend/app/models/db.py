@@ -518,6 +518,7 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("creators", "instagram_followers", "INTEGER"),
     ("campaigns", "views_estimated", "INTEGER NOT NULL DEFAULT 0"),
     ("content_items", "ad_decision", "TEXT"),
+    ("url_analyses", "poster_json", "TEXT"),  # who posted the analyzed video (#199)
     ("content_items", "ad_reason", "TEXT"),
     ("content_items", "ad_brand", "TEXT"),
     ("content_items", "captured_at", "TEXT"),

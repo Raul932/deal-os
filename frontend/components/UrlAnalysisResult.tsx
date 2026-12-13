@@ -5,10 +5,12 @@ import { ExternalLink, PlayCircle, TriangleAlert } from "lucide-react";
 
 import { EvidenceButton } from "@/components/EvidenceButton";
 import { AddSponsor } from "@/components/setup/AddSponsor";
+import { TurnIntoOpportunity } from "@/components/TurnIntoOpportunity";
 import {
   brandRows,
   canAddSponsor,
   rosterLabel,
+  canTurnIntoOpportunity,
   evidenceLabel,
   VERDICT_LABEL,
   type AdBrand,
@@ -317,6 +319,7 @@ function AdsSection({
           ))}
         </ul>
       )}
+      {canTurnIntoOpportunity(analysis) && <TurnIntoOpportunity analysisId={analysis.id} />}
     </Section>
   );
 }
