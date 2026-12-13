@@ -5,16 +5,17 @@ opted-out contact stays out. LinkedIn is never a source."""
 
 import json
 import sqlite3
+from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
 from typing import get_args
 from urllib.parse import urlparse
 
 from app.config import data_dir
-from app.models.schemas import BrandContact, ContactKind, ContactStatus
+from app.models.schemas import BrandContact, ContactKind, ContactStatus, Sponsor
 from app.services.cache import JsonValue, as_list, as_str
 from app.services.import_files import read_json
-from app.services.orgs import brand_key, find_sponsor
+from app.services.orgs import brand_key, catalog_by_id, match_sponsor
 
 _KINDS: tuple[str, ...] = get_args(ContactKind)
 _KIND_ORDER = {"generic": 0, "agency": 1, "person": 2}
@@ -106,10 +107,10 @@ def _contact(row: sqlite3.Row) -> BrandContact:
     )
 
 
-def _keys(conn: sqlite3.Connection, org_id: int, brand: str) -> set[str]:
+def _keys(catalog: Sequence[Sponsor], brand: str) -> set[str]:
     """The brand's own key and, when the catalog knows it, its catalog brand's key."""
     keys = {brand_key(brand)}
-    sponsor = find_sponsor(conn, org_id, brand)
+    sponsor = match_sponsor(catalog, brand)
     if sponsor is not None:
         keys.add(brand_key(sponsor.brand))
     return keys
@@ -119,17 +120,23 @@ def best_contact(conn: sqlite3.Connection, org_id: int, brand: str) -> BrandCont
     """The brand's best usable contact: matched by name, catalog name variant or account
     handle; never opted out or bounced. Verified first, then generic, agency, person, then the
     newest find."""
-    wanted = _keys(conn, org_id, brand)
+    # The catalog is read once and each distinct contact brand matched once (#178): a lookup
+    # per contact row made the Radar feed take ~50 s with a few hundred contacts.
+    catalog = catalog_by_id(conn, org_id)
+    wanted = _keys(catalog, brand)
     handle = _handle(brand)
     rows = conn.execute(
         "SELECT * FROM brand_contacts WHERE org_id = ? AND status NOT IN (?, ?)",
         (org_id, *_HIDDEN),
     ).fetchall()
-    found = [
-        r
-        for r in rows
-        if _keys(conn, org_id, r["brand"]) & wanted or handle in json.loads(r["handles_json"])
-    ]
+    keys_of: dict[str, set[str]] = {}
+    found: list[sqlite3.Row] = []
+    for r in rows:
+        name: str = r["brand"]
+        if name not in keys_of:
+            keys_of[name] = _keys(catalog, name)
+        if keys_of[name] & wanted or handle in json.loads(r["handles_json"]):
+            found.append(r)
     if not found:
         return None
     found.sort(key=lambda r: r["id"])
