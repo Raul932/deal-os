@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 import httpx2
 
 from app.services import instagram_import, story_import
+from app.services.avatars import ensure_picture
 from app.services.cache import CacheMissError
 from app.services.content import IngestedPost, refresh_creator_metrics, upsert_content_items
 from app.services.tiktok_apify import latest_posts
@@ -171,6 +172,15 @@ def ingest_creator(
         report.tiktok = upsert_content_items(conn, creator_id, posts)
     except Exception as error:  # noqa: BLE001
         errors.append(str(error) or type(error).__name__)
+    # The profile picture (#207), after the TikTok step: that step has just cached the profile
+    # run, so the picture reads it and never starts the paid actor again. Re-read the row: the
+    # YouTube step may have just saved the channel ID.
+    # A picture failure is a warning only: it never fails or flags the creator.
+    try:
+        current = conn.execute("SELECT * FROM creators WHERE id = ?", (creator_id,)).fetchone()
+        ensure_picture(conn, current, youtube, tiktok_token, http, refresh=refresh)
+    except Exception as error:  # noqa: BLE001
+        report.warnings.append(f"picture: {str(error) or type(error).__name__}")
     try:
         report.instagram = upsert_content_items(
             conn, creator_id, fetch_instagram_posts(creator, report.warnings)

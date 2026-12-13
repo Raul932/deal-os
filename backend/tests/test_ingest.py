@@ -2,20 +2,21 @@ import json
 import shutil
 import sqlite3
 from collections.abc import Sequence
+from datetime import date
 from pathlib import Path
 
 import httpx2
 import pytest
 
 from app.models.schemas import CreatorCreate, Organization
-from app.services import cache, ingest
+from app.services import avatars, cache, ingest
 from app.services.content import IngestedPost
 from app.services.ingest import ingest_creator, select_creators
 from app.services.instagram_import import import_path as instagram_import_path
 from app.services.instagram_import import profiles_path
 from app.services.orgs import add_creator, create_org
 from app.services.tiktok_apify import import_path
-from app.services.youtube import YouTubeClient
+from app.services.youtube import ChannelStats, YouTubeClient
 from app.services.youtube_paid import paid_import_path
 from scripts import ingest as ingest_cli
 from scripts.seed_org import DEMO_ORG_NAME
@@ -57,6 +58,17 @@ class FakeYouTube(YouTubeClient):
 def clean(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("DEMO_MODE", raising=False)
     cache.reset_stats()
+
+
+@pytest.fixture(autouse=True)
+def no_picture(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The picture step (#207) is a no-op here, so these tests make no request for it and
+    keep their call counts. The picture tests at the end put the real step back."""
+
+    def none(*args: object, **kwargs: object) -> None:
+        return None
+
+    monkeypatch.setattr(ingest, "ensure_picture", none)
 
 
 @pytest.fixture
@@ -470,3 +482,69 @@ def test_instagram_followers_unknown_stay_null(conn: sqlite3.Connection, org: Or
     row = _row(conn, org, instagram_handle="@nobody")
     ingest_creator(conn, row, None, None)
     assert _status(conn, row["id"])["instagram_followers"] is None
+
+
+# The profile picture (#207).
+
+
+class PictureYouTube(FakeYouTube):
+    """A channel whose avatar is a YouTube picture URL."""
+
+    def channel_stats(self, ids: Sequence[str], day: date) -> dict[str, ChannelStats]:
+        avatar = "https://yt3.ggpht.com/abc=s88-c-k-c0x00ffffff-no-rj"
+        return {i: ChannelStats(i, "Selly", None, avatar, 1000, "RO") for i in ids}
+
+
+@pytest.mark.usefixtures("fake_tiktok")
+def test_ingest_stores_the_picture(
+    conn: sqlite3.Connection, org: Organization, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ingest, "ensure_picture", avatars.ensure_picture)
+    row = _row(conn, org, youtube_channel_id="UCx", tiktok_handle="@selly")
+    images = httpx2.Client(
+        transport=httpx2.MockTransport(
+            lambda request: httpx2.Response(
+                200, content=b"\xff\xd8\xff", headers={"content-type": "image/jpeg"}
+            )
+        )
+    )
+    report = ingest_creator(conn, row, PictureYouTube(), "TOKEN", http=images)
+    assert report.error is None
+    assert _status(conn, row["id"])["avatar_url"] == f"/media/avatars/{row['id']}.jpg"
+
+
+@pytest.mark.usefixtures("fake_tiktok")
+def test_picture_failure_is_a_warning_only(
+    conn: sqlite3.Connection, org: Organization, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def boom(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(ingest, "ensure_picture", boom)
+    row = _row(conn, org, youtube_channel_id="UCx", tiktok_handle="@selly")
+    report = ingest_creator(conn, row, FakeYouTube(), "TOKEN")
+    assert report.error is None
+    assert any(w.startswith("picture:") for w in report.warnings)
+    after = _status(conn, row["id"])
+    assert after["index_status"] != "failed"
+    assert after["avatar_url"] is None
+
+
+@pytest.mark.usefixtures("fake_tiktok")
+def test_picture_step_runs_after_the_tiktok_step_without_refreshing_it(
+    conn: sqlite3.Connection, org: Organization, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    order: list[str] = []
+
+    def latest(handle: str, token: str | None, http: object = None, *, refresh: bool = False):
+        order.append("tiktok")
+        return _posts("tiktok")
+
+    def picture(*args: object, **kwargs: object) -> None:
+        order.append(f"picture refresh={kwargs.get('refresh')}")
+
+    monkeypatch.setattr(ingest, "latest_posts", latest)
+    monkeypatch.setattr(ingest, "ensure_picture", picture)
+    row = _row(conn, org, tiktok_handle="@selly")
+    ingest_creator(conn, row, None, "TOKEN", refresh=True)
+    assert order == ["tiktok", "picture refresh=True"]
