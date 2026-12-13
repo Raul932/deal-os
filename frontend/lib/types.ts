@@ -1463,6 +1463,11 @@ export interface components {
             angle_summary: string;
             /** Brand */
             brand: string;
+            /**
+             * Brand Is Partner
+             * @default false
+             */
+            brand_is_partner: boolean;
             /** Category */
             category: string;
             /** Creators */

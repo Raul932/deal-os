@@ -17,9 +17,11 @@ from app.models.schemas import (
     Opportunity,
     OpportunityKind,
     ScorePart,
+    Sponsor,
 )
 from app.services.brand_contacts import best_contact
 from app.services.creators import EXPOSURE_SELECT, exposure_from_row
+from app.services.orgs import catalog_sponsors, match_sponsor
 
 _CREATORS = TypeAdapter(list[CampaignCreator])
 _PARTS = TypeAdapter(list[ScorePart])
@@ -198,9 +200,14 @@ def campaign_evidence(
 
 
 def _campaign_from_row(
-    conn: sqlite3.Connection, org_id: int, row: sqlite3.Row, media_base: str
+    conn: sqlite3.Connection,
+    org_id: int,
+    row: sqlite3.Row,
+    media_base: str,
+    sponsors: Sequence[Sponsor],
 ) -> Campaign:
     exposure_ids: list[int] = json.loads(row["exposure_ids_json"])
+    sponsor = match_sponsor(sponsors, row["brand"])
     return Campaign(
         id=row["id"],
         brand=row["brand"],
@@ -213,6 +220,7 @@ def _campaign_from_row(
         est_spend_is_estimate=True,
         views_estimated=bool(row["views_estimated"]),
         spend_is_floor=bool(row["spend_is_floor"]),
+        brand_is_partner=bool(sponsor and sponsor.is_ecosystem_partner),
         angle_summary=row["angle_summary"] or "",
         key_messages=json.loads(row["key_messages_json"]),
         evidence=campaign_evidence(conn, org_id, exposure_ids, media_base),
@@ -220,12 +228,17 @@ def _campaign_from_row(
 
 
 def list_campaigns(conn: sqlite3.Connection, org_id: int, media_base: str) -> list[Campaign]:
-    """The org's current campaigns, newest last post first, with their ledger rows."""
+    """The org's current campaigns with their ledger rows: the best opportunity score first
+    (a campaign without opportunities last), then the newest last post (#166)."""
     rows = conn.execute(
-        "SELECT * FROM campaigns WHERE org_id = ? AND is_current = 1 ORDER BY last_seen DESC, id",
+        "SELECT c.* FROM campaigns c WHERE c.org_id = ? AND c.is_current = 1"
+        " ORDER BY COALESCE((SELECT MAX(o.score) FROM opportunities o"
+        " WHERE o.campaign_id = c.id AND o.org_id = c.org_id), -1) DESC,"
+        " c.last_seen DESC, c.id",
         (org_id,),
     ).fetchall()
-    return [_campaign_from_row(conn, org_id, row, media_base) for row in rows]
+    sponsors = catalog_sponsors(conn, org_id)
+    return [_campaign_from_row(conn, org_id, row, media_base, sponsors) for row in rows]
 
 
 def get_campaign(
@@ -242,7 +255,9 @@ def get_campaign(
     row = conn.execute(
         "SELECT * FROM campaigns WHERE id = ? AND org_id = ?" + current, (campaign_id, org_id)
     ).fetchone()
-    return _campaign_from_row(conn, org_id, row, media_base) if row else None
+    if row is None:
+        return None
+    return _campaign_from_row(conn, org_id, row, media_base, catalog_sponsors(conn, org_id))
 
 
 _OPPORTUNITY_SELECT = (

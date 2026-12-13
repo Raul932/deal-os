@@ -4,11 +4,12 @@ from datetime import date, datetime
 import pytest
 
 from app.models.db import connect
-from app.models.schemas import CampaignCreator, Organization
-from app.services.orgs import create_org
+from app.models.schemas import CampaignCreator, Organization, SponsorCreate
+from app.services.orgs import add_sponsor, create_org
 from app.services.radar import (
     CampaignDraft,
     OpportunityDraft,
+    get_campaign,
     list_campaigns,
     list_opportunities,
     save_scan,
@@ -227,3 +228,49 @@ def test_old_rows_have_no_parts(conn: sqlite3.Connection, org: Organization) -> 
     conn.commit()
     [saved] = list_opportunities(conn, org.id)
     assert saved.score_parts == []
+
+
+def test_campaigns_rank_by_best_opportunity_score_then_recency(  # #166
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    ids = exposures(conn, org.id, 8)
+    drafts = [
+        campaign(ids[0:3], brand="A"),  # last post Dec 3, best 0.2
+        campaign(ids[3:4], brand="B"),  # Dec 1, best 0.6
+        campaign(ids[4:7], brand="C"),  # Dec 3, no opportunity
+        campaign(ids[7:8], brand="D"),  # Dec 1, best 0.2 (tie with A)
+    ]
+    save_scan(
+        conn,
+        org.id,
+        drafts,
+        [
+            opportunity("A1", 0.2, 0),
+            opportunity("A2", 0.1, 0),
+            opportunity("B1", 0.6, 1),
+            opportunity("D1", 0.2, 3),
+        ],
+    )
+    assert [c.brand for c in list_campaigns(conn, org.id, MEDIA)] == ["B", "A", "D", "C"]
+
+
+def test_campaign_brand_is_partner_from_catalog(  # #166
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    add_sponsor(
+        conn,
+        org.id,
+        SponsorCreate(brand="Wolt", category="food_delivery", is_ecosystem_partner=True),
+    )
+    save_scan(conn, org.id, [campaign(exposures(conn, org.id, 1))], [])
+    [found] = list_campaigns(conn, org.id, MEDIA)
+    assert found.brand_is_partner is True
+    one = get_campaign(conn, org.id, found.id, MEDIA)
+    assert one is not None and one.brand_is_partner is True
+
+
+def test_campaign_brand_not_partner(conn: sqlite3.Connection, org: Organization) -> None:  # #166
+    add_sponsor(conn, org.id, SponsorCreate(brand="Wolt", category="food_delivery"))
+    ids = exposures(conn, org.id, 2)
+    save_scan(conn, org.id, [campaign(ids[:1]), campaign(ids[1:], "Glovo")], [])
+    assert [c.brand_is_partner for c in list_campaigns(conn, org.id, MEDIA)] == [False, False]
