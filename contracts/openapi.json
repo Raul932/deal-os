@@ -8154,7 +8154,7 @@
         "type": "object"
       },
       "VaultSlot": {
-        "description": "A slot with the deals that list it, newest offer first. Archived deals are left out.\n`image_url` is the picture its card shows: the buyer's or a suggested brand's concept\npreview (`image_brand`), or the unbranded scene still (`image_brand` null);\n`image_pending` while that picture is being made.",
+        "description": "A slot with the deals that list it, newest offer first. Archived deals are left out.\n`image_url` is the picture its card shows: the buyer's or a suggested brand's concept\npreview (`image_brand`; `image_kind` says whether that brand is the slot's \"buyer\" or only\n\"suggested\"), or the unbranded scene still (`image_kind` \"still\", `image_brand` null);\n`image_pending` while that picture is being made.",
         "properties": {
           "available_from": {
             "anyOf": [
@@ -8247,6 +8247,22 @@
               }
             ],
             "title": "Image Brand"
+          },
+          "image_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "buyer",
+                  "suggested",
+                  "still"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Kind"
           },
           "image_pending": {
             "default": false,
