@@ -116,7 +116,7 @@ def analyze_deps() -> AnalyzeDeps:
         vision=vision_client_for("fast"),
         run=run_analyzer_tool,
         http=_analyze_http,
-        ad_client=client_for("fast"),
+        ad_client=client_for("fast", thinking_level="low"),  # whole post: low thinking
     )
 
 
