@@ -748,3 +748,13 @@ def test_radar_spend_uses_the_creators_own_rule(
                               brand, CFG).price_eur  # fmt: skip
     assert (inna_price, ana_price) == (30000.0, 3000.0)
     assert draft.est_spend_eur == offer_total([inna_price, ana_price]) == 33000.0
+
+
+def test_score_opportunities_uses_the_given_max_views(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    [same] = score_opportunities(
+        conn, org.id, [draft(views=100_000)], [], TODAY, CFG, max_views=400_000
+    )
+    assert same.kind == "same_brand"
+    assert same.score == opportunity_score(100_000, 400_000, "mid", 3, CFG)

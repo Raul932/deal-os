@@ -427,13 +427,15 @@ def score_opportunities(
     paid: Sequence[PaidPost],
     today: date,
     cfg: PricingConfig,
+    max_views: int | None = None,
 ) -> list[OpportunityDraft]:
     """Per campaign: one `same_brand` opportunity for the campaign brand itself (also outside
     the catalog, tier `mid`; #114), then one per catalog competitor, best score first. A
     campaign brand outside the catalog gives no competitors. A competitor outside the catalog
     gets the campaign's category and tier `mid`. Active: a paid post of the competitor within
     `opportunity_active_days`."""
-    max_views = max((d.total_views or 0 for d in drafts), default=0)
+    if max_views is None:  # a scan: the views are relative to the scan's own campaigns
+        max_views = max((d.total_views or 0 for d in drafts), default=0)
     recent = {
         fold(p.brand) for p in paid if 0 <= (today - p.day).days <= cfg.opportunity_active_days
     } | recent_paid_brands(conn, org_id, today, cfg)
