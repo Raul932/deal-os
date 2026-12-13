@@ -241,11 +241,17 @@ def _author(item: dict[str, JsonValue]) -> TikTokAuthor | None:
     )
 
 
-def profile_avatar(handle: str, token: str | None, http: httpx2.Client | None = None) -> str | None:
+def profile_avatar(
+    handle: str,
+    token: str | None,
+    http: httpx2.Client | None = None,
+    *,
+    refresh: bool = False,
+) -> str | None:
     """The profile picture URL (`authorMeta.avatar`) of the first post that has one, from the
     profile's import file or its actor run (cached by ingest), or `None`. Raises what
     `fetch_profile` raises."""
-    for item in fetch_profile(handle, token, http):
+    for item in fetch_profile(handle, token, http, refresh=refresh):
         if isinstance(item, dict) and (author := _author(item)) and author.avatar_url:
             return author.avatar_url
     return None

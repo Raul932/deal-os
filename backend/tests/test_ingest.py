@@ -528,3 +528,23 @@ def test_picture_failure_is_a_warning_only(
     after = _status(conn, row["id"])
     assert after["index_status"] != "failed"
     assert after["avatar_url"] is None
+
+
+@pytest.mark.usefixtures("fake_tiktok")
+def test_picture_step_runs_after_the_tiktok_step_without_refreshing_it(
+    conn: sqlite3.Connection, org: Organization, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    order: list[str] = []
+
+    def latest(handle: str, token: str | None, http: object = None, *, refresh: bool = False):
+        order.append("tiktok")
+        return _posts("tiktok")
+
+    def picture(*args: object, **kwargs: object) -> None:
+        order.append(f"picture refresh={kwargs.get('refresh')}")
+
+    monkeypatch.setattr(ingest, "latest_posts", latest)
+    monkeypatch.setattr(ingest, "ensure_picture", picture)
+    row = _row(conn, org, tiktok_handle="@selly")
+    ingest_creator(conn, row, None, "TOKEN", refresh=True)
+    assert order == ["tiktok", "picture refresh=True"]

@@ -201,3 +201,103 @@ def test_save_picture_copies_a_local_file(
     assert avatars.save_picture(conn, row["id"], source) == f"/media/avatars/{row['id']}.jpg"
     assert _file(row["id"]).read_bytes() == JPEG
     assert avatars.save_picture(conn, row["id"], tmp_path / "missing.jpg") is None
+
+
+def _save(conn: sqlite3.Connection, org: Organization, url: str, client: httpx2.Client) -> None:
+    row = _creator(conn, org, instagram_handle="ana")
+    assert avatars.save_picture(conn, row["id"], url, client) is None
+    assert not _file(row["id"]).exists()
+
+
+def test_a_host_off_the_list_is_not_fetched(conn: sqlite3.Connection, org: Organization) -> None:
+    images = Images()
+    _save(conn, org, "https://internal.example.com/a.jpg", images.client())
+    assert images.urls == []
+
+
+def test_http_is_not_fetched(conn: sqlite3.Connection, org: Organization) -> None:
+    images = Images()
+    _save(conn, org, "http://yt3.ggpht.com/a.jpg", images.client())
+    assert images.urls == []
+
+
+def test_a_redirect_to_a_host_off_the_list_is_not_followed(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    urls: list[str] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        urls.append(str(request.url))
+        return httpx2.Response(302, headers={"location": "https://169.254.169.254/latest"})
+
+    client = httpx2.Client(transport=httpx2.MockTransport(handler))
+    _save(conn, org, "https://yt3.ggpht.com/a.jpg", client)
+    assert urls == ["https://yt3.ggpht.com/a.jpg"]
+
+
+def test_a_redirect_to_an_allowed_host_is_followed(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.host == "yt3.ggpht.com":
+            return httpx2.Response(302, headers={"location": "https://lh3.googleusercontent.com/x"})
+        return httpx2.Response(200, content=JPEG, headers={"content-type": "image/jpeg"})
+
+    client = httpx2.Client(transport=httpx2.MockTransport(handler))
+    row = _creator(conn, org, instagram_handle="ana")
+    assert avatars.save_picture(conn, row["id"], "https://yt3.ggpht.com/a.jpg", client)
+
+
+def test_an_oversize_body_is_not_stored(conn: sqlite3.Connection, org: Organization) -> None:
+    images = Images(body=b"\xff" * (avatars.MAX_IMAGE_BYTES + 1))
+    _save(conn, org, "https://yt3.ggpht.com/a.jpg", images.client())
+
+
+def test_an_svg_is_not_stored(conn: sqlite3.Connection, org: Organization) -> None:
+    images = Images(body=b"<svg/>", content_type="image/svg+xml")
+    _save(conn, org, "https://yt3.ggpht.com/a.jpg", images.client())
+
+
+def test_an_expired_tiktok_url_is_refetched_once(
+    conn: sqlite3.Connection, org: Organization, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    row = _creator(conn, org, tiktok_handle="ana")
+    old = "https://p16-sign.tiktokcdn.com/old.jpeg"
+    new = "https://p16-sign.tiktokcdn.com/new.jpeg"
+    asked: list[bool] = []
+
+    def profile_avatar(
+        handle: str, token: str | None, http: object = None, *, refresh: bool = False
+    ) -> str:
+        asked.append(refresh)
+        return new if refresh else old
+
+    monkeypatch.setattr(avatars.tiktok_apify, "profile_avatar", profile_avatar)
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if str(request.url) == old:
+            return httpx2.Response(403)
+        return httpx2.Response(200, content=JPEG, headers={"content-type": "image/jpeg"})
+
+    client = httpx2.Client(transport=httpx2.MockTransport(handler))
+    stored = avatars.ensure_picture(conn, row, None, "TOKEN", client)
+    assert stored == f"/media/avatars/{row['id']}.jpg"
+    assert asked == [False, True]
+
+
+def test_an_expired_tiktok_url_in_demo_mode_makes_no_call(
+    conn: sqlite3.Connection, org: Organization, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DEMO_MODE", "1")
+    row = _creator(conn, org, tiktok_handle="ana")
+    asked: list[bool] = []
+
+    def profile_avatar(
+        handle: str, token: str | None, http: object = None, *, refresh: bool = False
+    ) -> str:
+        asked.append(refresh)
+        return "https://p16-sign.tiktokcdn.com/old.jpeg"
+
+    monkeypatch.setattr(avatars.tiktok_apify, "profile_avatar", profile_avatar)
+    assert avatars.ensure_picture(conn, row, None, "TOKEN", Images().client()) is None
+    assert asked == [False]

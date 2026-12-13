@@ -167,18 +167,20 @@ def ingest_creator(
         report.youtube = upsert_content_items(conn, creator_id, videos)
     except Exception as error:  # noqa: BLE001 - one creator's failure never stops the others
         errors.append(str(error) or type(error).__name__)
-    # The profile picture (#207). Re-read: the YouTube step may have just saved the channel ID.
+    try:
+        posts = fetch_tiktok_posts(creator, tiktok_token, http, refresh=refresh)
+        report.tiktok = upsert_content_items(conn, creator_id, posts)
+    except Exception as error:  # noqa: BLE001
+        errors.append(str(error) or type(error).__name__)
+    # The profile picture (#207), after the TikTok step: that step has just cached the profile
+    # run, so the picture reads it and never starts the paid actor again. Re-read the row: the
+    # YouTube step may have just saved the channel ID.
     # A picture failure is a warning only: it never fails or flags the creator.
     try:
         current = conn.execute("SELECT * FROM creators WHERE id = ?", (creator_id,)).fetchone()
         ensure_picture(conn, current, youtube, tiktok_token, http, refresh=refresh)
     except Exception as error:  # noqa: BLE001
         report.warnings.append(f"picture: {str(error) or type(error).__name__}")
-    try:
-        posts = fetch_tiktok_posts(creator, tiktok_token, http, refresh=refresh)
-        report.tiktok = upsert_content_items(conn, creator_id, posts)
-    except Exception as error:  # noqa: BLE001
-        errors.append(str(error) or type(error).__name__)
     try:
         report.instagram = upsert_content_items(
             conn, creator_id, fetch_instagram_posts(creator, report.warnings)

@@ -23,6 +23,19 @@ from app.services.youtube import YouTubeClient, YouTubeError
 AVATAR_SIZE = 240
 # YouTube channel avatars are served from these hosts, sized by `=s<pixels>` in the URL.
 _YOUTUBE_IMAGE_HOSTS = ("ggpht.com", "googleusercontent.com")
+# Picture URLs come from scraped data: only these hosts (and their subdomains) are fetched.
+ALLOWED_IMAGE_HOSTS = (
+    *_YOUTUBE_IMAGE_HOSTS,
+    "ytimg.com",
+    "tiktokcdn.com",
+    "tiktokcdn-us.com",
+    "tiktokv.com",
+    "byteoversea.com",
+    "ibyteimg.com",
+)
+IMAGE_TYPES = ("image/jpeg", "image/png", "image/webp")
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
+MAX_REDIRECTS = 3
 
 
 def larger(url: str, size: int = AVATAR_SIZE) -> str:
@@ -46,46 +59,79 @@ def _stored(creator_id: int) -> str:
     return "/" + avatar_rel_path(creator_id)
 
 
-def find_picture_url(
-    creator: sqlite3.Row,
-    youtube: YouTubeClient | None,
-    tiktok_token: str | None,
-    http: httpx2.Client | None = None,
-) -> str | None:
-    """The creator's picture URL: the YouTube channel's avatar first, then the TikTok profile's.
-    A cache miss under `DEMO_MODE` or a client error counts as no picture. Never raises."""
+def _youtube_url(creator: sqlite3.Row, youtube: YouTubeClient | None) -> str | None:
     channel_id: str | None = creator["youtube_channel_id"]
-    if channel_id and youtube is not None:
-        try:
-            stats = youtube.channel_stats([channel_id], date.today()).get(channel_id)
-        except (CacheMissError, YouTubeError):
-            stats = None
-        if stats is not None and stats.avatar_url:
-            return larger(stats.avatar_url)
+    if not channel_id or youtube is None:
+        return None
+    try:
+        stats = youtube.channel_stats([channel_id], date.today()).get(channel_id)
+    except (CacheMissError, YouTubeError):
+        return None
+    if stats is not None and stats.avatar_url:
+        return larger(stats.avatar_url)
+    return None
+
+
+def _tiktok_url(
+    creator: sqlite3.Row,
+    tiktok_token: str | None,
+    http: httpx2.Client | None,
+    refresh: bool,
+) -> str | None:
     handle: str | None = creator["tiktok_handle"]
-    if handle:
-        try:
-            return tiktok_apify.profile_avatar(handle, tiktok_token, http)
-        except (CacheMissError, tiktok_apify.ApifyError, ValueError, OSError):
+    if not handle:
+        return None
+    try:
+        return tiktok_apify.profile_avatar(handle, tiktok_token, http, refresh=refresh)
+    except (CacheMissError, tiktok_apify.ApifyError, ValueError, OSError):
+        return None
+
+
+def _allowed(url: str) -> bool:
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower()
+    return parts.scheme == "https" and any(
+        host == allowed or host.endswith("." + allowed) for allowed in ALLOWED_IMAGE_HOSTS
+    )
+
+
+def _read_image(client: httpx2.Client, url: str) -> bytes | None:
+    """GETs `url`, following up to `MAX_REDIRECTS` redirects only to allowed hosts."""
+    for _ in range(MAX_REDIRECTS + 1):
+        if not _allowed(url):
             return None
+        with client.stream(
+            "GET", url, headers={"User-Agent": USER_AGENT}, follow_redirects=False
+        ) as response:
+            if response.is_redirect:
+                location = response.headers.get("location")
+                if not location:
+                    return None
+                url = str(response.url.join(location))
+                continue
+            content_type = response.headers.get("content-type", "").split(";")[0].strip().lower()
+            if not response.is_success or content_type not in IMAGE_TYPES:
+                return None
+            body = bytearray()
+            for chunk in response.iter_bytes():
+                body.extend(chunk)
+                if len(body) > MAX_IMAGE_BYTES:
+                    return None
+            return bytes(body) or None
     return None
 
 
 def _download(url: str, http: httpx2.Client | None) -> bytes | None:
-    """The image's bytes, or `None` for a failed request, an error status or a body that is
-    not an image."""
+    """The image's bytes, or `None` for a URL that is not https on an image host, a redirect
+    off those hosts, a failed request, an error status, a body over `MAX_IMAGE_BYTES` or a type
+    other than jpeg, png or webp."""
     try:
         if http is None:
-            with httpx2.Client(timeout=COVER_TIMEOUT_S, follow_redirects=True) as client:
-                response = client.get(url, headers={"User-Agent": USER_AGENT})
-        else:
-            response = http.get(url, headers={"User-Agent": USER_AGENT})
+            with httpx2.Client(timeout=COVER_TIMEOUT_S) as client:
+                return _read_image(client, url)
+        return _read_image(http, url)
     except (httpx2.HTTPError, httpx2.InvalidURL):
         return None
-    content_type = response.headers.get("content-type", "").lower()
-    if not response.is_success or not content_type.startswith("image/") or not response.content:
-        return None
-    return response.content
 
 
 def _write_atomic(path: Path, data: bytes) -> None:
@@ -147,7 +193,16 @@ def ensure_picture(
             conn.execute("UPDATE creators SET avatar_url = ? WHERE id = ?", (stored, creator_id))
             conn.commit()
         return stored
-    url = find_picture_url(creator, youtube, tiktok_token, http)
+    url = _youtube_url(creator, youtube)
+    if url is not None:
+        return save_picture(conn, creator_id, url, http)
+    url = _tiktok_url(creator, tiktok_token, http, refresh)
     if url is None:
         return None
-    return save_picture(conn, creator_id, url, http)
+    saved = save_picture(conn, creator_id, url, http)
+    if saved is None and not refresh and tiktok_token is not None and not demo_mode():
+        # TikTok avatar URLs are signed and expire: ask the actor once for a fresh one.
+        fresh = _tiktok_url(creator, tiktok_token, http, True)
+        if fresh is not None and fresh != url:
+            saved = save_picture(conn, creator_id, fresh, http)
+    return saved

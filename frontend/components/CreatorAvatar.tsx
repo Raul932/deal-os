@@ -51,7 +51,7 @@ export function CreatorAvatar({
       aria-hidden
       className={cn(
         box,
-        "flex items-center justify-center bg-surface-2 font-semibold text-foreground",
+        "flex items-center justify-center bg-muted font-semibold text-foreground",
         className,
       )}
     >

@@ -19,6 +19,7 @@ import httpx2
 
 from app.models.db import connect
 from app.services.audience import index_audience
+from app.services.avatars import ensure_picture
 from app.services.content import IngestedPost, refresh_creator_metrics, upsert_content_items
 from app.services.content_profile import ProfileBudget, build_content_profile
 from app.services.ingest import (
@@ -184,6 +185,7 @@ def index_creator(
         ).fetchone()
         if creator is not None:
             _run(conn, org_id, creator, deps)
+            _store_picture(conn, creator_id, deps)
             _estimate_audience(conn, creator_id, deps)
             _write_content_profile(conn, creator_id, profiles or ProfileBudget())
     except Exception as error:  # noqa: BLE001
@@ -195,6 +197,16 @@ def index_creator(
     finally:
         conn.close()
         release(creator_id)
+
+
+def _store_picture(conn: sqlite3.Connection, creator_id: int, deps: IndexDeps) -> None:
+    """The creator's profile picture (#207), after the posts are saved (the YouTube step may
+    have saved the channel ID). A failure is logged only: the status never changes."""
+    try:
+        current = conn.execute("SELECT * FROM creators WHERE id = ?", (creator_id,)).fetchone()
+        ensure_picture(conn, current, deps.youtube, deps.tiktok_token, deps.http)
+    except Exception:  # noqa: BLE001 - a missing picture never fails the index
+        log.warning("creator %s: profile picture failed", creator_id, exc_info=True)
 
 
 def _estimate_audience(conn: sqlite3.Connection, creator_id: int, deps: IndexDeps) -> None:

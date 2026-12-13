@@ -311,6 +311,16 @@ THREADS = (FIXTURES / "comment_threads.json").read_text(encoding="utf-8")
 
 
 @pytest.fixture(autouse=True)
+def no_picture(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The picture step (#207) makes no request in these tests; its own tests put it back."""
+
+    def none(*args: object, **kwargs: object) -> None:
+        return None
+
+    monkeypatch.setattr(indexing, "ensure_picture", none)
+
+
+@pytest.fixture(autouse=True)
 def chroma(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(
         indexing,
@@ -446,3 +456,33 @@ def test_instagram_added_to_tiktok_creator(
 def test_needs_index_counts_instagram_handle(conn: sqlite3.Connection, org: Organization) -> None:
     cid = creator(conn, org, instagram_handle="@only_ig")
     assert needs_index(conn, org.id, [cid]) == [cid]
+
+
+@pytest.mark.usefixtures("set_tiktok")
+def test_indexing_stores_the_picture(
+    conn: sqlite3.Connection, org: Organization, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[int] = []
+
+    def fake(conn: sqlite3.Connection, creator: sqlite3.Row, *args: object, **kwargs: object):
+        seen.append(creator["id"])
+        return None
+
+    monkeypatch.setattr(indexing, "ensure_picture", fake)
+    cid = creator(conn, org, tiktok_handle="@ana")
+    index_creators(org.id, [cid], IndexDeps(None, "TOKEN"))
+    assert seen == [cid]
+
+
+@pytest.mark.usefixtures("set_tiktok")
+def test_picture_failure_keeps_the_index_status(
+    conn: sqlite3.Connection, org: Organization, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def boom(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(indexing, "ensure_picture", boom)
+    cid = creator(conn, org, tiktok_handle="@ana")
+    index_creators(org.id, [cid], IndexDeps(None, "TOKEN"))
+    row = conn.execute("SELECT index_status FROM creators WHERE id = ?", (cid,)).fetchone()
+    assert row["index_status"] == "ready"
