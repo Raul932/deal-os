@@ -33,7 +33,7 @@ afterEach(() => {
   calls.length = 0;
 });
 
-const field = () => screen.getByRole("textbox", { name: "Organization name" });
+const field = () => screen.getByRole("textbox", { name: "Name" });
 const submit = () => screen.getByRole("button", { name: "Create organization" });
 
 describe("CreateOrgForm", () => {

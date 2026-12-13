@@ -45,10 +45,25 @@ describe("ConsoleSidebar", () => {
     expect(sidebar().getByText("Studio Two")).toBeInTheDocument();
   });
 
-  it("says No organization when the cookie matches none", async () => {
+  it("draws nothing on first run: the organizations read fine and the cookie matches none", async () => {
     orgId.mockResolvedValue("9");
     render(await ConsoleSidebar());
-    expect(sidebar().getByText("No organization")).toBeInTheDocument();
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+    expect(screen.queryByRole("banner")).not.toBeInTheDocument();
+  });
+
+  it("draws nothing on first run with no cookie at all", async () => {
+    orgId.mockResolvedValue(null);
+    const { container } = render(await ConsoleSidebar());
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("keeps the sidebar when the organizations read fails with 503", async () => {
+    orgId.mockResolvedValue("1");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    get.mockResolvedValueOnce({ error: { detail: "down" }, response: { ok: false, status: 503 } });
+    render(await ConsoleSidebar());
+    expect(screen.getByRole("complementary")).toBeInTheDocument();
   });
 
   it("marks the fetch as request-time IO before calling the backend", async () => {

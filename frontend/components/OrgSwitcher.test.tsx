@@ -80,6 +80,6 @@ describe("OrgSwitcher", () => {
     await userEvent.click(trigger());
     await userEvent.click(await screen.findByRole("menuitem", { name: "New organization" }));
     expect(await screen.findByRole("dialog", { name: "New organization" })).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "Organization name" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Name" })).toBeInTheDocument();
   });
 });
