@@ -148,7 +148,8 @@ def test_build_streams_and_saves_a_radar_offer(
     assert events[0]["step"] == "build_synthetic_brief"
     first_done = events[1]
     assert first_done["detail"] == (
-        "Glovo vs Wolt · budget €5,000.00 (rival spend est. €2,600.00 · high-tier floor)"
+        "Glovo vs Wolt · budget €5,000.00"
+        " (high-tier floor; estimated rival spend €2,600.00 is below it)"
         " · target 18-24, 25-34, RO from the food delivery default · 2 rival creators blocked"
     )
     last = events[-1]
