@@ -72,3 +72,19 @@
 - [ ] Under `DEMO_MODE` no network call is made (`test_avatars.py`).
 - [ ] Creators list, profile, offer card, bench and blocked rows, cast picker and campaign card show the picture; a creator without one shows initials, never a stand-in face (`CreatorAvatar.test.tsx`).
 - [ ] The contract check stays green: no response model changed.
+
+## Rulings made while building
+
+- The picture step is in `ingest.ingest_creator` (the indexing CLI), as planned. The app's
+  on-demand indexing (`indexing.index_creator`, behind "Add creator") has its own flow and does
+  not call it, so a creator added in the app gets a picture from the next `scripts.avatars` run.
+  Adding the step there would put a YouTube request and a download into many existing indexing
+  tests that count requests or build real HTTP clients; it is left for a follow-up.
+- `test_ingest.py` gets an autouse fixture that makes the picture step a no-op, so the existing
+  tests keep their call counts and make no request for it. The two picture tests put it back.
+- `ensure_picture` re-reads the creator row in `ingest_creator`: the YouTube step may have just
+  saved the channel ID from a handle.
+- `larger` only rewrites `=s<digits>` on YouTube's image hosts (`ggpht.com`,
+  `googleusercontent.com`), so a TikTok URL is never touched.
+- The initials tile uses `bg-surface-2`, a token PR A (#206) adds. Until #206 is on main the tile
+  has no fill (the initials still show).
