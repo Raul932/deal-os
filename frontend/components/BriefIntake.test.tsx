@@ -35,6 +35,8 @@ const PEPSI: Sponsor = {
   budget_tier: "high",
   is_ecosystem_partner: false,
   name_variants: [],
+  is_roster_sponsor: true,
+  roster_paid_posts: 1,
 };
 
 function ok<T>(data: T) {
@@ -88,7 +90,10 @@ describe("BriefIntake: parse and edit", () => {
     expect(post).toHaveBeenCalledWith("/api/briefs/parse", expect.anything());
     const init = post.mock.calls[0][1] as { bodySerializer: () => FormData };
     expect(init.bodySerializer().get("text")).toBe("Pepsi brief");
-    expect(get).toHaveBeenCalledWith("/api/sponsors", { signal: expect.any(AbortSignal) });
+    expect(get).toHaveBeenCalledWith("/api/sponsors", {
+      params: { query: { include_market: true } },
+      signal: expect.any(AbortSignal),
+    });
   });
 
   it("fills the form from the parse and the catalog", async () => {

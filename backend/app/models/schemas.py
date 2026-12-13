@@ -92,6 +92,10 @@ class Sponsor(BaseModel):
     is_ecosystem_partner: bool
     name_variants: list[str]
     notes: str | None = None
+    # #182: a roster sponsor was added by hand or has a `paid_ad` by a roster creator.
+    # None = not computed: only GET /api/sponsors and the sponsor write paths fill them.
+    is_roster_sponsor: bool | None = None
+    roster_paid_posts: int | None = None
 
 
 class SponsorCreate(BaseModel):
