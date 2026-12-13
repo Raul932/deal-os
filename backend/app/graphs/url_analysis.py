@@ -19,7 +19,14 @@ from langgraph.graph.state import (  # pyright: ignore[reportMissingTypeStubs]
 from app.config import data_dir
 from app.graphs.events import Update, step, stream_events
 from app.models.db import connect
-from app.models.schemas import RunEvent
+from app.models.schemas import AdBrand, AdVerdict, RunEvent
+from app.services.ad_detection import (
+    TIKTOK_AD_LIMIT_S,
+    YOUTUBE_AD_LIMIT_S,
+    ad_verdict,
+    merge_brands,
+    run_ad_check,
+)
 from app.services.cache import CacheMissError
 from app.services.contact_sheet import TILES, ContactSheet
 from app.services.content import IngestedPost
@@ -40,7 +47,7 @@ from app.services.detection import (
     shown_visual,
 )
 from app.services.ledger import AudioDeps, find_visual, sheet_for
-from app.services.llm import LlmError, VisionClient
+from app.services.llm import LlmError, ModelClient, VisionClient
 from app.services.media import (
     FFMPEG_TIMEOUT_S,
     YT_DLP_TIMEOUT_S,
@@ -75,6 +82,7 @@ class AnalyzeDeps:
     vision: VisionClient | None
     run: Runner
     http: httpx2.Client | None
+    ad_client: ModelClient | None = None  # None: the fast tier's default client
 
 
 class AnalyzeState(TypedDict):
@@ -100,6 +108,10 @@ class AnalyzeState(TypedDict):
     sheet: ContactSheet
     visual: VisualResult
     visual_findings: list[VisualFinding]
+    ad_brands: list[AdBrand]
+    ad_note: str | None
+    ad_dropped: int
+    ad_cut_at: int | None
     analysis_id: int
     on_roster: bool
 
@@ -254,6 +266,59 @@ def _visual_detail(state: AnalyzeState, update: Update) -> str:
     return "Seen: " + ", ".join(f"{f.brand} (tile {f.tile_index})" for f in shown)
 
 
+def _ad(state: AnalyzeState) -> Update:
+    """The ad check (#183). It writes its own keys, never `notes`: on YouTube it runs beside
+    Layer 2, and two parallel writes to one key end the run. A failure is a note."""
+    youtube = state["target"].platform == "youtube"
+    try:
+        check = run_ad_check(
+            state["post"],
+            state.get("chunks", []),
+            state.get("visual_findings", []),
+            [d.brand for d in state["text"]],
+            state["brands"],
+            client=state["deps"].ad_client,
+            limit_s=YOUTUBE_AD_LIMIT_S if youtube else TIKTOK_AD_LIMIT_S,
+        )
+    except (LlmError, CacheMissError, TimeoutError) as error:
+        why = str(error) or type(error).__name__
+        return {
+            "ad_brands": [],
+            "ad_note": f"Ad check failed: {why}",
+            "ad_dropped": 0,
+            "ad_cut_at": None,
+        }
+    return {
+        "ad_brands": check.brands,
+        "ad_note": None,
+        "ad_dropped": check.dropped,
+        "ad_cut_at": check.cut_at_sec,
+    }
+
+
+def _ad_detail(state: AnalyzeState, update: Update) -> str:
+    if update["ad_note"]:
+        return update["ad_note"]
+    brands: list[AdBrand] = update["ad_brands"]
+    names = [b.brand + ("" if b.in_catalog else " (not in catalog)") for b in brands]
+    detail = "Ad for " + ", ".join(names) if names else "No ad found"
+    if update["ad_dropped"]:
+        detail += f" · {_plural(update['ad_dropped'], 'quote')} dropped"
+    if update["ad_cut_at"] is not None:
+        second = update["ad_cut_at"]
+        detail += f" · transcript cut at {second // 60}:{second % 60:02d}"
+    return detail
+
+
+def _verdict(state: AnalyzeState) -> AdVerdict | None:
+    if state.get("ad_note") or "ad_brands" not in state:
+        return None
+    merged = merge_brands(
+        state["ad_brands"], state["text"], state.get("audio", []), state["brands"]
+    )
+    return ad_verdict(state["post"].is_sponsored, merged)
+
+
 # --- save ----------------------------------------------------------------------------------
 
 
@@ -298,6 +363,8 @@ def _save(state: AnalyzeState) -> Update:
             creator_id,
             item_id,
             state["media_base"],
+            ad=_verdict(state),
+            on_roster=creator_id is not None,
         )
     return {"analysis_id": analysis.id, "on_roster": creator_id is not None}
 
@@ -313,7 +380,7 @@ def _save_step() -> Any:
 
 
 def build_youtube_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
-    """{fetch_metadata, fetch_transcript} → detect_text → detect_audio_mentions →
+    """{fetch_metadata, fetch_transcript} → detect_text → {detect_audio_mentions, detect_ad} →
     save_analysis."""
     graph = StateGraph(AnalyzeState)
     nodes = {
@@ -321,6 +388,7 @@ def build_youtube_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
         "fetch_transcript": step("fetch_transcript", _transcript, _transcript_detail),
         "detect_text": step("detect_text", _text, _text_detail),
         "detect_audio_mentions": step("detect_audio_mentions", _audio, _audio_detail),
+        "detect_ad": step("detect_ad", _ad, _ad_detail),
         "save_analysis": _save_step(),
     }
     for name, node in nodes.items():
@@ -329,13 +397,14 @@ def build_youtube_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
     graph.add_edge(START, "fetch_transcript")
     graph.add_edge(["fetch_metadata", "fetch_transcript"], "detect_text")
     graph.add_edge("detect_text", "detect_audio_mentions")
-    graph.add_edge("detect_audio_mentions", "save_analysis")
+    graph.add_edge("detect_text", "detect_ad")
+    graph.add_edge(["detect_audio_mentions", "detect_ad"], "save_analysis")
     graph.add_edge("save_analysis", END)
     return graph.compile()  # pyright: ignore[reportUnknownMemberType]
 
 
 def build_tiktok_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
-    """fetch_metadata → detect_text → build_contact_sheet → detect_visual_brands →
+    """fetch_metadata → detect_text → build_contact_sheet → detect_visual_brands → detect_ad →
     save_analysis."""
     graph = StateGraph(AnalyzeState)
     order = [
@@ -346,6 +415,7 @@ def build_tiktok_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
             step("build_contact_sheet", _sheet, _sheet_detail),
         ),
         ("detect_visual_brands", step("detect_visual_brands", _visual, _visual_detail)),
+        ("detect_ad", step("detect_ad", _ad, _ad_detail)),
         ("save_analysis", _save_step()),
     ]
     previous = START

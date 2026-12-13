@@ -8,7 +8,7 @@ import pytest
 from app.config import data_dir
 from app.graphs import url_analysis
 from app.graphs.url_analysis import AnalyzeDeps, run_url_analysis
-from app.models.schemas import CreatorCreate, Organization, RunEvent
+from app.models.schemas import CreatorCreate, Organization, RunEvent, UrlAnalysis
 from app.services import contact_sheet
 from app.services.cache import JsonValue
 from app.services.llm import LlmError
@@ -22,6 +22,7 @@ from tests.analyze_fakes import (
     TIKTOK_URL,
     YOUTUBE_URL,
     Captions,
+    FakeAdModel,
     FakeModel,
     analyze_deps,
     youtube,
@@ -56,7 +57,8 @@ def test_youtube_run_steps(conn: sqlite3.Connection, org: Organization) -> None:
     events = run(org.id, YOUTUBE_URL, analyze_deps(youtube_client=youtube("UC-not-roster")))
     steps = done_steps(events)
     assert set(steps[:2]) == {"fetch_metadata", "fetch_transcript"}
-    assert steps[2:] == ["detect_text", "detect_audio_mentions", "save_analysis"]
+    assert steps[2] == "detect_text" and steps[-1] == "save_analysis"
+    assert set(steps[3:5]) == {"detect_audio_mentions", "detect_ad"}
     last = events[-1]
     assert last.step == "save_analysis" and last.result_id is not None
     assert all(e.result_id is None for e in events[:-1])
@@ -95,6 +97,7 @@ def test_tiktok_run_steps(conn: sqlite3.Connection, org: Organization) -> None:
         "detect_text",
         "build_contact_sheet",
         "detect_visual_brands",
+        "detect_ad",
         "save_analysis",
     ]
     assert events[-1].result_id is not None
@@ -244,3 +247,97 @@ def test_the_mp4_is_deleted_after_the_sheet(
 
 def test_run_limit_is_above_the_calls_budget() -> None:
     assert url_analysis.TIKTOK_RUN_TIMEOUT_S > url_analysis.TOOL_CALLS_BUDGET_S
+
+
+BRAND_X_SPEECH: dict[str, JsonValue] = {
+    "brand": "Brand X",
+    "kind": "promotional",
+    "evidence": [{"source": "speech", "quote": "salut tuturor", "timestamp_sec": 2}],
+}
+
+
+def _result(conn: sqlite3.Connection, events: list[RunEvent]) -> UrlAnalysis:
+    assert events[-1].step == "save_analysis" and events[-1].status == "done"
+    assert events[-1].result_id is not None
+    analysis = load_analysis(conn, events[-1].result_id)
+    assert analysis is not None
+    return analysis
+
+
+def _counts(conn: sqlite3.Connection) -> list[int]:
+    tables = ("content_items", "brand_exposures", "sponsor_catalog")
+    return [conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in tables]
+
+
+def test_youtube_ad_check_finds_a_brand_outside_the_catalog(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    model = FakeAdModel([BRAND_X_SPEECH])
+    deps = analyze_deps(youtube_client=youtube("UC-not-roster"), ad_model=model)
+    analysis = _result(conn, run(org.id, YOUTUBE_URL, deps))
+    assert analysis.ad is not None and model.calls == 1
+    by_name = {b.brand: b for b in analysis.ad.brands}
+    assert by_name["Brand X"].in_catalog is False
+    assert by_name["Red Bull"].kind == "disclosed"  # Layer 1 and Layer 2, merged in
+    assert analysis.ad.verdict == "ad" and analysis.on_roster is False
+
+
+def test_ad_step_detail_names_brands_outside_the_catalog(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    deps = analyze_deps(ad_model=FakeAdModel([BRAND_X_SPEECH]))
+    events = run(org.id, YOUTUBE_URL, deps)
+    done = next(e for e in events if e.step == "detect_ad" and e.status == "done")
+    assert done.detail == "Ad for Brand X (not in catalog)"
+
+
+def test_failed_ad_check_is_a_note(conn: sqlite3.Connection, org: Organization) -> None:
+    events = run(org.id, YOUTUBE_URL, analyze_deps(ad_model=FailingModel()))
+    done = next(e for e in events if e.step == "detect_ad" and e.status == "done")
+    assert done.detail == "Ad check failed: quota used up"
+    analysis = _result(conn, events)
+    assert analysis.ad is None and [m.brand for m in analysis.audio_mentions] == ["Red Bull"]
+
+
+def test_audio_and_ad_both_fail_in_one_run(conn: sqlite3.Connection, org: Organization) -> None:
+    deps = analyze_deps(ad_model=FailingModel())
+    deps = replace(deps, audio=replace(deps.audio, client=FailingModel()))
+    analysis = _result(conn, run(org.id, YOUTUBE_URL, deps))
+    assert analysis.ad is None and analysis.audio_mentions == []
+
+
+def test_non_roster_post_writes_nothing(conn: sqlite3.Connection, org: Organization) -> None:
+    before = _counts(conn)
+    deps = analyze_deps(
+        youtube_client=youtube("UC-not-roster"), ad_model=FakeAdModel([BRAND_X_SPEECH])
+    )
+    _result(conn, run(org.id, YOUTUBE_URL, deps))
+    assert _counts(conn) == before
+
+
+def test_roster_post_is_marked_on_roster(conn: sqlite3.Connection, org: Organization) -> None:
+    _roster(conn, org.id)
+    analysis = _result(conn, run(org.id, YOUTUBE_URL, analyze_deps()))
+    assert analysis.on_roster is True
+    assert (
+        conn.execute("SELECT COUNT(*) FROM sponsor_catalog WHERE brand = 'Brand X'").fetchone()[0]
+        == 0
+    )
+
+
+def test_tiktok_ad_check_sees_the_contact_sheet(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    model = FakeAdModel(
+        [
+            {
+                "brand": "Coca-Cola",
+                "kind": "promotional",
+                "evidence": [{"source": "screen", "quote": "Coca-Cola", "tile_index": 4}],
+            }
+        ]
+    )
+    analysis = _result(conn, run(org.id, TIKTOK_URL, analyze_deps(ad_model=model)))
+    assert analysis.ad is not None
+    coke = next(b for b in analysis.ad.brands if b.brand == "Coca-Cola")
+    assert coke.evidence[-1].tile_index == 4

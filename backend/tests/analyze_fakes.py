@@ -11,7 +11,7 @@ import httpx2
 from app.graphs.url_analysis import AnalyzeDeps
 from app.services.cache import JsonValue
 from app.services.ledger import AudioDeps
-from app.services.llm import LlmError
+from app.services.llm import LlmError, ModelClient
 from app.services.transcripts import TranscriptSources
 from app.services.youtube import YouTubeClient
 from tests.test_ledger import COKE_TILE_4, JPEG, FakeTools, FakeVision
@@ -146,6 +146,7 @@ def analyze_deps(
     youtube_client: YouTubeClient | None = None,
     captions: Captions | None = None,
     model: FakeModel | None = None,
+    ad_model: ModelClient | None = None,
     tiktok_token: str | None = "TOKEN",
     http: httpx2.Client | None = None,
 ) -> AnalyzeDeps:
@@ -164,4 +165,5 @@ def analyze_deps(
         vision=FakeVision({TIKTOK_ID: COKE_TILE_4}),
         run=FakeTools(),
         http=http or tiktok_http(),
+        ad_client=ad_model or FakeAdModel([]),
     )

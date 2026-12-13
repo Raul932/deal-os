@@ -80,6 +80,7 @@ def test_tiktok_stream_ends_with_sheet(
         "detect_text",
         "build_contact_sheet",
         "detect_visual_brands",
+        "detect_ad",
         "save_analysis",
     ]
     result = events[-1].result
