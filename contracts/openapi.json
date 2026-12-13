@@ -2356,6 +2356,18 @@
             "title": "Brand",
             "type": "string"
           },
+          "captured_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captured At"
+          },
           "category": {
             "title": "Category",
             "type": "string"

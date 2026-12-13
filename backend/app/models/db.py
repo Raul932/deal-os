@@ -167,6 +167,7 @@ CREATE TABLE IF NOT EXISTS content_items (
     ad_decision TEXT,
     ad_reason TEXT,
     ad_brand TEXT,
+    captured_at TEXT,
     UNIQUE (creator_id, platform, external_id)
 );
 
@@ -473,6 +474,7 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("content_items", "ad_decision", "TEXT"),
     ("content_items", "ad_reason", "TEXT"),
     ("content_items", "ad_brand", "TEXT"),
+    ("content_items", "captured_at", "TEXT"),
     ("opportunities", "score_parts_json", "TEXT NOT NULL DEFAULT '[]'"),
     ("campaigns", "spend_is_floor", "INTEGER NOT NULL DEFAULT 0"),
     ("productions", "analysis_status", "TEXT NOT NULL DEFAULT 'ready'"),
