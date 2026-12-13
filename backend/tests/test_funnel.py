@@ -1,5 +1,6 @@
 """The funnel role table (#131, Part G): G2's unit test."""
 
+import json
 import sqlite3
 from pathlib import Path
 from typing import get_args
@@ -79,3 +80,50 @@ def test_an_unknown_key_or_stage_is_refused(tmp_path: Path) -> None:
     bad_stage.write_text("creators: {youtube: loyalty}\nslots: {}\nassets: {}\n", encoding="utf-8")
     with pytest.raises(ValidationError):
         read_funnel(bad_stage)
+
+
+_FULL = {
+    "creators": {"youtube": "consideration", "tiktok": "awareness", "instagram": "awareness"},
+    "slots": {"subtle": "awareness", "prop": "consideration", "hero": "conversion"},
+    "assets": {"owned_event": "awareness", "music_sync": "awareness", "cameo": "awareness"},
+}
+
+
+def test_a_missing_key_is_refused(tmp_path: Path) -> None:
+    table = {**_FULL, "slots": {"subtle": "awareness", "prop": "consideration"}}
+    path = tmp_path / "missing.yaml"
+    path.write_text(json.dumps(table), encoding="utf-8")
+    with pytest.raises(ValidationError, match="hero"):
+        read_funnel(path)
+
+
+def test_an_empty_table_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "empty.yaml"
+    path.write_text(json.dumps({**_FULL, "assets": {}}), encoding="utf-8")
+    with pytest.raises(ValidationError, match="assets is missing keys"):
+        read_funnel(path)
+
+
+def test_the_full_table_is_accepted(tmp_path: Path) -> None:
+    path = tmp_path / "full.yaml"
+    path.write_text(json.dumps(_FULL), encoding="utf-8")
+    assert read_funnel(path).slots["hero"] == "conversion"
+
+
+def test_startup_loads_the_funnel_table() -> None:
+    import inspect
+
+    from app import main
+
+    assert "load_funnel()" in inspect.getsource(main.lifespan)
+
+
+def test_no_posts_and_two_handles_gives_no_guessed_platform(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    both = _with_handles(conn, org, "Both", youtube_handle="@b", tiktok_handle="@b")
+    assert main_platform(conn, both, single_handle_only=True) is None
+    one = _with_handles(conn, org, "One", tiktok_handle="@one")
+    assert main_platform(conn, one, single_handle_only=True) == "tiktok"
+    _posts(conn, both, "tiktok", [1, 2])
+    assert main_platform(conn, both, single_handle_only=True) == "tiktok"

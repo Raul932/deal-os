@@ -1100,3 +1100,27 @@ def test_roles_change_no_price_or_total(conn: sqlite3.Connection, org: Organizat
     assert current_creators(no_roles) == current_creators(with_roles)
     assert current_total(no_roles) == current_total(with_roles)
     assert reach_of(no_roles) == reach_of(with_roles)
+
+
+def test_a_creator_with_two_handles_and_no_posts_gets_no_role(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    """The handle order would be a guess: no role, so no chip and no count."""
+    both = add_creator(
+        conn, org.id, CreatorCreate(name="Both", youtube_handle="@b", tiktok_handle="@b")
+    )[0].id
+    tok = add_creator(conn, org.id, CreatorCreate(name="Tok", tiktok_handle="@tok"))[0].id
+    base = sample_offer()
+    alpha, bravo = base.tier1.creators
+    tier1 = base.tier1.model_copy(
+        update={
+            "creators": [
+                alpha.model_copy(update={"creator_id": both, "main_platform": None}),
+                bravo.model_copy(update={"creator_id": tok, "main_platform": None}),
+            ]
+        }
+    )
+    saved = save_offer(conn, org.id, base.model_copy(update={"tier1": tier1}))
+    offer = get_offer(conn, org.id, saved.id)
+    assert offer is not None
+    assert offer.roles.creators == {tok: "awareness"}

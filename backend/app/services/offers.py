@@ -233,15 +233,17 @@ def line_roles(offer: Offer, conn: sqlite3.Connection | None = None) -> LineRole
     """The funnel role of every line of the offer (#131), from `config/funnel.yaml`: each
     creator of both tiers and `excluded` by its stored `main_platform`, else (an offer saved
     before deliverables, or a creator stored without one) by `platforms.main_platform` read
-    from `conn`; each slot of both tiers by its integration level; each owned event or track by
-    its kind. A line with no role is left out. Shown only: no score, price or order reads it."""
+    from `conn` (a creator with no indexed posts and several handles has no role: the handle
+    order would be a guess); each slot of both tiers by its integration level; each owned event
+    or track by its kind. A line with no role is left out. Shown only: no score, price or order
+    reads it."""
     creators: dict[int, FunnelStage] = {}
     for c in [*offer.tier1.creators, *offer.tier2.creators, *offer.excluded]:
         if c.creator_id in creators:
             continue
         platform = c.main_platform
         if platform is None and conn is not None:
-            platform = main_platform(conn, c.creator_id)
+            platform = main_platform(conn, c.creator_id, single_handle_only=True)
         role = funnel.creator_role(platform)
         if role is not None:
             creators[c.creator_id] = role

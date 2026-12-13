@@ -17,6 +17,7 @@ from app.config import load_pricing
 from app.models.db import connect, create_tables
 from app.services.analysis_runs import sweep_interrupted_runs
 from app.services.cache import demo_mode
+from app.services.funnel import load_funnel
 from app.services.holds import sync_all
 from app.services.indexing import sweep_interrupted
 from app.services.vectors import warm_embedding_model
@@ -69,6 +70,7 @@ async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
     creators and the script analyses a restart cut off, so none stays `indexing` or
     `analyzing` for good."""
     load_pricing()  # a bad pricing.yaml (brand factors, category names) stops the start
+    load_funnel()  # a bad funnel.yaml (missing key, unknown stage) stops the start
     conn = connect()
     try:
         create_tables(conn)

@@ -32,10 +32,13 @@ def creator_platforms(row: sqlite3.Row) -> list[Platform]:
     return found
 
 
-def main_platform(conn: sqlite3.Connection, creator_id: int) -> Platform | None:
+def main_platform(
+    conn: sqlite3.Connection, creator_id: int, *, single_handle_only: bool = False
+) -> Platform | None:
     """The platform most of the creator's 10 newest indexed posts are on; a tie goes to the
     first in the order youtube, tiktok, instagram. With no posts, the first platform they have
-    a handle for; with neither, None."""
+    a handle for; with neither, None. With `single_handle_only`, no posts and more than one
+    handle gives None too: the handle order is a guess, not a main platform."""
     rows = conn.execute(
         "SELECT platform FROM content_items WHERE creator_id = ?"
         " ORDER BY posted_at IS NULL, posted_at DESC, id DESC LIMIT ?",
@@ -47,6 +50,8 @@ def main_platform(conn: sqlite3.Connection, creator_id: int) -> Platform | None:
         return next(p for p in PLATFORM_ORDER if counts[p] == top)
     row = conn.execute("SELECT * FROM creators WHERE id = ?", (creator_id,)).fetchone()
     handles = creator_platforms(row) if row is not None else []
+    if single_handle_only and len(handles) > 1:
+        return None
     return handles[0] if handles else None
 
 
