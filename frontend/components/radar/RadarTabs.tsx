@@ -16,7 +16,8 @@ const TABS: { key: Tab; label: string; href: string }[] = [
 export async function RadarTabs({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
   const tab: Tab = params.tab === "future-stars" ? "future-stars" : "campaigns";
-  const filter: ProspectFilter = params.filter === "shortlisted" ? "shortlisted" : "all";
+  const filter: ProspectFilter =
+    params.filter === "shortlisted" || params.filter === "confirmed" ? params.filter : "all";
 
   return (
     <div className="flex flex-col gap-6">

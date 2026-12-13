@@ -317,6 +317,22 @@ REAL_CASES: list[Case] = [
         404,
         None,
     ),
+    # Profile checks: tested in test_prospect_checks.py and test_radar_api.py. The empty test
+    # database gives an empty queue, and an empty folder imports nothing.
+    Case(
+        "POST",
+        "/api/radar/future-stars/checks/queue",
+        "/api/radar/future-stars/checks/queue",
+        200,
+        None,
+    ),
+    Case(
+        "POST",
+        "/api/radar/future-stars/checks/import",
+        "/api/radar/future-stars/checks/import",
+        200,
+        None,
+    ),
     # Pitches: tested in test_pitches_api.py. Offer 1 is not in the empty test database → 404.
     Case("POST", "/api/pitches", "/api/pitches", 404, None, json={"offer_id": 1}),
     # SSE: the Live URL Analyzer's run is tested in test_analyze_url_api.py.
@@ -392,9 +408,9 @@ def declared_operations() -> set[tuple[str, str]]:
     }
 
 
-def test_the_contract_has_72_operations_and_each_one_has_a_test() -> None:  # AC 1
+def test_the_contract_has_74_operations_and_each_one_has_a_test() -> None:  # AC 1
     covered = {(c.method, c.template) for c in JSON_CASES + REAL_CASES} | UNSCOPED
-    assert declared_operations() == covered and len(covered) == 72
+    assert declared_operations() == covered and len(covered) == 74
 
 
 def test_operation_ids_are_unique_function_names() -> None:  # Decision 9

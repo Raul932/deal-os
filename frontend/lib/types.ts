@@ -755,6 +755,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/radar/future-stars/checks/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Profile Checks
+         * @description Loads the check files the Chrome session wrote. A newer check replaces an older one;
+         *     a file that does not fit is skipped, and `warnings` says why.
+         */
+        post: operations["import_profile_checks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/radar/future-stars/checks/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Prepare Profile Checks
+         * @description Writes the next prospects for the Chrome profile check session to the organisation's
+         *     `imports/chrome/prospect_checks/<org id>/queue.json` and returns them: the first ones in list
+         *     order that are not dismissed and not checked yet. Overwrites the file.
+         */
+        post: operations["prepare_profile_checks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/radar/future-stars/discover": {
         parameters: {
             query?: never;
@@ -766,8 +809,9 @@ export interface paths {
         put?: never;
         /**
          * Discover Prospects
-         * @description Searches TikTok and YouTube for new Romanian creators and records them as prospects.
-         *     `notes` says which source or seed was skipped and why.
+         * @description Searches TikTok, YouTube and Influencers.club (fastest-growing Romanian creators) for new
+         *     creators and records them as prospects. `notes` says which source or seed was skipped and
+         *     why, and how many Influencers.club credits are left.
          */
         post: operations["discover_prospects"];
         delete?: never;
@@ -1609,6 +1653,33 @@ export interface components {
             name: string;
             /** Slots */
             slots: number;
+        };
+        /**
+         * CheckImport
+         * @description The result of "Load check results": check files stored, and files skipped with why.
+         */
+        CheckImport: {
+            /** Loaded */
+            loaded: number;
+            /** Skipped */
+            skipped: number;
+            /** Warnings */
+            warnings: string[];
+        };
+        /**
+         * CheckQueue
+         * @description What "Prepare next" wrote to the queue file for the Chrome session (#168).
+         */
+        CheckQueue: {
+            /** Path */
+            path: string;
+            /**
+             * Prepared At
+             * Format: date-time
+             */
+            prepared_at: string;
+            /** Prospects */
+            prospects: components["schemas"]["QueueItem"][];
         };
         /**
          * ClientAnswer
@@ -3043,6 +3114,41 @@ export interface components {
             /** Type */
             type?: ("film" | "youtube_show" | "music_video") | null;
         };
+        /**
+         * ProfileCheck
+         * @description What a Chrome profile check saw and the verdict code gave it (#168). Every number and
+         *     the verdict come from code: the session only reads the page. None is unknown, never 0.
+         */
+        ProfileCheck: {
+            /** Account Kind */
+            account_kind?: ("person" | "brand" | "fan_page" | "repost_page" | "unclear") | null;
+            /** Account Kind Reason */
+            account_kind_reason?: string | null;
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /** Followers Seen */
+            followers_seen?: number | null;
+            /** Median Views */
+            median_views?: number | null;
+            /** Posts 30D */
+            posts_30d?: number | null;
+            /** Reasons */
+            reasons: string[];
+            /** Romanian Reason */
+            romanian_reason?: string | null;
+            /** Screenshot Url */
+            screenshot_url?: string | null;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "confirmed" | "doubtful" | "rejected";
+            /** Views Ratio */
+            views_ratio?: number | null;
+        };
         /** ProofReport */
         ProofReport: {
             /** Creator Id */
@@ -3077,6 +3183,7 @@ export interface components {
         Prospect: {
             /** Avatar Url */
             avatar_url?: string | null;
+            check?: components["schemas"]["ProfileCheck"] | null;
             /** Country */
             country?: string | null;
             /**
@@ -3086,6 +3193,10 @@ export interface components {
             first_seen: string;
             /** Followers */
             followers?: number | null;
+            /** Growth Months */
+            growth_months?: number | null;
+            /** Growth Pct */
+            growth_pct?: number | null;
             handles: components["schemas"]["Handles"];
             /** Id */
             id: number;
@@ -3145,7 +3256,7 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "tiktok_hashtag" | "tiktok_search" | "youtube_search" | "youtube_trending";
+            source: "tiktok_hashtag" | "tiktok_search" | "youtube_search" | "youtube_trending" | "influencers_club";
             /** Subject */
             subject: string;
         };
@@ -3153,6 +3264,25 @@ export interface components {
         PublishResult: {
             /** Published Slot Ids */
             published_slot_ids: number[];
+        };
+        /**
+         * QueueItem
+         * @description One prospect for the Chrome profile check session.
+         */
+        QueueItem: {
+            /** Followers Stored */
+            followers_stored?: number | null;
+            /** Handle */
+            handle: string;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "youtube" | "tiktok" | "instagram";
+            /** Profile Url */
+            profile_url: string;
+            /** Prospect Id */
+            prospect_id: number;
         };
         /**
          * RadarLead
@@ -5431,6 +5561,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FutureStars"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_profile_checks: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckImport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    prepare_profile_checks: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckQueue"];
                 };
             };
             /** @description Validation Error */
