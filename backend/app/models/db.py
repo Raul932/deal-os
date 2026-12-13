@@ -543,6 +543,7 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("offers", "landing_url", "TEXT"),
     ("sponsor_catalog", "added_by_user", "INTEGER NOT NULL DEFAULT 0"),
     ("brand_contacts", "channel", "TEXT NOT NULL DEFAULT ''"),
+    ("placement_slots", "still_path", "TEXT"),
 )
 
 # Created after `_ensure_columns`, because they may index an added column.
