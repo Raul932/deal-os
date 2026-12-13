@@ -12570,7 +12570,7 @@
     },
     "/api/sponsors/suggestions/{suggestion_id}/approve": {
       "post": {
-        "description": "Adds the suggestion to the catalog (the rep's brand and category when given) and reruns\nLayer 1, so posts that tag the brand's handle move to the catalog brand.",
+        "description": "Adds the suggestion to the roster (the rep's brand and category when given; a hidden\nmarket brand is promoted) and answers. Layer 1 reruns over the org's posts after the\nresponse, so posts that tag the brand's handle move to the catalog brand a few minutes\nlater; a failed rerun never undoes the approval.",
         "operationId": "approve_suggestion",
         "parameters": [
           {

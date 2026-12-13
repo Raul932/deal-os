@@ -1204,8 +1204,10 @@ export interface paths {
         put?: never;
         /**
          * Approve Suggestion
-         * @description Adds the suggestion to the catalog (the rep's brand and category when given) and reruns
-         *     Layer 1, so posts that tag the brand's handle move to the catalog brand.
+         * @description Adds the suggestion to the roster (the rep's brand and category when given; a hidden
+         *     market brand is promoted) and answers. Layer 1 reruns over the org's posts after the
+         *     response, so posts that tag the brand's handle move to the catalog brand a few minutes
+         *     later; a failed rerun never undoes the approval.
          */
         post: operations["approve_suggestion"];
         delete?: never;
