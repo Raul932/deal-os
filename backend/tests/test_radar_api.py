@@ -96,6 +96,8 @@ def test_scan_without_key_is_503(
         ("get", "/api/radar/future-stars"),
         ("post", "/api/radar/future-stars/run"),
         ("post", "/api/radar/opportunities/1/build"),
+        ("post", "/api/radar/leads/confirm"),
+        ("post", "/api/radar/leads/dismiss"),
     ],
 )
 def test_radar_routes_require_org_header(client: TestClient, method: str, path: str) -> None:

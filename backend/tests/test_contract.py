@@ -271,6 +271,23 @@ REAL_CASES: list[Case] = [
     # Unconfirmed leads and the contact status: tested in test_radar_leads.py and
     # test_brand_contacts_api.py.
     Case("GET", "/api/radar/leads", "/api/radar/leads", 200, None),
+    # Confirm and dismiss (#161): item 999 is not in the empty test database → 404.
+    Case(
+        "POST",
+        "/api/radar/leads/confirm",
+        "/api/radar/leads/confirm",
+        404,
+        None,
+        json={"content_item_ids": [999], "note": None},
+    ),
+    Case(
+        "POST",
+        "/api/radar/leads/dismiss",
+        "/api/radar/leads/dismiss",
+        404,
+        None,
+        json={"content_item_ids": [999]},
+    ),
     Case(
         "PATCH",
         "/api/brand-contacts/999",
@@ -413,9 +430,9 @@ def declared_operations() -> set[tuple[str, str]]:
     }
 
 
-def test_the_contract_has_76_operations_and_each_one_has_a_test() -> None:  # AC 1
+def test_the_contract_has_78_operations_and_each_one_has_a_test() -> None:  # AC 1
     covered = {(c.method, c.template) for c in REAL_CASES} | UNSCOPED
-    assert declared_operations() == covered and len(covered) == 76
+    assert declared_operations() == covered and len(covered) == 78
 
 
 def test_operation_ids_are_unique_function_names() -> None:  # Decision 9

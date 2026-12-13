@@ -309,6 +309,16 @@ CREATE TABLE IF NOT EXISTS brand_outreach (
     created_at TEXT NOT NULL
 );
 
+-- A rep dismissed an unconfirmed lead's item (#161). Its own table: the Chrome re-import
+-- overwrites `content_items.ad_decision`, so a flag there would bring the lead back.
+CREATE TABLE IF NOT EXISTS lead_dismissals (
+    id INTEGER PRIMARY KEY,
+    org_id INTEGER NOT NULL REFERENCES organizations(id),
+    content_item_id INTEGER NOT NULL REFERENCES content_items(id),
+    dismissed_at TEXT NOT NULL,
+    UNIQUE (org_id, content_item_id)
+);
+
 CREATE TABLE IF NOT EXISTS opportunities (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     org_id INTEGER NOT NULL REFERENCES organizations(id),

@@ -228,3 +228,25 @@ export function formatContacted(iso: string, now: Date, timeZone?: string): stri
 export function contactedLine(outreach: BrandOutreach, now: Date, timeZone?: string): string {
   return `${formatContacted(outreach.created_at, now, timeZone)} · ${CONTACT_CHANNEL_LABEL[outreach.channel]}`;
 }
+
+const LOCAL_TIME = new Intl.DateTimeFormat("en-GB", {
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+  timeZone: "Europe/Bucharest",
+});
+
+/** "23:02–23:31": a story series' first and last story, in local (Bucharest) time (#161). */
+export function formatTimeRange(first: string, last: string): string {
+  return `${LOCAL_TIME.format(new Date(first))}–${LOCAL_TIME.format(new Date(last))}`;
+}
+
+/** "Story series · 4 stories": a creator's stories for one brand on one day (#161). */
+export function seriesLabel(count: number): string {
+  return `Story series · ${count} stories`;
+}
+
+/** Every content item of a lead, a series' stories included: what Confirm and Dismiss send. */
+export function leadItemIds(lead: RadarLead): number[] {
+  return lead.evidence.flatMap((e) => e.content_item_ids);
+}
