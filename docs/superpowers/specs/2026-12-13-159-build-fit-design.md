@@ -29,7 +29,8 @@ audiences (views come from R1, estimated views included). New file
 default `age_bands` and `countries`. New loader `load_category_audience()` in
 `app/config.py` (Pydantic, `AgeBand` literals, `extra="forbid"`); a validator fails if a
 category is missing or unknown. `_counter_target` takes the brief's category: when the
-averaged bands are empty it uses the category's bands, and the same for countries. The
+averaged bands are empty it uses the category's bands, and the same for countries. A brand
+with no known category (a scan can give `uncategorized`) gets the file's `default` target. The
 build's first-step detail says which one it used ("target 18-24, 25-34 · RO from the
 beauty default" or "from 1 creator's audience").
 
