@@ -39,7 +39,7 @@ function AssetRow({ asset, selected, onSelect }: { asset: OwnAsset; selected: bo
         <span className="block truncate text-sm font-medium">{asset.name}</span>
         {sub && <span className="block truncate text-xs text-muted-foreground">{sub}</span>}
       </span>
-      <span className="text-right text-sm font-semibold tabular-nums">{formatEurWhole(toCents(asset.price_eur))}</span>
+      <span className="text-right text-sm font-semibold num">{formatEurWhole(toCents(asset.price_eur))}</span>
       <span className="col-span-2 flex min-w-0 flex-col items-start gap-0.5 sm:col-span-1">
         <span className="text-xs">{assetDealsLine(asset.deals.length)}</span>
         {asset.fits.length > 0 && (

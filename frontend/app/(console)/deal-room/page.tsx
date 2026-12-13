@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 
 import { BriefIntakeFromOffer } from "@/components/BriefIntakeFromOffer";
+import { PageContainer, PageHeader } from "@/components/bits";
 import { DealRoomGate } from "@/components/DealRoomGate";
 import { DealHistory } from "@/components/deals/DealHistory";
 import { DealHistorySkeleton } from "@/components/deals/DealHistorySkeleton";
@@ -8,13 +9,12 @@ import { SetupListSkeleton } from "@/components/setup/SetupSkeletons";
 
 export default function Page(props: PageProps<"/deal-room">) {
   return (
-    <section className="flex flex-col gap-8">
-      <header className="max-w-2xl">
-        <h1 className="text-2xl font-semibold tracking-tight">Deal Room</h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Turn an inbound brief into a priced offer with brand-safe creators, and keep every deal in one place.
-        </p>
-      </header>
+    <PageContainer size="6xl">
+      <PageHeader
+        eyebrow="Deal Room"
+        title="From inbound brief to priced, brand-safe offer."
+        lede="Turn an inbound brief into a priced offer with brand-safe creators, and keep every deal in one place."
+      />
       {/* The gate reads the org cookie and calls the backend per request, so it streams in. */}
       <Suspense fallback={<SetupListSkeleton label="the Deal Room" />}>
         <DealRoomGate>
@@ -27,6 +27,6 @@ export default function Page(props: PageProps<"/deal-room">) {
           </Suspense>
         </DealRoomGate>
       </Suspense>
-    </section>
+    </PageContainer>
   );
 }
