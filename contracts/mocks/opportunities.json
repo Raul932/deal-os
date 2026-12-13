@@ -19,6 +19,7 @@
         "adorpewolt"
       ],
       "value": "press.ro@wolt.com",
+      "channel": "email",
       "kind": "generic",
       "source_url": "https://example.com/mock/wolt/press",
       "found_at": "2026-12-12",
@@ -371,6 +372,7 @@
         "lidlromania"
       ],
       "value": "ana.pop@example.com",
+      "channel": "email",
       "kind": "person",
       "source_url": "https://example.com/mock/lidl/presa",
       "found_at": "2026-12-12",
