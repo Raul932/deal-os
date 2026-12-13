@@ -1384,6 +1384,47 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * AdBrand
+         * @description A brand the post advertises. `disclosed`: the post says it is paid; `promotional`: it
+         *     pushes the brand without saying so.
+         */
+        AdBrand: {
+            /** Brand */
+            brand: string;
+            /** Evidence */
+            evidence: components["schemas"]["AdEvidence"][];
+            /** In Catalog */
+            in_catalog: boolean;
+            /**
+             * Is Roster
+             * @default false
+             */
+            is_roster: boolean;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "disclosed" | "promotional";
+        };
+        /**
+         * AdEvidence
+         * @description One piece of evidence that a post advertises a brand, found word for word in the post.
+         *     `timestamp_sec` for speech, `tile_index` for the contact sheet.
+         */
+        AdEvidence: {
+            /** Quote */
+            quote: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "paid_flag" | "title" | "description" | "tags" | "speech" | "screen";
+            /** Tile Index */
+            tile_index?: number | null;
+            /** Timestamp Sec */
+            timestamp_sec?: number | null;
+        };
+        /**
          * AdReason
          * @description One brand-safety reason, with its evidence: a post URL and a quote or ledger row.
          */
@@ -1408,6 +1449,22 @@ export interface components {
             quote?: string | null;
             /** Text */
             text: string;
+        };
+        /**
+         * AdVerdict
+         * @description The analyzer's answer to "is this post an ad, and for whom". Set by code, not the
+         *     model.
+         */
+        AdVerdict: {
+            /** Brands */
+            brands: components["schemas"]["AdBrand"][];
+            /** Reason */
+            reason: string;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "ad" | "likely_ad" | "not_ad";
         };
         /**
          * AnalyzeUrlEvent
@@ -4087,6 +4144,7 @@ export interface components {
         };
         /** UrlAnalysis */
         UrlAnalysis: {
+            ad?: components["schemas"]["AdVerdict"] | null;
             /** Audio Mentions */
             audio_mentions: components["schemas"]["AudioMention"][];
             /** Contact Sheet Url */
@@ -4095,6 +4153,11 @@ export interface components {
             exposures: components["schemas"]["Exposure"][];
             /** Id */
             id: number;
+            /**
+             * On Roster
+             * @default false
+             */
+            on_roster: boolean;
             /**
              * Platform
              * @enum {string}

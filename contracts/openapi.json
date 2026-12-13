@@ -1,6 +1,96 @@
 {
   "components": {
     "schemas": {
+      "AdBrand": {
+        "description": "A brand the post advertises. `disclosed`: the post says it is paid; `promotional`: it\npushes the brand without saying so.",
+        "properties": {
+          "brand": {
+            "title": "Brand",
+            "type": "string"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/AdEvidence"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "in_catalog": {
+            "title": "In Catalog",
+            "type": "boolean"
+          },
+          "is_roster": {
+            "default": false,
+            "title": "Is Roster",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "disclosed",
+              "promotional"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "brand",
+          "in_catalog",
+          "kind",
+          "evidence"
+        ],
+        "title": "AdBrand",
+        "type": "object"
+      },
+      "AdEvidence": {
+        "description": "One piece of evidence that a post advertises a brand, found word for word in the post.\n`timestamp_sec` for speech, `tile_index` for the contact sheet.",
+        "properties": {
+          "quote": {
+            "title": "Quote",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "paid_flag",
+              "title",
+              "description",
+              "tags",
+              "speech",
+              "screen"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "tile_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tile Index"
+          },
+          "timestamp_sec": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timestamp Sec"
+          }
+        },
+        "required": [
+          "source",
+          "quote"
+        ],
+        "title": "AdEvidence",
+        "type": "object"
+      },
       "AdReason": {
         "description": "One brand-safety reason, with its evidence: a post URL and a quote or ledger row.",
         "properties": {
@@ -79,6 +169,38 @@
           "text"
         ],
         "title": "AdReason",
+        "type": "object"
+      },
+      "AdVerdict": {
+        "description": "The analyzer's answer to \"is this post an ad, and for whom\". Set by code, not the\nmodel.",
+        "properties": {
+          "brands": {
+            "items": {
+              "$ref": "#/components/schemas/AdBrand"
+            },
+            "title": "Brands",
+            "type": "array"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "ad",
+              "likely_ad",
+              "not_ad"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "verdict",
+          "reason",
+          "brands"
+        ],
+        "title": "AdVerdict",
         "type": "object"
       },
       "AnalyzeUrlEvent": {
@@ -7697,6 +7819,16 @@
       },
       "UrlAnalysis": {
         "properties": {
+          "ad": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdVerdict"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "audio_mentions": {
             "items": {
               "$ref": "#/components/schemas/AudioMention"
@@ -7725,6 +7857,11 @@
           "id": {
             "title": "Id",
             "type": "integer"
+          },
+          "on_roster": {
+            "default": false,
+            "title": "On Roster",
+            "type": "boolean"
           },
           "platform": {
             "enum": [

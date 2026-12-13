@@ -1,6 +1,7 @@
 """Fakes for the Live URL Analyzer: no test reaches YouTube, Apify, a model or ffmpeg."""
 
 import json
+import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -10,6 +11,7 @@ import httpx2
 from app.graphs.url_analysis import AnalyzeDeps
 from app.services.cache import JsonValue
 from app.services.ledger import AudioDeps
+from app.services.llm import LlmError, ModelClient
 from app.services.transcripts import TranscriptSources
 from app.services.youtube import YouTubeClient
 from tests.test_ledger import COKE_TILE_4, JPEG, FakeTools, FakeVision
@@ -26,6 +28,7 @@ RED_BULL_LINES: JsonValue = {
         {"start": 2.0, "text": "salut tuturor"},
         {"start": 61.4, "text": "multumim red bull pentru"},
         {"start": 64.0, "text": "sustinere"},
+        {"start": 70.0, "text": "folositi codul brand x pentru reducere"},
     ],
 }
 
@@ -77,6 +80,45 @@ class FakeModel:
         return self.answer
 
 
+class FakeAdModel:
+    """The ad check's model: answers `{"brands": [...]}` and counts its calls."""
+
+    def __init__(self, brands: list[dict[str, JsonValue]]) -> None:
+        self.answer = json.dumps({"brands": brands})
+        self.calls = 0
+
+    @property
+    def model_id(self) -> str:
+        return "fake-ad"
+
+    def generate(self, system: str, user: str, schema: dict[str, JsonValue]) -> str:
+        self.calls += 1
+        return self.answer
+
+
+class SlowModel(FakeAdModel):
+    """Answers too late, then fails: the late thread caches nothing outside the test."""
+
+    def __init__(self, seconds: float) -> None:
+        super().__init__([])
+        self.seconds = seconds
+
+    def generate(self, system: str, user: str, schema: dict[str, JsonValue]) -> str:
+        time.sleep(self.seconds)
+        raise LlmError("too late")
+
+
+class FailingModel:
+    """Every call fails, as an unreachable model does."""
+
+    @property
+    def model_id(self) -> str:
+        return "failing"
+
+    def generate(self, system: str, user: str, schema: dict[str, JsonValue]) -> str:
+        raise LlmError("model unreachable")
+
+
 def no_download(video_id: str, dest_dir: Path) -> Path:
     raise AssertionError("no audio download expected")
 
@@ -105,6 +147,7 @@ def analyze_deps(
     youtube_client: YouTubeClient | None = None,
     captions: Captions | None = None,
     model: FakeModel | None = None,
+    ad_model: ModelClient | None = None,
     tiktok_token: str | None = "TOKEN",
     http: httpx2.Client | None = None,
 ) -> AnalyzeDeps:
@@ -123,4 +166,5 @@ def analyze_deps(
         vision=FakeVision({TIKTOK_ID: COKE_TILE_4}),
         run=FakeTools(),
         http=http or tiktok_http(),
+        ad_client=ad_model or FakeAdModel([]),
     )
