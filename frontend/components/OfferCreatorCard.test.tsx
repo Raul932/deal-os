@@ -408,7 +408,6 @@ describe("OfferCreatorCard", () => {
       expect(screen.queryByText("High price for the reach")).toBeNull();
     });
   });
-  });
 
   it("lists why this creator is in Tier 1", () => {
     editable(TUDOR);
