@@ -18,8 +18,8 @@ from app.models.schemas import (
     VaultSlot,
 )
 from app.services import vault_images
-from app.services.slots import save_analysis
 from app.services.previews import still_key, still_rel_path
+from app.services.slots import save_analysis
 from app.services.vault_images import Want, claim, decorate, run, shown, want_for
 from app.services.vault_overview import vault_slot
 from tests.test_previews import FakeImages, png
@@ -378,9 +378,7 @@ def test_at_most_two_pictures_at_once_across_runs(
     slow = Slow()
     ids = [slot_ids["soft_drinks"], slot_ids["food_delivery"]]
     wants = [Want(i, None, v) for i in ids for v in ("hero", "subtle")]
-    threads = [
-        threading.Thread(target=run, args=(org.id, claim([w]), BASE, slow)) for w in wants
-    ]
+    threads = [threading.Thread(target=run, args=(org.id, claim([w]), BASE, slow)) for w in wants]
     for t in threads:
         t.start()
     for t in threads:

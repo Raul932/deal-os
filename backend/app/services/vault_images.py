@@ -88,13 +88,13 @@ def _blocked_by_name(slot: VaultSlot, brand: str) -> bool:
 def want_for(
     slot: VaultSlot,
     has_image: Callable[[str], bool],
-    blocked: Callable[[VaultSlot, str], bool] | None = None,
+    blocked_check: Callable[[VaultSlot, str], bool] | None = None,
 ) -> Want | None:
     """The picture the slot's card should show; None for an internal or unsafe slot or one
     outside the Vault's inventory. A held slot shows its buyer's product, or the still when the
     buyer has no product image or is blocked on it: never another brand's product. An available
     slot shows its first suggested brand that has a product image and is not blocked on it
-    (`blocked` says so; by name when not given)."""
+    (`blocked_check` says so; by name when not given)."""
     if slot.is_internal or slot.safety_flag or slot.status not in INVENTORY:
         return None
     variant = card_variant(slot.integration_level)
@@ -103,7 +103,7 @@ def want_for(
         blocked = {fold(b.brand) for b in slot.blocked_brands}
         usable = fold(holder) not in blocked and has_image(holder)
         return Want(slot.id, holder if usable else None, variant)
-    is_blocked = blocked or _blocked_by_name
+    is_blocked = blocked_check or _blocked_by_name
     for suggested in slot.suggested_brands:
         if has_image(suggested.brand) and not is_blocked(slot, suggested.brand):
             return Want(slot.id, suggested.brand, variant, suggested=True)
@@ -174,9 +174,7 @@ def claim(wants: Iterable[Want]) -> list[Want]:
             return []
         for want in wants:
             failed_at = _failed.get(want)
-            if _live(want, now) or (
-                failed_at is not None and now - failed_at < FAILED_COOLDOWN_S
-            ):
+            if _live(want, now) or (failed_at is not None and now - failed_at < FAILED_COOLDOWN_S):
                 continue
             _failed.pop(want, None)
             _in_flight[want] = now

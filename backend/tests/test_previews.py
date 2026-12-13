@@ -5,6 +5,7 @@ import json
 import logging
 import sqlite3
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -408,7 +409,7 @@ def production_slot(
     return slot
 
 
-def _still_args(conn: sqlite3.Connection, sid: int) -> tuple[int, int, str, str, str | None]:
+def _still_args(conn: sqlite3.Connection, sid: int) -> Any:
     row = conn.execute("SELECT * FROM placement_slots WHERE id = ?", (sid,)).fetchone()
     return (
         row["production_id"],

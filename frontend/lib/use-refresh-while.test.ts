@@ -2,7 +2,8 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const refresh = vi.fn();
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+const router = { refresh };
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
 import { useRefreshWhile } from "./use-refresh-while";
 
