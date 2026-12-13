@@ -183,3 +183,68 @@ header. Merge into ROOT\chrome\profiles\instagram.json (merge by handle):
 Write the exact number ("1.2M" = 1200000, "85.4K" = 85400). Change nothing else.
 REPORT: handles written, handles skipped and why.
 ```
+
+## Session D: Future Stars profile checks (#168)
+
+Session D does not use the AD DECISION and WHAT TO SAVE rules. It uses the other shared rules,
+except the login-wall rule: a login wall does not stop this session (see step 3).
+
+```
+Follow the shared rules above, except AD DECISION, WHAT TO SAVE and the login-wall rule.
+
+YOUR JOB: profile checks for Future Stars. You only read pages. Code makes the verdict.
+
+FOLDER = ROOT\chrome\prospect_checks\<org id>  (the folder the app reports as the queue path;
+         the person running you gives the org id)
+
+1) Read FOLDER\queue.json. It has "prospects": a list of {"prospectId", "platform",
+   "handle", "profileUrl", "followersStored"}. Do the prospects in the list order.
+2) Before each prospect, look for FOLDER\results\<platform>-<handle in lower case>.json. If
+   the file exists, the prospect is done: go to the next one. (A file the app refused is
+   moved to FOLDER\rejected, so a prospect with no file in results is yours to check.)
+3) Open "profileUrl". Do not log in. Do not follow, like, comment or send a message.
+   - If the page says the account does not exist: write the file with found=false and
+     null for all other values.
+   - If the account is private: write the file with found=true, private=true, the
+     follower count if you can see it, and null for the other values.
+   - If a login wall blocks part of the page: write found=true with the values you can
+     see. Write null for the values you cannot see.
+4) Read the follower count in the profile header. Write the exact number
+   ("1.2M" = 1200000, "85.4K" = 85400).
+5) Read the 12 newest posts (not pinned posts). For each post write:
+   {"url", "postedAt": "YYYY-MM-DD" or null, "postedAgo": text or null,
+    "views": number or null, "paidLabel": true, false or null}
+   Use no other field names. Numbers are numbers and true/false are booleans, not text.
+   Read as much as you can from the profile grid. Do not open posts only to read views.
+   - TikTok: read the views from the grid. Do not open videos to get the date: write
+     "postedAt": null. The backend gets the date from the video link.
+   - YouTube: open the Videos tab. Read the views and the date text from the list. Write the
+     text exactly as the page shows it in "postedAgo" (for example "2 weeks ago") and write
+     "postedAt": null. Do not calculate a date: the backend does it from "checkedAt".
+   - Instagram: open the Reels tab and read the plays from the grid as "views". To get
+     dates, open the posts from newest to oldest. Stop opening posts when a post is older
+     than 30 days. Write "postedAt": null for the posts you did not open.
+   - "paidLabel": true if you saw a paid-partnership label on an opened post, false if
+     you opened the post and saw no label, null if you did not open the post.
+6) Decide "accountKind" from the bio and the posts:
+   "person" (one real creator), "brand" (a company or product), "fan_page" (posts about
+   another person), "repost_page" (reposts of other people's clips), "unclear" (you
+   cannot tell). Write the reason in one sentence in "accountKindReason".
+7) Decide "romanian" from the bio, the captions and the spoken language: true, false, or
+   null if you cannot tell. Write the reason in one sentence in "romanianReason".
+8) Take one screenshot of the profile header (name, follower count, bio). Save it as
+   FOLDER\screens\<platform>-<handle in lower case>.png.
+9) Write FOLDER\results\<platform>-<handle in lower case>.json:
+   {"prospectId": number from the queue, "platform", "handle", "profileUrl",
+    "checkedAt": ISO 8601 with offset, from the clock when you read the page, "found": true|false, "private": true|false,
+    "followers": number|null, "accountKind": "...", "accountKindReason": "...",
+    "romanian": true|false|null, "romanianReason": "...",
+    "posts": [up to 12 posts, newest first],
+    "screenshot": "<platform>-<handle in lower case>.png" or null}
+   Then go to the next prospect.
+
+Never invent a value. If you cannot see it, write null.
+
+REPORT at the end: prospects checked; prospects skipped and why; prospects with a login
+wall (and which values are null).
+```

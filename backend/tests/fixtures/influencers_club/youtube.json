@@ -1,0 +1,179 @@
+{
+  "total": 794,
+  "limit": 50,
+  "accounts": [
+    {
+      "user_id": "uc_82112143",
+      "profile": {
+        "full_name": "Sacalov Vision",
+        "username": "@sacalov.vision",
+        "picture": "https://pictures.influencersclub.workers.dev/img/5DFgCC2eVNS0eUqoH4cZJ52cidCAc8eBlGkkB4TENvxa3pujyUFobj3J52BDsyg9arMgUD-Ua38i4c_GbhZOJ2C3H0N21eKwe8ZBaHAbupwVlobOjBXunalaN3YLN2aEaoTDR4M",
+        "followers": 60800,
+        "engagement_percent": 6.172999858856201
+      },
+      "matched_filters": {
+        "number_of_subscribers": 60800,
+        "creator_growth": 3697.68994140625,
+        "location": [
+          "Romania"
+        ]
+      }
+    },
+    {
+      "user_id": "uc_109175086",
+      "profile": {
+        "full_name": "Mastermind Music",
+        "username": "@mastermindmusicyt",
+        "picture": "https://pictures.influencersclub.workers.dev/img/FeZMP1zyAFk8dZ6vV85A3fwOFreZfZN4Fe7dCt27lSSKTVMP_ECit7_UBqw62UgT_wUOEiMvHd6Gp7o5PX2m4VExpkv4UIKAMLQ2rg93MbQ_JTmsBeO2JPyzKHhkA2HxLwdHr-4",
+        "followers": 20700,
+        "engagement_percent": 2.0899999141693115
+      },
+      "matched_filters": {
+        "number_of_subscribers": 20700,
+        "creator_growth": 1030.5799560546875,
+        "location": [
+          "Romania"
+        ]
+      }
+    },
+    {
+      "user_id": "uc_29127635",
+      "profile": {
+        "full_name": "Scene Mireasa",
+        "username": "@scenemireasa",
+        "picture": "https://pictures.influencersclub.workers.dev/img/IE41vejkEjHIowZlHCn2csV-ZNongGwdtRxTHlWHpisPjJiLTQCt2OniFUctLDidxgrWfOPG46fI1i_3pm9d5KCwaZ7beHDd9uGd_0YrirPQKizhwjiftH-e2qmiyhckSxG0HUc",
+        "followers": 1010,
+        "engagement_percent": 2.200000047683716
+      },
+      "matched_filters": {
+        "number_of_subscribers": 1010,
+        "creator_growth": 353.70001220703125,
+        "location": [
+          "Romania"
+        ]
+      }
+    },
+    {
+      "user_id": "uc_12051904",
+      "profile": {
+        "full_name": "Kidoo",
+        "username": "@kidoo",
+        "picture": "https://pictures.influencersclub.workers.dev/img/zyBaCLSjoOtA3hM6Shse1dwtzUlWoQoPf4oQVkgtB5h7Uvc4UXQCi86O4jsyWjJi88bGTAWa9VokMhpzHWFJ8Iwx7oe_qbsax3e7joPyXZZ5JIvHKBEDgdkpmga6gbikWUT3MQM",
+        "followers": 2000,
+        "engagement_percent": 4.639999866485596
+      },
+      "matched_filters": {
+        "number_of_subscribers": 2000,
+        "creator_growth": 330.0199890136719,
+        "location": [
+          "Romania"
+        ]
+      }
+    },
+    {
+      "user_id": "3fb4eaa62a48f82b04e8a457be48ae6d70238ba6e84d97711817bc931a8e6621",
+      "profile": {
+        "full_name": "mariocrookedface",
+        "username": "@mariocrookedface",
+        "picture": "https://pictures.influencersclub.workers.dev/img/TCffRQMvFI-lAXnPNsigxVfnj1clv9zh1HfpSQmIXZUynyJm2LR_M0EtydDyLsjvVblS91UZXL3h-maMqYEt3mTwUS99chZiuThrDp4KcFvJ6HXVUXFb1ta4-ObkGdmR8UvHbVQ",
+        "followers": 92200,
+        "engagement_percent": 1.6699999570846558
+      },
+      "matched_filters": {
+        "number_of_subscribers": 92200,
+        "creator_growth": 324.8699951171875,
+        "location": [
+          "Romania"
+        ]
+      }
+    },
+    {
+      "user_id": "uc_82296412",
+      "profile": {
+        "full_name": "PPC Romania",
+        "username": "@ppcromania",
+        "picture": "https://pictures.influencersclub.workers.dev/img/xW4BHYWJ9VKAyW2XbjiOuBPr3mcHjPpVezp-SxICgIas6wapd_PFOvYIKe3-Y9TNiqeTjSzO3uMhUhWDU_EQ3ENthxxthBhwNuYzJsXRpsB8iom9OBfxYczXnHdNelaDAEIr_dU",
+        "followers": 60000,
+        "engagement_percent": 0.25
+      },
+      "matched_filters": {
+        "number_of_subscribers": 60000,
+        "creator_growth": 323.4100036621094,
+        "location": [
+          "Romania"
+        ]
+      }
+    },
+    {
+      "user_id": "c7f357e4cfe087cbf77f12c6c9feeb8e34c883cd5aa4314ab6cb673851bc8db9",
+      "profile": {
+        "full_name": "Andrei Ai",
+        "username": "@andrei_ai",
+        "picture": "https://pictures.influencersclub.workers.dev/img/Co9iNNUb8kPfVoMrIualO-rgnN77LEll4XmluSfrELqT5Bt4ry2l7LIKzpEUhfiOSUh-TtXPkyZHhaD2j5qvsHwueKow7ueMRWRvRk2ptfYo56II26DqGd7T2ib4pkF8GI2JUbE",
+        "followers": 2250,
+        "engagement_percent": 3.759999990463257
+      },
+      "matched_filters": {
+        "number_of_subscribers": 2250,
+        "creator_growth": 280.239990234375,
+        "location": [
+          "Romania"
+        ]
+      }
+    },
+    {
+      "user_id": "uc_42337373",
+      "profile": {
+        "full_name": "Valentin Anghel",
+        "username": "@valentinanghelbroker",
+        "picture": "https://pictures.influencersclub.workers.dev/img/EWe8RSDsAIZ49N_MJKpMa8LnxTPbhSqkb9tg90OSpGV38Hbgk-6OAqG7XdCi7jg5RjmBVJksUBYCe1ivqpiOQWSTeGJ7AadTzdKxKYHVxNUGfzG5n6bvQcqqpxTBS4JpXuISID0",
+        "followers": 22200,
+        "engagement_percent": 0.9599999785423279
+      },
+      "matched_filters": {
+        "number_of_subscribers": 22200,
+        "creator_growth": 275.20001220703125,
+        "location": [
+          "Romania"
+        ]
+      }
+    },
+    {
+      "user_id": "220b75da4d8dca4f525a3f4b1ebd367f926128ca610c7ea9421874040601e120",
+      "profile": {
+        "full_name": "State Alexandru",
+        "username": "@statealexandru5934",
+        "picture": "https://pictures.influencersclub.workers.dev/img/H_KJ5MCu22sWKnuy4m7ODdIS9WjZbFNHP9kDaDvoAqrAUpIpbslp9efE_aProYv5bT0kyb90298Yc-90ldTmn8P0gRxDbQ__sxNMt57gNdCWC0OxzOoN8XMEWlQOAvDO7WzMGns",
+        "followers": 12100,
+        "engagement_percent": 6.510000228881836
+      },
+      "matched_filters": {
+        "number_of_subscribers": 12100,
+        "creator_growth": 233.27000427246094,
+        "location": [
+          "Romania"
+        ]
+      }
+    },
+    {
+      "user_id": "uc_79561063",
+      "profile": {
+        "full_name": "Cristina Maria Farcas",
+        "username": "@cristinamariafarcas",
+        "picture": "https://pictures.influencersclub.workers.dev/img/AamLsrlwmctGCfuCyFixFv6sIjH_Fm43hE_4X6w4-5RO6NH_csqBB8lJ2XoYgge0giWDSbUfgnLylg3XYaRe_hbFQdEx8tvg4Z-uW0vkZZpjsz7ZXspub3BfVTKZ1i2KCUIkCas",
+        "followers": 2830,
+        "engagement_percent": 1.4800000190734863
+      },
+      "matched_filters": {
+        "number_of_subscribers": 2830,
+        "creator_growth": 231.11000061035156,
+        "location": [
+          "Romania"
+        ]
+      }
+    }
+  ],
+  "credits_left": 6.7,
+  "credits_cost": 1.5,
+  "trial_searches_left": 27
+}

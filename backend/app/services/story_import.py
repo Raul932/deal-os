@@ -4,7 +4,6 @@
 post screenshots. Files only: no network call. A story expires after 24 hours, so a story with
 no screenshot has no evidence and is skipped."""
 
-from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
@@ -51,18 +50,6 @@ def story_caption(item: dict[str, JsonValue]) -> str | None:
     return "\n".join(lines) or None
 
 
-def capture_time(item: dict[str, JsonValue]) -> str | None:
-    """The story's `capturedAt` as the export wrote it, or None when it is not ISO 8601 (#164)."""
-    captured = as_str(item.get("capturedAt"))
-    if captured is None:
-        return None
-    try:
-        datetime.fromisoformat(captured)
-    except ValueError:
-        return None
-    return captured
-
-
 def _story(
     platform: StoryPlatform,
     item: dict[str, JsonValue],
@@ -84,7 +71,6 @@ def _story(
         url=url,
         caption=story_caption(item),
         posted_at=as_str(item.get("takenAt")),
-        captured_at=capture_time(item),
         views=None,
         comments_count=None,
         is_sponsored=item.get("paidPartnershipLabel") is True,

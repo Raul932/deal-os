@@ -16,12 +16,14 @@ from app.models.schemas import Offer, OfferTier, Organization
 from app.services.indexing import IndexDeps
 from app.services.llm import ModelClient
 from app.services.orgs import create_org
+from app.services.prospects import record_prospect
 from app.services.youtube import YouTubeClient
 from tests.test_future_stars import RISING, add_series, flags, outside
 from tests.test_inbound import Unreachable, add_post
 from tests.test_llm import FakeClient
 from tests.test_prospects import DAY as PROSPECT_DAY
 from tests.test_prospects import Network
+from tests.test_prospects import found as prospect_found
 from tests.test_radar import TODAY, creator, paid
 from tests.test_radar_graph import ANSWER, NoKey, seed_wolt_campaign
 from tests.test_sse import read_events
@@ -408,3 +410,25 @@ def test_unknown_prospect_404(client: TestClient, org_headers: dict[str, str]) -
             f"/api/radar/future-stars/prospects/999/{action}", json={}, headers=org_headers
         )
         assert response.status_code == 404
+
+
+def test_checks_queue_and_import_routes(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    for handle in ("@ana", "@bob"):
+        record_prospect(
+            conn, org.id, prospect_found(handle, url=f"https://www.tiktok.com/{handle}/video/1")
+        )
+    queue = client.post("/api/radar/future-stars/checks/queue", headers=org_headers)
+    assert queue.status_code == 200
+    body = queue.json()
+    assert len(body["prospects"]) == 2
+    assert body["path"] == f"imports/chrome/prospect_checks/{org.id}/queue.json"
+    assert {p["handle"] for p in body["prospects"]} == {"ana", "bob"}
+
+    imported = client.post("/api/radar/future-stars/checks/import", headers=org_headers)
+    assert imported.status_code == 200
+    assert imported.json() == {"loaded": 0, "skipped": 0, "warnings": []}
+
+    for path in ("/api/radar/future-stars/checks/queue", "/api/radar/future-stars/checks/import"):
+        assert client.post(path).status_code == 400

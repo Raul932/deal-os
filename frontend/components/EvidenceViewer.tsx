@@ -47,9 +47,7 @@ export function EvidenceViewer({ exposure, label, open, onOpenChange }: Evidence
 
         {exposure.is_story ? (
           <p className="text-sm text-muted-foreground">
-            {exposure.captured_at
-              ? `Story posted ${formatPostedAt(exposure.posted_at)}, saved ${formatPostedAt(exposure.captured_at)}; the original has expired.`
-              : `Story posted ${formatPostedAt(exposure.posted_at)}; the original has expired.`}
+            {`Story, captured ${formatPostedAt(exposure.posted_at)}; the original has expired.`}
           </p>
         ) : null}
 

@@ -8,12 +8,18 @@ default to empty.
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from app.config import MAX_BRAND_FACTOR, ScorePartKey
+from app.config import (
+    MAX_BRAND_FACTOR,
+    DeliverableFormat,
+    Exclusivity,
+    Platform,
+    ScorePartKey,
+    load_pricing,
+)
 
 IndexStatus = Literal["pending", "indexing", "ready", "failed"]
-Platform = Literal["youtube", "tiktok", "instagram"]
 ExposureType = Literal["paid_ad", "organic_visual", "audio_mention", "safety_risk"]
 Severity = Literal["hard_block", "soft_warning", "clean", "prior_partner"]
 IntegrationLevel = Literal["subtle", "prop", "hero"]
@@ -33,8 +39,12 @@ FitScore = Annotated[int, Field(ge=1, le=10)]
 PricingMode = Literal["cpm", "premium"]
 FactorSource = Literal["creator", "org", "default"]
 AgeBand = Literal["13-17", "18-24", "25-34", "35+"]
+# A creator's size by median views (`pricing.creator_tier`, bounds in pricing.yaml).
+PriceTier = Literal["micro", "mid", "top"]
 WatchStatus = Literal["candidate", "watching", "dismissed"]
 WatchSource = Literal["youtube_trending", "paid_post", "manual"]
+# The stage of the brand's funnel a brief aims at, and the one an offer line serves (#131).
+FunnelStage = Literal["awareness", "consideration", "conversion"]
 
 
 # --- Organizations and setup -------------------------------------------------------------
@@ -185,6 +195,14 @@ class CreatorSummary(BaseModel):
     base_fee_eur: float | None = None
     refused_categories: list[str] = []
     category_factors: dict[str, float] = {}  # the creator's own multiplier per category
+    # what they make, for whom, in what tone: one model call over their posts (#131)
+    content_profile: str | None = None
+    # what the creators page filters read (#131): platforms with a handle (youtube, tiktok,
+    # instagram order), the size by median views (None without views), and the largest band
+    # of `audience` (ties go to the younger band; None without an audience)
+    platforms: list[Platform] = []
+    price_tier: PriceTier | None = None
+    top_age_band: AgeBand | None = None
 
 
 # A creator's own category multiplier: 0.01 to the shared maximum (the editor says so).
@@ -242,8 +260,6 @@ class Exposure(BaseModel):
     # True: an Instagram or TikTok story; the evidence frame is the saved screenshot (#114).
     # Optional like in_catalog, so older clients and fixtures need no value (None = not a story).
     is_story: bool | None = None
-    # When the Chrome session saved the story's screenshot; None for posts and older rows (#164).
-    captured_at: datetime | None = None
 
 
 class AudienceEstimate(BaseModel):
@@ -384,6 +400,11 @@ class ParsedBrief(BaseModel):
     timeline: str | None = None
     # the largest audience share under 18 the brief allows, 0-1; only when the brief states it
     max_under18_share: Annotated[float, Field(ge=0, le=1)] | None = None
+    # how many creators the brief asks for (#131); None: the run picks the good fits
+    creators_wanted: Annotated[int, Field(ge=1, le=50)] | None = None
+    # the funnel stage the objectives aim at (#131); None when they do not say. Shown only:
+    # it changes no score, price or order, and is not part of `offers.brief_key`.
+    objective_stage: FunnelStage | None = None
 
 
 class BriefRunRequest(BaseModel):
@@ -403,6 +424,7 @@ class ScoreParts(BaseModel):
     engagement_momentum: float | None = None
     category_affinity: float | None = None
     tone_fit: float | None = None
+    brand_fit: float | None = None  # the model's 1-10 brand fit / 10; None when unavailable
 
 
 class Finding(BaseModel):
@@ -436,6 +458,34 @@ class PriceBuild(BaseModel):
     partner_factor: float
 
 
+# Why a Tier 1 creator was not included at the run (#131): over the budget, below the good-fit
+# line, or the list was already full.
+BenchReason = Literal["over_budget", "weak_fit", "not_needed"]
+
+
+class FormatOption(BaseModel):
+    """A format the creator can deliver and its share of the creator's price (1.0 for the main
+    format of their main platform)."""
+
+    # Required in the generated type: the frontend takes its bound from here.
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+    format: DeliverableFormat
+    share: float
+    # The most of this format one package may hold: `deliverables.max_quantity` in pricing.yaml.
+    max_quantity: int = Field(default_factory=lambda: load_pricing().deliverables.max_quantity)
+
+
+class Deliverable(BaseModel):
+    """One line of a creator's package: quantity × unit, the unit the creator's price × share."""
+
+    format: DeliverableFormat
+    quantity: int
+    share: float
+    unit_eur: float
+    total_eur: float
+
+
 class OfferCreator(BaseModel):
     creator_id: int
     name: str
@@ -453,6 +503,17 @@ class OfferCreator(BaseModel):
     concepts: list[InVoiceConcept]
     pricing_mode: PricingMode = "cpm"
     price_build: PriceBuild | None = None  # None on an offer saved before #117
+    # The model's judgement of the creator against the brief (#131): 1-10 and one sentence.
+    # None on an offer saved before it, or when the model was unavailable.
+    brand_fit: FitScore | None = None
+    brand_fit_reason: str | None = None
+    # Set on a creator the run benched; None on an included one and on an offer saved before.
+    bench_reason: BenchReason | None = None
+    # Deliverables (#131), set on Tier 1 creators. Empty on an offer saved before them: such a
+    # creator shows "1 × Standard package" and offers no formats.
+    main_platform: Platform | None = None
+    formats: list[FormatOption] = []
+    deliverables: list[Deliverable] = []
 
 
 class InternalAsset(BaseModel):
@@ -461,6 +522,9 @@ class InternalAsset(BaseModel):
     name: str
     description: str
     price_eur: float
+    # The funnel role (#131), set only in the client view (`SharedOffer.internal_assets`); on
+    # an offer the roles are in `Offer.roles`.
+    role: FunnelStage | None = None
 
 
 class OfferTier(BaseModel):
@@ -471,7 +535,123 @@ class OfferTier(BaseModel):
 
 
 OfferStatus = Literal["draft", "sent", "won", "lost"]
-OfferEventKind = Literal["built", "edited", "status", "archived", "restored"]
+# A Tier 2 slot of a deal, now: free, held or sold by this deal or another one, not held by a
+# deal that once held it or is archived, or no longer
+# in the Vault (#142).
+OfferSlotState = Literal[
+    "available",
+    "held_here",
+    "held_elsewhere",
+    "sold_here",
+    "sold_elsewhere",
+    "not_held",
+    "gone",
+]
+OfferEventKind = Literal["built", "edited", "status", "archived", "restored", "terms", "client"]
+
+# The client's answer on the link (#131): accept the offer, or ask for changes. An accept takes
+# the creators only (Tier 1) or the creators and the Tier 2 extras.
+AnswerKind = Literal["accepted", "changes"]
+AcceptTier = Literal["tier1", "tier2"]
+
+
+class ClientAnswerRequest(BaseModel):
+    """`POST /api/share/{token}/answer`: the client's name, an optional note and, for an accept,
+    what is accepted (`tier1` when not sent)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: AnswerKind
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] | None = None
+    tier: AcceptTier | None = None
+    # The total the client saw when it accepted, in cents: an accept is priced at that figure or
+    # refused (409) when the offer changed since (#131). Required for an accept.
+    shown_total_cents: Annotated[int, Field(ge=0)] | None = None
+
+    @model_validator(mode="after")
+    def _accept_needs_the_shown_total(self) -> "ClientAnswerRequest":
+        if self.kind == "accepted" and self.shown_total_cents is None:
+            raise ValueError("an accept needs shown_total_cents")
+        return self
+
+
+class ClientAnswer(BaseModel):
+    """The answer stored on the deal. `tier` and `total_eur` (the Tier 1 or Tier 2 total when it
+    was accepted) are None for "changes"."""
+
+    kind: AnswerKind
+    name: str
+    note: str | None
+    tier: AcceptTier | None
+    total_eur: float | None
+    at: datetime
+    # The Vault slots a "Creators only" accept left out: they stay off the deal after an archive
+    # and a restore.
+    declined_slot_ids: list[int] = []
+
+
+# Deal terms (#131): each one set multiplies every creator's price by its factor in
+# `deal_terms` of `config/pricing.yaml`. Slots, owned events and tracks are not surcharged.
+
+
+class DealTerms(BaseModel):
+    """The terms set on a deal: exclusivity by length, usage rights (the brand may run the
+    content as paid ads) and peak season (the campaign runs in Q4)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    exclusivity: Exclusivity = "none"
+    usage_rights: bool = False
+    peak_season: bool = False
+
+
+class TermLine(BaseModel):
+    """One set term as the build-up shows it: "Exclusivity, 3 months" × 1.3."""
+
+    label: str
+    factor: float
+
+
+class TermOptions(BaseModel):
+    """The configured factor of every term, for the deal page's terms panel."""
+
+    exclusivity: dict[str, float]
+    usage_rights: float
+    peak_season: float
+
+
+class OfferReach(BaseModel):
+    """The offer's reach (#131), from the included creators with the saved edits and terms: the
+    projected views (the sum of their median views over the last 10 posts) and the offer's CPM
+    (their total over those views; None without views). `high_cpm_ratio` is the configured
+    multiple of the offer CPM at which a card says "High price for the reach". Creators only:
+    Tier 2 slots and owned events change neither figure. Shown only, never used to pick."""
+
+    projected_views: int
+    cpm_eur: float | None
+    high_cpm_ratio: float
+
+
+class LineRoles(BaseModel):
+    """The funnel role of every offer line (#131), from `config/funnel.yaml`: creators by id
+    (their main platform), slots by id (their integration level), owned events and tracks by
+    their `InternalAsset.id` (their kind). A line with no role is left out. Shown only."""
+
+    creators: dict[int, FunnelStage] = {}
+    slots: dict[int, FunnelStage] = {}
+    assets: dict[str, FunnelStage] = {}
+
+
+class CreatorTracking(BaseModel):
+    """An included creator's promo code and tracked link (#131), from `services/tracking.py`:
+    the same brand, deal and creator always give the same code and link. `link` is None until
+    the deal has a landing page."""
+
+    creator_id: int
+    name: str
+    code: str
+    link: str | None
 
 
 class CreatorEdit(BaseModel):
@@ -486,6 +666,8 @@ class CreatorEdit(BaseModel):
     fee_eur: Annotated[float, Field(gt=0, le=1_000_000, allow_inf_nan=False)] | None = (
         None  # base-fee creators only
     )
+    # The creator's package (#131): quantity by format, each 0-10; None keeps the run's package.
+    deliverables: dict[DeliverableFormat, Annotated[int, Field(ge=0)]] | None = None
 
 
 class OfferEvent(BaseModel):
@@ -515,6 +697,9 @@ class OfferSummary(BaseModel):
     included_count: int
     blocked_count: int
     earlier_runs: list[OfferRun]
+    # The offer's reach (#131), like `Offer.reach`: 0 and None with no included creator.
+    projected_views: int = 0
+    cpm_eur: float | None = None
 
 
 class OfferPatch(BaseModel):
@@ -523,6 +708,12 @@ class OfferPatch(BaseModel):
     status: OfferStatus | None = None
     edits: dict[int, CreatorEdit] | None = None  # replaces the saved edits
     archived: bool | None = None
+    terms: DealTerms | None = None  # replaces the saved terms (#131)
+    # The deal's landing page (#131): "" clears it; anything but an http(s) URL is refused.
+    # Allowed on a Won deal: the Results section sets it after the accept.
+    landing_url: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] | None = (
+        None
+    )
 
 
 class Offer(BaseModel):
@@ -546,6 +737,33 @@ class Offer(BaseModel):
     events: list[OfferEvent] = []
     # Tier 1 with the saved edits, from `offers.current_total`; set when the offer is read.
     current_total: float | None = None
+    # Where each Tier 2 slot stands now, by slot id, from `holds.offer_slot_states`; set when
+    # the offer is read (#142).
+    slot_states: dict[int, OfferSlotState] = {}
+    # What the run says about its pick (#131): no strong fit, or fewer than the brief wanted.
+    selection_note: str | None = None
+    # The deal's terms (#131); none set on an offer saved before them. `term_lines` (the set
+    # ones with their factors) and `term_options` (every configured factor) are set when the
+    # offer is read.
+    terms: DealTerms = DealTerms()
+    # The factors of the set terms as saved with the deal ("exclusivity", "usage_rights",
+    # "peak_season"): pricing reads these, never the config, so a changed config leaves a saved
+    # deal at its price. Empty for an offer saved before they were kept: the config's then.
+    term_factors: dict[str, float] = Field(default_factory=dict, exclude=True)
+    term_lines: list[TermLine] = []
+    term_options: TermOptions | None = None
+    # Projected views and the offer CPM (#131), from `offers.reach_of`; set when the offer is read.
+    reach: OfferReach | None = None
+    # The client's answer on the link (#131); None until it answers. An accept is cleared when
+    # the status leaves Won, a "changes" answer when the rep saves new edits or terms.
+    answer: ClientAnswer | None = None
+    # The funnel role of every line (#131), from `offers.line_roles`; set when the offer is read.
+    roles: LineRoles = LineRoles()
+    # Campaign results (#131): the landing page the rep typed, each included creator's code and
+    # tracked link (set when the offer is read), and the stored proof reports, one per creator.
+    landing_url: str | None = None
+    tracking: list[CreatorTracking] = []
+    proofs: "list[ProofReport]" = []
 
 
 class SharedAudience(BaseModel):
@@ -567,6 +785,13 @@ class SharedConcept(BaseModel):
     beats: list[str]
 
 
+class SharedDeliverable(BaseModel):
+    """One line of a creator's package as the client sees it: the format and how many (#131)."""
+
+    format: DeliverableFormat
+    quantity: int
+
+
 class SharedCreator(BaseModel):
     """A creator as the client sees it: no id, score, findings or price build."""
 
@@ -577,6 +802,13 @@ class SharedCreator(BaseModel):
     audience: SharedAudience | None
     concepts: list[SharedConcept]
     price_eur: float
+    # What the price buys, after the saved edits (#131); "1 × package" on an old offer.
+    deliverables: list[SharedDeliverable] = []
+    # The funnel role of the creator's main platform (#131); None when it has none.
+    role: FunnelStage | None = None
+    # The creator's promo code and tracked link (#131); the link is None without a landing page.
+    code: str | None = None
+    link: str | None = None
 
 
 class SharedSlot(BaseModel):
@@ -589,6 +821,8 @@ class SharedSlot(BaseModel):
     integration_level: IntegrationLevel | None
     value_eur: float
     preview_url: str | None
+    # The funnel role of the integration level (#131); None without a level.
+    role: FunnelStage | None = None
 
 
 class SharedOffer(BaseModel):
@@ -610,6 +844,58 @@ class SharedOffer(BaseModel):
     slots: list[SharedSlot]
     internal_assets: list[InternalAsset]
     tier2_total_eur: float
+    # The deal terms included in the creators' prices (#131), one line per set term.
+    term_lines: list[TermLine] = []
+    # The offer's reach (#131): projected views of the creators above and their total over
+    # those views. A projection from each creator's median views; creators only.
+    projected_views: int = 0
+    cpm_eur: float | None = None
+    # The client's answer (#131). `can_answer`: the deal is Draft or Sent, not archived, not
+    # answered and has an included creator. `has_tier2`: the offer has Tier 2 extras, so an
+    # accept chooses "Creators only" or "Creators and Tier 2 extras".
+    answer: ClientAnswer | None = None
+    can_answer: bool = False
+    has_tier2: bool = False
+    # The brief's funnel stage (#131), so the sheet marks the lines that serve it.
+    objective_stage: FunnelStage | None = None
+
+
+# --- Contract draft (#131) ------------------------------------------------------------------
+
+
+class ContractCreator(BaseModel):
+    """One included creator in the contract draft: what they deliver and one price (terms in)."""
+
+    name: str
+    deliverables: list[SharedDeliverable]
+    price_eur: float
+
+
+class ContractExtra(BaseModel):
+    """A Tier 2 slot or owned event, listed only when the client accepted the Tier 2 extras."""
+
+    label: str
+    detail: str | None
+    price_eur: float
+
+
+class ContractDraft(BaseModel):
+    """`GET /api/offers/{id}/contract`: a printable draft built from the saved offer. `total_eur`
+    is the deal page's total (the Tier 2 total when the client accepted the extras).
+    `exclusivity_line` is the exclusivity set on the deal, else the brief's cooldown, else None."""
+
+    offer_id: int
+    organization: str
+    brand: str
+    saved_at: datetime
+    creators: list[ContractCreator]
+    extras: list[ContractExtra]
+    total_eur: float
+    timeline: str | None
+    mandatory_messages: list[str]
+    term_lines: list[TermLine]
+    exclusivity_line: str | None
+    answer: ClientAnswer | None
 
 
 # --- Production and the Vault ------------------------------------------------------------
@@ -1065,6 +1351,7 @@ class ScorePart(BaseModel):
     value: float
     points: float
     estimated: bool = False  # only on `views`, when the campaign's views are estimated
+    unknown: bool = False  # only on `views`, when the views are unknown: value 0 is no real 0
 
 
 class Opportunity(BaseModel):
@@ -1096,11 +1383,13 @@ class PitchRequest(BaseModel):
 
 
 class PitchEmail(BaseModel):
-    """LLM schema: a pitch email to a brand."""
+    """A pitch email to a brand, with its best contact."""
 
     subject: str
     body: str
     evidence_bullets: list[str]
+    # The brand's best usable contact (never bounced or opted out); None when there is none.
+    contact: BrandContact | None = None
 
 
 AdRating = Literal["yes", "caution", "no"]
@@ -1163,7 +1452,9 @@ class FutureStars(BaseModel):
     not_enough_data: list[NotEnoughData] = []
 
 
-ProspectSource = Literal["tiktok_hashtag", "tiktok_search", "youtube_search", "youtube_trending"]
+ProspectSource = Literal[
+    "tiktok_hashtag", "tiktok_search", "youtube_search", "youtube_trending", "influencers_club"
+]
 ProspectStatus = Literal["new", "shortlisted", "dismissed"]
 
 
@@ -1174,6 +1465,27 @@ class ProspectReason(BaseModel):
     subject: str  # the hashtag, the query, or "trending"
     evidence_url: str
     seen_on: date
+
+
+Verdict = Literal["confirmed", "doubtful", "rejected"]
+AccountKind = Literal["person", "brand", "fan_page", "repost_page", "unclear"]
+
+
+class ProfileCheck(BaseModel):
+    """What a Chrome profile check saw and the verdict code gave it (#168). Every number and
+    the verdict come from code: the session only reads the page. None is unknown, never 0."""
+
+    verdict: Verdict
+    checked_at: datetime
+    followers_seen: int | None = None
+    posts_30d: int | None = None  # dated posts in the window; None when no post had a date
+    median_views: int | None = None  # of the posts with a view count
+    views_ratio: float | None = None  # median views / followers
+    reasons: list[str]  # one per rule that fired, with the numbers; empty when confirmed
+    account_kind: AccountKind | None = None
+    account_kind_reason: str | None = None
+    romanian_reason: str | None = None
+    screenshot_url: str | None = None  # /media/... or None
 
 
 class Prospect(BaseModel):
@@ -1194,6 +1506,37 @@ class Prospect(BaseModel):
     first_seen: date
     last_seen: date
     reasons: list[ProspectReason]  # newest first
+    # Follower growth in percent over `growth_months`, on `platform` (Influencers.club).
+    # None is unknown, never 0.
+    growth_pct: float | None = None
+    growth_months: int | None = None
+    check: ProfileCheck | None = None  # None: not checked yet
+
+
+class QueueItem(BaseModel):
+    """One prospect for the Chrome profile check session."""
+
+    prospect_id: int
+    platform: Platform
+    handle: str  # on `platform`, without the '@'
+    profile_url: str
+    followers_stored: int | None = None  # None is unknown, never 0
+
+
+class CheckQueue(BaseModel):
+    """What "Prepare next" wrote to the queue file for the Chrome session (#168)."""
+
+    prepared_at: datetime
+    path: str  # the queue file, relative to the data folder
+    prospects: list[QueueItem]  # in list order; not dismissed and not checked yet
+
+
+class CheckImport(BaseModel):
+    """The result of "Load check results": check files stored, and files skipped with why."""
+
+    loaded: int
+    skipped: int
+    warnings: list[str]  # one per skipped file, with the file name and the reason
 
 
 class ProspectDiscovery(BaseModel):
@@ -1296,15 +1639,38 @@ class SentimentSplit(BaseModel):
 
 
 class ProofReport(BaseModel):
+    """One proof run on a creator's published post for a Won deal (#131, #41), stored per deal
+    and creator. Every figure is the platform's at `checked_at` or comes from `pricing.py`; none
+    from a model. `actual_cpm_eur` is the creator's price over the actual views,
+    `projected_cpm_eur` over the offer's projected views for the creator (`projected_views`: the
+    median per post × the posts in the package, as the deal page shows it); both None without
+    views. The actual CPM divides the whole package price by the one checked post's views. The
+    sentiment splits are None on TikTok, and when the comments could not be read. `new_exposure`
+    is the paid exposure written to the ledger: None when the post is not on the creator's
+    channel. `notes` say what was not checked and why."""
+
     offer_id: int
     creator_id: int
     url: str
+    platform: Platform
+    checked_at: datetime
+    views: int | None
+    likes: int | None
+    comments: int | None
+    projected_views: int
+    price_eur: float
+    actual_cpm_eur: float | None
+    projected_cpm_eur: float | None
+    link_found: bool
+    code_found: bool
+    tracking_quote: str | None
     messages: list[MessageCheck]
     disclosure_found: bool
     disclosure_term: str | None = None
-    sponsor_sentiment: SentimentSplit
-    creator_sentiment: SentimentSplit
-    new_exposure: Exposure
+    sponsor_sentiment: SentimentSplit | None = None
+    creator_sentiment: SentimentSplit | None = None
+    new_exposure: Exposure | None = None
+    notes: list[str] = []
 
 
 CreatorSummary.model_rebuild()

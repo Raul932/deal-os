@@ -6,11 +6,14 @@ import {
   briefErrorMessage,
   canRun,
   countryCode,
+  creatorsWanted,
   findSponsor,
   formFromOffer,
   formFromParse,
+  formFromVault,
   MAX_PDF_BYTES,
   missingToRun,
+  objectiveStage,
   parseBody,
   pdfProblem,
   removeChip,
@@ -147,6 +150,34 @@ describe("withBrand", () => {
   });
 });
 
+describe("formFromVault", () => {
+  it("opens a new brief with a brand outside the catalog and the slot's category", () => {
+    const form = formFromVault("Bolt Food", "food_delivery", CATALOG);
+    expect(form.brief.brand).toBe("Bolt Food");
+    expect(form.brief.category).toBe("food_delivery");
+    expect(form.brief.budget_eur).toBeNull();
+    expect(form.competitorSource).toBe("not-in-catalog");
+    expect(missingToRun(form, [...CATEGORIES, "food_delivery"])).toBeNull();
+  });
+  it("brings a catalog brand's competitors and catalog category", () => {
+    const form = formFromVault("Red Bull", "soft_drinks", CATALOG);
+    expect(form.competitors).toEqual(["Monster"]);
+    expect(form.brief.category).toBe("energy_drinks");
+    expect(form.competitorsEdited).toBe(false);
+  });
+  it("keeps the slot's category when the catalog could not be read", () => {
+    const form = formFromVault("Pepsi", "soft_drinks", null);
+    expect(form.brief.category).toBe("soft_drinks");
+    expect(form.competitorSource).toBe("catalog-unavailable");
+    expect(runRequest(form).competitors).toBeNull();
+  });
+  it("with no brand is the category alone", () => {
+    const form = formFromVault("", "food_delivery", CATALOG);
+    expect(form.brief.brand).toBeNull();
+    expect(missingToRun(form)).toBe("Add a brand to run.");
+  });
+});
+
 describe("chips", () => {
   it("does not add a duplicate that differs by case or spaces", () => {
     expect(addChip(["Glovo"], " glovo ")).toEqual(["Glovo"]);
@@ -209,6 +240,55 @@ describe("runRequest", () => {
   it("sends an empty list when the user removed every chip", () => {
     const form = withCompetitors(formFromParse(parsed({ brand: "Glovo" }), CATALOG), []);
     expect(runRequest(form).competitors).toEqual([]);
+  });
+  it("sends the creators wanted, parsed or edited", () => {
+    const form = formFromParse(parsed({ creators_wanted: 5 }), CATALOG);
+    expect(runRequest(form).brief.creators_wanted).toBe(5);
+    const edited = { ...form, brief: { ...form.brief, creators_wanted: creatorsWanted("3") } };
+    expect(runRequest(edited).brief.creators_wanted).toBe(3);
+    const cleared = { ...form, brief: { ...form.brief, creators_wanted: creatorsWanted("") } };
+    expect(runRequest(cleared).brief.creators_wanted).toBeNull();
+  });
+});
+
+describe("objectiveStage", () => {
+  it("reads each of the three stages, and Not set as null", () => {
+    expect(objectiveStage("awareness")).toBe("awareness");
+    expect(objectiveStage("consideration")).toBe("consideration");
+    expect(objectiveStage("conversion")).toBe("conversion");
+    expect(objectiveStage("")).toBeNull();
+    expect(objectiveStage("loyalty")).toBeNull();
+  });
+  it("round-trips through runRequest: parsed, changed, cleared", () => {
+    const form = formFromParse(parsed({ objective_stage: "awareness" }), CATALOG);
+    expect(runRequest(form).brief.objective_stage).toBe("awareness");
+    for (const stage of ["awareness", "consideration", "conversion"] as const) {
+      const edited = { ...form, brief: { ...form.brief, objective_stage: objectiveStage(stage) } };
+      expect(runRequest(edited).brief.objective_stage).toBe(stage);
+    }
+    const cleared = { ...form, brief: { ...form.brief, objective_stage: objectiveStage("") } };
+    expect(runRequest(cleared).brief.objective_stage).toBeNull();
+  });
+  it("comes back from an offer for Edit brief and run again", () => {
+    const offer = fixture as Offer;
+    expect(runRequest(formFromOffer(offer)).brief.objective_stage).toBe("awareness");
+  });
+});
+
+describe("creatorsWanted", () => {
+  it("reads a whole number from 1", () => {
+    expect(creatorsWanted("5")).toBe(5);
+    expect(creatorsWanted(" 12 ")).toBe(12);
+    expect(creatorsWanted("4.7")).toBe(4);
+  });
+  it("is null when empty, zero or not a number: the run picks the best fits", () => {
+    expect(creatorsWanted("")).toBeNull();
+    expect(creatorsWanted("0")).toBeNull();
+    expect(creatorsWanted("-2")).toBeNull();
+    expect(creatorsWanted("abc")).toBeNull();
+  });
+  it("caps at the backend's 50", () => {
+    expect(creatorsWanted("80")).toBe(50);
   });
 });
 

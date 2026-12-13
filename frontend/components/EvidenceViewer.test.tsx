@@ -132,30 +132,13 @@ describe("EvidenceViewer", () => {
     expect(screen.getByRole("dialog")).toHaveTextContent("unknown");
   });
 
-  it("a story shows its saved screenshot, its posted and saved dates, and says the original has expired", () => {
-    const story: Exposure = {
-      ...image,
-      platform: "instagram",
-      is_story: true,
-      posted_at: "2026-12-12T09:08:37Z",
-      captured_at: "2026-12-13T10:00:08.307Z",
-    };
+  it("a story shows its saved screenshot and says the original has expired", () => {
+    const story: Exposure = { ...image, platform: "instagram", is_story: true };
     render(<EvidenceViewer exposure={story} label="Paid ad" open onOpenChange={noop} />);
     expect(screen.getByAltText("Evidence from the Northwind Cola post")).toHaveAttribute("src", "/mock/cover.svg");
     expect(
-      screen.getByText("Story posted 12 Dec 2026, saved 13 Dec 2026; the original has expired."),
+      screen.getByText(`Story, captured ${formatPostedAt(story.posted_at)}; the original has expired.`),
     ).toBeInTheDocument();
-  });
-
-  it("a story without a saved time shows only its posted date", () => {
-    for (const captured_at of [null, undefined]) {
-      const story: Exposure = { ...image, platform: "instagram", is_story: true, captured_at };
-      const { unmount } = render(<EvidenceViewer exposure={story} label="Paid ad" open onOpenChange={noop} />);
-      expect(
-        screen.getByText(`Story posted ${formatPostedAt(story.posted_at)}; the original has expired.`),
-      ).toBeInTheDocument();
-      unmount();
-    }
   });
 
   it("says nothing about expiry for a post that is not a story", () => {

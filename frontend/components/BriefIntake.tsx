@@ -8,10 +8,13 @@ import { Button } from "@/components/ui/button";
 import { api, unwrap } from "@/lib/api";
 import {
   AGE_BANDS,
+  MAX_CREATORS_WANTED,
   briefErrorMessage,
   countryCode,
+  creatorsWanted,
   formFromParse,
   missingToRun,
+  objectiveStage,
   parseBody,
   pdfProblem,
   runRequest,
@@ -25,6 +28,7 @@ import {
   type Sponsor,
 } from "@/lib/brief-form";
 import { categoryLabel } from "@/lib/creator-pricing";
+import { FUNNEL_STAGES, STAGE_LABEL, STAGE_NOT_SET } from "@/lib/funnel";
 import { streamRun, upsertStep, type RunEvent } from "@/lib/sse";
 import { cn } from "@/lib/utils";
 import { ChipInput } from "./ChipInput";
@@ -346,6 +350,8 @@ function BriefFields({
   const budgetId = useId();
   const categoryId = useId();
   const timelineId = useId();
+  const wantedId = useId();
+  const stageId = useId();
   const { brief } = form;
   // Without the shared list, the brief's own category is the only option, so it still shows.
   const options = categories ?? (brief.category ? [brief.category] : []);
@@ -426,6 +432,43 @@ function BriefFields({
             onChange={(event) => onBrief({ timeline: event.target.value === "" ? null : event.target.value })}
             className={INPUT}
           />
+        </div>
+        <div className="flex flex-col gap-2">
+          <label htmlFor={wantedId} className="text-sm font-medium">
+            Creators wanted
+          </label>
+          <input
+            id={wantedId}
+            type="number"
+            min={1}
+            max={MAX_CREATORS_WANTED}
+            step={1}
+            inputMode="numeric"
+            value={brief.creators_wanted ?? ""}
+            placeholder="Best fits"
+            disabled={disabled}
+            onChange={(event) => onBrief({ creators_wanted: creatorsWanted(event.target.value) })}
+            className={INPUT}
+          />
+        </div>
+        <div className="flex flex-col gap-2">
+          <label htmlFor={stageId} className="text-sm font-medium">
+            Stage
+          </label>
+          <select
+            id={stageId}
+            value={brief.objective_stage ?? ""}
+            disabled={disabled}
+            onChange={(event) => onBrief({ objective_stage: objectiveStage(event.target.value) })}
+            className={cn(INPUT, "bg-card", !brief.objective_stage && "text-muted-foreground")}
+          >
+            {FUNNEL_STAGES.map((stage) => (
+              <option key={stage} value={stage}>
+                {STAGE_LABEL[stage]}
+              </option>
+            ))}
+            <option value="">{STAGE_NOT_SET}</option>
+          </select>
         </div>
       </div>
 

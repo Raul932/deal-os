@@ -437,6 +437,7 @@ def score_parts(
             value=round(values[key], 4),
             points=round(weights[key] * values[key], 4),
             estimated=key == "views" and views_estimated and bool(total_views),
+            unknown=key == "views" and not total_views,
         )
         for key in SCORE_PART_KEYS
     ]
@@ -725,6 +726,7 @@ class CounterBrief:
     est_spend_eur: float | None  # None: the campaign's spend is unknown
     blocked: dict[int, Finding]  # creator id → forced hard_block finding
     same_brand: bool = False  # a pitch to the campaign brand itself (#114)
+    spend_is_floor: bool = False  # est_spend_eur is the budget-tier floor, not a measured spend
 
 
 def _counter_chips(conn: sqlite3.Connection, org_id: int, brand: str, rival: str) -> list[str]:
@@ -828,6 +830,7 @@ def build_counter_brief(
         campaign_id=campaign["id"],
         rival=rival,
         est_spend_eur=known_spend,
+        spend_is_floor=bool(campaign["spend_is_floor"]),
         blocked=blocked,
     )
 
@@ -872,6 +875,7 @@ def _same_brand_brief(
         campaign_id=campaign["id"],
         rival=brand,
         est_spend_eur=known_spend,
+        spend_is_floor=bool(campaign["spend_is_floor"]),
         blocked={},
         same_brand=True,
     )
@@ -889,8 +893,13 @@ def _eur(amount: float) -> str:
     return f"€{amount:,.2f}"
 
 
-def _spend(amount: float | None) -> str:
-    return "unknown" if amount is None else f"est. {_eur(amount)}"
+def _spend(amount: float | None, is_floor: bool = False) -> str:
+    """A spend for a detail line. A budget-tier floor is never worded as a measured spend."""
+    if amount is None:
+        return "unknown"
+    if is_floor:
+        return f"at least {_eur(amount)} (budget-tier floor estimate)"
+    return f"est. {_eur(amount)}"
 
 
 class _CounterFirstStep:
@@ -919,14 +928,15 @@ class _CounterFirstStep:
     def detail(self, state: inbound.InboundState, update: Update) -> str:
         assert self.counter is not None
         brief: ParsedBrief = update["brief"]
+        spend = _spend(self.counter.est_spend_eur, self.counter.spend_is_floor)
         if self.counter.same_brand:
             return (
                 f"{brief.brand}'s next wave · budget {_eur(brief.budget_eur or 0.0)}"
-                f" (campaign spend {_spend(self.counter.est_spend_eur)})"
+                f" (campaign spend {spend})"
             )
         return (
             f"{brief.brand} vs {self.counter.rival} · budget {_eur(brief.budget_eur or 0.0)}"
-            f" (rival spend {_spend(self.counter.est_spend_eur)})"
+            f" (rival spend {spend})"
             f" · {len(self.counter.blocked)} rival creators blocked"
         )
 

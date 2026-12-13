@@ -30,42 +30,48 @@
         "label": "Recency",
         "value": 0.6065,
         "points": 0.1516,
-        "estimated": false
+        "estimated": false,
+        "unknown": false
       },
       {
         "key": "paid_posts",
         "label": "Paid posts",
         "value": 0.8,
         "points": 0.16,
-        "estimated": false
+        "estimated": false,
+        "unknown": false
       },
       {
         "key": "creators",
         "label": "Creators",
         "value": 1.0,
         "points": 0.15,
-        "estimated": false
+        "estimated": false,
+        "unknown": false
       },
       {
         "key": "views",
         "label": "Views",
         "value": 1.0,
         "points": 0.15,
-        "estimated": false
+        "estimated": false,
+        "unknown": false
       },
       {
         "key": "budget_tier",
         "label": "Budget tier",
         "value": 1.0,
         "points": 0.15,
-        "estimated": false
+        "estimated": false,
+        "unknown": false
       },
       {
         "key": "contact",
         "label": "Contact found",
         "value": 1.0,
         "points": 0.1,
-        "estimated": false
+        "estimated": false,
+        "unknown": false
       }
     ],
     "budget_is_floor": false
@@ -90,42 +96,48 @@
         "label": "Recency",
         "value": 0.6065,
         "points": 0.1516,
-        "estimated": false
+        "estimated": false,
+        "unknown": false
       },
       {
         "key": "paid_posts",
         "label": "Paid posts",
         "value": 0.8,
         "points": 0.16,
-        "estimated": false
+        "estimated": false,
+        "unknown": false
       },
       {
         "key": "creators",
         "label": "Creators",
         "value": 1.0,
         "points": 0.15,
-        "estimated": false
+        "estimated": false,
+        "unknown": false
       },
       {
         "key": "views",
         "label": "Views",
         "value": 1.0,
         "points": 0.15,
-        "estimated": false
+        "estimated": false,
+        "unknown": false
       },
       {
         "key": "budget_tier",
         "label": "Budget tier",
         "value": 1.0,
         "points": 0.15,
-        "estimated": false
+        "estimated": false,
+        "unknown": false
       },
       {
         "key": "contact",
         "label": "Contact found",
         "value": 0.0,
         "points": 0.0,
-        "estimated": false
+        "estimated": false,
+        "unknown": false
       }
     ],
     "budget_is_floor": false
@@ -150,42 +162,48 @@
         "label": "Recency",
         "value": 0.6065,
         "points": 0.1516,
-        "estimated": false
+        "estimated": false,
+        "unknown": false
       },
       {
         "key": "paid_posts",
         "label": "Paid posts",
         "value": 0.8,
         "points": 0.16,
-        "estimated": false
+        "estimated": false,
+        "unknown": false
       },
       {
         "key": "creators",
         "label": "Creators",
         "value": 1.0,
         "points": 0.15,
-        "estimated": false
+        "estimated": false,
+        "unknown": false
       },
       {
         "key": "views",
         "label": "Views",
         "value": 1.0,
         "points": 0.15,
-        "estimated": false
+        "estimated": false,
+        "unknown": false
       },
       {
         "key": "budget_tier",
         "label": "Budget tier",
         "value": 0.75,
         "points": 0.1125,
-        "estimated": false
+        "estimated": false,
+        "unknown": false
       },
       {
         "key": "contact",
         "label": "Contact found",
         "value": 0.0,
         "points": 0.0,
-        "estimated": false
+        "estimated": false,
+        "unknown": false
       }
     ],
     "budget_is_floor": false
@@ -210,42 +228,48 @@
         "label": "Recency",
         "value": 0.3679,
         "points": 0.092,
-        "estimated": false
+        "estimated": false,
+        "unknown": false
       },
       {
         "key": "paid_posts",
         "label": "Paid posts",
         "value": 0.2,
         "points": 0.04,
-        "estimated": false
+        "estimated": false,
+        "unknown": false
       },
       {
         "key": "creators",
         "label": "Creators",
         "value": 0.6667,
         "points": 0.1,
-        "estimated": false
+        "estimated": false,
+        "unknown": false
       },
       {
         "key": "views",
         "label": "Views",
         "value": 1.0,
         "points": 0.15,
-        "estimated": false
+        "estimated": false,
+        "unknown": false
       },
       {
         "key": "budget_tier",
         "label": "Budget tier",
         "value": 1.0,
         "points": 0.15,
-        "estimated": false
+        "estimated": false,
+        "unknown": false
       },
       {
         "key": "contact",
         "label": "Contact found",
         "value": 0.0,
         "points": 0.0,
-        "estimated": false
+        "estimated": false,
+        "unknown": false
       }
     ],
     "budget_is_floor": false
@@ -270,42 +294,48 @@
         "label": "Recency",
         "value": 0.3679,
         "points": 0.092,
-        "estimated": false
+        "estimated": false,
+        "unknown": false
       },
       {
         "key": "paid_posts",
         "label": "Paid posts",
         "value": 0.2,
         "points": 0.04,
-        "estimated": false
+        "estimated": false,
+        "unknown": false
       },
       {
         "key": "creators",
         "label": "Creators",
         "value": 0.6667,
         "points": 0.1,
-        "estimated": false
+        "estimated": false,
+        "unknown": false
       },
       {
         "key": "views",
         "label": "Views",
         "value": 1.0,
         "points": 0.15,
-        "estimated": false
+        "estimated": false,
+        "unknown": false
       },
       {
         "key": "budget_tier",
         "label": "Budget tier",
         "value": 0.75,
         "points": 0.1125,
-        "estimated": false
+        "estimated": false,
+        "unknown": false
       },
       {
         "key": "contact",
         "label": "Contact found",
         "value": 0.0,
         "points": 0.0,
-        "estimated": false
+        "estimated": false,
+        "unknown": false
       }
     ],
     "budget_is_floor": false
@@ -341,42 +371,48 @@
         "label": "Recency",
         "value": 0.3679,
         "points": 0.092,
-        "estimated": false
+        "estimated": false,
+        "unknown": false
       },
       {
         "key": "paid_posts",
         "label": "Paid posts",
         "value": 0.2,
         "points": 0.04,
-        "estimated": false
+        "estimated": false,
+        "unknown": false
       },
       {
         "key": "creators",
         "label": "Creators",
         "value": 0.6667,
         "points": 0.1,
-        "estimated": false
+        "estimated": false,
+        "unknown": false
       },
       {
         "key": "views",
         "label": "Views",
         "value": 1.0,
         "points": 0.15,
-        "estimated": false
+        "estimated": false,
+        "unknown": false
       },
       {
         "key": "budget_tier",
         "label": "Budget tier",
         "value": 0.75,
         "points": 0.1125,
-        "estimated": false
+        "estimated": false,
+        "unknown": false
       },
       {
         "key": "contact",
         "label": "Contact found",
         "value": 1.0,
         "points": 0.1,
-        "estimated": false
+        "estimated": false,
+        "unknown": false
       }
     ],
     "budget_is_floor": false
