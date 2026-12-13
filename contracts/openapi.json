@@ -456,6 +456,15 @@
             "title": "Brand",
             "type": "string"
           },
+          "channel": {
+            "enum": [
+              "email",
+              "form",
+              "phone"
+            ],
+            "title": "Channel",
+            "type": "string"
+          },
           "found_at": {
             "format": "date",
             "title": "Found At",
@@ -505,6 +514,7 @@
           "brand",
           "handles",
           "value",
+          "channel",
           "kind",
           "source_url",
           "found_at",

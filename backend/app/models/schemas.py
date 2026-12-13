@@ -1292,6 +1292,7 @@ class Campaign(BaseModel):
 
 ContactKind = Literal["generic", "person", "agency"]
 ContactStatus = Literal["unverified", "verified", "bounced", "opted_out"]
+ContactChannel = Literal["email", "form", "phone"]  # the medium, inferred from the value
 OpportunityKind = Literal["same_brand", "competitor"]
 
 
@@ -1302,6 +1303,7 @@ class BrandContact(BaseModel):
     brand: str
     handles: list[str]  # the brand's Instagram/TikTok accounts, lower case, no `@`
     value: str  # email, phone or contact-form URL
+    channel: ContactChannel
     kind: ContactKind
     source_url: str
     found_at: date

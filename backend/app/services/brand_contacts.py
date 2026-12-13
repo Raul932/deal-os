@@ -12,18 +12,36 @@ from typing import get_args
 from urllib.parse import urlparse
 
 from app.config import data_dir
-from app.models.schemas import BrandContact, ContactKind, ContactStatus, Sponsor
+from app.models.schemas import (
+    BrandContact,
+    ContactChannel,
+    ContactKind,
+    ContactStatus,
+    Sponsor,
+)
 from app.services.cache import JsonValue, as_list, as_str
 from app.services.import_files import read_json
 from app.services.orgs import brand_key, catalog_by_id, match_sponsor
 
 _KINDS: tuple[str, ...] = get_args(ContactKind)
 _KIND_ORDER = {"generic": 0, "agency": 1, "person": 2}
+_CHANNEL_ORDER = {"email": 0, "form": 1, "phone": 2}
 _HIDDEN: tuple[ContactStatus, ...] = ("opted_out", "bounced")
 
 
 def contacts_file() -> Path:
     return data_dir() / "imports" / "chrome" / "contacts" / "brands.json"
+
+
+def contact_channel(value: str) -> ContactChannel:
+    """The medium of a contact value: an address with `@` is an email, an http(s) URL is a
+    contact form, anything else is a phone number."""
+    text = value.strip()
+    if "@" in text and "://" not in text:
+        return "email"
+    if text.lower().startswith(("http://", "https://")):
+        return "form"
+    return "phone"
 
 
 def _handle(text: str) -> str:
@@ -66,16 +84,18 @@ def import_contacts(
             continue
         handles = sorted({_handle(h) for x in as_list(item.get("handles")) if (h := as_str(x))})
         conn.execute(
-            "INSERT INTO brand_contacts (org_id, brand, handles_json, value, kind, source_url,"
-            " found_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+            "INSERT INTO brand_contacts (org_id, brand, handles_json, value, channel, kind,"
+            " source_url, found_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
             " ON CONFLICT (org_id, brand, value) DO UPDATE SET"
-            " handles_json = excluded.handles_json, kind = excluded.kind,"
+            " handles_json = excluded.handles_json, channel = excluded.channel,"
+            " kind = excluded.kind,"
             " source_url = excluded.source_url, found_at = excluded.found_at",
             (
                 org_id,
                 (as_str(item["brand"]) or "").strip(),
                 json.dumps([h for h in handles if h]),
                 (as_str(item["value"]) or "").strip(),
+                contact_channel(as_str(item["value"]) or ""),
                 item["kind"],
                 as_str(item["sourceUrl"]),
                 (as_str(item["foundAt"]) or "")[:10],
@@ -100,6 +120,7 @@ def _contact(row: sqlite3.Row) -> BrandContact:
         brand=row["brand"],
         handles=json.loads(row["handles_json"]),
         value=row["value"],
+        channel=row["channel"],
         kind=row["kind"],
         source_url=row["source_url"],
         found_at=row["found_at"],
@@ -118,8 +139,8 @@ def _keys(catalog: Sequence[Sponsor], brand: str) -> set[str]:
 
 def best_contact(conn: sqlite3.Connection, org_id: int, brand: str) -> BrandContact | None:
     """The brand's best usable contact: matched by name, catalog name variant or account
-    handle; never opted out or bounced. Verified first, then generic, agency, person, then the
-    newest find."""
+    handle; never opted out or bounced. Verified first; then email, form, phone; then
+    generic, agency, person; then the newest find."""
     # The catalog is read once and each distinct contact brand matched once (#178): a lookup
     # per contact row made the Radar feed take ~50 s with a few hundred contacts.
     catalog = catalog_by_id(conn, org_id)
@@ -141,7 +162,13 @@ def best_contact(conn: sqlite3.Connection, org_id: int, brand: str) -> BrandCont
         return None
     found.sort(key=lambda r: r["id"])
     found.sort(key=lambda r: r["found_at"], reverse=True)
-    found.sort(key=lambda r: (r["status"] != "verified", _KIND_ORDER[r["kind"]]))
+    found.sort(
+        key=lambda r: (
+            r["status"] != "verified",
+            _CHANNEL_ORDER[r["channel"]],
+            _KIND_ORDER[r["kind"]],
+        )
+    )
     return _contact(found[0])
 
 

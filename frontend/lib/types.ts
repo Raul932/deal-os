@@ -1511,6 +1511,11 @@ export interface components {
             /** Brand */
             brand: string;
             /**
+             * Channel
+             * @enum {string}
+             */
+            channel: "email" | "form" | "phone";
+            /**
              * Found At
              * Format: date
              */
