@@ -309,6 +309,7 @@ def contact(kind: str = "person", status: str = "unverified") -> BrandContact:
             "brand": "Wolt",
             "handles": [],
             "value": "ana@wolt.com",
+            "channel": "email",
             "kind": kind,
             "source_url": "https://wolt.com/ro/press",
             "found_at": "2026-12-12",
