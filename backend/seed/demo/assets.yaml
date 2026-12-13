@@ -1,0 +1,14 @@
+# Events the demo seed adds to the Vault (#193), invented for the demo. Tracks are picked from
+# the label artists' most viewed videos when the seed runs.
+- name: "Buzz House Live: finala cu public"
+  description: Brand presence, sampling and an on-stage moment at the live Buzz House final
+  price_eur: 18000
+  partners: []
+- name: Selly Show Live
+  description: Branded segment and on-site activation at the Selly Show live recording
+  price_eur: 12000
+  partners: []
+- name: Global Records Showcase
+  description: Stage branding and artist meet-and-greet at the label's yearly showcase
+  price_eur: 15000
+  partners: []

@@ -81,6 +81,11 @@ def _holder(slot: VaultSlot) -> str | None:
     return None
 
 
+def holder(slot: VaultSlot) -> str | None:
+    """The brand holding the slot (the demo seed reports it); see `_holder`."""
+    return _holder(slot)
+
+
 def _blocked_by_name(slot: VaultSlot, brand: str) -> bool:
     return fold(brand) in {fold(b.brand) for b in slot.blocked_brands}
 
