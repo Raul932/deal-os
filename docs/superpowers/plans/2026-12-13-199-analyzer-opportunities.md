@@ -217,6 +217,6 @@ it("shows the API error and lets the rep retry")
 
 ### Task 6: Real data, then the PR
 
-- [ ] **Step 1:** Restart the test backend (:8011) on this branch; analyze `https://www.youtube.com/watch?v=VzzTmE6OEL8` through the proxy (:3012); POST its opportunities. Expected: an Elfi `same_brand` opportunity; `GET /api/radar/opportunities` lists it.
+- [ ] **Step 1:** Restart the test backend (:8011) on this branch; analyze `https://www.youtube.com/watch?v=OTh1ZvZnsLc` through the proxy (:3012); POST its opportunities. Expected: a Match Masters `same_brand` opportunity (ruling: `VzzTmE6OEL8` is a roster post, so it is refused by design); `GET /api/radar/opportunities` lists it.
 - [ ] **Step 2:** Emanuel clicks **Turn into opportunity** and **Build** in the browser. Expected: the counter-campaign streams and the saved offer opens.
 - [ ] **Step 3:** Tick the issue's ACs, fetch, push `fe/199-analyzer-opportunities`, open the PR ("Closes #199", based on `main`; note that it builds on #189).
