@@ -2241,6 +2241,8 @@ export interface components {
         Exposure: {
             /** Brand */
             brand: string;
+            /** Captured At */
+            captured_at?: string | null;
             /** Category */
             category: string;
             /** Confidence */
