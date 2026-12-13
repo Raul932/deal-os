@@ -1287,6 +1287,7 @@ class Campaign(BaseModel):
     est_spend_is_estimate: bool = True
     views_estimated: bool | None = None  # Instagram views from followers × reach rate (#114)
     spend_is_floor: bool = False  # no creator price known: the budget-tier floor (#158)
+    brand_is_partner: bool = False  # the brand is a catalog ecosystem partner (#166)
     angle_summary: str
     key_messages: list[str]
     evidence: list[Exposure]

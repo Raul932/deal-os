@@ -16,6 +16,8 @@ import {
   groupOpportunities,
   partnerWarning,
   scanSummary,
+  splitByAge,
+  rosterNote,
   SPEND_FORMULA,
   type Campaign,
   type Opportunity,
@@ -141,6 +143,7 @@ describe("LEAD_NOTICE", () => {
   });
 });
 
+
 describe("formatCooldownEnd (#37)", () => {
   it("gives the end date and the days left", () => {
     expect(formatCooldownEnd("2026-12-15", 2)).toEqual({ date: "15 Dec 2026", left: "in 2 days" });
@@ -180,5 +183,42 @@ describe("formatContacted (#160)", () => {
       created_at: "2026-12-11T09:30:00Z",
     };
     expect(contactedLine(outreach, now, "UTC")).toBe("Contacted 2 days ago · Contact form");
+  });
+});
+
+describe("splitByAge (#166)", () => {
+  const today = new Date("2026-12-13T10:00:00Z");
+  const group = (brand: string, last_seen: string) => ({
+    campaign: { ...campaigns[0]!, brand, last_seen },
+    opportunities: [],
+  });
+
+  it("keeps campaigns up to 30 days old in recent, older ones in earlier, in order", () => {
+    const { recent, earlier } = splitByAge(
+      [
+        group("A", "2026-12-12"),
+        group("Old", "2026-10-19"),
+        group("B", "2026-11-13"),
+        group("C", "2026-11-12"),
+      ],
+      today,
+    );
+    expect(recent.map((g) => g.campaign.brand)).toEqual(["A", "B"]);
+    expect(earlier.map((g) => g.campaign.brand)).toEqual(["Old", "C"]);
+  });
+});
+
+describe("rosterNote (#166)", () => {
+  const creator = campaigns[0]!.creators[0]!;
+  const withCreators = (roster: boolean[]) => ({
+    ...campaigns[0]!,
+    creators: roster.map((is_roster, i) => ({ ...creator, creator_id: i, is_roster })),
+  });
+
+  it("counts the roster creators only in a mixed campaign", () => {
+    expect(rosterNote(withCreators([true, false]))).toBe("1 roster creator");
+    expect(rosterNote(withCreators([true, true, false]))).toBe("2 roster creators");
+    expect(rosterNote(withCreators([false, false]))).toBeNull();
+    expect(rosterNote(withCreators([true]))).toBeNull();
   });
 });
