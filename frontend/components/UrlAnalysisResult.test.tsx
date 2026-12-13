@@ -130,11 +130,26 @@ describe("UrlAnalysisResult: Ads", () => {
     expect(headings.indexOf("Ads")).toBeLessThan(headings.indexOf("Detected brands"));
   });
 
-  it("marks brands in and outside the catalog", () => {
+  it("marks roster sponsors and brands outside the catalog", () => {
     show();
     const ads = within(screen.getByRole("list", { name: "Advertised brands" }));
-    expect(ads.getByText("in catalog")).toBeInTheDocument();
+    expect(ads.getByText("roster sponsor")).toBeInTheDocument();
     expect(ads.getByText("not in catalog")).toBeInTheDocument();
+  });
+
+  it("offers a market brand, in the catalog but not on the roster, the Add button", () => {
+    const brands = ANALYSIS.ad!.brands.map((b) =>
+      b.brand === "Red Bull" ? { ...b, in_catalog: true, is_roster: false } : b,
+    );
+    show({ ...ANALYSIS, ad: { ...ANALYSIS.ad!, brands } });
+    expect(screen.getByText("market brand, not a roster sponsor")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add Red Bull as roster sponsor" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add Brand X as roster sponsor" })).toBeInTheDocument();
+  });
+
+  it("offers no Add button for a roster sponsor", () => {
+    show();
+    expect(screen.queryByRole("button", { name: "Add Red Bull as roster sponsor" })).not.toBeInTheDocument();
   });
 
   it("links speech evidence to the video at its second", () => {

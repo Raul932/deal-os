@@ -5,6 +5,7 @@ import {
   analyzeErrorMessage,
   analyzeUrl,
   canAddSponsor,
+  rosterLabel,
   evidenceLabel,
   VERDICT_LABEL,
   type AdBrand,
@@ -280,7 +281,7 @@ describe("incompleteNotes", () => {
 
 describe("ad check helpers", () => {
   const speech: AdEvidence = { source: "speech", quote: "folosiți codul X10", timestamp_sec: 252 };
-  const brandX: AdBrand = { brand: "Brand X", in_catalog: false, kind: "promotional", evidence: [speech] };
+  const brandX: AdBrand = { brand: "Brand X", in_catalog: false, is_roster: false, kind: "promotional", evidence: [speech] };
 
   it("labels the three verdicts", () => {
     expect(VERDICT_LABEL).toEqual({ ad: "Ad", likely_ad: "Likely ad", not_ad: "Not an ad" });
@@ -294,10 +295,16 @@ describe("ad check helpers", () => {
     expect(evidenceLabel({ source: "screen", quote: "Lidl", tile_index: 4 })).toBe("Screen, tile 5");
   });
 
-  it("offers to add a sponsor only for a brand outside the catalog on a roster post", () => {
+  it("offers to add a sponsor for any brand that is not a roster sponsor, on a roster post", () => {
     expect(canAddSponsor({ ...ANALYSIS, on_roster: true }, brandX)).toBe(true);
     expect(canAddSponsor({ ...ANALYSIS, on_roster: false }, brandX)).toBe(false);
-    expect(canAddSponsor({ ...ANALYSIS, on_roster: true }, { ...brandX, in_catalog: true })).toBe(false);
+    const market = { ...brandX, in_catalog: true };
+    expect(canAddSponsor({ ...ANALYSIS, on_roster: true }, market)).toBe(true);
+    expect(rosterLabel(market)).toBe("market brand, not a roster sponsor");
+    const roster = { ...market, is_roster: true };
+    expect(canAddSponsor({ ...ANALYSIS, on_roster: true }, roster)).toBe(false);
+    expect(rosterLabel(roster)).toBe("roster sponsor");
+    expect(rosterLabel(brandX)).toBe("not in catalog");
   });
 
   it("counts a failed ad check as an incomplete check", () => {

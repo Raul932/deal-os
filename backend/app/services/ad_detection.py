@@ -97,7 +97,7 @@ def _long_enough(quote: str) -> bool:
 
 def _names_brand(quote: str, names: Sequence[str], *, heard: bool) -> bool:
     """The quote holds one of the brand's names (a short name as a whole word). Spoken quotes
-    also take a close spelling ("elfie" for "Elfi", "globo" for "Glovo"), as captions mishear names."""
+    also take a close spelling ("elfie" for "Elfi"), as captions mishear names."""
     words = _words(quote).split()
     padded = f" {' '.join(words)} "
     for name in (_words(n) for n in names):

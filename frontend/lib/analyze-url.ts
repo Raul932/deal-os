@@ -221,7 +221,16 @@ export function evidenceLabel(e: AdEvidence): string {
   }
 }
 
-/** A brand outside the catalog, in a roster creator's post, can become a roster sponsor. */
+/**
+ * A brand that is not a roster sponsor, in a roster creator's post, can become one: a brand
+ * outside the catalog is created, a market brand is promoted (#182).
+ */
 export function canAddSponsor(analysis: UrlAnalysis, brand: AdBrand): boolean {
-  return Boolean(analysis.on_roster) && !brand.in_catalog;
+  return Boolean(analysis.on_roster) && !brand.is_roster;
+}
+
+/** Where the brand stands with the roster, for the card's small label. */
+export function rosterLabel(brand: AdBrand): string {
+  if (brand.is_roster) return "roster sponsor";
+  return brand.in_catalog ? "market brand, not a roster sponsor" : "not in catalog";
 }

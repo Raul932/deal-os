@@ -19,6 +19,11 @@
             "title": "In Catalog",
             "type": "boolean"
           },
+          "is_roster": {
+            "default": false,
+            "title": "Is Roster",
+            "type": "boolean"
+          },
           "kind": {
             "enum": [
               "disclosed",

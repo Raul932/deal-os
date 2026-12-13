@@ -40,6 +40,7 @@ from app.services.detection import (
     VisualResult,
     audio_hits,
     detect_post,
+    fold,
     load_brand_terms,
     load_disclosure_terms,
     load_visual_overrides,
@@ -55,6 +56,7 @@ from app.services.media import (
     Runner,
     video_rel_path,
 )
+from app.services.orgs import list_sponsors
 from app.services.post_url import TIKTOK_HOSTS, TIKTOK_SHORT_HOSTS, PostUrl
 from app.services.tiktok_apify import ANALYZER_TIMEOUT_S, fetch_post
 from app.services.transcripts import Chunk, Transcript, chunk_transcript, get_transcript
@@ -115,6 +117,7 @@ class AnalyzeState(TypedDict):
     ad_cut_at: int | None
     analysis_id: int
     on_roster: bool
+    roster_brands: list[str]
 
 
 def _plural(n: int, word: str) -> str:
@@ -172,11 +175,12 @@ def _transcript_detail(state: AnalyzeState, update: Update) -> str:
 def _text(state: AnalyzeState) -> Update:
     with closing(connect()) as conn:
         brands = org_brands(conn, state["org_id"], load_brand_terms())
+        roster = [s.brand for s in list_sponsors(conn, state["org_id"], roster_only=True)]
     disclosures = load_disclosure_terms()
     post = state["post"]
     text = post_text(post.title, post.caption, post.hashtags)
     found = detect_post(text, post.is_sponsored, brands, disclosures)
-    return {"brands": brands, "disclosures": disclosures, "text": found}
+    return {"brands": brands, "disclosures": disclosures, "text": found, "roster_brands": roster}
 
 
 def _text_detail(state: AnalyzeState, update: Update) -> str:
@@ -327,7 +331,11 @@ def _verdict(state: AnalyzeState) -> AdVerdict | None:
     merged = merge_brands(
         state["ad_brands"], state["text"], _audio_hits(state), state["brands"], state["post"]
     )
-    return ad_verdict(state["post"].is_sponsored, merged)
+    verdict = ad_verdict(state["post"].is_sponsored, merged)
+    roster = {fold(name) for name in state.get("roster_brands", [])}
+    for brand in verdict.brands:
+        brand.is_roster = fold(brand.brand) in roster
+    return verdict
 
 
 # --- save ----------------------------------------------------------------------------------

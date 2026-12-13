@@ -1396,6 +1396,11 @@ export interface components {
             /** In Catalog */
             in_catalog: boolean;
             /**
+             * Is Roster
+             * @default false
+             */
+            is_roster: boolean;
+            /**
              * Kind
              * @enum {string}
              */

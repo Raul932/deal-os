@@ -1648,6 +1648,8 @@ class AdBrand(BaseModel):
 
     brand: str
     in_catalog: bool
+    # A roster sponsor (#182): a market brand is in the catalog but can still be added.
+    is_roster: bool = False
     kind: AdKind
     evidence: list[AdEvidence]
 

@@ -403,3 +403,24 @@ def test_added_sponsor_on_a_non_roster_post_still_writes_nothing(
     )
     _result(conn, run(org.id, YOUTUBE_URL, deps))
     assert _counts(conn) == before and _elfi_rows(conn) == []
+
+
+def test_market_brand_is_in_the_catalog_but_not_a_roster_sponsor(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    """Red Bull is a seeded market brand: not in the roster until it is added by hand."""
+    deps = analyze_deps(youtube_client=youtube("UC-not-roster"))
+    analysis = _result(conn, run(org.id, YOUTUBE_URL, deps))
+    assert analysis.ad is not None
+    red_bull = next(b for b in analysis.ad.brands if b.brand == "Red Bull")
+    assert (red_bull.in_catalog, red_bull.is_roster) == (True, False)
+
+    conn.execute(
+        "UPDATE sponsor_catalog SET added_by_user = 1 WHERE org_id = ? AND brand = 'Red Bull'",
+        (org.id,),
+    )
+    conn.commit()
+    analysis = _result(conn, run(org.id, YOUTUBE_URL, deps))
+    assert analysis.ad is not None
+    red_bull = next(b for b in analysis.ad.brands if b.brand == "Red Bull")
+    assert (red_bull.in_catalog, red_bull.is_roster) == (True, True)

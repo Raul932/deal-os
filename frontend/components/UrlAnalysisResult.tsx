@@ -8,6 +8,7 @@ import { AddSponsor } from "@/components/setup/AddSponsor";
 import {
   brandRows,
   canAddSponsor,
+  rosterLabel,
   evidenceLabel,
   VERDICT_LABEL,
   type AdBrand,
@@ -334,7 +335,7 @@ function AdBrandCard({
     <li className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <span className="font-semibold">{brand.brand}</span>
-        <span className="text-xs text-muted-foreground">{brand.in_catalog ? "in catalog" : "not in catalog"}</span>
+        <span className="text-xs text-muted-foreground">{rosterLabel(brand)}</span>
       </div>
       <ul aria-label={`${brand.brand} ad evidence`} className="flex flex-col gap-1 text-sm">
         {brand.evidence.map((e, i) => (

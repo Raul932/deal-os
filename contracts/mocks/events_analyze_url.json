@@ -179,6 +179,7 @@
           {
             "brand": "Red Bull",
             "in_catalog": true,
+            "is_roster": true,
             "kind": "disclosed",
             "evidence": [
               {
@@ -198,6 +199,7 @@
           {
             "brand": "Brand X",
             "in_catalog": false,
+            "is_roster": false,
             "kind": "promotional",
             "evidence": [
               {
