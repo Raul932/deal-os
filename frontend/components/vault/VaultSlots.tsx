@@ -111,7 +111,7 @@ function SlotCardButton({ slot, selected, onSelect }: { slot: VaultSlot; selecte
         <span className="truncate text-xs text-muted-foreground">{`Scene ${slot.scene_number} · ${slot.scene_heading}`}</span>
         <span className="flex items-center gap-2">
           <StatePill state={state} />
-          <span className="ml-auto font-semibold num">{eur(slot.value_eur)}</span>
+          <span className="ml-auto font-semibold tabular-nums">{eur(slot.value_eur)}</span>
         </span>
         <span className="truncate text-xs text-muted-foreground">{holdLine(slot)}</span>
         <SafetyFlag slot={slot} />
@@ -142,7 +142,7 @@ function SlotRowButton({ slot, selected, onSelect }: { slot: VaultSlot; selected
       <span className="hidden text-sm text-muted-foreground tabular-nums sm:block">
         {slot.fit_score != null ? `${slot.fit_score}/10` : ""}
       </span>
-      <span className="text-right text-sm font-semibold num">{eur(slot.value_eur)}</span>
+      <span className="text-right text-sm font-semibold tabular-nums">{eur(slot.value_eur)}</span>
       <span className="col-span-2 flex min-w-0 flex-col items-start gap-0.5 sm:col-span-1">
         <StatePill state={slotState(slot)} />
         <span className="max-w-full truncate text-xs text-muted-foreground">{holdLine(slot)}</span>

@@ -6,17 +6,13 @@ vi.mock("@/components/vault/VaultView", () => ({ VaultView: () => null }));
 import VaultRoute from "@/app/(console)/vault/page";
 
 describe("Vault route", () => {
-  it("opens with the workspace label, the headline and the sentence", () => {
+  it("renders the Inventory Vault heading", () => {
     render(<VaultRoute />);
-    expect(screen.getByText("Inventory Vault")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Inventory Vault" })).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", {
-        level: 1,
-        name: "Everything the group can sell beyond creator posts.",
-      }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText("Placements in productions, events and catalog tracks."),
+      screen.getByText(
+        "Everything the group can sell beyond creator posts: placements in productions, events and catalog tracks.",
+      ),
     ).toBeInTheDocument();
   });
 });

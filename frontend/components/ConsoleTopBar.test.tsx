@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const get = vi.fn();
@@ -15,21 +15,15 @@ vi.mock("next/navigation", () => ({
 }));
 const io = vi.fn(async () => {});
 vi.mock("next/cache", () => ({ io: () => io() }));
-vi.mock("@/lib/production-runs", () => ({
-  useProductionRuns: () => ({ analyzing: false }),
-}));
 
-import { ConsoleSidebar } from "./ConsoleSidebar";
-
-// The org name also shows (shortened) in the narrow header: read the desktop sidebar.
-const sidebar = () => within(screen.getByRole("complementary"));
+import { ConsoleTopBar } from "./ConsoleTopBar";
 
 const orgs = [
   { id: 1, name: "Global Records Group", slug: "grg", created_at: "2026-12-01T00:00:00Z" },
   { id: 2, name: "Studio Two", slug: "s2", created_at: "2026-12-01T00:00:00Z" },
 ];
 
-describe("ConsoleSidebar", () => {
+describe("ConsoleTopBar", () => {
   beforeEach(() => {
     get.mockResolvedValue({ data: orgs, response: { ok: true, status: 200 } });
   });
@@ -40,15 +34,15 @@ describe("ConsoleSidebar", () => {
 
   it("shows the name of the organization from the cookie", async () => {
     orgId.mockResolvedValue("2");
-    render(await ConsoleSidebar());
+    render(await ConsoleTopBar());
     expect(get).toHaveBeenCalledWith("/api/orgs");
-    expect(sidebar().getByText("Studio Two")).toBeInTheDocument();
+    expect(screen.getByText("Studio Two")).toBeInTheDocument();
   });
 
   it("says No organization when the cookie matches none", async () => {
     orgId.mockResolvedValue("9");
-    render(await ConsoleSidebar());
-    expect(sidebar().getByText("No organization")).toBeInTheDocument();
+    render(await ConsoleTopBar());
+    expect(screen.getByText("No organization")).toBeInTheDocument();
   });
 
   it("marks the fetch as request-time IO before calling the backend", async () => {
@@ -61,29 +55,29 @@ describe("ConsoleSidebar", () => {
       order.push("get");
       return { data: orgs, response: { ok: true, status: 200 } };
     });
-    render(await ConsoleSidebar());
+    render(await ConsoleTopBar());
     expect(order).toEqual(["io", "get"]);
   });
 
   it("falls back to No organization when the backend is unreachable", async () => {
     orgId.mockResolvedValue("1");
     get.mockRejectedValueOnce(new TypeError("fetch failed"));
-    render(await ConsoleSidebar());
-    expect(sidebar().getByText("No organization")).toBeInTheDocument();
+    render(await ConsoleTopBar());
+    expect(screen.getByText("No organization")).toBeInTheDocument();
   });
 
   it("falls back to No organization when the backend answers with an error", async () => {
     orgId.mockResolvedValue("1");
     get.mockResolvedValueOnce({ error: { detail: "boom" }, response: { ok: false, status: 500 } });
-    render(await ConsoleSidebar());
-    expect(sidebar().getByText("No organization")).toBeInTheDocument();
+    render(await ConsoleTopBar());
+    expect(screen.getByText("No organization")).toBeInTheDocument();
   });
 
   it("logs the failure it survives", async () => {
     orgId.mockResolvedValue("1");
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     get.mockRejectedValueOnce(new TypeError("fetch failed"));
-    await ConsoleSidebar();
+    await ConsoleTopBar();
     expect(log).toHaveBeenCalled();
   });
 
@@ -93,12 +87,12 @@ describe("ConsoleSidebar", () => {
       error: { detail: "forbidden" },
       response: { ok: false, status: 403 },
     });
-    await expect(ConsoleSidebar()).rejects.toThrow("Backend error 403");
+    await expect(ConsoleTopBar()).rejects.toThrow("Backend error 403");
   });
 
   it("rethrows an error that is not an API error", async () => {
     orgId.mockResolvedValue("1");
     get.mockRejectedValueOnce(new Error("middleware bug"));
-    await expect(ConsoleSidebar()).rejects.toThrow("middleware bug");
+    await expect(ConsoleTopBar()).rejects.toThrow("middleware bug");
   });
 });

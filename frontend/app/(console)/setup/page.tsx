@@ -1,6 +1,5 @@
 import { Suspense } from "react";
 
-import { PageContainer, PageHeader } from "@/components/bits";
 import { AddBrandForm } from "@/components/setup/AddBrandForm";
 import { BrandList } from "@/components/setup/BrandList";
 import { PricingRulesSection } from "@/components/setup/PricingRulesSection";
@@ -12,12 +11,14 @@ import { SponsorSuggestions } from "@/components/setup/SponsorSuggestions";
 
 export default function Page() {
   return (
-    <PageContainer size="6xl">
-      <PageHeader
-        eyebrow="Setup"
-        title="Your organization's own brands, sponsor catalog, pricing rules and creators."
-        lede="Every workspace works from these lists."
-      />
+    <section className="flex max-w-3xl flex-col gap-10">
+      <header>
+        <h1 className="text-2xl font-semibold tracking-tight">Setup</h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Your organization&apos;s own brands, its sponsor catalog, its pricing rules and its
+          creators. Every workspace works from these lists.
+        </p>
+      </header>
       <Suspense fallback={<SetupListSkeleton label="the setup checklist" />}>
         <SetupChecklist />
       </Suspense>
@@ -37,6 +38,6 @@ export default function Page() {
       <Suspense fallback={<SetupListSkeleton label="creators" />}>
         <SetupCreatorList />
       </Suspense>
-    </PageContainer>
+    </section>
   );
 }
