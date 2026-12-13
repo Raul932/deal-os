@@ -20,5 +20,8 @@
   "index_error": null,
   "paid_exposures_count": 0,
   "active_cooldowns_count": 0,
-  "content_profile": null
+  "content_profile": null,
+  "platforms": ["youtube", "tiktok", "instagram"],
+  "price_tier": null,
+  "top_age_band": null
 }

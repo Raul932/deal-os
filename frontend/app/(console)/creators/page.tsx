@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { CreatorList } from "@/components/CreatorList";
 import { CreatorListSkeleton } from "@/components/CreatorSkeletons";
 
-export default function Page() {
+export default function Page(props: PageProps<"/creators">) {
   return (
     <section className="flex flex-col gap-8">
       <header>
@@ -11,9 +11,10 @@ export default function Page() {
           The roster and watchlist, with metrics and what is in each creator&apos;s brand ledger.
         </p>
       </header>
-      {/* The list reads the org cookie and calls the backend per request, so it streams in. */}
+      {/* The list reads the org cookie and the URL's filters, and calls the backend per request,
+          so it streams in. */}
       <Suspense fallback={<CreatorListSkeleton />}>
-        <CreatorList />
+        <CreatorList searchParams={props.searchParams} />
       </Suspense>
     </section>
   );

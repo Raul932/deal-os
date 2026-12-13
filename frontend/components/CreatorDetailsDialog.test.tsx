@@ -34,6 +34,7 @@ const INNA: CreatorSummary = {
   is_premium: false,
   refused_categories: [],
   category_factors: {},
+  platforms: [],
 };
 
 const ok = (data: CreatorSummary) => Promise.resolve({ data, response: new Response(null, { status: 200 }) });
