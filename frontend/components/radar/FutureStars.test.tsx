@@ -13,7 +13,37 @@ import { FutureStars } from "./FutureStars";
 const ok = (data: unknown) => ({ data, response: { ok: true, status: 200 } });
 const fail = { error: { detail: "boom" }, response: { ok: false, status: 500 } };
 
-async function renderTab(data: unknown = prospects, filter: "all" | "shortlisted" = "all") {
+type Mock = (typeof prospects)[number];
+
+// The mock with no check on Mihai, for the tests about the shortlist and the filters.
+const noReject = prospects.map((p) => (p.name.startsWith("Mihai") ? { ...p, check: null } : p));
+
+const dana = {
+  ...prospects[2]!,
+  id: 4,
+  name: "Dana Ionescu (mock)",
+  platform: "instagram",
+  handles: { youtube_channel_id: null, youtube_handle: null, tiktok_handle: null, instagram_handle: "dana.ig" },
+  followers: 40000,
+  growth_pct: 38.4,
+  growth_months: 3,
+  reasons: [
+    { ...prospects[0]!.reasons[0]! },
+    { ...prospects[0]!.reasons[2]! },
+  ],
+  check: {
+    ...prospects[0]!.check!,
+    verdict: "doubtful",
+    followers_seen: 39000,
+    posts_30d: 2,
+    median_views: 1500,
+    views_ratio: 0.0375,
+    reasons: ["12 posts seen, 2 in the last 30 days (needs 3)"],
+    screenshot_url: "/media/prospect_checks/4.png",
+  },
+} as unknown as Mock;
+
+async function renderTab(data: unknown = prospects, filter: "all" | "confirmed" | "shortlisted" = "all") {
   get.mockResolvedValue(ok(data));
   render(await FutureStars({ filter }));
 }
@@ -55,12 +85,17 @@ describe("FutureStars", () => {
     expect(within(card(estimated.name)).getByText("Romanian (estimated from language)")).toBeInTheDocument();
   });
 
-  it("marks the shortlisted with their note and counts both filters", async () => {
-    await renderTab();
+  it("marks the shortlisted with their note and counts the filters", async () => {
+    await renderTab(noReject);
     const mihai = within(card("Mihai Joacă (mock)"));
     expect(mihai.getByText("Shortlisted")).toBeInTheDocument();
     expect(mihai.getByText("Gaming, fast growth: contact this week")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "All (3)" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Confirmed (1)" })).toHaveAttribute(
+      "href",
+      "/radar?tab=future-stars&filter=confirmed",
+    );
+    expect(within(screen.getByRole("navigation", { name: "Filter prospects" })).getAllByRole("link")).toHaveLength(3);
     expect(screen.getByRole("link", { name: "Shortlisted (1)" })).toHaveAttribute(
       "href",
       "/radar?tab=future-stars&filter=shortlisted",
@@ -68,11 +103,66 @@ describe("FutureStars", () => {
   });
 
   it("filters to the shortlisted", async () => {
-    await renderTab(prospects, "shortlisted");
+    await renderTab(noReject, "shortlisted");
     expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
       "Mihai Joacă (mock)",
     ]);
     expect(screen.getByRole("link", { name: "Shortlisted (1)" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("filters to the confirmed", async () => {
+    await renderTab(noReject, "confirmed");
+    expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
+      "Ana Popescu (mock)",
+    ]);
+    expect(screen.getByRole("link", { name: "Confirmed (1)" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("names the Influencers.club database in the intro", async () => {
+    await renderTab();
+    expect(screen.getByText(/the Influencers\.club database/)).toBeInTheDocument();
+  });
+
+  it("shows the profile check progress", async () => {
+    await renderTab();
+    expect(screen.getByText("Profile check: 2 of 3 checked")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Prepare next 10" })).toBeInTheDocument();
+  });
+
+  it("moves a rejected prospect out of the list and the counts into a closed Rejected group", async () => {
+    await renderTab();
+    const list = screen.getByRole("list", { name: "Prospects" });
+    expect(within(list).queryByText("Mihai Joacă (mock)")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "All (2)" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Shortlisted (0)" })).toBeInTheDocument();
+    const group = screen.getByText("Rejected by the profile check (1)").closest("details")!;
+    expect(group).not.toHaveAttribute("open");
+    expect(within(group).getByText("Mihai Joacă (mock)")).toBeInTheDocument();
+    expect(within(group).getByText("Rejected")).toBeInTheDocument();
+    expect(within(group).getByText("The account is a brand, not a person")).toBeInTheDocument();
+  });
+
+  it("shows the verdict as a word, the sources, the growth and the check with its screenshot", async () => {
+    await renderTab([...prospects, dana]);
+    const d = within(card("Dana Ionescu (mock)"));
+    expect(d.getByText("Doubtful")).toBeInTheDocument();
+    expect(d.getByText("Found by 2 sources")).toBeInTheDocument();
+    expect(d.getByText("+38% followers in 3 months · Influencers.club")).toBeInTheDocument();
+    expect(d.getByText("12 posts seen, 2 in the last 30 days (needs 3)")).toBeInTheDocument();
+    expect(d.getByText("3.8% of followers")).toBeInTheDocument();
+    const shot = d.getByRole("link", { name: /Screenshot/ });
+    expect(shot).toHaveAttribute("href", expect.stringMatching(/\/media\/prospect_checks\/4\.png$/));
+    expect(shot).toHaveAttribute("target", "_blank");
+    expect(within(card("Ana Popescu (mock)")).getByText("Confirmed")).toBeInTheDocument();
+    expect(within(card("Ana Popescu (mock)")).getByText("Found by 3 sources")).toBeInTheDocument();
+    expect(within(card("Cristi Râde (mock)")).getByText("Not checked yet")).toBeInTheDocument();
+  });
+
+  it("links an Instagram prospect to instagram.com", async () => {
+    await renderTab([...prospects, dana]);
+    const d = within(card("Dana Ionescu (mock)"));
+    expect(d.getByText("Instagram")).toBeInTheDocument();
+    expect(d.getByRole("link", { name: /@dana\.ig/ })).toHaveAttribute("href", "https://www.instagram.com/dana.ig/");
   });
 
   it("says ranking and brand safety are coming next, and shows no score", async () => {

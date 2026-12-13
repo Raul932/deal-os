@@ -39,7 +39,7 @@ describe("OpportunityCard score parts (#158)", () => {
       "Creators+15",
       "Views+15",
       "Budget tier+15",
-      "Contact found+10",
+      "Contact found (at scan time)+10",
     ]);
   });
 
@@ -53,6 +53,19 @@ describe("OpportunityCard score parts (#158)", () => {
       .getAllByRole("listitem")
       .find((li) => li.textContent?.startsWith("Views"));
     expect(views).toHaveTextContent("(estimate)");
+  });
+
+  it("shows unknown views as unknown, not +0", async () => {
+    const parts = (wolt.score_parts ?? []).map((p) =>
+      p.key === "views" ? { ...p, value: 0, points: 0, unknown: true } : p,
+    );
+    renderCard({ ...wolt, score_parts: parts });
+    await userEvent.click(screen.getByRole("button", { name: "Why 86%" }));
+    const views = within(screen.getByRole("list", { name: "Score parts" }))
+      .getAllByRole("listitem")
+      .find((li) => li.textContent?.startsWith("Views"));
+    expect(views).toHaveTextContent("Viewsunknown");
+    expect(views).not.toHaveTextContent("+0");
   });
 
   it("says when the budget is a floor", () => {
@@ -74,6 +87,7 @@ describe("score part helpers", () => {
     value: points,
     points,
     estimated: false,
+    unknown: false,
   });
 
   it("sorts by points, largest first, keeping ties in order", () => {

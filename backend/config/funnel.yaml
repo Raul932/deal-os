@@ -1,0 +1,22 @@
+# The funnel role of every offer line (#131, Part G): the stage of the brand's funnel the line
+# serves. A table the team confirms, never a model's answer. The role is shown only: it changes
+# no match score, no price and no ranking.
+# Stages: awareness, consideration, conversion.
+
+# A creator by their main platform: the one most of their last 10 indexed posts are on.
+creators:
+  youtube: consideration
+  tiktok: awareness
+  instagram: awareness
+
+# A Vault slot by its integration level.
+slots:
+  subtle: awareness
+  prop: consideration
+  hero: conversion
+
+# An owned event or catalog track (Tier 2's internal assets) by its kind.
+assets:
+  owned_event: awareness
+  music_sync: awareness
+  cameo: awareness

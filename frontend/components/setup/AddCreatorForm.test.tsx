@@ -30,6 +30,7 @@ const CREATED: CreatorSummary = {
   is_premium: false,
   refused_categories: [],
   category_factors: {},
+  platforms: [],
 };
 
 const field = (name: string) => screen.getByRole("textbox", { name });

@@ -27,6 +27,7 @@ const INNA: CreatorSummary = {
   default_cpm_eur: null,
   refused_categories: ["spirits"],
   category_factors: { betting: 5 },
+  platforms: [],
 };
 
 const draft = (over: Partial<PricingDraft> = {}): PricingDraft => ({

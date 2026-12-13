@@ -102,6 +102,20 @@ def test_contact_matches_catalog_name_variant(conn: sqlite3.Connection, org: Org
     assert best_contact(conn, org.id, "BT") is not None
 
 
+def test_best_contact_reads_the_catalog_once(conn: sqlite3.Connection, org: Organization) -> None:
+    # #178: the catalog was re-read for every contact row, so the Radar feed took ~50 s.
+    add_sponsor(conn, org.id, SponsorCreate(brand="Lidl", category="grocery_retail"))
+    load(conn, org, *(row(brand=f"Brand {i}", value=f"x{i}@b.ro") for i in range(30)), row())
+    reads: list[str] = []
+    conn.set_trace_callback(lambda sql: reads.append(sql) if "sponsor_catalog" in sql else None)
+    try:
+        contact = best_contact(conn, org.id, "Lidl")
+    finally:
+        conn.set_trace_callback(None)
+    assert contact is not None and contact.value == "presa@lidl.ro"
+    assert len(reads) <= 1
+
+
 def test_verified_beats_unverified_and_generic_beats_person(
     conn: sqlite3.Connection, org: Organization
 ) -> None:

@@ -150,6 +150,7 @@ function creator(id: number, index_status: CreatorSummary["index_status"]): Crea
     is_premium: false,
     refused_categories: [],
     category_factors: {},
+    platforms: [],
   };
 }
 

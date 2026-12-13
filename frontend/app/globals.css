@@ -146,6 +146,8 @@
   --input: oklch(0.922 0 0);
   --ring: oklch(0.708 0 0);
   --severity-hard: oklch(0.577 0.245 27.325);
+  /* The client's accept (#131): a green that reads on white. */
+  --severity-clean: #15803d;
   color: var(--foreground);
 }
 

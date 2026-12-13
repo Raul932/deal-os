@@ -36,6 +36,8 @@ LLM_KEY_FIELDS: dict[type[BaseModel], set[str]] = {  # the implementation plan's
         "exclusions",
         "timeline",
         "max_under18_share",
+        "creators_wanted",  # #131: the brief parse asks for it; DEMO_MODE replays the old key
+        "objective_stage",  # #131 Part G: the funnel stage; older cached requests lack it
     },
     CompetitorExpansion: {
         "category",
@@ -68,7 +70,8 @@ LLM_KEY_FIELDS: dict[type[BaseModel], set[str]] = {  # the implementation plan's
     SceneRewrite: {"original_lines", "subtle_lines", "hero_lines"},
     InVoiceConcept: {"title", "hook", "format", "beats", "quoted_snippet_id"},
     CampaignSummary: {"angle", "key_messages"},
-    PitchEmail: {"subject", "body", "evidence_bullets"},
+    # The model writes PitchDraft; `contact` is added by code (#37).
+    PitchEmail: {"subject", "body", "evidence_bullets", "contact"},
 }
 
 
