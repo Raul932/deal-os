@@ -48,6 +48,7 @@ def test_labelled_story_becomes_sponsored_item() -> None:
     assert post.is_sponsored is True
     assert post.views is None
     assert post.posted_at == "2026-12-11T18:20:00+02:00"
+    assert post.captured_at == "2026-12-12T09:05:00+02:00"  # #164
 
 
 def test_caption_starts_with_partner_tag() -> None:
@@ -104,3 +105,23 @@ def test_suspected_story_keeps_ad_fields() -> None:  # #114
         "Link sticker, brand tagged",
         "tasihomestudio",
     )
+
+
+@pytest.mark.parametrize(
+    ("captured", "expected"),
+    [
+        ("2026-12-13T00:00:08.307Z", "2026-12-13T00:00:08.307Z"),  # the real export's form
+        ("yesterday", None),
+        (None, None),
+    ],
+)
+def test_story_keeps_only_a_valid_capture_time(  # #164
+    captured: str | None, expected: str | None
+) -> None:
+    story: dict[str, JsonValue] = {k: v for k, v in STORY.items() if k != "capturedAt"}
+    if captured is not None:
+        story["capturedAt"] = captured
+    write_stories("instagram", "andragogan", [story])
+    write_screenshot("instagram", "3512345678901234567")
+    [post] = latest_stories("instagram", "andragogan")
+    assert post.captured_at == expected

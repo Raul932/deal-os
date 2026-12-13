@@ -412,6 +412,7 @@ def test_ingest_stores_instagram_stories_with_screenshots(  # #114
     url = "https://www.instagram.com/stories/andragogan/{}/"
     story: dict[str, str | bool] = {
         "takenAt": "2026-12-11T18:20:00+02:00",
+        "capturedAt": "2026-12-12T09:05:00+02:00",
         "paidPartnershipLabel": True,
         "partnerBrand": "lidlromania",
         "adDecision": "paid",
@@ -425,10 +426,15 @@ def test_ingest_stores_instagram_stories_with_screenshots(  # #114
     report = ingest_creator(conn, row, None, None)
     assert (report.stories, report.error) == (1, None)
     assert any("story 2: no screenshot" in w for w in report.warnings)
-    stored = conn.execute(
-        "SELECT external_id, is_story FROM content_items WHERE creator_id = ?", (row["id"],)
-    ).fetchall()
-    assert [tuple(r) for r in stored] == [("story-1", 1)]
+    sql = "SELECT external_id, is_story, captured_at FROM content_items WHERE creator_id = ?"
+    stored = conn.execute(sql, (row["id"],)).fetchall()
+    assert [tuple(r) for r in stored] == [("story-1", 1, "2026-12-12T09:05:00+02:00")]
+    # A new export of the same story overwrites the capture time (#164).
+    items[0]["capturedAt"] = "2026-12-13T00:00:08.307Z"
+    path.write_text(json.dumps(items), encoding="utf-8")
+    ingest_creator(conn, row, None, None)
+    [again] = conn.execute(sql, (row["id"],)).fetchall()
+    assert again["captured_at"] == "2026-12-13T00:00:08.307Z"
 
 
 def test_instagram_followers_from_profiles_file(  # #114

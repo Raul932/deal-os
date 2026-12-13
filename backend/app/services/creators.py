@@ -280,7 +280,7 @@ def list_creator_summaries(
 
 EXPOSURE_SELECT = (
     "SELECT b.*, c.name AS creator_name, ci.platform, ci.url AS post_url, ci.external_id,"
-    " ci.is_story"
+    " ci.is_story, ci.captured_at"
     " FROM brand_exposures b JOIN creators c ON c.id = b.creator_id"
     " JOIN content_items ci ON ci.id = b.content_item_id"
 )
@@ -310,6 +310,7 @@ def exposure_from_row(r: sqlite3.Row, media_base: str) -> Exposure:
         confidence=r["confidence"],
         in_catalog=bool(r["in_catalog"]),
         is_story=bool(r["is_story"]),
+        captured_at=r["captured_at"],
     )
 
 

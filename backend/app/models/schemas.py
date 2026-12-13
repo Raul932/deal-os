@@ -242,6 +242,8 @@ class Exposure(BaseModel):
     # True: an Instagram or TikTok story; the evidence frame is the saved screenshot (#114).
     # Optional like in_catalog, so older clients and fixtures need no value (None = not a story).
     is_story: bool | None = None
+    # When the Chrome session saved the story's screenshot; None for posts and older rows (#164).
+    captured_at: datetime | None = None
 
 
 class AudienceEstimate(BaseModel):
