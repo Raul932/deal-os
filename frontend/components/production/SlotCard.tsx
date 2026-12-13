@@ -28,7 +28,7 @@ export function SlotCard({ slot, cast = [] }: { slot: Slot; cast?: readonly Cast
           <h4 className="font-semibold capitalize">{categoryLabel(slot.category)}</h4>
           <p className="text-sm text-muted-foreground">{facts.join(" · ")}</p>
         </div>
-        <p className="text-lg font-semibold num">
+        <p className="text-lg font-semibold tabular-nums">
           {formatEurWhole(toCents(slot.value_eur))}
         </p>
       </header>

@@ -60,7 +60,7 @@ export function OfferTotals({
     >
       <h2 className="text-sm font-medium text-muted-foreground">{`Tier ${tier} total`}</h2>
       <div aria-live="polite" className="flex flex-col gap-1">
-        <p className="text-3xl font-semibold num">{formatEur(totalCents)}</p>
+        <p className="text-3xl font-semibold tabular-nums">{formatEur(totalCents)}</p>
         {budgetCents !== null && (
           <p className="text-sm text-muted-foreground tabular-nums">
             {`of ${formatEur(budgetCents)} budget`}

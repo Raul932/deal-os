@@ -20,8 +20,8 @@ export function Sidebar() {
 }
 
 /**
- * The nav itself. `current` is null while the pathname streams in: the sidebar frame's
- * Suspense fallback renders `<SidebarNav current={null} />`, because on a dynamic route such
+ * The nav itself. `current` is null while the pathname streams in: the layout renders
+ * `<SidebarNav current={null} />` as the Suspense fallback, because on a dynamic route such
  * as /creators/[id] the pathname is runtime data.
  */
 export function SidebarNav({
@@ -33,9 +33,12 @@ export function SidebarNav({
   busyHref?: string | null;
 }) {
   return (
-    <nav aria-label="Workspaces" className="mt-6 flex flex-col gap-0.5 px-3">
-      <p className="num px-3 pb-2 text-[11px] tracking-widest text-muted-foreground uppercase">
-        Workspaces
+    <nav
+      aria-label="Workspaces"
+      className="flex h-full w-60 shrink-0 flex-col gap-1 border-r border-sidebar-border bg-sidebar px-3 pb-4"
+    >
+      <p className="mb-3 flex h-16 items-center px-3 text-base font-semibold tracking-tight text-sidebar-foreground">
+        Deal OS
       </p>
       {WORKSPACES.map(({ href, label, icon: Icon }) => {
         const isCurrent = href === current;
@@ -45,19 +48,16 @@ export function SidebarNav({
             href={href}
             aria-current={isCurrent ? "page" : undefined}
             className={cn(
-              "relative flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm outline-none transition focus-visible:ring-3 focus-visible:ring-ring/50",
+              "flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
               isCurrent
-                ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
+                ? "bg-sidebar-accent text-sidebar-foreground"
+                : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-foreground",
             )}
           >
-            {isCurrent && (
-              <span
-                aria-hidden
-                className="absolute top-2 bottom-2 left-0 w-0.5 rounded-full bg-primary"
-              />
-            )}
-            <Icon aria-hidden className="size-4" />
+            <Icon
+              aria-hidden
+              className={cn("size-4", isCurrent && "text-sidebar-primary")}
+            />
             {label}
             {href === busyHref && (
               <Loader2

@@ -51,7 +51,7 @@ export function VaultTiles({
             <span aria-hidden className="size-2 rounded-full bg-muted-foreground" />
             In review
           </span>
-          <span className="text-xl font-semibold tracking-tight num">{eur(totals.in_review.value_eur)}</span>
+          <span className="text-xl font-semibold tracking-tight tabular-nums">{eur(totals.in_review.value_eur)}</span>
           <span className="text-xs text-muted-foreground tabular-nums">{slotCount(totals.in_review.count)}</span>
           <span className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-primary">
             Review in Script-to-Sponsors
@@ -76,7 +76,7 @@ export function VaultTiles({
                 <span aria-hidden className={cn("size-2 rounded-full", STATE_TONE[s].dot)} />
                 {STATE_LABEL[s]}
               </span>
-              <span className="text-xl font-semibold tracking-tight num">{eur(totals[key].value_eur)}</span>
+              <span className="text-xl font-semibold tracking-tight tabular-nums">{eur(totals[key].value_eur)}</span>
               <span className="text-xs text-muted-foreground tabular-nums">{slotCount(totals[key].count)}</span>
             </button>
           );

@@ -1,9 +1,9 @@
 import {
-  Archive,
-  Clapperboard,
+  Boxes,
   Handshake,
-  Radio,
-  Settings2,
+  Radar,
+  ScrollText,
+  Settings,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -24,11 +24,11 @@ export interface Workspace {
 
 export const WORKSPACES: readonly Workspace[] = [
   { href: "/deal-room", label: "Deal Room", icon: Handshake },
-  { href: "/radar", label: "Market Radar", icon: Radio },
-  { href: "/script-to-sponsors", label: "Script-to-Sponsors", icon: Clapperboard },
-  { href: "/vault", label: "Inventory Vault", icon: Archive },
+  { href: "/radar", label: "Market Radar", icon: Radar },
+  { href: "/script-to-sponsors", label: "Script-to-Sponsors", icon: ScrollText },
+  { href: "/vault", label: "Inventory Vault", icon: Boxes },
   { href: "/creators", label: "Creators", icon: Users },
-  { href: "/setup", label: "Setup", icon: Settings2 },
+  { href: "/setup", label: "Setup", icon: Settings },
 ];
 
 /** Routes outside a workspace's own path that belong to it: an offer is opened from the Deal Room. */
