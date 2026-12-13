@@ -1,5 +1,6 @@
 import { io } from "next/cache";
 
+import { SectionTitle } from "@/components/bits";
 import { LoadError } from "@/components/LoadError";
 import { unwrap } from "@/lib/api";
 import { serverApi } from "@/lib/api.server";
@@ -20,16 +21,14 @@ export async function DealHistory() {
     failure = error;
   }
 
+  // The list carries its own heading, with the count of the rows it shows.
+  if (deals !== null) return <DealHistoryList deals={deals} />;
   return (
     <section aria-labelledby="deals-heading" className="flex flex-col gap-4">
-      <h2 id="deals-heading" className="text-lg font-semibold tracking-tight">
-        Deals
-      </h2>
-      {deals === null ? (
-        <LoadError message={loadErrorMessage(failure)} />
-      ) : (
-        <DealHistoryList deals={deals} />
-      )}
+      <SectionTitle>
+        <span id="deals-heading">Deals</span>
+      </SectionTitle>
+      <LoadError message={loadErrorMessage(failure)} />
     </section>
   );
 }

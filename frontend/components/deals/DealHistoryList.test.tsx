@@ -30,14 +30,13 @@ afterEach(() => {
 });
 
 const rowOf = (brand: string) => {
-  const row = screen.getByRole("link", { name: brand }).closest("tr");
+  const row = screen.getByRole("link", { name: brand }).closest("li");
   if (!row) throw new Error(`no row for ${brand}`);
   return row;
 };
 
-async function chooseAction(user: ReturnType<typeof userEvent.setup>, brand: string, id: number, item: string) {
-  await user.click(screen.getByRole("button", { name: `Actions for ${brand} #${id}` }));
-  await user.click(await screen.findByRole("menuitem", { name: item }));
+async function chooseAction(user: ReturnType<typeof userEvent.setup>, brand: string, item: string) {
+  await user.click(within(rowOf(brand)).getByRole("button", { name: item }));
 }
 
 describe("DealHistoryList", () => {
@@ -50,50 +49,65 @@ describe("DealHistoryList", () => {
     expect(within(rowOf("Wolt")).getByText("Radar")).toBeInTheDocument();
   });
 
-  it("shows the counts on the status chips", () => {
+  it("counts the rows shown in the heading, and the chips carry no numbers", () => {
     render(<DealHistoryList deals={DEALS} />);
-    expect(screen.getByRole("button", { name: "All 3" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: "Draft 1" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Lost 0" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Deals · 3" })).toBeInTheDocument();
+    const chips = within(screen.getByRole("group", { name: "Filter by status" })).getAllByRole("button");
+    expect(chips.map((chip) => chip.textContent)).toEqual(["All", "Draft", "Sent", "Won", "Lost", "Archived"]);
+    expect(screen.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("filters by status", async () => {
     const user = userEvent.setup();
     render(<DealHistoryList deals={DEALS} />);
-    await user.click(screen.getByRole("button", { name: "Sent 1" }));
+    await user.click(screen.getByRole("button", { name: "Sent" }));
     expect(screen.getByRole("link", { name: "eMAG" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Pepsi" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Wolt" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Deals · 1" })).toBeInTheDocument();
   });
 
   it("says no deal matches when the search finds nothing", async () => {
     const user = userEvent.setup();
     render(<DealHistoryList deals={DEALS} />);
-    await user.type(screen.getByRole("searchbox", { name: "Search a brand" }), "zzz");
+    await user.type(screen.getByRole("searchbox", { name: "Search by brand" }), "zzz");
     expect(screen.getByText("No deal matches. Clear the search or pick another status.")).toBeInTheDocument();
-    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Deals" })).not.toBeInTheDocument();
   });
 
   it("draws a budget meter, and none without a budget", () => {
     render(<DealHistoryList deals={DEALS} />);
     expect(within(rowOf("Pepsi")).getByRole("meter")).toHaveAttribute("aria-valuenow", "74");
+    expect(within(rowOf("Pepsi")).getByRole("meter")).toHaveAttribute("data-state", "within");
     expect(within(rowOf("eMAG")).queryByRole("meter")).not.toBeInTheDocument();
+    expect(within(rowOf("eMAG")).getByText("budget unknown")).toBeInTheDocument();
   });
 
-  it("has a Reach column with the projected views and the offer CPM (#131)", () => {
+  it("turns the meter red when the total is over budget", () => {
+    const pepsi = DEALS[0] as OfferSummary;
+    render(<DealHistoryList deals={[{ ...pepsi, total_eur: 50_000, budget_eur: 40_000 }]} />);
+    expect(within(rowOf("Pepsi")).getByRole("meter")).toHaveAttribute("data-state", "over");
+  });
+
+  it("shows the source and the creators in and blocked, the blocked count red above 0", () => {
+    const pepsi = DEALS[0] as OfferSummary;
+    render(<DealHistoryList deals={[{ ...pepsi, included_count: 5, blocked_count: 2 }]} />);
+    expect(within(rowOf("Pepsi")).getByText("Brief")).toBeInTheDocument();
+    expect(within(rowOf("Pepsi")).getByText("2 blocked")).toHaveClass("text-block");
+  });
+
+  it("shows the projected views and the offer CPM on one line (#131)", () => {
     render(<DealHistoryList deals={DEALS} />);
-    expect(screen.getByRole("columnheader", { name: "Reach" })).toBeInTheDocument();
+    const reach = within(rowOf("Pepsi")).getByText("2.5M views · €11.94 CPM");
     // S1: the list says these are a projection, like every other place that shows them.
-    expect(screen.getByRole("columnheader", { name: "Reach" })).toHaveAttribute("title", REACH_LABEL);
-    expect(within(rowOf("Pepsi")).getByText("2.5M views")).toBeInTheDocument();
-    expect(within(rowOf("Pepsi")).getByText("€11.94 CPM")).toBeInTheDocument();
+    expect(reach).toHaveAttribute("title", REACH_LABEL);
   });
 
   it("says 0 views and no CPM for a deal with no included creator", () => {
     const pepsi = DEALS[0] as OfferSummary;
     render(<DealHistoryList deals={[{ ...pepsi, included_count: 0, projected_views: 0, cpm_eur: null }]} />);
-    expect(within(rowOf("Pepsi")).getByText("0 views")).toBeInTheDocument();
-    expect(within(rowOf("Pepsi")).getByText("no CPM")).toBeInTheDocument();
+    expect(within(rowOf("Pepsi")).getByText("0 views · no CPM")).toBeInTheDocument();
+    expect(within(rowOf("Pepsi")).getByText(/^0 in ·/)).toBeInTheDocument();
   });
 
   it("opens the earlier runs with their links", async () => {
@@ -108,7 +122,7 @@ describe("DealHistoryList", () => {
     patch.mockResolvedValue(ok(offerFixture));
     const user = userEvent.setup();
     render(<DealHistoryList deals={DEALS} />);
-    await chooseAction(user, "Pepsi", 7, "Archive");
+    await chooseAction(user, "Pepsi", "Archive");
     await waitFor(() => expect(screen.queryByRole("link", { name: "Pepsi" })).not.toBeInTheDocument());
     expect(patch).toHaveBeenCalledTimes(1);
     expect(patch).toHaveBeenCalledWith("/api/offers/{offer_id}", {
@@ -116,14 +130,14 @@ describe("DealHistoryList", () => {
       body: { archived: true },
       signal: expect.any(AbortSignal),
     });
-    expect(screen.getByRole("button", { name: "All 2" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Deals · 2" })).toBeInTheDocument();
   });
 
   it("keeps the row and shows an alert when archiving fails", async () => {
     patch.mockResolvedValue({ error: { detail: "boom" }, response: new Response(null, { status: 500 }) });
     const user = userEvent.setup();
     render(<DealHistoryList deals={DEALS} />);
-    await chooseAction(user, "Pepsi", 7, "Archive");
+    await chooseAction(user, "Pepsi", "Archive");
     expect(await screen.findByRole("alert")).toHaveTextContent("The backend answered with an error (500).");
     expect(screen.getByRole("link", { name: "Pepsi" })).toBeInTheDocument();
   });
@@ -141,7 +155,9 @@ describe("DealHistoryList", () => {
       signal: expect.any(AbortSignal),
     });
     expect(screen.queryByRole("link", { name: "Pepsi" })).not.toBeInTheDocument();
-    await chooseAction(user, "Kaufland", 3, "Restore");
+    // In the Archived view the pill reads "Archived".
+    expect(within(rowOf("Kaufland")).getByText("Archived")).toHaveAttribute("data-status", "archived");
+    await chooseAction(user, "Kaufland", "Restore");
     await waitFor(() => expect(screen.queryByRole("link", { name: "Kaufland" })).not.toBeInTheDocument());
     expect(patch).toHaveBeenCalledWith("/api/offers/{offer_id}", {
       params: { path: { offer_id: 3 } },
@@ -157,23 +173,22 @@ describe("DealHistoryList", () => {
     patch.mockResolvedValue(ok(offerFixture));
     const user = userEvent.setup();
     render(<DealHistoryList deals={DEALS} />);
-    await chooseAction(user, "Pepsi", 7, "Archive");
+    await chooseAction(user, "Pepsi", "Archive");
     await waitFor(() => expect(screen.queryByRole("link", { name: "Pepsi" })).not.toBeInTheDocument());
     await user.click(screen.getByRole("button", { name: "Archived" }));
-    await chooseAction(user, "Pepsi", 7, "Restore");
+    await chooseAction(user, "Pepsi", "Restore");
     await waitFor(() => expect(screen.getByText("No archived deals.")).toBeInTheDocument());
     // Both lists were reloaded: the archived one a second time, the live one by a refresh.
     expect(get).toHaveBeenCalledTimes(2);
     expect(refresh).toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "All 3" }));
+    await user.click(screen.getByRole("button", { name: "All" }));
     expect(screen.getByRole("link", { name: "Pepsi" })).toBeInTheDocument();
   });
 
   it("\"Edit brief and run again\" opens the Deal Room filled from that deal", async () => {
     const user = userEvent.setup();
     render(<DealHistoryList deals={DEALS} />);
-    await user.click(screen.getByRole("button", { name: "Actions for Pepsi #7" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Edit brief and run again" }));
+    await user.click(within(rowOf("Pepsi")).getByRole("button", { name: "Edit brief and run again" }));
     expect(push).toHaveBeenCalledWith("/deal-room?from=7");
   });
 
