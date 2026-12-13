@@ -11,6 +11,7 @@ import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
+from zoneinfo import ZoneInfo
 
 from app.config import PricingConfig
 from app.models.schemas import LeadEvidence, RadarLead
@@ -19,11 +20,14 @@ from app.services.creators import local_day
 from app.services.detection import UNKNOWN_CATEGORY
 from app.services.ledger import UPSERT_SQL
 from app.services.media import copy_screenshot
-from app.services.orgs import find_sponsor, fold
+from app.services.orgs import Sponsor, catalog_by_id, fold, match_sponsor
 
 HANDLE = re.compile(r"[a-z0-9._]+")
 REP_DETECTOR = "rep"
 REP_DEFAULT_NOTE = "Confirmed by a rep"
+# The zone the card shows its times in (lib/radar.ts formatTimeRange): a story series is one
+# creator's stories of one calendar day in this zone.
+SERIES_ZONE = ZoneInfo("Europe/Bucharest")
 
 
 class LeadNotFoundError(Exception):
@@ -45,23 +49,46 @@ class LeadBrand:
     in_catalog: bool
 
 
+class BrandResolver:
+    """Resolves lead handles to brands from one read of the org's catalog and one read of the
+    contacts file's handles, whatever the number of leads."""
+
+    def __init__(self, conn: sqlite3.Connection, org_id: int) -> None:
+        self._catalog: list[Sponsor] = catalog_by_id(conn, org_id)
+        self._contact_brand: dict[str, str] = {}
+        rows = conn.execute(
+            "SELECT h.value AS handle, b.brand FROM brand_contacts b, json_each(b.handles_json) h"
+            " WHERE b.org_id = ? ORDER BY b.id",
+            (org_id,),
+        )
+        for row in rows:
+            self._contact_brand.setdefault(row["handle"], row["brand"])
+        self._seen: dict[str, LeadBrand] = {}
+
+    def __call__(self, handle: str) -> LeadBrand:
+        """The catalog brand for `handle`, also through a contacts-file row that lists the
+        handle (`tasihomestudio` -> "Tasi Home Studio"); else that row's brand name; else the
+        handle."""
+        if handle not in self._seen:
+            self._seen[handle] = self._resolve(handle)
+        return self._seen[handle]
+
+    def _resolve(self, handle: str) -> LeadBrand:
+        sponsor = match_sponsor(self._catalog, handle)
+        if sponsor is not None:
+            return LeadBrand(sponsor.brand, sponsor.category, True)
+        named = self._contact_brand.get(handle.strip().lstrip("@").lower())
+        if named is None:
+            return LeadBrand(handle, None, False)
+        sponsor = match_sponsor(self._catalog, named)
+        if sponsor is not None:
+            return LeadBrand(sponsor.brand, sponsor.category, True)
+        return LeadBrand(named, None, False)
+
+
 def lead_brand(conn: sqlite3.Connection, org_id: int, handle: str) -> LeadBrand:
-    """The catalog brand for `handle`, also through a contacts-file row that lists the handle
-    (`tasihomestudio` -> "Tasi Home Studio"); else that row's brand name; else the handle."""
-    sponsor = find_sponsor(conn, org_id, handle)
-    if sponsor is not None:
-        return LeadBrand(sponsor.brand, sponsor.category, True)
-    row = conn.execute(
-        "SELECT b.brand FROM brand_contacts b, json_each(b.handles_json) h"
-        " WHERE b.org_id = ? AND h.value = ? ORDER BY b.id LIMIT 1",
-        (org_id, handle.strip().lstrip("@").lower()),
-    ).fetchone()
-    if row is None:
-        return LeadBrand(handle, None, False)
-    sponsor = find_sponsor(conn, org_id, row["brand"])
-    if sponsor is not None:
-        return LeadBrand(sponsor.brand, sponsor.category, True)
-    return LeadBrand(row["brand"], None, False)
+    """One handle's brand; use `BrandResolver` for many."""
+    return BrandResolver(conn, org_id)(handle)
 
 
 def _leads_sql(extra: str = "") -> str:
@@ -113,12 +140,13 @@ def list_leads(
     newest last post first, then by brand. A brand in the catalog shows its catalog name and
     category, a brand the contacts file names its name, any other its `@handle`."""
     groups: dict[str, _Group] = {}
+    resolve = BrandResolver(conn, org_id)
     for row in conn.execute(LEADS_SQL, (org_id,)).fetchall():
         day = local_day(row["posted_at"])
         if day > today or (today - day).days > cfg.campaign_window_days:
             continue
         handle: str = row["ad_brand"]
-        brand = lead_brand(conn, org_id, handle)
+        brand = resolve(handle)
         key = fold(brand.name)
         if key not in groups:
             groups[key] = (
@@ -127,7 +155,7 @@ def list_leads(
                 else _Group(_display(handle), None, handle)
             )
         group = groups[key]
-        series_key = (row["creator_id"], day)
+        series_key = (row["creator_id"], local_day(row["posted_at"], SERIES_ZONE))
         if row["is_story"] and series_key in group.series:
             series = group.series[series_key]
             series.ids.append(row["id"])
@@ -192,8 +220,9 @@ def confirm_leads(
     is written when one item is not a current lead of the org. Commits."""
     rows = _lead_rows(conn, org_id, content_item_ids)
     text = (note or "").strip() or REP_DEFAULT_NOTE
+    resolve = BrandResolver(conn, org_id)
     for row in rows:
-        brand = lead_brand(conn, org_id, row["ad_brand"])
+        brand = resolve(row["ad_brand"])
         conn.execute(
             UPSERT_SQL,
             (

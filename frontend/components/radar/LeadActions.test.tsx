@@ -54,16 +54,51 @@ describe("LeadActions", () => {
     post.mockResolvedValue(noContent());
     renderActions();
     await userEvent.click(screen.getByRole("button", { name: "Dismiss Tasi Home Studio" }));
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss lead" }));
     expect(post).toHaveBeenCalledWith("/api/radar/leads/dismiss", { body: { content_item_ids: IDS } });
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks before dismissing and sends nothing until it is confirmed", async () => {
+    renderActions();
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss Tasi Home Studio" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("Dismiss this lead? It won't show again.");
+    expect(screen.getByRole("button", { name: "Dismiss lead" })).toHaveClass("min-h-11");
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveClass("min-h-11");
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("cancels the dismissal with the Cancel button or Escape", async () => {
+    renderActions();
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss Tasi Home Studio" }));
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss Tasi Home Studio" }));
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
   });
 
   it("sends one dismiss request on a double click", async () => {
     post.mockReturnValue(new Promise(() => {}));
     renderActions();
-    const button = screen.getByRole("button", { name: "Dismiss Tasi Home Studio" });
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss Tasi Home Studio" }));
+    const button = screen.getByRole("button", { name: "Dismiss lead" });
     fireEvent.click(button);
     fireEvent.click(button);
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the buttons off after success, until the lead is gone", async () => {
+    post.mockResolvedValue(noContent());
+    renderActions();
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss Tasi Home Studio" }));
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss lead" }));
+    expect(refresh).toHaveBeenCalledTimes(1);
+    // The refresh has not removed the card yet: no second action may fire.
+    expect(screen.getByRole("button", { name: "Dismiss Tasi Home Studio" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Confirm Tasi Home Studio as paid" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss Tasi Home Studio" }));
     expect(post).toHaveBeenCalledTimes(1);
   });
 
@@ -81,6 +116,7 @@ describe("LeadActions", () => {
     post.mockResolvedValue({ error: { detail: "Lead not found" }, response: new Response(null, { status: 404 }) });
     renderActions();
     await userEvent.click(screen.getByRole("button", { name: "Dismiss Tasi Home Studio" }));
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss lead" }));
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     expect(refresh).not.toHaveBeenCalled();
   });

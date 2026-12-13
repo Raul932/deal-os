@@ -451,3 +451,96 @@ def test_confirm_and_dismiss_routes(
         client.post("/api/radar/leads/confirm", json=long_note, headers=org_headers).status_code
         == 422
     )
+
+
+def test_story_series_day_is_the_bucharest_day(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    alina = outsider(conn, org, "Alina")
+    # Across UTC midnight, within one Bucharest day (01:30 and 02:20 on 11 Dec): one series.
+    item(conn, alina, "a1", day="2026-12-10", time="23:30:00")
+    item(conn, alina, "a2", day="2026-12-11", time="00:20:00")
+    [lead] = list_leads(conn, org.id, TODAY, MEDIA, CFG)
+    assert [len(e.content_item_ids) for e in lead.evidence] == [2]
+
+
+def test_story_series_splits_at_bucharest_midnight(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    alina = outsider(conn, org, "Alina")
+    # Inside one UTC day, across Bucharest midnight (23:30 on 11 Dec, 00:20 on 12 Dec): two rows.
+    item(conn, alina, "a1", day="2026-12-11", time="21:30:00")
+    item(conn, alina, "a2", day="2026-12-11", time="22:20:00")
+    [lead] = list_leads(conn, org.id, TODAY, MEDIA, CFG)
+    assert [len(e.content_item_ids) for e in lead.evidence] == [1, 1]
+
+
+def test_leads_read_the_catalog_and_contact_handles_once(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    # #185 S1 pattern: the brand of a handle was read per row.
+    add_sponsor(conn, org.id, SponsorCreate(brand="Lidl", category="grocery_retail"))
+    import_contacts(
+        conn,
+        org.id,
+        [
+            {
+                "brand": "Tasi Home Studio",
+                "handles": [f"tasi{n}" for n in range(20)],
+                "value": "hello@tasi.ro",
+                "kind": "generic",
+                "sourceUrl": "https://tasi.ro/contact",
+                "foundAt": "2026-12-12",
+            }
+        ],
+        [],
+    )
+    alina = outsider(conn, org, "Alina")
+    ids = [item(conn, alina, f"p{n}", brand=f"tasi{n}", story=False) for n in range(20)]
+    reads: list[str] = []
+    conn.set_trace_callback(lambda sql: reads.append(sql) if "json_each" in sql else None)
+    try:
+        confirm_leads(conn, org.id, ids, None)
+    finally:
+        conn.set_trace_callback(None)
+    assert len(reads) == 1
+    assert len(rep_rows(conn)) == 20
+    other = outsider(conn, org, "Bianca")
+    item(conn, other, "q1", brand="tasi3", story=False)
+    reads.clear()
+    conn.set_trace_callback(lambda sql: reads.append(sql) if "json_each" in sql else None)
+    try:
+        list_leads(conn, org.id, TODAY, MEDIA, CFG)
+    finally:
+        conn.set_trace_callback(None)
+    assert len(reads) == 1
+
+
+def test_a_lead_above_200_items_can_be_confirmed_and_dismissed(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    org_headers: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(creators_api, "today", lambda: TODAY)
+    alina = outsider(conn, org, "Alina")
+    ids = [item(conn, alina, f"m{n}", time=f"{n // 60:02d}:{n % 60:02d}:00") for n in range(250)]
+    [lead] = list_leads(conn, org.id, TODAY, MEDIA, CFG)
+    assert sorted(i for e in lead.evidence for i in e.content_item_ids) == sorted(ids)
+    confirm = {"content_item_ids": ids[:210]}
+    assert (
+        client.post("/api/radar/leads/confirm", json=confirm, headers=org_headers).status_code
+        == 204
+    )
+    assert len(rep_rows(conn)) == 210
+    dismiss = {"content_item_ids": ids[210:]}
+    assert (
+        client.post("/api/radar/leads/dismiss", json=dismiss, headers=org_headers).status_code
+        == 204
+    )
+    too_many = {"content_item_ids": list(range(1, 1002))}
+    assert (
+        client.post("/api/radar/leads/dismiss", json=too_many, headers=org_headers).status_code
+        == 422
+    )

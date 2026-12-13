@@ -2,7 +2,7 @@
 
 import { BadgeCheck, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -28,8 +28,16 @@ export function LeadActions({ brand, ids }: { brand: string; ids: number[] }) {
   const [note, setNote] = useState("");
   // A ref as well as state: a double click must not send twice before the re-render.
   const pendingRef = useRef(false);
-  const [pending, setPending] = useState(false);
+  const [acting, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [dismissOpen, setDismissOpen] = useState(false);
+  // The refresh runs in a transition, and a finished action keeps the buttons off until the
+  // lead's ids change or the card goes: a second click must not post ids that are gone.
+  const [refreshing, startTransition] = useTransition();
+  const idsKey = ids.join(",");
+  const [doneFor, setDoneFor] = useState<string | null>(null);
+  const finished = doneFor === idsKey;
+  const pending = acting || refreshing || finished;
   const items = ids.length === 1 ? "1 item" : `${ids.length} items`;
 
   async function run(action: () => Promise<unknown>): Promise<boolean> {
@@ -39,7 +47,8 @@ export function LeadActions({ brand, ids }: { brand: string; ids: number[] }) {
     setError(null);
     try {
       await action();
-      router.refresh();
+      setDoneFor(idsKey);
+      startTransition(() => router.refresh());
       return true;
     } catch (e) {
       setError(briefErrorMessage(e));
@@ -56,8 +65,11 @@ export function LeadActions({ brand, ids }: { brand: string; ids: number[] }) {
     if (done) setOpen(false);
   }
 
-  function dismiss() {
-    void run(() => unwrap(api.POST("/api/radar/leads/dismiss", { body: { content_item_ids: ids } })));
+  async function dismiss() {
+    const done = await run(() =>
+      unwrap(api.POST("/api/radar/leads/dismiss", { body: { content_item_ids: ids } })),
+    );
+    if (done) setDismissOpen(false);
   }
 
   return (
@@ -79,17 +91,38 @@ export function LeadActions({ brand, ids }: { brand: string; ids: number[] }) {
           className="min-h-11 gap-2 px-4"
           disabled={pending}
           aria-label={`Dismiss ${brand}`}
-          onClick={dismiss}
+          onClick={() => setDismissOpen(true)}
         >
           <X aria-hidden className="size-4" />
           Dismiss
         </Button>
       </div>
-      {error && !open && (
+      {error && !open && !dismissOpen && (
         <p role="alert" className="text-sm text-destructive">
           {error}
         </p>
       )}
+      <Dialog open={dismissOpen} onOpenChange={(next) => !pending && setDismissOpen(next)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{`Dismiss ${brand}?`}</DialogTitle>
+            <DialogDescription>Dismiss this lead? It won&apos;t show again.</DialogDescription>
+          </DialogHeader>
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
+          <DialogFooter>
+            <DialogClose render={<Button variant="outline" className="min-h-11 px-4" disabled={pending} />}>
+              Cancel
+            </DialogClose>
+            <Button type="button" className="min-h-11 px-4" disabled={pending} onClick={dismiss}>
+              Dismiss lead
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog open={open} onOpenChange={(next) => !pending && setOpen(next)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
@@ -111,7 +144,7 @@ export function LeadActions({ brand, ids }: { brand: string; ids: number[] }) {
             placeholder="What shows it is paid: a link sticker, a code, a brand repost…"
             className="w-full resize-y rounded-xl border border-input bg-transparent px-4 py-3 text-sm leading-relaxed placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50"
           />
-          {error && (
+          {error && open && (
             <p role="alert" className="text-sm text-destructive">
               {error}
             </p>

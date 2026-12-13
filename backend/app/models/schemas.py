@@ -1381,7 +1381,8 @@ class RadarLead(BaseModel):
     contact: BrandContact | None = None
 
 
-MAX_LEAD_ITEMS = 200
+# Above any real lead (the largest on the demo data has a handful of items).
+MAX_LEAD_ITEMS = 1000
 
 
 class LeadConfirmRequest(BaseModel):
