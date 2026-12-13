@@ -1574,6 +1574,40 @@ class TextDetection(BaseModel):
     confidence: float
 
 
+AdSource = Literal["paid_flag", "title", "description", "speech", "screen"]
+AdKind = Literal["disclosed", "promotional"]
+AdVerdictKind = Literal["ad", "likely_ad", "not_ad"]
+
+
+class AdEvidence(BaseModel):
+    """One piece of evidence that a post advertises a brand, found word for word in the post.
+    `timestamp_sec` for speech, `tile_index` for the contact sheet."""
+
+    source: AdSource
+    quote: str
+    timestamp_sec: int | None = None
+    tile_index: int | None = None
+
+
+class AdBrand(BaseModel):
+    """A brand the post advertises. `disclosed`: the post says it is paid; `promotional`: it
+    pushes the brand without saying so."""
+
+    brand: str
+    in_catalog: bool
+    kind: AdKind
+    evidence: list[AdEvidence]
+
+
+class AdVerdict(BaseModel):
+    """The analyzer's answer to "is this post an ad, and for whom". Set by code, not the
+    model."""
+
+    verdict: AdVerdictKind
+    reason: str
+    brands: list[AdBrand]
+
+
 class UrlAnalysis(BaseModel):
     id: int
     url: str
@@ -1585,6 +1619,8 @@ class UrlAnalysis(BaseModel):
     visual_detections: list[VisualDetection]
     text_detections: list[TextDetection] = []
     exposures: list[Exposure]
+    ad: AdVerdict | None = None  # None when the ad check failed
+    on_roster: bool = False
 
 
 class AnalyzeUrlEvent(RunEvent):
