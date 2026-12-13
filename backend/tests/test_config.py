@@ -37,6 +37,7 @@ def test_pricing_yaml_has_the_twenty_four_keys() -> None:
         "deal_terms",
         "opportunity_score",
         "radar_spend_floor_eur",
+        "catalog_suggestions",
     }
 
 
@@ -172,3 +173,15 @@ def test_deal_term_factors_are_surcharges(bad: float, tmp_path: Path) -> None:
     ):
         with pytest.raises(ValueError):
             load_pricing(_pricing_with_terms(tmp_path, **patch))
+
+
+def test_catalog_suggestions_config(tmp_path: Path) -> None:  # #162
+    cfg = load_pricing().catalog_suggestions
+    assert (cfg.max_model_calls_per_scan, cfg.retry_failed_hours) == (5, 24)
+    raw = cast(dict[str, Any], yaml.safe_load(PRICING_PATH.read_text(encoding="utf-8")))
+    for bad in ({"max_model_calls_per_scan": 0}, {"retry_failed_hours": 0}, {"extra": 1}):
+        raw["catalog_suggestions"] = {**raw["catalog_suggestions"], **bad}
+        path = tmp_path / "pricing.yaml"
+        path.write_text(json.dumps(raw), encoding="utf-8")
+        with pytest.raises(ValueError):
+            load_pricing(path)
