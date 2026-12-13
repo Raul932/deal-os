@@ -5,6 +5,7 @@ import {
   analyzeErrorMessage,
   analyzeUrl,
   canAddSponsor,
+  canTurnIntoOpportunity,
   evidenceLabel,
   VERDICT_LABEL,
   type AdBrand,
@@ -303,5 +304,14 @@ describe("ad check helpers", () => {
   it("counts a failed ad check as an incomplete check", () => {
     const step: RunEvent = { step: "detect_ad", status: "done", detail: "Ad check failed: no answer in 7 s" };
     expect(incompleteNotes([step])).toEqual(["Ad check failed: no answer in 7 s"]);
+  });
+
+  it("offers opportunities only for a non-roster post the ad check calls an ad", () => {
+    const ad = ANALYSIS.ad!;
+    expect(canTurnIntoOpportunity({ ...ANALYSIS, on_roster: false, ad: { ...ad, verdict: "ad" } })).toBe(true);
+    expect(canTurnIntoOpportunity({ ...ANALYSIS, on_roster: false, ad: { ...ad, verdict: "likely_ad" } })).toBe(true);
+    expect(canTurnIntoOpportunity({ ...ANALYSIS, on_roster: true, ad: { ...ad, verdict: "ad" } })).toBe(false);
+    expect(canTurnIntoOpportunity({ ...ANALYSIS, on_roster: false, ad: { ...ad, verdict: "not_ad" } })).toBe(false);
+    expect(canTurnIntoOpportunity({ ...ANALYSIS, on_roster: false, ad: null })).toBe(false);
   });
 });

@@ -223,3 +223,10 @@ export function evidenceLabel(e: AdEvidence): string {
 export function canAddSponsor(analysis: UrlAnalysis, brand: AdBrand): boolean {
   return Boolean(analysis.on_roster) && !brand.in_catalog;
 }
+
+/** A post by a creator outside the roster that the ad check calls an ad can become Radar
+ * opportunities (#199): our own roster's ads are our deals, not leads. */
+export function canTurnIntoOpportunity(analysis: UrlAnalysis): boolean {
+  const verdict = analysis.ad?.verdict;
+  return !analysis.on_roster && (verdict === "ad" || verdict === "likely_ad");
+}

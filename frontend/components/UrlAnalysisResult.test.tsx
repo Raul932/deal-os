@@ -121,6 +121,20 @@ describe("UrlAnalysisResult", () => {
 describe("UrlAnalysisResult: Ads", () => {
   const AD = ANALYSIS.ad!;
 
+  it("offers to turn a non-roster ad into Radar opportunities", () => {
+    show({ ...ANALYSIS, on_roster: false, ad: { ...AD, verdict: "ad" } });
+    const ads = screen.getByRole("region", { name: "Ads" });
+    expect(within(ads).getByRole("button", { name: "Turn into opportunity" })).toBeInTheDocument();
+  });
+
+  it("does not offer opportunities for a roster post or a post that is not an ad", () => {
+    const { unmount } = show({ ...ANALYSIS, on_roster: true, ad: { ...AD, verdict: "ad" } });
+    expect(screen.queryByRole("button", { name: "Turn into opportunity" })).not.toBeInTheDocument();
+    unmount();
+    show({ ...ANALYSIS, on_roster: false, ad: { ...AD, verdict: "not_ad" } });
+    expect(screen.queryByRole("button", { name: "Turn into opportunity" })).not.toBeInTheDocument();
+  });
+
   it("shows the verdict and its reason above the detected brands", () => {
     show();
     const ads = screen.getByRole("region", { name: "Ads" });
