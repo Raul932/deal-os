@@ -3,10 +3,12 @@ brand it advertises, catalog or not. The model's evidence is checked here agains
 word for word. Only checked evidence is kept, and the code sets the verdict, not the model.
 Nothing here writes to the ledger or the catalog."""
 
+import re
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturesTimeout
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -18,6 +20,7 @@ from app.services.detection import (
     Brand,
     Detection,
     VisualFinding,
+    find_brand_hits,
     fold,
     locate_quote,
     resolve_brand,
@@ -29,7 +32,7 @@ from app.services.transcripts import Chunk
 
 
 class ModelEvidence(BaseModel):
-    source: Literal["title", "description", "speech", "screen"]
+    source: Literal["title", "description", "tags", "speech", "screen"]
     quote: str
     timestamp_sec: int | None = None
     tile_index: int | None = Field(None, ge=0, le=8)
@@ -61,8 +64,18 @@ def _in_text(quote: str, text: str | None) -> bool:
 
 def _speech_second(quote: str, model_second: int | None, chunks: Sequence[Chunk]) -> int | None:
     """The caption line's second where the quote starts: in the piece that holds the model's
-    second when the quote is there, else the first piece that has it."""
-    found = [(c, s) for c in chunks if (s := locate_quote(c, quote)) is not None]
+    second when the quote is there, else the first piece that has it. A quote that crosses
+    the boundary of two pieces is looked up in each piece joined with the next one."""
+    found: list[tuple[Chunk, int]] = []
+    for i, chunk in enumerate(chunks):
+        second = locate_quote(chunk, quote)
+        if second is None and i + 1 < len(chunks):
+            joined = Chunk(
+                chunk.start_sec, chunks[i + 1].end_sec, (*chunk.lines, *chunks[i + 1].lines)
+            )
+            second = locate_quote(joined, quote)
+        if second is not None:
+            found.append((chunk, second))
     if not found:
         return None
     if model_second is not None:
@@ -70,6 +83,41 @@ def _speech_second(quote: str, model_second: int | None, chunks: Sequence[Chunk]
             if chunk.start_sec <= model_second < chunk.end_sec:
                 return second
     return found[0][1]
+
+
+MIN_QUOTE_WORDS = 4
+MIN_QUOTE_CHARS = 20
+FUZZY_NAME_RATIO = 0.8
+
+
+def _long_enough(quote: str) -> bool:
+    text = _words(quote)
+    return len(text.split()) >= MIN_QUOTE_WORDS or len(text) >= MIN_QUOTE_CHARS
+
+
+def _names_brand(quote: str, names: Sequence[str], *, heard: bool) -> bool:
+    """The quote holds one of the brand's names (a short name as a whole word). Spoken quotes
+    also take a close spelling ("elfie" for "Elfi"), as captions mishear names."""
+    words = _words(quote).split()
+    padded = f" {' '.join(words)} "
+    for name in (_words(n) for n in names):
+        if not name:
+            continue
+        # A long name also counts inside a promo code ("GLOVO20"); a short one needs its own word.
+        if (name in padded) if len(name) >= 5 else (f" {name} " in padded):
+            return True
+        size = len(name.split())
+        if not heard or len(name) < 4:
+            continue
+        for i in range(len(words) - size + 1):
+            window = " ".join(words[i : i + size])
+            if len(window) >= 4 and (
+                window.startswith(name)
+                or name.startswith(window)
+                or SequenceMatcher(None, window, name).ratio() >= FUZZY_NAME_RATIO
+            ):
+                return True
+    return False
 
 
 def _screen_tile(
@@ -80,8 +128,8 @@ def _screen_tile(
     names = [_words(evidence.quote), _words(brand)]
 
     def matches(item: VisualFinding) -> bool:
-        seen = f"{_words(item.brand)} {_words(item.description)}"
-        return any(name and name in seen for name in names)
+        seen = f" {_words(item.brand)} {_words(item.description)} "
+        return any(name and f" {name} " in seen for name in names)
 
     for item in visual:
         if matches(item) and evidence.tile_index in (None, item.tile_index):
@@ -89,29 +137,38 @@ def _screen_tile(
     return None
 
 
+def _tags_text(post: IngestedPost) -> str:
+    return " ".join(f"#{h.lstrip('#')}" for h in post.hashtags if h.strip("# "))
+
+
 def _checked(
     brand: str,
+    names: Sequence[str],
     evidence: ModelEvidence,
     post: IngestedPost,
     chunks: Sequence[Chunk],
     visual: Sequence[VisualFinding],
 ) -> AdEvidence | None:
-    match evidence.source:
-        case "speech":
-            second = _speech_second(evidence.quote, evidence.timestamp_sec, chunks)
-            if second is None:
-                return None
-            return AdEvidence(source="speech", quote=evidence.quote, timestamp_sec=second)
-        case "screen":
-            tile = _screen_tile(brand, evidence, visual)
-            if tile is None:
-                return None
-            return AdEvidence(source="screen", quote=evidence.quote, tile_index=tile)
-        case "title":
-            ok = _in_text(evidence.quote, post.title)
-        case "description":
-            ok = _in_text(evidence.quote, post.caption)
-    return AdEvidence(source=evidence.source, quote=evidence.quote) if ok else None
+    if evidence.source == "screen":
+        tile = _screen_tile(brand, evidence, visual)
+        if tile is None:
+            return None
+        return AdEvidence(source="screen", quote=evidence.quote, tile_index=tile)
+    # Text and speech quotes must be long enough and must name the brand: a short or generic
+    # quote ("link in bio") is in almost every post and proves nothing about this brand.
+    if not _long_enough(evidence.quote):
+        return None
+    if not _names_brand(evidence.quote, names, heard=evidence.source == "speech"):
+        return None
+    if evidence.source == "speech":
+        second = _speech_second(evidence.quote, evidence.timestamp_sec, chunks)
+        if second is None:
+            return None
+        return AdEvidence(source="speech", quote=evidence.quote, timestamp_sec=second)
+    corpus = {"title": post.title, "description": post.caption, "tags": _tags_text(post)}
+    if not _in_text(evidence.quote, corpus[evidence.source]):
+        return None
+    return AdEvidence(source=evidence.source, quote=evidence.quote)
 
 
 def check_evidence(
@@ -128,16 +185,19 @@ def check_evidence(
     dropped = 0
     for model_brand in findings.brands:
         name = model_brand.brand.strip()
+        catalog = resolve_brand(name, brands)
+        names = [name]
+        if catalog:
+            names += [t.term.lstrip("#@") for t in catalog.terms if t.match != "exclude"]
         evidence: list[AdEvidence] = []
         for item in model_brand.evidence:
-            checked = _checked(name, item, post, chunks, visual)
+            checked = _checked(name, names, item, post, chunks, visual)
             if checked is None:
                 dropped += 1
             elif checked not in evidence:
                 evidence.append(checked)
         if not name or not evidence:
             continue
-        catalog = resolve_brand(name, brands)
         display = catalog.name if catalog else name
         key = _words(display)
         current = kept.get(key)
@@ -195,7 +255,7 @@ def ad_input(
     when it was sent whole)."""
     transcript, cut_at = _transcript_lines(chunks)
     screen = [f"tile {v.tile_index}, {v.kind}: {v.brand} ({v.description})" for v in visual]
-    tags = " ".join(f"#{h.lstrip('#')}" for h in post.hashtags if h.strip("# "))
+    tags = _tags_text(post)
     parts = [
         f"PLATFORM: {post.platform}",
         f"PAID FLAG: {'yes' if post.is_sponsored else 'no'}",
@@ -246,11 +306,45 @@ def run_ad_check(
 # --- merge with Layers 1 and 2, and the verdict -----------------------------------------------
 
 
+_SNIPPET_SIGNAL = re.compile(r"\s*\[[^\]]*\]$")
+
+
+def _around(text: str, start: int, end: int, width: int = 60) -> str:
+    """The raw text around a hit, cut at word boundaries, no marks added."""
+    lo, hi = max(0, start - width), min(len(text), end + width)
+    if lo > 0 and text[lo - 1].strip():
+        lo = next((i + 1 for i in range(lo, start) if text[i].isspace()), start)
+    if hi < len(text) and text[hi].strip():
+        hi = next((i for i in range(hi, end, -1) if text[i - 1].isspace()), end)
+    return " ".join(text[lo:hi].split())
+
+
+def _text_evidence(
+    detection: Detection, post: IngestedPost | None, brands: Sequence[Brand]
+) -> AdEvidence:
+    """A Layer 1 hit as evidence: the field it was found in and the raw text around it. Without
+    the post, the snippet with its marks removed."""
+    brand = next((b for b in brands if b.name == detection.brand), None)
+    if post is not None and brand is not None:
+        fields: tuple[tuple[Literal["title", "description", "tags"], str | None], ...] = (
+            ("title", post.title),
+            ("description", post.caption),
+            ("tags", _tags_text(post)),
+        )
+        for source, text in fields:
+            hits = find_brand_hits(text, [brand]) if text else []
+            if text and hits:
+                return AdEvidence(source=source, quote=_around(text, hits[0].start, hits[0].end))
+    quote = _SNIPPET_SIGNAL.sub("", detection.matched_text).strip("… ")
+    return AdEvidence(source="description", quote=quote)
+
+
 def merge_brands(
     checked: Sequence[AdBrand],
     text: Sequence[Detection],
     audio: Sequence[AudioHit],
     brands: Sequence[Brand],
+    post: IngestedPost | None = None,
 ) -> list[AdBrand]:
     """The ad check's brands plus the Layer 1 hits and the sponsored Layer 2 hits, one entry per
     brand, `disclosed` over `promotional`, evidence from both without duplicates. Disclosed
@@ -274,7 +368,7 @@ def merge_brands(
     for item in checked:
         add(item)
     for d in text:
-        evidence = AdEvidence(source="description", quote=d.matched_text)
+        evidence = _text_evidence(d, post, brands)
         add(
             AdBrand(
                 brand=d.brand, in_catalog=in_catalog(d.brand), kind="disclosed", evidence=[evidence]
@@ -292,6 +386,29 @@ def merge_brands(
     return sorted(merged.values(), key=lambda b: (b.kind != "disclosed", fold(b.brand)))
 
 
+def spoken_ad_hits(
+    checked: Sequence[AdBrand], audio: Sequence[AudioHit], brands: Sequence[Brand]
+) -> list[AudioHit]:
+    """A catalog brand the ad check found disclosed in speech that Layer 2 did not report, as
+    a sponsored audio hit. Layer 2 sends a chunk to the model only when a brand term matches
+    the words, so a spoken spelling that is not a term ("elfie" for "Elfi") never reaches it.
+    The quote is already checked against the captions."""
+    known = {fold(h.brand) for h in audio}
+    extra: list[AudioHit] = []
+    for item in checked:
+        catalog = resolve_brand(item.brand, brands) if item.in_catalog else None
+        spoken = next((e for e in item.evidence if e.source == "speech"), None)
+        if catalog is None or spoken is None or item.kind != "disclosed":
+            continue
+        if fold(catalog.name) in known or spoken.timestamp_sec is None:
+            continue
+        known.add(fold(catalog.name))
+        extra.append(
+            AudioHit(catalog.name, catalog.category, True, spoken.quote, spoken.timestamp_sec, 0.8)
+        )
+    return extra
+
+
 def _mmss(second: int) -> str:
     return f"{second // 60}:{second % 60:02d}"
 
@@ -301,7 +418,9 @@ def _where(evidence: AdEvidence) -> str:
         case "speech":
             return f"at {_mmss(evidence.timestamp_sec or 0)}"
         case "screen":
-            return f"on screen, tile {evidence.tile_index}"
+            if evidence.tile_index is None:
+                return "on screen"
+            return f"on screen, tile {evidence.tile_index + 1}"
         case "paid_flag":
             return "by the paid label"
         case _:

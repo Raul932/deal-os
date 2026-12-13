@@ -26,6 +26,7 @@ from app.services.ad_detection import (
     ad_verdict,
     merge_brands,
     run_ad_check,
+    spoken_ad_hits,
 )
 from app.services.cache import CacheMissError
 from app.services.contact_sheet import TILES, ContactSheet
@@ -39,6 +40,7 @@ from app.services.detection import (
     VisualResult,
     audio_hits,
     detect_post,
+    fold,
     load_brand_terms,
     load_disclosure_terms,
     load_visual_overrides,
@@ -54,12 +56,12 @@ from app.services.media import (
     Runner,
     video_rel_path,
 )
+from app.services.orgs import list_sponsors
 from app.services.post_url import TIKTOK_HOSTS, TIKTOK_SHORT_HOSTS, PostUrl
 from app.services.tiktok_apify import ANALYZER_TIMEOUT_S, fetch_post
 from app.services.transcripts import Chunk, Transcript, chunk_transcript, get_transcript
 from app.services.url_analysis import (
     Findings,
-    Poster,
     find_roster_creator,
     save_analysis,
     write_roster_post,
@@ -98,7 +100,6 @@ class AnalyzeState(TypedDict):
     post: IngestedPost
     channel_id: str | None
     handle: str | None
-    poster_name: str | None
     transcript: Transcript | None
     chunks: list[Chunk]
     transcript_why: str
@@ -116,6 +117,7 @@ class AnalyzeState(TypedDict):
     ad_cut_at: int | None
     analysis_id: int
     on_roster: bool
+    roster_brands: list[str]
 
 
 def _plural(n: int, word: str) -> str:
@@ -134,11 +136,7 @@ def _youtube_meta(state: AnalyzeState) -> Update:
     meta = client.video(video_id)
     if meta is None:
         raise RuntimeError("Video not found or private")
-    return {
-        "post": meta.post,
-        "channel_id": meta.channel_id,
-        "poster_name": meta.channel_title or meta.channel_id,
-    }
+    return {"post": meta.post, "channel_id": meta.channel_id}
 
 
 def _tiktok_meta(state: AnalyzeState) -> Update:
@@ -146,7 +144,7 @@ def _tiktok_meta(state: AnalyzeState) -> Update:
     found = fetch_post(state["target"].url, deps.tiktok_token, deps.http)
     if found is None:
         raise RuntimeError("TikTok post not found or private")
-    return {"post": found.post, "handle": found.handle, "poster_name": found.handle}
+    return {"post": found.post, "handle": found.handle}
 
 
 def _meta_detail(state: AnalyzeState, update: Update) -> str:
@@ -177,11 +175,12 @@ def _transcript_detail(state: AnalyzeState, update: Update) -> str:
 def _text(state: AnalyzeState) -> Update:
     with closing(connect()) as conn:
         brands = org_brands(conn, state["org_id"], load_brand_terms())
+        roster = [s.brand for s in list_sponsors(conn, state["org_id"], roster_only=True)]
     disclosures = load_disclosure_terms()
     post = state["post"]
     text = post_text(post.title, post.caption, post.hashtags)
     found = detect_post(text, post.is_sponsored, brands, disclosures)
-    return {"brands": brands, "disclosures": disclosures, "text": found}
+    return {"brands": brands, "disclosures": disclosures, "text": found, "roster_brands": roster}
 
 
 def _text_detail(state: AnalyzeState, update: Update) -> str:
@@ -316,13 +315,27 @@ def _ad_detail(state: AnalyzeState, update: Update) -> str:
     return detail
 
 
+def _audio_hits(state: AnalyzeState) -> list[AudioHit]:
+    """Layer 2's hits plus the catalog brands the ad check heard disclosed in speech. The ad
+    check's quote is checked against the captions, so it stands in for a Layer 2 term match
+    that a spoken spelling missed."""
+    audio = state.get("audio", [])
+    if state.get("ad_note"):
+        return audio
+    return [*audio, *spoken_ad_hits(state.get("ad_brands", []), audio, state["brands"])]
+
+
 def _verdict(state: AnalyzeState) -> AdVerdict | None:
     if state.get("ad_note") or "ad_brands" not in state:
         return None
     merged = merge_brands(
-        state["ad_brands"], state["text"], state.get("audio", []), state["brands"]
+        state["ad_brands"], state["text"], _audio_hits(state), state["brands"], state["post"]
     )
-    return ad_verdict(state["post"].is_sponsored, merged)
+    verdict = ad_verdict(state["post"].is_sponsored, merged)
+    roster = {fold(name) for name in state.get("roster_brands", [])}
+    for brand in verdict.brands:
+        brand.is_roster = fold(brand.brand) in roster
+    return verdict
 
 
 # --- save ----------------------------------------------------------------------------------
@@ -337,7 +350,7 @@ def _save(state: AnalyzeState) -> Update:
         transcript=state.get("transcript"),
         chunks=state.get("chunks", []),
         text=state["text"],
-        audio=state.get("audio", []),
+        audio=_audio_hits(state),
         sheet=state.get("sheet"),
         visual=state.get("visual"),
         visual_findings=state.get("visual_findings", []),
@@ -371,22 +384,8 @@ def _save(state: AnalyzeState) -> Update:
             state["media_base"],
             ad=_verdict(state),
             on_roster=creator_id is not None,
-            poster=_poster(state),
         )
     return {"analysis_id": analysis.id, "on_roster": creator_id is not None}
-
-
-def _poster(state: AnalyzeState) -> Poster | None:
-    """Who posted the video, for turning the analysis into Radar opportunities (#199)."""
-    name = state.get("poster_name")
-    if not name:
-        return None
-    return Poster(
-        name=name,
-        channel_id=state.get("channel_id"),
-        handle=state.get("handle"),
-        post=state["post"],
-    )
 
 
 def _save_detail(state: AnalyzeState, update: Update) -> str:

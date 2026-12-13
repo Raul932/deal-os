@@ -47,6 +47,8 @@ function sponsor(
     budget_tier: "mid",
     is_ecosystem_partner: false,
     name_variants,
+    is_roster_sponsor: false,
+    roster_paid_posts: 0,
   };
 }
 

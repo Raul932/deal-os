@@ -82,7 +82,7 @@ describe("SetupCreators", () => {
     expect(item("Ana")).toHaveTextContent("@ana");
     expect(item("Ana")).toHaveTextContent("@ana.tt");
     expect(item("Bogdan")).toHaveTextContent("Roster");
-    expect(item("Carla")).toHaveTextContent("Watchlist");
+    expect(item("Carla")).toHaveTextContent("Market creator");
   });
 
   it("names each status in words, with Retry only on a failed creator", () => {

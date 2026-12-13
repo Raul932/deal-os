@@ -92,7 +92,12 @@
       "available_from": null,
       "available_to": null,
       "offer_ids": [],
-      "deals": []
+      "deals": [],
+      "still_url": null,
+      "image_url": "https://placehold.co/1024x576?text=Pepsi+hero+preview",
+      "image_brand": "Pepsi",
+      "image_kind": "suggested",
+      "image_pending": false
     },
     {
       "id": 8,
@@ -142,7 +147,12 @@
           "hold": "none",
           "released": false
         }
-      ]
+      ],
+      "still_url": null,
+      "image_url": null,
+      "image_brand": null,
+      "image_kind": null,
+      "image_pending": true
     },
     {
       "id": 11,
@@ -189,7 +199,12 @@
           "hold": "reserved",
           "released": false
         }
-      ]
+      ],
+      "still_url": null,
+      "image_url": null,
+      "image_brand": null,
+      "image_kind": null,
+      "image_pending": false
     },
     {
       "id": 12,
@@ -236,7 +251,12 @@
           "hold": "sold",
           "released": false
         }
-      ]
+      ],
+      "still_url": null,
+      "image_url": null,
+      "image_brand": null,
+      "image_kind": null,
+      "image_pending": false
     }
   ],
   "assets": [

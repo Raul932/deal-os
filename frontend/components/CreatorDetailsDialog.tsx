@@ -179,7 +179,7 @@ export function CreatorDetailsDialog({
                 {(
                   [
                     [true, "Roster"],
-                    [false, "Watchlist"],
+                    [false, "Market creator"],
                   ] as const
                 ).map(([isRoster, label]) => (
                   <button

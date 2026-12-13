@@ -15,6 +15,7 @@ from app.config import (
     DeliverableFormat,
     Exclusivity,
     Platform,
+    ScorePartKey,
     load_pricing,
 )
 
@@ -32,6 +33,7 @@ VerifiedVia = Literal["oauth", "import"]
 OfferSource = Literal["brief", "radar", "production"]
 RunStatus = Literal["running", "done", "error"]
 PreviewVariant = Literal["subtle", "hero"]
+ImageKind = Literal["buyer", "suggested", "still"]
 DetectionKind = Literal["logo", "product", "text", "risk"]
 Shares = dict[str, float]  # label → share between 0 and 1
 FitScore = Annotated[int, Field(ge=1, le=10)]
@@ -91,6 +93,10 @@ class Sponsor(BaseModel):
     is_ecosystem_partner: bool
     name_variants: list[str]
     notes: str | None = None
+    # #182: a roster sponsor was added by hand or has a `paid_ad` by a roster creator.
+    # None = not computed: only GET /api/sponsors and the sponsor write paths fill them.
+    is_roster_sponsor: bool | None = None
+    roster_paid_posts: int | None = None
 
 
 class SponsorCreate(BaseModel):
@@ -133,6 +139,34 @@ class CompetitorExpansion(BaseModel):
     adjacent_categories: list[str]
     cooldown_days: int
     name_variants: list[str]
+
+
+SuggestionSource = Literal["chrome", "model"]
+
+
+class CatalogSuggestion(BaseModel):
+    """A sponsor catalog entry a rep can approve (#162): from the Chrome research file
+    (`competitors_suggested.json`) or from the model, for a Radar campaign brand that is not in
+    the catalog. `category` is `None` when the research gave none on the shared list: the rep
+    picks one on approval. `campaign_brand` is the current Radar campaign brand (often an
+    account handle) the suggestion names."""
+
+    id: int
+    brand: str
+    category: str | None
+    competitors: list[str]
+    name_variants: list[str]
+    reason: str | None
+    source: SuggestionSource
+    suggested_at: date | None
+    campaign_brand: str | None
+
+
+class SuggestionApproval(BaseModel):
+    """The rep's edits on approval: `None` keeps the suggestion's value."""
+
+    brand: str | None = None
+    category: str | None = None
 
 
 # An organization's default multiplier: 0.01 to the shared maximum (Setup's editor says so).
@@ -259,6 +293,8 @@ class Exposure(BaseModel):
     # True: an Instagram or TikTok story; the evidence frame is the saved screenshot (#114).
     # Optional like in_catalog, so older clients and fixtures need no value (None = not a story).
     is_story: bool | None = None
+    # When the Chrome session saved the story's screenshot; None for posts and older rows (#164).
+    captured_at: datetime | None = None
 
 
 class AudienceEstimate(BaseModel):
@@ -404,6 +440,9 @@ class ParsedBrief(BaseModel):
     # the funnel stage the objectives aim at (#131); None when they do not say. Shown only:
     # it changes no score, price or order, and is not part of `offers.brief_key`.
     objective_stage: FunnelStage | None = None
+    # Set by a Radar build when the target is the category's planning default, not measured
+    # audience (#159): the default's name, e.g. "beauty". Shown, never asked of the model.
+    target_default: str | None = None
 
 
 class BriefRunRequest(BaseModel):
@@ -513,6 +552,9 @@ class OfferCreator(BaseModel):
     main_platform: Platform | None = None
     formats: list[FormatOption] = []
     deliverables: list[Deliverable] = []
+    # Why this creator (#159): up to 2 reasons from the score parts, on Tier 1 creators only;
+    # empty on excluded creators and on offers saved before #159
+    why: list[str] = Field(default_factory=list)
 
 
 class InternalAsset(BaseModel):
@@ -836,6 +878,9 @@ class SharedOffer(BaseModel):
     target_countries: list[str]
     timeline: str | None
     objectives: list[str]
+    # Set when the target is a category's planning default, not the brand's audience (#159): the
+    # client link never presents it as the brand's real audience.
+    target_default: str | None = None
     competitors: list[str]
     cooldown_days: int
     creators: list[SharedCreator]
@@ -1065,6 +1110,7 @@ class Slot(BaseModel):
     blocked_brands: list[BlockedBrand]
     rewrite: SceneRewrite | None = None
     previews: list[SlotPreview]
+    still_url: str | None = None  # the unbranded scene still, once made
     available_from: date | None = None
     available_to: date | None = None
     offer_ids: list[int]
@@ -1134,9 +1180,17 @@ class DealRef(BaseModel):
 
 
 class VaultSlot(Slot):
-    """A slot with the deals that list it, newest offer first. Archived deals are left out."""
+    """A slot with the deals that list it, newest offer first. Archived deals are left out.
+    `image_url` is the picture its card shows: the buyer's or a suggested brand's concept
+    preview (`image_brand`; `image_kind` says whether that brand is the slot's "buyer" or only
+    "suggested"), or the unbranded scene still (`image_kind` "still", `image_brand` null);
+    `image_pending` while that picture is being made."""
 
     deals: list[DealRef]
+    image_url: str | None = None
+    image_brand: str | None = None
+    image_kind: ImageKind | None = None
+    image_pending: bool = False
 
 
 class StatusTotal(BaseModel):
@@ -1285,6 +1339,8 @@ class Campaign(BaseModel):
     est_spend_eur: float | None  # None: the spend is unknown, not €0
     est_spend_is_estimate: bool = True
     views_estimated: bool | None = None  # Instagram views from followers × reach rate (#114)
+    spend_is_floor: bool = False  # no creator price known: the budget-tier floor (#158)
+    brand_is_partner: bool = False  # the brand is a catalog ecosystem partner (#166)
     angle_summary: str
     key_messages: list[str]
     evidence: list[Exposure]
@@ -1292,6 +1348,7 @@ class Campaign(BaseModel):
 
 ContactKind = Literal["generic", "person", "agency"]
 ContactStatus = Literal["unverified", "verified", "bounced", "opted_out"]
+ContactChannel = Literal["email", "form", "phone"]  # the medium, inferred from the value
 OpportunityKind = Literal["same_brand", "competitor"]
 
 
@@ -1302,6 +1359,7 @@ class BrandContact(BaseModel):
     brand: str
     handles: list[str]  # the brand's Instagram/TikTok accounts, lower case, no `@`
     value: str  # email, phone or contact-form URL
+    channel: ContactChannel
     kind: ContactKind
     source_url: str
     found_at: date
@@ -1314,10 +1372,39 @@ class ContactStatusUpdate(BaseModel):
     status: ContactStatus
 
 
-class LeadEvidence(BaseModel):
-    """One suspected ad behind an unconfirmed lead: no paid label, so never in the ledger."""
+OutreachAction = Literal["copy_email", "copy_form", "open_form"]
 
-    content_item_id: int
+
+class OutreachCreate(BaseModel):
+    """A rep copied a pitch or opened a brand's contact form (#160): the brand was contacted."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    brand: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    action: OutreachAction
+    contact_id: int | None = None
+    offer_id: int | None = None
+    campaign_id: int | None = None
+
+
+class BrandOutreach(BaseModel):
+    """One logged contact with a brand. It is kept per brand, so it outlives Radar rescans."""
+
+    id: int
+    brand: str
+    channel: Literal["email", "form"]  # email for copy_email, form for the other two
+    action: OutreachAction
+    created_at: datetime
+
+
+class LeadEvidence(BaseModel):
+    """One suspected ad behind an unconfirmed lead: no paid label, so never in the ledger. A
+    creator's stories for the brand on one day are one row, a story series (#161): the row
+    shows the first story and lists every item in `content_item_ids`."""
+
+    content_item_id: int  # the first item of the row
+    content_item_ids: list[int]  # every item of the row, oldest first; one for a post
+    last_posted_at: datetime | None = None  # the last story of a series; None for one item
     creator_id: int
     creator_name: str
     platform: Platform
@@ -1329,16 +1416,52 @@ class LeadEvidence(BaseModel):
 
 
 class RadarLead(BaseModel):
-    """A brand that watchlist creators seem to promote without a paid label (#114). Read only:
-    never a campaign, never in the conflict audit, Build or a pitch."""
+    """A brand that watchlist creators seem to promote without a paid label (#114). Never a
+    campaign, never in the conflict audit, Build or a pitch, until a rep confirms it (#161)."""
 
-    brand: str  # the catalog name, else the handle as `@handle`
+    brand: str  # the catalog name, else the contacts file's brand name, else `@handle`
     category: str | None
     creators: list[str]
     first_seen: date
     last_seen: date
     evidence: list[LeadEvidence]  # oldest first
     contact: BrandContact | None = None
+
+
+# Above any real lead (the largest on the demo data has a handful of items).
+MAX_LEAD_ITEMS = 1000
+
+
+class LeadConfirmRequest(BaseModel):
+    """Confirm these items of an unconfirmed lead as paid ads, with the rep's note (#161)."""
+
+    content_item_ids: list[int] = Field(min_length=1, max_length=MAX_LEAD_ITEMS)
+    note: str | None = Field(default=None, max_length=500)
+
+
+class LeadDismissRequest(BaseModel):
+    """Hide these items of an unconfirmed lead (#161)."""
+
+    content_item_ids: list[int] = Field(min_length=1, max_length=MAX_LEAD_ITEMS)
+
+
+class AdWallItem(BaseModel):
+    """One paid post or story of an outside creator on the "Ads this week" wall (#165)."""
+
+    exposure: Exposure  # the screenshot is `exposure.evidence_frame_url`
+    campaign_id: int | None  # the current campaign that holds it; None before a scan has
+    brand_has_contact: bool  # the brand has a usable contact (never opted out or bounced)
+
+
+class ScorePart(BaseModel):
+    """One part of an opportunity's score (#158): `value` 0..1, `points` = weight × value."""
+
+    key: ScorePartKey
+    label: str
+    value: float
+    points: float
+    estimated: bool = False  # only on `views`, when the campaign's views are estimated
+    unknown: bool = False  # only on `views`, when the views are unknown: value 0 is no real 0
 
 
 class Opportunity(BaseModel):
@@ -1357,6 +1480,11 @@ class Opportunity(BaseModel):
     kind: OpportunityKind = "competitor"
     # The brand's best contact that is not opted out or bounced; None when there is none.
     contact: BrandContact | None = None
+    # The newest logged contact with this brand (#160); None when the brand was never contacted.
+    last_outreach: BrandOutreach | None = None
+    # The score's six parts (#158); empty for rows saved before #158.
+    score_parts: list[ScorePart] = []
+    budget_is_floor: bool = False  # est_budget_eur is the budget-tier floor (#158)
 
 
 class PitchRequest(BaseModel):
@@ -1367,11 +1495,13 @@ class PitchRequest(BaseModel):
 
 
 class PitchEmail(BaseModel):
-    """LLM schema: a pitch email to a brand."""
+    """A pitch email to a brand, with its best contact."""
 
     subject: str
     body: str
     evidence_bullets: list[str]
+    # The brand's best usable contact (never bounced or opted out); None when there is none.
+    contact: BrandContact | None = None
 
 
 AdRating = Literal["yes", "caution", "no"]
@@ -1451,6 +1581,22 @@ class ProspectReason(BaseModel):
 
 Verdict = Literal["confirmed", "doubtful", "rejected"]
 AccountKind = Literal["person", "brand", "fan_page", "repost_page", "unclear"]
+# What the posts show: the creator talks to camera, performs a skill, posts personal photos
+# and clips, or posts edits set to music. Personal and edits are not content a brand pays for.
+ContentStyle = Literal["talks", "performs", "personal", "edits", "unclear"]
+# What a brand would not put an ad next to. Any one seen rejects the creator.
+AdRisk = Literal[
+    "profanity",
+    "sexual",
+    "violence",
+    "drugs",
+    "alcohol_tobacco",
+    "gambling",
+    "politics",
+    "hate",
+    "dangerous",
+    "shock",
+]
 
 
 class ProfileCheck(BaseModel):
@@ -1467,6 +1613,10 @@ class ProfileCheck(BaseModel):
     account_kind: AccountKind | None = None
     account_kind_reason: str | None = None
     romanian_reason: str | None = None
+    content_style: ContentStyle | None = None
+    content_style_reason: str | None = None
+    ad_risks: list[AdRisk] | None = None  # [] is ad-friendly; None is not checked
+    ad_risks_reason: str | None = None
     screenshot_url: str | None = None  # /media/... or None
 
 
@@ -1574,7 +1724,7 @@ class TextDetection(BaseModel):
     confidence: float
 
 
-AdSource = Literal["paid_flag", "title", "description", "speech", "screen"]
+AdSource = Literal["paid_flag", "title", "description", "tags", "speech", "screen"]
 AdKind = Literal["disclosed", "promotional"]
 AdVerdictKind = Literal["ad", "likely_ad", "not_ad"]
 
@@ -1595,6 +1745,8 @@ class AdBrand(BaseModel):
 
     brand: str
     in_catalog: bool
+    # A roster sponsor (#182): a market brand is in the catalog but can still be added.
+    is_roster: bool = False
     kind: AdKind
     evidence: list[AdEvidence]
 

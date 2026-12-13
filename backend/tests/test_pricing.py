@@ -1,10 +1,18 @@
 import pytest
+from pydantic import ValidationError
 
-from app.config import load_categories, load_pricing
+from app.config import (
+    SCORE_PART_KEYS,
+    OpportunityScoreConfig,
+    PricingConfig,
+    load_categories,
+    load_pricing,
+)
 from app.services.pricing import (
     apply_terms,
     brand_factor,
     budget_recovery_totals,
+    build_budget,
     cast_reach_factor,
     category_factor,
     category_part,
@@ -30,6 +38,7 @@ from app.services.pricing import (
     premium_price,
     projected_views,
     slot_price,
+    spend_floor,
     term_lines,
     tier2_cap,
 )
@@ -110,7 +119,10 @@ def test_budget_recovery_totals() -> None:
 @pytest.mark.parametrize(
     ("spend", "budget"),
     [
-        (0, 5000),
+        (0, 1000),
+        (1000, 1000),
+        (1120.58, 2500),
+        (2500.01, 5000),
         (4999.99, 5000),
         (5000, 5000),
         (5000.01, 10000),
@@ -128,6 +140,28 @@ def test_counter_budget_steps_come_from_config() -> None:
     cfg = load_pricing().model_copy(update={"counter_budget_steps": [1000.0, 3000.0]})
     assert counter_budget(2000, cfg) == 3000
     assert counter_budget(7000, cfg) == 9000
+
+
+@pytest.mark.parametrize(
+    ("spend", "tier", "budget"),
+    [
+        (1120.58, "mid", 2500),  # Borotalco: under the mid floor, so the floor's step
+        (None, "low", 1000),  # unknown spend: the tier floor
+        (None, "high", 5000),
+        (400, "high", 5000),
+        (2600, "low", 5000),  # above the floor: the step at or above the spend
+        (7000, "mid", 10000),
+    ],
+)
+def test_build_budget_is_the_step_of_spend_or_tier_floor(
+    spend: float | None, tier: str, budget: float
+) -> None:
+    assert build_budget(spend, tier) == budget
+
+
+def test_build_budget_floor_comes_from_config() -> None:
+    cfg = load_pricing().model_copy(update={"radar_spend_floor_eur": {"mid": 9000.0}})
+    assert build_budget(100, "mid", cfg) == 10000
 
 
 def test_premium_price_hand_calculations() -> None:
@@ -217,6 +251,51 @@ def test_category_part_sources() -> None:
     assert category_part(None, {"betting": 5.0}, cfg) == (1.0, "default")
 
 
+# R1 (#158): Radar score weights and spend floor
+
+
+def _score_cfg(**weights: float) -> dict[str, object]:
+    base = {
+        "recency": 0.25,
+        "paid_posts": 0.20,
+        "creators": 0.15,
+        "views": 0.15,
+        "budget_tier": 0.15,
+        "contact": 0.10,
+    }
+    base.update(weights)
+    return {"weights": base, "paid_posts_cap": 5, "creators_cap": 3, "views_reference": 500000}
+
+
+def test_spend_floor_per_tier() -> None:
+    assert [spend_floor(t) for t in ("low", "mid", "high")] == [1000.0, 2500.0, 5000.0]
+
+
+def test_score_weights_sum_to_one() -> None:
+    weights = load_pricing().opportunity_score.weights
+    assert set(weights) == set(SCORE_PART_KEYS)
+    assert sum(weights.values()) == pytest.approx(1.0)
+
+
+def test_score_weights_must_sum_to_one() -> None:
+    with pytest.raises(ValidationError):
+        OpportunityScoreConfig.model_validate(_score_cfg(recency=0.5))
+
+
+def test_score_weights_need_every_key() -> None:
+    cfg = _score_cfg(recency=0.35)
+    weights = cfg["weights"]
+    assert isinstance(weights, dict)
+    del weights["contact"]
+    with pytest.raises(ValidationError):
+        OpportunityScoreConfig.model_validate(cfg)
+
+
+def test_paid_posts_weight_must_be_positive() -> None:
+    with pytest.raises(ValidationError):
+        OpportunityScoreConfig.model_validate(_score_cfg(paid_posts=0.0, recency=0.45))
+
+
 # Deliverables (#131): the same cases as packageTotalCents in frontend/lib/pricing.test.ts
 
 
@@ -300,3 +379,21 @@ def test_package_posts_and_views() -> None:
     # A 3-post package at 3 x the unit price has the CPM of 1 post at the unit price.
     assert effective_cpm(3 * 35.0, package_views(2_427, 3)) == effective_cpm(35.0, 2_427)
     assert offer_cpm(105.0, package_views(0, 3)) is None
+
+
+def _pricing_with_floor(floor: dict[str, float]) -> dict[str, object]:
+    raw = load_pricing().model_dump()
+    raw["radar_spend_floor_eur"] = floor
+    return raw
+
+
+def test_spend_floor_missing_tier_fails_at_load() -> None:
+    with pytest.raises(ValidationError, match="radar_spend_floor_eur"):
+        PricingConfig.model_validate(_pricing_with_floor({"low": 1000.0, "mid": 2500.0}))
+
+
+@pytest.mark.parametrize("bad", [-5.0, 0.0, float("inf"), float("nan")])
+def test_spend_floor_must_be_positive_and_finite(bad: float) -> None:
+    floor = {"low": 1000.0, "mid": bad, "high": 5000.0}
+    with pytest.raises(ValidationError, match="radar_spend_floor_eur"):
+        PricingConfig.model_validate(_pricing_with_floor(floor))

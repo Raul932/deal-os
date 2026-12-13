@@ -44,6 +44,12 @@ export function UrlAnalyzerDrawer({
   const controllerRef = useRef<AbortController | null>(null);
   // Bumped by every new run and on unmount: events of an older run are dropped.
   const runIdRef = useRef(0);
+  // The run id of the result on screen: a sponsor save that finishes after the drawer was
+  // closed (or another run started) must not start a run nobody asked for.
+  const shownRunIdRef = useRef(0);
+  // The result or the progress sits in this one element, so keyboard focus can stay on it
+  // while a button inside is replaced.
+  const panelRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(
@@ -94,6 +100,7 @@ export function UrlAnalyzerDrawer({
         },
       });
       if (!current()) return;
+      shownRunIdRef.current = runId;
       setResult(analysis);
       setElapsedSec(Math.round((performance.now() - started) / 1000));
       setPhase("done");
@@ -103,6 +110,13 @@ export function UrlAnalyzerDrawer({
       else setRunError(analyzeErrorMessage(err));
       setPhase("error");
     }
+  }
+
+  /** A brand was saved as a roster sponsor: run the same link again, if its result is still shown. */
+  function onSponsorAdded(url: string) {
+    if (shownRunIdRef.current !== runIdRef.current) return;
+    panelRef.current?.focus();
+    void run(url);
   }
 
   function clear() {
@@ -176,13 +190,20 @@ export function UrlAnalyzerDrawer({
             </p>
           )}
 
+          <div
+            ref={panelRef}
+            tabIndex={-1}
+            role="region"
+            aria-label="Analysis"
+            className="flex flex-col gap-5 outline-none"
+          >
           {phase === "done" && result ? (
             <>
               <UrlAnalysisResult
                 analysis={result}
                 elapsedSec={elapsedSec}
                 notes={incompleteNotes(steps)}
-                onSponsorAdded={() => void run(result.url)}
+                onSponsorAdded={() => onSponsorAdded(result.url)}
               />
               <Button variant="outline" className="min-h-11 w-fit px-4" onClick={reset}>
                 <RotateCcw aria-hidden />
@@ -192,6 +213,7 @@ export function UrlAnalyzerDrawer({
           ) : (
             <RunProgress steps={steps} />
           )}
+          </div>
         </div>
       </SheetContent>
     </Sheet>

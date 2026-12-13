@@ -1,5 +1,6 @@
 """Paths and the pricing config. No secrets: those are read from the environment."""
 
+import math
 import os
 import subprocess
 from functools import cache
@@ -17,6 +18,7 @@ SEED_DIR = BACKEND_ROOT / "seed"
 PRICING_PATH = BACKEND_ROOT / "config" / "pricing.yaml"
 CATEGORIES_PATH = BACKEND_ROOT / "config" / "categories.yaml"
 INTERNAL_ASSETS_PATH = BACKEND_ROOT / "config" / "internal_assets.yaml"
+CATEGORY_AUDIENCE_PATH = BACKEND_ROOT / "config" / "category_audience.yaml"
 FRONTEND_URL = "http://localhost:3000"
 
 
@@ -148,6 +150,16 @@ class FutureStarsProfileCheck(BaseModel):
     min_views_ratio: float  # median views / followers
 
 
+class CatalogSuggestionsConfig(BaseModel):
+    """Catalog suggestions (#162): the model is asked for at most `max_model_calls_per_scan`
+    campaign brands per Radar scan, and a brand whose call failed waits `retry_failed_hours`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    max_model_calls_per_scan: int = Field(default=5, ge=1)
+    retry_failed_hours: int = Field(default=24, ge=1)
+
+
 class FutureStarsConfig(BaseModel):
     """Future Stars (#96): momentum windows, model-check caps and score weights."""
 
@@ -266,6 +278,43 @@ class DealTermsConfig(BaseModel):
         return self
 
 
+# Market Radar score (#158): the six parts of an opportunity's score, in display order
+ScorePartKey = Literal["recency", "paid_posts", "creators", "views", "budget_tier", "contact"]
+SCORE_PART_KEYS: tuple[ScorePartKey, ...] = (
+    "recency",
+    "paid_posts",
+    "creators",
+    "views",
+    "budget_tier",
+    "contact",
+)
+
+
+class OpportunityScoreConfig(BaseModel):
+    """Radar score (#158): score = sum of weight x part, each part 0..1; weights sum to 1."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    weights: dict[ScorePartKey, float]
+    paid_posts_cap: int = Field(gt=0)  # paid posts at which the part reaches 1
+    creators_cap: int = Field(gt=0)  # distinct creators at which the part reaches 1
+    views_reference: int = Field(gt=0)  # campaign views at which the part reaches 1 (log scale)
+
+    @model_validator(mode="after")
+    def _weights_are_complete(self) -> Self:
+        if set(self.weights) != set(SCORE_PART_KEYS):
+            raise ValueError(
+                f"opportunity_score.weights needs exactly: {', '.join(SCORE_PART_KEYS)}"
+            )
+        if any(w < 0 for w in self.weights.values()):
+            raise ValueError("opportunity_score.weights must not be negative")
+        if self.weights["paid_posts"] <= 0:
+            raise ValueError("opportunity_score.weights.paid_posts must be above 0")
+        if abs(sum(self.weights.values()) - 1) > 1e-6:
+            raise ValueError("opportunity_score.weights must sum to 1")
+        return self
+
+
 class PricingConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -289,9 +338,27 @@ class PricingConfig(BaseModel):
     watchlist_non_creator_words: list[str]
     brand_factor: BrandFactorConfig
     future_stars: FutureStarsConfig
+    opportunity_score: OpportunityScoreConfig
+    radar_spend_floor_eur: dict[str, float]
     selection: SelectionConfig
     deliverables: DeliverablesConfig
     deal_terms: DealTermsConfig
+    catalog_suggestions: CatalogSuggestionsConfig = CatalogSuggestionsConfig()
+
+    @model_validator(mode="after")
+    def _spend_floor_covers_every_tier(self) -> Self:
+        """Every budget tier needs a finite floor above 0 (#158): fail at load, not in a scan."""
+        floors = self.radar_spend_floor_eur
+        tiers = ("low", "mid", "high")  # schemas.BudgetTier (schemas imports this module)
+        if set(floors) != set(tiers):
+            raise ValueError(
+                f"radar_spend_floor_eur needs exactly the tiers {', '.join(tiers)}, "
+                f"got {', '.join(sorted(floors)) or 'none'}"
+            )
+        bad = sorted(t for t, v in floors.items() if not math.isfinite(v) or v <= 0)
+        if bad:
+            raise ValueError(f"radar_spend_floor_eur must be above 0 and finite: {', '.join(bad)}")
+        return self
 
     @model_validator(mode="after")
     def _factor_categories_exist(self) -> Self:
@@ -317,3 +384,52 @@ def load_categories() -> tuple[str, ...]:
     if not isinstance(raw, list) or not all(isinstance(c, str) for c in raw):  # pyright: ignore[reportUnknownVariableType]
         raise ValueError(f"{CATEGORIES_PATH.name} must be a list of names")
     return tuple(str(c) for c in raw)  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
+
+
+# The age bands of `schemas.AgeBand` (schemas imports this module, so they are repeated here).
+TargetAgeBand = Literal["13-17", "18-24", "25-34", "35+"]
+CountryCode = Annotated[str, Field(pattern=r"^[A-Z]{2}$")]
+
+
+class CategoryTarget(BaseModel):
+    """A category's default target audience (#159): the age bands and the countries a
+    counter-campaign aims at when the campaign creators have no audience data."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    age_bands: list[TargetAgeBand] = Field(min_length=1)
+    countries: list[CountryCode] = Field(min_length=1)
+
+
+class CategoryAudienceConfig(BaseModel):
+    """Every category of categories.yaml with its default target, no other category, and the
+    target for a brand with no known category."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    default: CategoryTarget
+    by_category: dict[str, CategoryTarget]
+
+    def target(self, category: str | None) -> tuple[CategoryTarget, str]:
+        """The category's default target and its name for a step detail ("beauty"), else the
+        general default ("general")."""
+        found = self.by_category.get(category or "")
+        return (found, category or "") if found else (self.default, "general")
+
+    @model_validator(mode="after")
+    def _every_category_once(self) -> Self:
+        known = set(load_categories())
+        unknown = sorted(set(self.by_category) - known)
+        missing = sorted(known - set(self.by_category))
+        if unknown or missing:
+            raise ValueError(
+                "category_audience.yaml must name every category of categories.yaml and no"
+                f" other: unknown {unknown or 'none'}, missing {missing or 'none'}"
+            )
+        return self
+
+
+def load_category_audience(path: Path | None = None) -> CategoryAudienceConfig:
+    """The default target audience of each sponsor category, and the general default."""
+    source = path or CATEGORY_AUDIENCE_PATH
+    return CategoryAudienceConfig.model_validate(yaml.safe_load(source.read_text(encoding="utf-8")))

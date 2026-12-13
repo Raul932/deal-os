@@ -33,6 +33,8 @@ function sponsor(id: number, brand: string, competitors: string[]): Sponsor {
     budget_tier: "mid",
     is_ecosystem_partner: false,
     name_variants: [],
+    is_roster_sponsor: true,
+    roster_paid_posts: 4,
   };
 }
 
@@ -85,6 +87,7 @@ describe("SponsorList", () => {
     expect(screen.getByText(/Coca-Cola, Fanta, Dorna/)).toHaveTextContent("+2");
     expect(screen.queryByText(/Sprite/)).toBeNull();
     expect(screen.getByText("60 days cooldown")).toBeInTheDocument();
+    expect(screen.getByText("4 paid posts")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Delete Pepsi" })).toBeInTheDocument();
   });
 
@@ -132,7 +135,7 @@ describe("SetupCreatorList", () => {
     expect(get).toHaveBeenCalledWith("/api/creators");
     expect(get).toHaveBeenCalledWith("/api/entities");
     expect(screen.getByText("Ana").closest("li")).toHaveTextContent("Roster");
-    expect(screen.getByText("Bogdan").closest("li")).toHaveTextContent("Watchlist");
+    expect(screen.getByText("Bogdan").closest("li")).toHaveTextContent("Market creator");
     expect(screen.getByRole("option", { name: "Global Records" })).toBeInTheDocument();
   });
 

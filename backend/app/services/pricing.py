@@ -301,3 +301,17 @@ def counter_budget(spend_eur: float, cfg: PricingConfig | None = None) -> float:
             return cents(step)
     top = steps[-1]
     return cents(math.ceil(spend_eur / top) * top)
+
+
+def build_budget(spend_eur: float | None, tier: str, cfg: PricingConfig | None = None) -> float:
+    """A Radar build's budget (#159): the `counter_budget` step at or above the campaign's
+    estimated spend, never below the floor of the brand's budget tier. Unknown spend (None)
+    gives the floor's step."""
+    cfg = cfg or load_pricing()
+    return counter_budget(max(spend_eur or 0.0, spend_floor(tier, cfg)), cfg)
+
+
+def spend_floor(tier: str, cfg: PricingConfig | None = None) -> float:
+    """A Radar campaign's spend estimate when none of its creators has a known price (#158):
+    the floor of the campaign brand's budget tier. Shown as a floor, never as a measured spend."""
+    return cents((cfg or load_pricing()).radar_spend_floor_eur[tier])

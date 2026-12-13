@@ -18,7 +18,7 @@ import { CreatorStatus } from "./CreatorStatus";
 import { ROW, SetupSection } from "./SetupSection";
 
 function owner(c: CreatorSummary): string {
-  if (!c.is_roster) return "Watchlist";
+  if (!c.is_roster) return "Market creator";
   return c.entity_name ? `Roster · ${c.entity_name}` : "Roster";
 }
 

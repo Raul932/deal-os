@@ -1,10 +1,11 @@
 """The Vault: the organization's published inventory across productions."""
 
 from datetime import UTC, datetime
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 
-from app.api.deps import CurrentOrg, Db
+from app.api.deps import CurrentOrg, Db, image_gen
 from app.models.schemas import (
     Slot,
     SlotRelease,
@@ -13,7 +14,8 @@ from app.models.schemas import (
     VaultSlot,
     VaultSlotUpdate,
 )
-from app.services import analysis_runs, holds, slots, vault, vault_overview
+from app.services import analysis_runs, holds, slots, vault, vault_images, vault_overview
+from app.services.images import ImageClient
 
 router = APIRouter(tags=["vault"])
 
@@ -40,11 +42,28 @@ def list_vault(
 
 
 @router.get("/vault/overview", response_model=VaultOverview)
-def vault_overview_route(org: CurrentOrg, conn: Db, request: Request) -> VaultOverview:
+def vault_overview_route(
+    org: CurrentOrg,
+    conn: Db,
+    request: Request,
+    background: BackgroundTasks,
+    client: Annotated[ImageClient, Depends(image_gen)],
+) -> VaultOverview:
     """The Vault screen in one response: the published, reserved and sold slots, each with
     the live deals that list it in Tier 2 and the hold each deal has, and the count and value
-    of the slots in review, available, reserved and sold."""
-    return vault_overview.overview(conn, org.id, str(request.base_url))
+    of the slots in review, available, reserved and sold. A card whose picture is missing gets
+    it made in the background (`image_pending` meanwhile); the response never waits for it."""
+    media_base = str(request.base_url)
+    result, unmet = vault_overview.overview_and_unmet(conn, org.id, media_base)
+    claimed = vault_images.claim(unmet)
+    if claimed:
+        background.add_task(vault_images.run, org.id, claimed, media_base, client)
+        started = {w.slot_id for w in claimed}
+        result.slots = [
+            s.model_copy(update={"image_pending": True}) if s.id in started else s
+            for s in result.slots
+        ]
+    return result
 
 
 @router.patch("/vault/slots/{slot_id}", response_model=VaultSlot)

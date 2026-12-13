@@ -136,8 +136,8 @@ def test_description_quote_folds_diacritics_and_whitespace() -> None:
 
 def test_title_quote_is_checked_against_the_title() -> None:
     kept, dropped = check_evidence(
-        findings("Glovo", "title", "Haul Glovo", "nu e in titlu"),
-        post(title="Haul GLOVO"),
+        findings("Glovo", "title", "Haul Glovo cu cod de reducere", "nu e in titlu glovo"),
+        post(title="Haul GLOVO cu cod de reducere"),
         [],
         [],
         [GLOVO],
@@ -146,9 +146,10 @@ def test_title_quote_is_checked_against_the_title() -> None:
 
 
 def test_repeated_quote_uses_the_line_in_the_models_piece() -> None:
-    chunks = chunks_saying((10.0, "multumim red bull"), (95.0, "multumim red bull"))
+    said = "multumim red bull pentru sustinere"
+    chunks = chunks_saying((10.0, said), (95.0, said))
     kept, _ = check_evidence(
-        findings("Red Bull", "speech", "multumim red bull", ts=97), post(), chunks, [], [RED_BULL]
+        findings("Red Bull", "speech", said, ts=97), post(), chunks, [], [RED_BULL]
     )
     assert first(kept).evidence[0].timestamp_sec == 95
 
@@ -173,9 +174,9 @@ def test_screen_evidence_without_a_tile_takes_the_items_tile() -> None:
 
 def test_unknown_brand_is_kept_outside_the_catalog() -> None:
     kept, _ = check_evidence(
-        findings("Brand X", "speech", "folositi codul x10"),
+        findings("Brand X", "speech", "folositi codul brand x pentru reducere"),
         post(),
-        chunks_saying((250.0, "folositi codul x10")),
+        chunks_saying((250.0, "folositi codul brand x pentru reducere")),
         [],
         [RED_BULL],
     )
@@ -198,11 +199,83 @@ def test_catalog_brand_takes_the_catalog_spelling_and_merges() -> None:
     answer = AdFindings(
         brands=[
             *findings("red bull", "speech", "multumim red bull pentru").brands,
-            *findings("RED BULL", "title", "Vlog").brands,
+            *findings("RED BULL", "title", "Vlog cu Red Bull la munte").brands,
         ]
     )
-    kept, _ = check_evidence(answer, post(), RED_BULL_CHUNKS, [], [RED_BULL])
+    kept, _ = check_evidence(
+        answer, post(title="Vlog cu Red Bull la munte"), RED_BULL_CHUNKS, [], [RED_BULL]
+    )
     assert [b.brand for b in kept] == ["Red Bull"] and len(kept[0].evidence) == 2
+
+
+def test_speech_quote_across_a_chunk_boundary_is_kept() -> None:
+    chunks = chunks_saying((28.5, "multumim red bull"), (31.0, "pentru sustinere"))
+    assert len(chunks) == 2
+    kept, dropped = check_evidence(
+        findings("Red Bull", "speech", "multumim red bull pentru sustinere", ts=28),
+        post(),
+        chunks,
+        [],
+        [RED_BULL],
+    )
+    assert first(kept).evidence[0].timestamp_sec == 28 and dropped == 0
+
+
+def test_screen_match_needs_whole_words() -> None:
+    kept, dropped = check_evidence(
+        findings("Ola", "screen", "Ola", tiles=(None,)),
+        post(),
+        [],
+        [seen("Coca-Cola", 4, "a Coca-Cola bottle")],
+        [],
+    )
+    assert kept == [] and dropped == 1
+
+
+def test_hashtag_only_disclosure_is_kept_as_tags_evidence() -> None:
+    p = post().model_copy(update={"hashtags": ["reclama", "parteneriat", "brandx", "colaborare"]})
+    kept, dropped = check_evidence(
+        findings("BrandX", "tags", "#reclama #parteneriat #brandx #colaborare"), p, [], [], []
+    )
+    assert first(kept).evidence[0].source == "tags" and dropped == 0
+
+
+def test_tags_quote_not_in_the_tags_is_dropped() -> None:
+    kept, dropped = check_evidence(
+        findings("BrandX", "tags", "#reclama #parteneriat #brandx #colaborare"),
+        post(caption="#reclama #parteneriat #brandx #colaborare"),
+        [],
+        [],
+        [],
+    )
+    assert kept == [] and dropped == 1
+
+
+def test_two_word_quote_is_dropped() -> None:
+    kept, dropped = check_evidence(
+        findings("Glovo", "description", "Glovo azi"), post(caption="Glovo azi"), [], [], [GLOVO]
+    )
+    assert kept == [] and dropped == 1
+
+
+def test_quote_without_the_brand_is_dropped() -> None:
+    caption = "Ne vedem sus, link in bio pentru toate detaliile"
+    kept, dropped = check_evidence(
+        findings("Foo", "description", "link in bio pentru toate detaliile"),
+        post(caption=caption),
+        [],
+        [],
+        [],
+    )
+    assert kept == [] and dropped == 1
+
+
+def test_misheard_name_in_speech_still_names_the_brand() -> None:
+    said = "multumim elfie pentru sustinere"
+    kept, _ = check_evidence(
+        findings("Elfi", "speech", said), post(), chunks_saying((5.0, said)), [], []
+    )
+    assert [b.brand for b in kept] == ["Elfi"]
 
 
 # --- model input, call, merge, verdict ------------------------------------------------------
@@ -279,7 +352,7 @@ def test_run_ad_check_keeps_checked_brands_and_reports_the_cut() -> None:
             {
                 "brand": "Red Bull",
                 "kind": "disclosed",
-                "evidence": [{"source": "speech", "quote": "multumim red bull"}],
+                "evidence": [{"source": "speech", "quote": "multumim red bull pentru sustinere"}],
             }
         ]
     )
@@ -354,3 +427,36 @@ def test_youtube_ad_limit_fits_a_long_transcript_inside_the_run() -> None:
     # tight. The call runs beside Layer 2, so it must still end well inside the run's limit.
     assert YOUTUBE_AD_LIMIT_S >= 15
     assert YOUTUBE_AD_LIMIT_S + 10 <= YOUTUBE_RUN_TIMEOUT_S
+
+
+def test_layer1_hit_names_its_field_and_quotes_the_raw_text() -> None:
+    p = post(title="Vlog la mare", caption="Pauza cu Red Bull azi #ad\nMai multe pe canal")
+    d = Detection("Red Bull", "energy_drinks", 0.9, "…Pauza cu Red Bull azi #ad Mai… [#ad]")
+    (item,) = merge_brands([], [d], [], [RED_BULL], p)
+    evidence = item.evidence[0]
+    assert evidence.source == "description"
+    assert evidence.quote == "Pauza cu Red Bull azi #ad Mai multe pe canal"
+
+
+def test_layer1_hit_in_the_title_is_a_title_source() -> None:
+    p = post(title="Vlog cu Red Bull #ad", caption="")
+    d = Detection("Red Bull", "energy_drinks", 0.9, "Vlog cu Red Bull #ad [#ad]")
+    (item,) = merge_brands([], [d], [], [RED_BULL], p)
+    assert (item.evidence[0].source, item.evidence[0].quote) == ("title", "Vlog cu Red Bull #ad")
+
+
+def test_layer1_hit_without_the_post_loses_the_snippet_marks() -> None:
+    (item,) = merge_brands([], [layer1("Glovo")], [], [GLOVO])
+    assert item.evidence[0].quote == "cod GLOVO20"
+
+
+def test_reason_numbers_tiles_from_one_like_the_evidence_row() -> None:
+    screen = AdBrand.model_validate(
+        {
+            "brand": "Coca-Cola",
+            "in_catalog": True,
+            "kind": "disclosed",
+            "evidence": [{"source": "screen", "quote": "Coca-Cola", "tile_index": 4}],
+        }
+    )
+    assert ad_verdict(False, [screen]).reason == "Disclosed: Coca-Cola on screen, tile 5"

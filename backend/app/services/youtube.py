@@ -100,7 +100,6 @@ class VideoMeta:
 
     post: IngestedPost
     channel_id: str | None
-    channel_title: str | None = None  # the channel's name, from the video's snippet
 
 
 class YouTubeClient:
@@ -348,13 +347,8 @@ class YouTubeClient:
         if not items:
             return None
         item = as_dict(items[0])
-        snippet = as_dict(item.get("snippet"))
-        title = as_str(snippet.get("channelTitle"))
-        return VideoMeta(
-            _post(video_id, item),
-            as_str(snippet.get("channelId")),
-            title.strip() or None if title else None,
-        )
+        channel_id = as_str(as_dict(item.get("snippet")).get("channelId"))
+        return VideoMeta(_post(video_id, item), channel_id)
 
     def top_comments(self, video_id: str, limit: int = 100) -> list[Comment]:
         """The video's `limit` most relevant top-level comments: one page, 1 unit. Empty when

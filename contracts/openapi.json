@@ -19,6 +19,11 @@
             "title": "In Catalog",
             "type": "boolean"
           },
+          "is_roster": {
+            "default": false,
+            "title": "Is Roster",
+            "type": "boolean"
+          },
           "kind": {
             "enum": [
               "disclosed",
@@ -49,6 +54,7 @@
               "paid_flag",
               "title",
               "description",
+              "tags",
               "speech",
               "screen"
             ],
@@ -195,6 +201,36 @@
           "brands"
         ],
         "title": "AdVerdict",
+        "type": "object"
+      },
+      "AdWallItem": {
+        "description": "One paid post or story of an outside creator on the \"Ads this week\" wall (#165).",
+        "properties": {
+          "brand_has_contact": {
+            "title": "Brand Has Contact",
+            "type": "boolean"
+          },
+          "campaign_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Campaign Id"
+          },
+          "exposure": {
+            "$ref": "#/components/schemas/Exposure"
+          }
+        },
+        "required": [
+          "exposure",
+          "campaign_id",
+          "brand_has_contact"
+        ],
+        "title": "AdWallItem",
         "type": "object"
       },
       "AnalyzeUrlEvent": {
@@ -572,6 +608,15 @@
             "title": "Brand",
             "type": "string"
           },
+          "channel": {
+            "enum": [
+              "email",
+              "form",
+              "phone"
+            ],
+            "title": "Channel",
+            "type": "string"
+          },
           "found_at": {
             "format": "date",
             "title": "Found At",
@@ -621,12 +666,57 @@
           "brand",
           "handles",
           "value",
+          "channel",
           "kind",
           "source_url",
           "found_at",
           "status"
         ],
         "title": "BrandContact",
+        "type": "object"
+      },
+      "BrandOutreach": {
+        "description": "One logged contact with a brand. It is kept per brand, so it outlives Radar rescans.",
+        "properties": {
+          "action": {
+            "enum": [
+              "copy_email",
+              "copy_form",
+              "open_form"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "brand": {
+            "title": "Brand",
+            "type": "string"
+          },
+          "channel": {
+            "enum": [
+              "email",
+              "form"
+            ],
+            "title": "Channel",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "brand",
+          "channel",
+          "action",
+          "created_at"
+        ],
+        "title": "BrandOutreach",
         "type": "object"
       },
       "BriefRunRequest": {
@@ -705,6 +795,11 @@
             "title": "Brand",
             "type": "string"
           },
+          "brand_is_partner": {
+            "default": false,
+            "title": "Brand Is Partner",
+            "type": "boolean"
+          },
           "category": {
             "title": "Category",
             "type": "string"
@@ -759,6 +854,11 @@
             "format": "date",
             "title": "Last Seen",
             "type": "string"
+          },
+          "spend_is_floor": {
+            "default": false,
+            "title": "Spend Is Floor",
+            "type": "boolean"
           },
           "total_views": {
             "anyOf": [
@@ -941,6 +1041,99 @@
           "name"
         ],
         "title": "CastSuggestion",
+        "type": "object"
+      },
+      "CatalogSuggestion": {
+        "description": "A sponsor catalog entry a rep can approve (#162): from the Chrome research file\n(`competitors_suggested.json`) or from the model, for a Radar campaign brand that is not in\nthe catalog. `category` is `None` when the research gave none on the shared list: the rep\npicks one on approval. `campaign_brand` is the current Radar campaign brand (often an\naccount handle) the suggestion names.",
+        "properties": {
+          "brand": {
+            "title": "Brand",
+            "type": "string"
+          },
+          "campaign_brand": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Campaign Brand"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "competitors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Competitors",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name_variants": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Name Variants",
+            "type": "array"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "source": {
+            "enum": [
+              "chrome",
+              "model"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "suggested_at": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested At"
+          }
+        },
+        "required": [
+          "id",
+          "brand",
+          "category",
+          "competitors",
+          "name_variants",
+          "reason",
+          "source",
+          "suggested_at",
+          "campaign_brand"
+        ],
+        "title": "CatalogSuggestion",
         "type": "object"
       },
       "CategoryPrice": {
@@ -2467,6 +2660,18 @@
             "title": "Brand",
             "type": "string"
           },
+          "captured_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captured At"
+          },
           "category": {
             "title": "Category",
             "type": "string"
@@ -2970,12 +3175,69 @@
         "title": "InternalAsset",
         "type": "object"
       },
+      "LeadConfirmRequest": {
+        "description": "Confirm these items of an unconfirmed lead as paid ads, with the rep's note (#161).",
+        "properties": {
+          "content_item_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Content Item Ids",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "content_item_ids"
+        ],
+        "title": "LeadConfirmRequest",
+        "type": "object"
+      },
+      "LeadDismissRequest": {
+        "description": "Hide these items of an unconfirmed lead (#161).",
+        "properties": {
+          "content_item_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Content Item Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "content_item_ids"
+        ],
+        "title": "LeadDismissRequest",
+        "type": "object"
+      },
       "LeadEvidence": {
-        "description": "One suspected ad behind an unconfirmed lead: no paid label, so never in the ledger.",
+        "description": "One suspected ad behind an unconfirmed lead: no paid label, so never in the ledger. A\ncreator's stories for the brand on one day are one row, a story series (#161): the row\nshows the first story and lists every item in `content_item_ids`.",
         "properties": {
           "content_item_id": {
             "title": "Content Item Id",
             "type": "integer"
+          },
+          "content_item_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Content Item Ids",
+            "type": "array"
           },
           "creator_id": {
             "title": "Creator Id",
@@ -2988,6 +3250,18 @@
           "is_story": {
             "title": "Is Story",
             "type": "boolean"
+          },
+          "last_posted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Posted At"
           },
           "platform": {
             "enum": [
@@ -3032,6 +3306,7 @@
         },
         "required": [
           "content_item_id",
+          "content_item_ids",
           "creator_id",
           "creator_name",
           "platform",
@@ -3662,6 +3937,13 @@
             ],
             "title": "Severity",
             "type": "string"
+          },
+          "why": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Why",
+            "type": "array"
           }
         },
         "required": [
@@ -4020,6 +4302,11 @@
             "title": "Brand",
             "type": "string"
           },
+          "budget_is_floor": {
+            "default": false,
+            "title": "Budget Is Floor",
+            "type": "boolean"
+          },
           "budget_tier": {
             "enum": [
               "low",
@@ -4083,9 +4370,27 @@
             "title": "Kind",
             "type": "string"
           },
+          "last_outreach": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BrandOutreach"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "score": {
             "title": "Score",
             "type": "number"
+          },
+          "score_parts": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ScorePart"
+            },
+            "title": "Score Parts",
+            "type": "array"
           },
           "why_now": {
             "title": "Why Now",
@@ -4149,6 +4454,66 @@
           "name"
         ],
         "title": "OrganizationCreate",
+        "type": "object"
+      },
+      "OutreachCreate": {
+        "additionalProperties": false,
+        "description": "A rep copied a pitch or opened a brand's contact form (#160): the brand was contacted.",
+        "properties": {
+          "action": {
+            "enum": [
+              "copy_email",
+              "copy_form",
+              "open_form"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "brand": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Brand",
+            "type": "string"
+          },
+          "campaign_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Campaign Id"
+          },
+          "contact_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Id"
+          },
+          "offer_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Offer Id"
+          }
+        },
+        "required": [
+          "brand",
+          "action"
+        ],
+        "title": "OutreachCreate",
         "type": "object"
       },
       "OwnAsset": {
@@ -4582,6 +4947,17 @@
             "title": "Target Countries",
             "type": "array"
           },
+          "target_default": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Default"
+          },
           "timeline": {
             "anyOf": [
               {
@@ -4605,11 +4981,21 @@
         "type": "object"
       },
       "PitchEmail": {
-        "description": "LLM schema: a pitch email to a brand.",
+        "description": "A pitch email to a brand, with its best contact.",
         "properties": {
           "body": {
             "title": "Body",
             "type": "string"
+          },
+          "contact": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BrandContact"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "evidence_bullets": {
             "items": {
@@ -5308,10 +5694,76 @@
             ],
             "title": "Account Kind Reason"
           },
+          "ad_risks": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "profanity",
+                    "sexual",
+                    "violence",
+                    "drugs",
+                    "alcohol_tobacco",
+                    "gambling",
+                    "politics",
+                    "hate",
+                    "dangerous",
+                    "shock"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ad Risks"
+          },
+          "ad_risks_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ad Risks Reason"
+          },
           "checked_at": {
             "format": "date-time",
             "title": "Checked At",
             "type": "string"
+          },
+          "content_style": {
+            "anyOf": [
+              {
+                "enum": [
+                  "talks",
+                  "performs",
+                  "personal",
+                  "edits",
+                  "unclear"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Style"
+          },
+          "content_style_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Style Reason"
           },
           "followers_seen": {
             "anyOf": [
@@ -5907,7 +6359,7 @@
         "type": "object"
       },
       "RadarLead": {
-        "description": "A brand that watchlist creators seem to promote without a paid label (#114). Read only:\nnever a campaign, never in the conflict audit, Build or a pitch.",
+        "description": "A brand that watchlist creators seem to promote without a paid label (#114). Never a\ncampaign, never in the conflict audit, Build or a pitch, until a rep confirms it (#161).",
         "properties": {
           "brand": {
             "title": "Brand",
@@ -6143,6 +6595,53 @@
           "hero_lines"
         ],
         "title": "SceneRewrite",
+        "type": "object"
+      },
+      "ScorePart": {
+        "description": "One part of an opportunity's score (#158): `value` 0..1, `points` = weight \u00d7 value.",
+        "properties": {
+          "estimated": {
+            "default": false,
+            "title": "Estimated",
+            "type": "boolean"
+          },
+          "key": {
+            "enum": [
+              "recency",
+              "paid_posts",
+              "creators",
+              "views",
+              "budget_tier",
+              "contact"
+            ],
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "points": {
+            "title": "Points",
+            "type": "number"
+          },
+          "unknown": {
+            "default": false,
+            "title": "Unknown",
+            "type": "boolean"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "value",
+          "points"
+        ],
+        "title": "ScorePart",
         "type": "object"
       },
       "ScoreParts": {
@@ -6626,6 +7125,17 @@
             "title": "Target Countries",
             "type": "array"
           },
+          "target_default": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Default"
+          },
           "term_lines": {
             "default": [],
             "items": {
@@ -6970,6 +7480,17 @@
             "title": "Status",
             "type": "string"
           },
+          "still_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Still Url"
+          },
           "suggested_brands": {
             "items": {
               "$ref": "#/components/schemas/SuggestedBrand"
@@ -7137,6 +7658,17 @@
             "title": "Is Ecosystem Partner",
             "type": "boolean"
           },
+          "is_roster_sponsor": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Roster Sponsor"
+          },
           "name_variants": {
             "items": {
               "type": "string"
@@ -7154,6 +7686,17 @@
               }
             ],
             "title": "Notes"
+          },
+          "roster_paid_posts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roster Paid Posts"
           }
         },
         "required": [
@@ -7437,6 +7980,35 @@
           "is_affinity"
         ],
         "title": "SuggestedBrand",
+        "type": "object"
+      },
+      "SuggestionApproval": {
+        "description": "The rep's edits on approval: `None` keeps the suggestion's value.",
+        "properties": {
+          "brand": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          }
+        },
+        "title": "SuggestionApproval",
         "type": "object"
       },
       "TermLine": {
@@ -7747,7 +8319,7 @@
         "type": "object"
       },
       "VaultSlot": {
-        "description": "A slot with the deals that list it, newest offer first. Archived deals are left out.",
+        "description": "A slot with the deals that list it, newest offer first. Archived deals are left out.\n`image_url` is the picture its card shows: the buyer's or a suggested brand's concept\npreview (`image_brand`; `image_kind` says whether that brand is the slot's \"buyer\" or only\n\"suggested\"), or the unbranded scene still (`image_kind` \"still\", `image_brand` null);\n`image_pending` while that picture is being made.",
         "properties": {
           "available_from": {
             "anyOf": [
@@ -7829,6 +8401,49 @@
           "id": {
             "title": "Id",
             "type": "integer"
+          },
+          "image_brand": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Brand"
+          },
+          "image_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "buyer",
+                  "suggested",
+                  "still"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Kind"
+          },
+          "image_pending": {
+            "default": false,
+            "title": "Image Pending",
+            "type": "boolean"
+          },
+          "image_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Url"
           },
           "integration_level": {
             "anyOf": [
@@ -7948,6 +8563,17 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "still_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Still Url"
           },
           "suggested_brands": {
             "items": {
@@ -8327,69 +8953,6 @@
         ]
       }
     },
-    "/api/analyze-url/{analysis_id}/opportunities": {
-      "post": {
-        "description": "Turns an analyzed ad into Radar opportunities (#199): the poster becomes a watchlist\ncreator, the post goes into the ledger, and Radar's own steps make the campaigns that hold\nit. Returns their opportunities, best score first; the rest of the feed is unchanged. 404\nfor another org's analysis, 409 when the post cannot be a Radar campaign.",
-        "operationId": "analysis_opportunities",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "analysis_id",
-            "required": true,
-            "schema": {
-              "title": "Analysis Id",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-org-id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Org-Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/Opportunity"
-                  },
-                  "title": "Response Analysis Opportunities",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Analysis Opportunities",
-        "tags": [
-          "analyze_url"
-        ]
-      }
-    },
     "/api/brand-contacts/{contact_id}": {
       "patch": {
         "operationId": "update_contact_status",
@@ -8453,6 +9016,131 @@
           }
         },
         "summary": "Update Contact Status",
+        "tags": [
+          "radar"
+        ]
+      }
+    },
+    "/api/brand-outreach": {
+      "post": {
+        "operationId": "create_brand_outreach",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutreachCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandOutreach"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Brand Outreach",
+        "tags": [
+          "radar"
+        ]
+      }
+    },
+    "/api/brand-outreach/latest": {
+      "get": {
+        "operationId": "get_latest_brand_outreach",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand",
+            "required": true,
+            "schema": {
+              "title": "Brand",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BrandOutreach"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Latest Brand Outreach"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Latest Brand Outreach",
         "tags": [
           "radar"
         ]
@@ -10697,7 +11385,7 @@
     },
     "/api/productions/{production_id}/publish": {
       "post": {
-        "description": "Publishes the approved slots to the Vault and returns their IDs. Draft, rejected and\nunsafe slots stay where they are; a second call returns no IDs. 404 for another\norganization's production, 409 while it is being analyzed.",
+        "description": "Publishes the approved slots to the Vault and returns their IDs. Draft, rejected and\nunsafe slots stay where they are; a second call returns no IDs. 404 for another\norganization's production, 409 while it is being analyzed. The pictures the Vault cards\nmiss are then made in the background.",
         "operationId": "publish_production",
         "parameters": [
           {
@@ -10811,6 +11499,60 @@
         "summary": "Create Proof",
         "tags": [
           "proof"
+        ]
+      }
+    },
+    "/api/radar/ads-this-week": {
+      "get": {
+        "description": "Every outside creator's paid post and story of the last 7 days (today included),\nnewest first, with the current campaign that holds it (#165). Read only.",
+        "operationId": "list_ads_this_week",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AdWallItem"
+                  },
+                  "title": "Response List Ads This Week",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Ads This Week",
+        "tags": [
+          "radar"
         ]
       }
     },
@@ -11376,7 +12118,7 @@
     },
     "/api/radar/leads": {
       "get": {
-        "description": "Unconfirmed leads: watchlist creators' suspected ads with no paid label, per brand,\nnewest first (#114). Read only: they never reach the audit, Build or a pitch.",
+        "description": "Unconfirmed leads: watchlist creators' suspected ads with no paid label, per brand,\nnewest first (#114). A creator's stories for the brand on one day are one row (#161).\nThey never reach the audit, Build or a pitch until a rep confirms them.",
         "operationId": "list_radar_leads",
         "parameters": [
           {
@@ -11423,6 +12165,112 @@
           }
         },
         "summary": "List Radar Leads",
+        "tags": [
+          "radar"
+        ]
+      }
+    },
+    "/api/radar/leads/confirm": {
+      "post": {
+        "description": "Writes the lead's items to the ledger as paid ads by the rep, with the note; the next\nscan clusters them into a campaign (#161). 404, and nothing written, when an item is not\na current lead of the org.",
+        "operationId": "confirm_radar_leads",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeadConfirmRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Confirm Radar Leads",
+        "tags": [
+          "radar"
+        ]
+      }
+    },
+    "/api/radar/leads/dismiss": {
+      "post": {
+        "description": "Hides the lead's items, also after a re-import (#161). 404, and nothing written, when\nan item is not a current lead of the org.",
+        "operationId": "dismiss_radar_leads",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeadDismissRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dismiss Radar Leads",
         "tags": [
           "radar"
         ]
@@ -11848,8 +12696,19 @@
     },
     "/api/sponsors": {
       "get": {
+        "description": "The roster's sponsors: added by hand, or paid for by a roster creator (#182).\n`include_market` adds the market brands, for the screens that look a brand up.",
         "operationId": "list_sponsors",
         "parameters": [
+          {
+            "in": "query",
+            "name": "include_market",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Market",
+              "type": "boolean"
+            }
+          },
           {
             "in": "header",
             "name": "x-org-id",
@@ -12070,6 +12929,180 @@
           }
         },
         "summary": "Suggest Sponsor",
+        "tags": [
+          "sponsors"
+        ]
+      }
+    },
+    "/api/sponsors/suggestions": {
+      "get": {
+        "description": "Pending catalog suggestions whose brand is not in the catalog, the ones that name a\ncurrent Radar campaign brand first.",
+        "operationId": "list_suggestions",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CatalogSuggestion"
+                  },
+                  "title": "Response List Suggestions",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Suggestions",
+        "tags": [
+          "sponsors"
+        ]
+      }
+    },
+    "/api/sponsors/suggestions/{suggestion_id}/approve": {
+      "post": {
+        "description": "Adds the suggestion to the roster (the rep's brand and category when given; a hidden\nmarket brand is promoted) and answers. Layer 1 reruns over the org's posts after the\nresponse, so posts that tag the brand's handle move to the catalog brand a few minutes\nlater; a failed rerun never undoes the approval.",
+        "operationId": "approve_suggestion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "suggestion_id",
+            "required": true,
+            "schema": {
+              "title": "Suggestion Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuggestionApproval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sponsor"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Suggestion",
+        "tags": [
+          "sponsors"
+        ]
+      }
+    },
+    "/api/sponsors/suggestions/{suggestion_id}/dismiss": {
+      "post": {
+        "operationId": "dismiss_suggestion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "suggestion_id",
+            "required": true,
+            "schema": {
+              "title": "Suggestion Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dismiss Suggestion",
         "tags": [
           "sponsors"
         ]
@@ -12304,7 +13337,7 @@
     },
     "/api/vault/overview": {
       "get": {
-        "description": "The Vault screen in one response: the published, reserved and sold slots, each with\nthe live deals that list it in Tier 2 and the hold each deal has, and the count and value\nof the slots in review, available, reserved and sold.",
+        "description": "The Vault screen in one response: the published, reserved and sold slots, each with\nthe live deals that list it in Tier 2 and the hold each deal has, and the count and value\nof the slots in review, available, reserved and sold. A card whose picture is missing gets\nit made in the background (`image_pending` meanwhile); the response never waits for it.",
         "operationId": "vault_overview_route",
         "parameters": [
           {

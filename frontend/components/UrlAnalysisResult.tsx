@@ -5,11 +5,10 @@ import { ExternalLink, PlayCircle, TriangleAlert } from "lucide-react";
 
 import { EvidenceButton } from "@/components/EvidenceButton";
 import { AddSponsor } from "@/components/setup/AddSponsor";
-import { TurnIntoOpportunity } from "@/components/TurnIntoOpportunity";
 import {
   brandRows,
   canAddSponsor,
-  canTurnIntoOpportunity,
+  rosterLabel,
   evidenceLabel,
   VERDICT_LABEL,
   type AdBrand,
@@ -318,7 +317,6 @@ function AdsSection({
           ))}
         </ul>
       )}
-      {canTurnIntoOpportunity(analysis) && <TurnIntoOpportunity analysisId={analysis.id} />}
     </Section>
   );
 }
@@ -337,7 +335,7 @@ function AdBrandCard({
     <li className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <span className="font-semibold">{brand.brand}</span>
-        <span className="text-xs text-muted-foreground">{brand.in_catalog ? "in catalog" : "not in catalog"}</span>
+        <span className="text-xs text-muted-foreground">{rosterLabel(brand)}</span>
       </div>
       <ul aria-label={`${brand.brand} ad evidence`} className="flex flex-col gap-1 text-sm">
         {brand.evidence.map((e, i) => (

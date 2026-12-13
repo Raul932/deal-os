@@ -8,8 +8,9 @@ natural product placement spots in them. Each scene starts with a line "SCENE <n
      naming what the scene shows. Otherwise safety_flag is false and safety_reason is null.
    - An unsafe scene gets no placement spot at all.
 
-2. opportunities: the placement spots in the safe scenes. Prefer 1-2 strong spots per scene
-   over many weak ones; a scene with no natural spot gets none. For each spot:
+2. opportunities: the placement spots in the safe scenes: every spot a sales person could
+   honestly offer, strong or modest, at most 3 per scene and at most one per category in a scene. A scene with no spot gets none.
+   For each spot:
    - scene_number: the scene the spot is in.
    - source_lines: 1 to 4 lines of that scene, copied verbatim, character for character,
      with the Romanian diacritics as written. A sentence that the script wraps over two
@@ -21,8 +22,18 @@ natural product placement spots in them. Each scene starts with a line "SCENE <n
      "prop" when a character uses it, "hero" when it moves the plot or is named in dialogue.
    - character: the name of the character who uses or mentions the product, in capitals as
      the script writes it (for example ANDA), or null when no character does.
-   - fit_score: 1 to 10, how naturally the product fits without breaking the humour, the
-     pace or the story; fit_reason: one short sentence saying why.
+   - fit_score: 1 to 10 on this scale. Use the whole scale: most scripts hold only one or
+     two spots worth 9 or 10.
+       9-10: the script already names or needs this kind of product: it is in the dialogue,
+             or the scene cannot play without it.
+       7-8:  a character uses the product as part of the action; without it the scene
+             changes a little.
+       5-6:  the product is plausible here but anything similar would do: set dressing, or
+             a small rewrite is needed for it to appear.
+       3-4:  the product can be added, but it draws attention to itself or slows the scene.
+       1-2:  forced: it breaks the humour, the pace or the story. Leave these out.
+     fit_reason: one short sentence in English that justifies the number: what in the
+     scene earns it and, below 9, what holds it back.
    - safety_flag: true when the product is risky in this spot even though the scene is safe
      (for example energy drinks handed to minors, alcohol next to driving), with a one-line
      safety_reason; otherwise false and null.

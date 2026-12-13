@@ -144,6 +144,23 @@ REAL_CASES: list[Case] = [
         json={"cooldown_days": 90},
     ),
     Case("DELETE", "/api/sponsors/1", "/api/sponsors/{sponsor_id}", 404, None),
+    # Catalog suggestions (#162): tested in test_catalog_suggestions_api.py.
+    Case("GET", "/api/sponsors/suggestions", "/api/sponsors/suggestions", 200, None),
+    Case(
+        "POST",
+        "/api/sponsors/suggestions/999/approve",
+        "/api/sponsors/suggestions/{suggestion_id}/approve",
+        404,
+        None,
+        json={},
+    ),
+    Case(
+        "POST",
+        "/api/sponsors/suggestions/999/dismiss",
+        "/api/sponsors/suggestions/{suggestion_id}/dismiss",
+        404,
+        None,
+    ),
     # The organization's pricing rules: tested in test_pricing_rules_api.py.
     Case("GET", "/api/pricing-rules", "/api/pricing-rules", 200, None),
     Case(
@@ -271,6 +288,23 @@ REAL_CASES: list[Case] = [
     # Unconfirmed leads and the contact status: tested in test_radar_leads.py and
     # test_brand_contacts_api.py.
     Case("GET", "/api/radar/leads", "/api/radar/leads", 200, None),
+    # Confirm and dismiss (#161): item 999 is not in the empty test database → 404.
+    Case(
+        "POST",
+        "/api/radar/leads/confirm",
+        "/api/radar/leads/confirm",
+        404,
+        None,
+        json={"content_item_ids": [999], "note": None},
+    ),
+    Case(
+        "POST",
+        "/api/radar/leads/dismiss",
+        "/api/radar/leads/dismiss",
+        404,
+        None,
+        json={"content_item_ids": [999]},
+    ),
     Case(
         "PATCH",
         "/api/brand-contacts/999",
@@ -279,8 +313,28 @@ REAL_CASES: list[Case] = [
         None,
         json={"status": "verified"},
     ),
+    # The outreach log (#160): tested in test_brand_outreach.py. Contact 999 is not the
+    # org's → 404; no row for the brand → null.
+    Case(
+        "POST",
+        "/api/brand-outreach",
+        "/api/brand-outreach",
+        404,
+        None,
+        json={"brand": "Lidl", "action": "copy_email", "contact_id": 999},
+    ),
+    Case(
+        "GET",
+        "/api/brand-outreach/latest",
+        "/api/brand-outreach/latest",
+        200,
+        None,
+        params={"brand": "Lidl"},
+    ),
     # Cooldowns: tested in test_cooldowns.py and test_radar_api.py; empty database → [].
     Case("GET", "/api/radar/cooldowns", "/api/radar/cooldowns", 200, None),
+    # Ads this week: tested in test_ad_wall.py; empty database → [].
+    Case("GET", "/api/radar/ads-this-week", "/api/radar/ads-this-week", 200, None),
     # Future Stars: tested in test_future_stars.py and test_radar_api.py; an empty database
     # has no outside creators, so the run makes no LLM call and both answer empty lists.
     Case("GET", "/api/radar/future-stars", "/api/radar/future-stars", 200, None),
@@ -343,15 +397,6 @@ REAL_CASES: list[Case] = [
         None,
         json={"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"},
     ),
-    # #199: turning an analysis into opportunities is tested in test_analyze_url_api.py and
-    # test_analyzer_opportunities.py.
-    Case(
-        "POST",
-        "/api/analyze-url/1/opportunities",
-        "/api/analyze-url/{analysis_id}/opportunities",
-        404,
-        None,
-    ),
 ]
 
 
@@ -404,9 +449,9 @@ def declared_operations() -> set[tuple[str, str]]:
     }
 
 
-def test_the_contract_has_75_operations_and_each_one_has_a_test() -> None:  # AC 1
+def test_the_contract_has_82_operations_and_each_one_has_a_test() -> None:  # AC 1
     covered = {(c.method, c.template) for c in REAL_CASES} | UNSCOPED
-    assert declared_operations() == covered and len(covered) == 75
+    assert declared_operations() == covered and len(covered) == 82
 
 
 def test_operation_ids_are_unique_function_names() -> None:  # Decision 9

@@ -212,6 +212,8 @@ export function evidenceLabel(e: AdEvidence): string {
       return "Title";
     case "description":
       return "Description";
+    case "tags":
+      return "Tags";
     case "speech":
       return `Speech ${formatSecond(e.timestamp_sec ?? 0)}`;
     case "screen":
@@ -219,14 +221,16 @@ export function evidenceLabel(e: AdEvidence): string {
   }
 }
 
-/** A brand outside the catalog, in a roster creator's post, can become a roster sponsor. */
+/**
+ * A brand that is not a roster sponsor, in a roster creator's post, can become one: a brand
+ * outside the catalog is created, a market brand is promoted (#182).
+ */
 export function canAddSponsor(analysis: UrlAnalysis, brand: AdBrand): boolean {
-  return Boolean(analysis.on_roster) && !brand.in_catalog;
+  return Boolean(analysis.on_roster) && !brand.is_roster;
 }
 
-/** A post by a creator outside the roster that the ad check calls an ad can become Radar
- * opportunities (#199): our own roster's ads are our deals, not leads. */
-export function canTurnIntoOpportunity(analysis: UrlAnalysis): boolean {
-  const verdict = analysis.ad?.verdict;
-  return !analysis.on_roster && (verdict === "ad" || verdict === "likely_ad");
+/** Where the brand stands with the roster, for the card's small label. */
+export function rosterLabel(brand: AdBrand): string {
+  if (brand.is_roster) return "roster sponsor";
+  return brand.in_catalog ? "market brand, not a roster sponsor" : "not in catalog";
 }

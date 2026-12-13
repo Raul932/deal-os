@@ -8,6 +8,8 @@
     "evidence": [
       {
         "content_item_id": 501,
+        "content_item_ids": [501, 504, 505, 502],
+        "last_posted_at": "2026-12-11T21:31:10Z",
         "creator_id": 37,
         "creator_name": "Alina (mock)",
         "platform": "instagram",
@@ -16,17 +18,6 @@
         "posted_at": "2026-12-11T21:02:57Z",
         "reason": "@homedeco.mock tagged; invites followers to shop on the brand's site; no label or term",
         "screenshot_url": "/media/frames/instagram-story-4050044854653750152.png"
-      },
-      {
-        "content_item_id": 502,
-        "creator_id": 37,
-        "creator_name": "Alina (mock)",
-        "platform": "instagram",
-        "is_story": true,
-        "url": "https://example.com/stories/alina/4050059014481564829/",
-        "posted_at": "2026-12-11T21:31:10Z",
-        "reason": "Up to 80% off Christmas deco at @homedeco.mock; no label or term",
-        "screenshot_url": "/media/frames/instagram-story-4050059014481564829.png"
       }
     ],
     "contact": null
@@ -40,6 +31,8 @@
     "evidence": [
       {
         "content_item_id": 503,
+        "content_item_ids": [503],
+        "last_posted_at": null,
         "creator_id": 35,
         "creator_name": "Bianca (mock)",
         "platform": "instagram",
@@ -55,6 +48,7 @@
       "brand": "Fashion Brand (mock)",
       "handles": ["fashionbrand.mock"],
       "value": "hello@example.com",
+      "channel": "email",
       "kind": "generic",
       "source_url": "https://example.com/contact",
       "found_at": "2026-12-12",

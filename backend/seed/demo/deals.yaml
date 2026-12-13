@@ -1,0 +1,14 @@
+# A deal "exists" for the seed when a live offer has `brand` (set here, never read from the
+# LLM's parse of the brief) or when the seed recorded the offer it made from that brief.
+# Deals the demo seed runs through the real brief pipeline (#193), in this order. Briefs are
+# read from backend/scripts/briefs/. won: the deal sells the slots it lists; sent: it reserves
+# them; draft: it holds nothing. Lidl runs before Glovo: Glovo's brief (groceries delivered)
+# also takes grocery slots, and in the first scratch run it left Lidl none.
+- {brief: brief6_lidl.txt, brand: Lidl, status: won}
+- {brief: brief2_glovo.txt, brand: Glovo, status: won}
+- {brief: brief3_pepsi.txt, brand: Pepsi, status: sent}
+- {brief: brief5_revolut.txt, brand: Revolut, status: sent}
+- {brief: brief7_samsung.txt, brand: Samsung, status: sent}
+- {brief: brief4_ursus.txt, brand: Ursus, status: sent}
+- {brief: brief1_bolt_food.txt, brand: Bolt Food, status: draft}
+- {brief: brief6_coca_cola.txt, brand: Coca-Cola, status: draft}

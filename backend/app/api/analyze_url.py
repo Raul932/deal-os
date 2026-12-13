@@ -10,13 +10,10 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.sse import EventSourceResponse
 
-from app.api import creators as creators_api
-from app.api.deps import CurrentOrg, Db, analyze_deps, fast_llm, llm_http_errors
+from app.api.deps import CurrentOrg, analyze_deps
 from app.graphs.url_analysis import TIKTOK_RUN_TIMEOUT_S, AnalyzeDeps, run_url_analysis
 from app.models.db import connect
-from app.models.schemas import AnalyzeUrlEvent, AnalyzeUrlRequest, Opportunity
-from app.services.analyzer_opportunities import Refused, turn_into_opportunities
-from app.services.llm import ModelClient
+from app.models.schemas import AnalyzeUrlEvent, AnalyzeUrlRequest
 from app.services.post_url import PostUrl, UnsupportedUrlError, parse_post_url
 from app.services.url_analysis import load_analysis
 
@@ -77,23 +74,3 @@ async def analyze_url(
         log.info(
             "analyze-url %s %s %.2f s", target.platform, target.video_id or target.url, seconds
         )
-
-
-@router.post("/analyze-url/{analysis_id}/opportunities", response_model=list[Opportunity])
-def analysis_opportunities(
-    analysis_id: int,
-    org: CurrentOrg,
-    conn: Db,
-    llm: Annotated[ModelClient, Depends(fast_llm)],
-) -> list[Opportunity]:
-    """Turns an analyzed ad into Radar opportunities (#199): the poster becomes a watchlist
-    creator, the post goes into the ledger, and Radar's own steps make the campaigns that hold
-    it. Returns their opportunities, best score first; the rest of the feed is unchanged. 404
-    for another org's analysis, 409 when the post cannot be a Radar campaign."""
-    try:
-        with llm_http_errors():
-            return turn_into_opportunities(conn, org.id, analysis_id, creators_api.today(), llm)
-    except LookupError as error:
-        raise HTTPException(404, str(error)) from None
-    except Refused as error:
-        raise HTTPException(409, str(error)) from None

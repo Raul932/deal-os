@@ -74,7 +74,7 @@ describe("BriefIntakeFromOffer", () => {
       Promise.resolve(ok(path === "/api/categories" ? ["soft_drinks", "food_delivery"] : [])),
     );
     render(await view({ brand: "Bolt Food", category: "food_delivery" }));
-    expect(serverGet).toHaveBeenCalledWith("/api/sponsors");
+    expect(serverGet).toHaveBeenCalledWith("/api/sponsors", { params: { query: { include_market: true } } });
     expect(screen.getByRole("textbox", { name: "Brand" })).toHaveValue("Bolt Food");
     expect(await screen.findByRole("option", { name: categoryLabel("food_delivery") })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Category" })).toHaveValue("food_delivery");

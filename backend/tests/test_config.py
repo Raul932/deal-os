@@ -4,12 +4,20 @@ from typing import Any, cast
 
 import pytest
 import yaml
+from pydantic import ValidationError
 
-from app.config import PRICING_PATH, data_dir, db_path, load_pricing
+from app.config import (
+    PRICING_PATH,
+    data_dir,
+    db_path,
+    load_categories,
+    load_category_audience,
+    load_pricing,
+)
 from app.services.severity import EXCLUSION_CATEGORIES
 
 
-def test_pricing_yaml_has_the_twenty_two_keys() -> None:
+def test_pricing_yaml_has_the_twenty_four_keys() -> None:
     raw = cast(dict[str, Any], yaml.safe_load(PRICING_PATH.read_text(encoding="utf-8")))
     assert set(raw) == {
         "creator_cpm_eur",
@@ -35,6 +43,9 @@ def test_pricing_yaml_has_the_twenty_two_keys() -> None:
         "selection",
         "deliverables",
         "deal_terms",
+        "opportunity_score",
+        "radar_spend_floor_eur",
+        "catalog_suggestions",
     }
 
 
@@ -170,3 +181,68 @@ def test_deal_term_factors_are_surcharges(bad: float, tmp_path: Path) -> None:
     ):
         with pytest.raises(ValueError):
             load_pricing(_pricing_with_terms(tmp_path, **patch))
+
+
+# --- Category default audience (#159) ----------------------------------------------------
+
+ONE = {"age_bands": ["18-24"], "countries": ["RO"]}
+
+
+def test_category_audience_covers_every_category() -> None:
+    defaults = load_category_audience()
+    assert set(defaults.by_category) == set(load_categories())
+    for target in (defaults.default, *defaults.by_category.values()):
+        assert target.age_bands
+        assert target.countries
+        assert all(len(c) == 2 and c.isupper() for c in target.countries)
+
+
+def test_category_audience_rejects_an_unknown_category(tmp_path: Path) -> None:
+    raw = {c: ONE for c in load_categories()}
+    raw["space_travel"] = ONE
+    path = tmp_path / "category_audience.yaml"
+    path.write_text(
+        json.dumps({"default": ONE, "by_category": raw}), encoding="utf-8"
+    )  # JSON is YAML
+    with pytest.raises(ValidationError):
+        load_category_audience(path)
+
+
+def test_category_audience_rejects_a_missing_category(tmp_path: Path) -> None:
+    raw = {c: ONE for c in load_categories()[1:]}
+    path = tmp_path / "category_audience.yaml"
+    path.write_text(
+        json.dumps({"default": ONE, "by_category": raw}), encoding="utf-8"
+    )  # JSON is YAML
+    with pytest.raises(ValidationError):
+        load_category_audience(path)
+
+
+def test_category_audience_rejects_a_bad_band(tmp_path: Path) -> None:
+    raw = {c: ONE for c in load_categories()}
+    raw["beauty"] = {"age_bands": ["20-30"], "countries": ["RO"]}
+    path = tmp_path / "category_audience.yaml"
+    path.write_text(
+        json.dumps({"default": ONE, "by_category": raw}), encoding="utf-8"
+    )  # JSON is YAML
+    with pytest.raises(ValidationError):
+        load_category_audience(path)
+
+
+def test_category_target_falls_back_to_the_general_default() -> None:
+    defaults = load_category_audience()
+    assert defaults.target("beauty") == (defaults.by_category["beauty"], "beauty")
+    assert defaults.target("uncategorized") == (defaults.default, "general")
+    assert defaults.target(None) == (defaults.default, "general")
+
+
+def test_catalog_suggestions_config(tmp_path: Path) -> None:  # #162
+    cfg = load_pricing().catalog_suggestions
+    assert (cfg.max_model_calls_per_scan, cfg.retry_failed_hours) == (5, 24)
+    raw = cast(dict[str, Any], yaml.safe_load(PRICING_PATH.read_text(encoding="utf-8")))
+    for bad in ({"max_model_calls_per_scan": 0}, {"retry_failed_hours": 0}, {"extra": 1}):
+        raw["catalog_suggestions"] = {**raw["catalog_suggestions"], **bad}
+        path = tmp_path / "pricing.yaml"
+        path.write_text(json.dumps(raw), encoding="utf-8")
+        with pytest.raises(ValueError):
+            load_pricing(path)

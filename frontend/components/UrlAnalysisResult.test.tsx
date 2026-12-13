@@ -121,20 +121,6 @@ describe("UrlAnalysisResult", () => {
 describe("UrlAnalysisResult: Ads", () => {
   const AD = ANALYSIS.ad!;
 
-  it("offers to turn a non-roster ad into Radar opportunities", () => {
-    show({ ...ANALYSIS, on_roster: false, ad: { ...AD, verdict: "ad" } });
-    const ads = screen.getByRole("region", { name: "Ads" });
-    expect(within(ads).getByRole("button", { name: "Turn into opportunity" })).toBeInTheDocument();
-  });
-
-  it("does not offer opportunities for a roster post or a post that is not an ad", () => {
-    const { unmount } = show({ ...ANALYSIS, on_roster: true, ad: { ...AD, verdict: "ad" } });
-    expect(screen.queryByRole("button", { name: "Turn into opportunity" })).not.toBeInTheDocument();
-    unmount();
-    show({ ...ANALYSIS, on_roster: false, ad: { ...AD, verdict: "not_ad" } });
-    expect(screen.queryByRole("button", { name: "Turn into opportunity" })).not.toBeInTheDocument();
-  });
-
   it("shows the verdict and its reason above the detected brands", () => {
     show();
     const ads = screen.getByRole("region", { name: "Ads" });
@@ -144,11 +130,26 @@ describe("UrlAnalysisResult: Ads", () => {
     expect(headings.indexOf("Ads")).toBeLessThan(headings.indexOf("Detected brands"));
   });
 
-  it("marks brands in and outside the catalog", () => {
+  it("marks roster sponsors and brands outside the catalog", () => {
     show();
     const ads = within(screen.getByRole("list", { name: "Advertised brands" }));
-    expect(ads.getByText("in catalog")).toBeInTheDocument();
+    expect(ads.getByText("roster sponsor")).toBeInTheDocument();
     expect(ads.getByText("not in catalog")).toBeInTheDocument();
+  });
+
+  it("offers a market brand, in the catalog but not on the roster, the Add button", () => {
+    const brands = ANALYSIS.ad!.brands.map((b) =>
+      b.brand === "Red Bull" ? { ...b, in_catalog: true, is_roster: false } : b,
+    );
+    show({ ...ANALYSIS, ad: { ...ANALYSIS.ad!, brands } });
+    expect(screen.getByText("market brand, not a roster sponsor")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add Red Bull as roster sponsor" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add Brand X as roster sponsor" })).toBeInTheDocument();
+  });
+
+  it("offers no Add button for a roster sponsor", () => {
+    show();
+    expect(screen.queryByRole("button", { name: "Add Red Bull as roster sponsor" })).not.toBeInTheDocument();
   });
 
   it("links speech evidence to the video at its second", () => {

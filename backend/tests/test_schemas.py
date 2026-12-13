@@ -38,6 +38,7 @@ LLM_KEY_FIELDS: dict[type[BaseModel], set[str]] = {  # the implementation plan's
         "max_under18_share",
         "creators_wanted",  # #131: the brief parse asks for it; DEMO_MODE replays the old key
         "objective_stage",  # #131 Part G: the funnel stage; older cached requests lack it
+        "target_default",  # #159: set by code on a Radar build, never asked of the model
     },
     CompetitorExpansion: {
         "category",
@@ -70,7 +71,8 @@ LLM_KEY_FIELDS: dict[type[BaseModel], set[str]] = {  # the implementation plan's
     SceneRewrite: {"original_lines", "subtle_lines", "hero_lines"},
     InVoiceConcept: {"title", "hook", "format", "beats", "quoted_snippet_id"},
     CampaignSummary: {"angle", "key_messages"},
-    PitchEmail: {"subject", "body", "evidence_bullets"},
+    # The model writes PitchDraft; `contact` is added by code (#37).
+    PitchEmail: {"subject", "body", "evidence_bullets", "contact"},
 }
 
 
@@ -199,6 +201,7 @@ _CONTACT = {
     "brand": "Lidl",
     "handles": ["lidlromania"],
     "value": "presa@lidl.ro",
+    "channel": "email",
     "kind": "generic",
     "source_url": "https://corporate.lidl.ro/presa",
     "found_at": "2026-12-12",
