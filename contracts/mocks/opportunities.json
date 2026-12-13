@@ -24,6 +24,13 @@
       "source_url": "https://example.com/mock/wolt/press",
       "found_at": "2026-12-12",
       "status": "unverified"
+    },
+    "last_outreach": {
+      "id": 1,
+      "brand": "Wolt",
+      "channel": "email",
+      "action": "copy_email",
+      "created_at": "2026-12-11T09:30:00+00:00"
     }
   },
   {
@@ -39,7 +46,8 @@
     "why_now": "Wolt has run #adorpeWolt on 4 creators since 2026-11-10 and Glovo has no campaign live",
     "est_budget_eur": 30000,
     "kind": "competitor",
-    "contact": null
+    "contact": null,
+    "last_outreach": null
   },
   {
     "id": 2,
@@ -54,7 +62,8 @@
     "why_now": "Same audience as the Wolt campaign; Bolt Food last advertised in the summer",
     "est_budget_eur": 20000,
     "kind": "competitor",
-    "contact": null
+    "contact": null,
+    "last_outreach": null
   },
   {
     "id": 3,
@@ -69,7 +78,8 @@
     "why_now": "Vodafone is courting gamers; Orange can answer with its own 5G offer",
     "est_budget_eur": 25000,
     "kind": "competitor",
-    "contact": null
+    "contact": null,
+    "last_outreach": null
   },
   {
     "id": 4,
@@ -84,7 +94,8 @@
     "why_now": "Price-led answer to the Vodafone 5G push",
     "est_budget_eur": 15000,
     "kind": "competitor",
-    "contact": null
+    "contact": null,
+    "last_outreach": null
   },
   {
     "id": 6,
@@ -111,6 +122,7 @@
       "source_url": "https://example.com/mock/lidl/presa",
       "found_at": "2026-12-12",
       "status": "unverified"
-    }
+    },
+    "last_outreach": null
   }
 ]

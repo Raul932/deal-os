@@ -523,6 +523,50 @@
         "title": "BrandContact",
         "type": "object"
       },
+      "BrandOutreach": {
+        "description": "One logged contact with a brand. It is kept per brand, so it outlives Radar rescans.",
+        "properties": {
+          "action": {
+            "enum": [
+              "copy_email",
+              "copy_form",
+              "open_form"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "brand": {
+            "title": "Brand",
+            "type": "string"
+          },
+          "channel": {
+            "enum": [
+              "email",
+              "form"
+            ],
+            "title": "Channel",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "brand",
+          "channel",
+          "action",
+          "created_at"
+        ],
+        "title": "BrandOutreach",
+        "type": "object"
+      },
       "BriefRunRequest": {
         "properties": {
           "brief": {
@@ -3977,6 +4021,16 @@
             "title": "Kind",
             "type": "string"
           },
+          "last_outreach": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BrandOutreach"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "score": {
             "title": "Score",
             "type": "number"
@@ -4043,6 +4097,66 @@
           "name"
         ],
         "title": "OrganizationCreate",
+        "type": "object"
+      },
+      "OutreachCreate": {
+        "additionalProperties": false,
+        "description": "A rep copied a pitch or opened a brand's contact form (#160): the brand was contacted.",
+        "properties": {
+          "action": {
+            "enum": [
+              "copy_email",
+              "copy_form",
+              "open_form"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "brand": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Brand",
+            "type": "string"
+          },
+          "campaign_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Campaign Id"
+          },
+          "contact_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Id"
+          },
+          "offer_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Offer Id"
+          }
+        },
+        "required": [
+          "brand",
+          "action"
+        ],
+        "title": "OutreachCreate",
         "type": "object"
       },
       "OwnAsset": {
@@ -8279,6 +8393,131 @@
           }
         },
         "summary": "Update Contact Status",
+        "tags": [
+          "radar"
+        ]
+      }
+    },
+    "/api/brand-outreach": {
+      "post": {
+        "operationId": "create_brand_outreach",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutreachCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandOutreach"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Brand Outreach",
+        "tags": [
+          "radar"
+        ]
+      }
+    },
+    "/api/brand-outreach/latest": {
+      "get": {
+        "operationId": "get_latest_brand_outreach",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand",
+            "required": true,
+            "schema": {
+              "title": "Brand",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BrandOutreach"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Latest Brand Outreach"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Latest Brand Outreach",
         "tags": [
           "radar"
         ]
