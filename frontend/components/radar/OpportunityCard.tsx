@@ -1,10 +1,9 @@
 import { CircleDot, CircleOff, TriangleAlert } from "lucide-react";
 import { WritePitchButton } from "@/components/PitchModal";
-import { toCents } from "@/lib/pricing";
-import { formatEurWhole } from "@/lib/production";
 import {
   BUDGET_TIER_LABEL,
   BUILD_LABEL,
+  budgetLabel,
   formatScore,
   OPPORTUNITY_KIND_LABEL,
   partnerWarning,
@@ -12,6 +11,7 @@ import {
 } from "@/lib/radar";
 import { BuildButton } from "./BuildButton";
 import { ContactRow } from "./ContactRow";
+import { ScoreWhy } from "./ScoreWhy";
 
 /** A brand to pitch: the campaign brand itself, or a competitor while its rival's campaign runs. */
 export function OpportunityCard({ opportunity: o }: { opportunity: Opportunity }) {
@@ -32,7 +32,11 @@ export function OpportunityCard({ opportunity: o }: { opportunity: Opportunity }
             {OPPORTUNITY_KIND_LABEL[o.kind]}
           </span>
         </div>
-        <span className="text-sm font-semibold tabular-nums">{`Score ${formatScore(o.score)}`}</span>
+        {o.score_parts && o.score_parts.length > 0 ? (
+          <ScoreWhy score={o.score} parts={o.score_parts} />
+        ) : (
+          <span className="text-sm font-semibold tabular-nums">{`Score ${formatScore(o.score)}`}</span>
+        )}
       </div>
       <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
         <span className="inline-flex items-center gap-1.5">
@@ -40,11 +44,7 @@ export function OpportunityCard({ opportunity: o }: { opportunity: Opportunity }
           {o.is_active ? "Active now" : "Not advertising now"}
         </span>
         <span>{BUDGET_TIER_LABEL[o.budget_tier]}</span>
-        <span className="tabular-nums">
-          {o.est_budget_eur == null
-            ? "Budget unknown"
-            : `~${formatEurWhole(toCents(o.est_budget_eur))} budget (estimate)`}
-        </span>
+        <span className="tabular-nums">{budgetLabel(o)}</span>
       </p>
       <p className="text-sm">{o.why_now}</p>
       {warning && (

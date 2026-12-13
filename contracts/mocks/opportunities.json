@@ -8,7 +8,7 @@
     "category": "food_delivery",
     "is_active": true,
     "budget_tier": "high",
-    "score": 0.95,
+    "score": 0.8616,
     "why_now": "Wolt paid 4 creators for 6 posts from 2026-11-10 to 2026-12-05; offer them our roster next.",
     "est_budget_eur": 21000,
     "kind": "same_brand",
@@ -23,7 +23,58 @@
       "source_url": "https://example.com/mock/wolt/press",
       "found_at": "2026-12-12",
       "status": "unverified"
-    }
+    },
+    "score_parts": [
+      {
+        "key": "recency",
+        "label": "Recency",
+        "value": 0.6065,
+        "points": 0.1516,
+        "estimated": false,
+        "unknown": false
+      },
+      {
+        "key": "paid_posts",
+        "label": "Paid posts",
+        "value": 0.8,
+        "points": 0.16,
+        "estimated": false,
+        "unknown": false
+      },
+      {
+        "key": "creators",
+        "label": "Creators",
+        "value": 1.0,
+        "points": 0.15,
+        "estimated": false,
+        "unknown": false
+      },
+      {
+        "key": "views",
+        "label": "Views",
+        "value": 1.0,
+        "points": 0.15,
+        "estimated": false,
+        "unknown": false
+      },
+      {
+        "key": "budget_tier",
+        "label": "Budget tier",
+        "value": 1.0,
+        "points": 0.15,
+        "estimated": false,
+        "unknown": false
+      },
+      {
+        "key": "contact",
+        "label": "Contact found",
+        "value": 1.0,
+        "points": 0.1,
+        "estimated": false,
+        "unknown": false
+      }
+    ],
+    "budget_is_floor": false
   },
   {
     "id": 1,
@@ -34,11 +85,62 @@
     "category": "food_delivery",
     "is_active": false,
     "budget_tier": "high",
-    "score": 0.91,
+    "score": 0.7616,
     "why_now": "Wolt has run #adorpeWolt on 4 creators since 2026-11-10 and Glovo has no campaign live",
     "est_budget_eur": 30000,
     "kind": "competitor",
-    "contact": null
+    "contact": null,
+    "score_parts": [
+      {
+        "key": "recency",
+        "label": "Recency",
+        "value": 0.6065,
+        "points": 0.1516,
+        "estimated": false,
+        "unknown": false
+      },
+      {
+        "key": "paid_posts",
+        "label": "Paid posts",
+        "value": 0.8,
+        "points": 0.16,
+        "estimated": false,
+        "unknown": false
+      },
+      {
+        "key": "creators",
+        "label": "Creators",
+        "value": 1.0,
+        "points": 0.15,
+        "estimated": false,
+        "unknown": false
+      },
+      {
+        "key": "views",
+        "label": "Views",
+        "value": 1.0,
+        "points": 0.15,
+        "estimated": false,
+        "unknown": false
+      },
+      {
+        "key": "budget_tier",
+        "label": "Budget tier",
+        "value": 1.0,
+        "points": 0.15,
+        "estimated": false,
+        "unknown": false
+      },
+      {
+        "key": "contact",
+        "label": "Contact found",
+        "value": 0.0,
+        "points": 0.0,
+        "estimated": false,
+        "unknown": false
+      }
+    ],
+    "budget_is_floor": false
   },
   {
     "id": 2,
@@ -48,12 +150,63 @@
     "brand": "Bolt Food",
     "category": "food_delivery",
     "is_active": false,
-    "budget_tier": "high",
-    "score": 0.74,
+    "budget_tier": "mid",
+    "score": 0.7241,
     "why_now": "Same audience as the Wolt campaign; Bolt Food last advertised in the summer",
     "est_budget_eur": 20000,
     "kind": "competitor",
-    "contact": null
+    "contact": null,
+    "score_parts": [
+      {
+        "key": "recency",
+        "label": "Recency",
+        "value": 0.6065,
+        "points": 0.1516,
+        "estimated": false,
+        "unknown": false
+      },
+      {
+        "key": "paid_posts",
+        "label": "Paid posts",
+        "value": 0.8,
+        "points": 0.16,
+        "estimated": false,
+        "unknown": false
+      },
+      {
+        "key": "creators",
+        "label": "Creators",
+        "value": 1.0,
+        "points": 0.15,
+        "estimated": false,
+        "unknown": false
+      },
+      {
+        "key": "views",
+        "label": "Views",
+        "value": 1.0,
+        "points": 0.15,
+        "estimated": false,
+        "unknown": false
+      },
+      {
+        "key": "budget_tier",
+        "label": "Budget tier",
+        "value": 0.75,
+        "points": 0.1125,
+        "estimated": false,
+        "unknown": false
+      },
+      {
+        "key": "contact",
+        "label": "Contact found",
+        "value": 0.0,
+        "points": 0.0,
+        "estimated": false,
+        "unknown": false
+      }
+    ],
+    "budget_is_floor": false
   },
   {
     "id": 3,
@@ -64,11 +217,62 @@
     "category": "telecom",
     "is_active": true,
     "budget_tier": "high",
-    "score": 0.66,
+    "score": 0.532,
     "why_now": "Vodafone is courting gamers; Orange can answer with its own 5G offer",
     "est_budget_eur": 25000,
     "kind": "competitor",
-    "contact": null
+    "contact": null,
+    "score_parts": [
+      {
+        "key": "recency",
+        "label": "Recency",
+        "value": 0.3679,
+        "points": 0.092,
+        "estimated": false,
+        "unknown": false
+      },
+      {
+        "key": "paid_posts",
+        "label": "Paid posts",
+        "value": 0.2,
+        "points": 0.04,
+        "estimated": false,
+        "unknown": false
+      },
+      {
+        "key": "creators",
+        "label": "Creators",
+        "value": 0.6667,
+        "points": 0.1,
+        "estimated": false,
+        "unknown": false
+      },
+      {
+        "key": "views",
+        "label": "Views",
+        "value": 1.0,
+        "points": 0.15,
+        "estimated": false,
+        "unknown": false
+      },
+      {
+        "key": "budget_tier",
+        "label": "Budget tier",
+        "value": 1.0,
+        "points": 0.15,
+        "estimated": false,
+        "unknown": false
+      },
+      {
+        "key": "contact",
+        "label": "Contact found",
+        "value": 0.0,
+        "points": 0.0,
+        "estimated": false,
+        "unknown": false
+      }
+    ],
+    "budget_is_floor": false
   },
   {
     "id": 4,
@@ -78,12 +282,63 @@
     "brand": "Digi",
     "category": "telecom",
     "is_active": true,
-    "budget_tier": "high",
-    "score": 0.55,
+    "budget_tier": "mid",
+    "score": 0.4945,
     "why_now": "Price-led answer to the Vodafone 5G push",
     "est_budget_eur": 15000,
     "kind": "competitor",
-    "contact": null
+    "contact": null,
+    "score_parts": [
+      {
+        "key": "recency",
+        "label": "Recency",
+        "value": 0.3679,
+        "points": 0.092,
+        "estimated": false,
+        "unknown": false
+      },
+      {
+        "key": "paid_posts",
+        "label": "Paid posts",
+        "value": 0.2,
+        "points": 0.04,
+        "estimated": false,
+        "unknown": false
+      },
+      {
+        "key": "creators",
+        "label": "Creators",
+        "value": 0.6667,
+        "points": 0.1,
+        "estimated": false,
+        "unknown": false
+      },
+      {
+        "key": "views",
+        "label": "Views",
+        "value": 1.0,
+        "points": 0.15,
+        "estimated": false,
+        "unknown": false
+      },
+      {
+        "key": "budget_tier",
+        "label": "Budget tier",
+        "value": 0.75,
+        "points": 0.1125,
+        "estimated": false,
+        "unknown": false
+      },
+      {
+        "key": "contact",
+        "label": "Contact found",
+        "value": 0.0,
+        "points": 0.0,
+        "estimated": false,
+        "unknown": false
+      }
+    ],
+    "budget_is_floor": false
   },
   {
     "id": 6,
@@ -94,7 +349,7 @@
     "category": "uncategorized",
     "is_active": true,
     "budget_tier": "mid",
-    "score": 0.3,
+    "score": 0.5945,
     "why_now": "lidlromania paid Ioana Stan (mock) for 1 post from 2026-12-11 to 2026-12-11; offer them our roster next.",
     "est_budget_eur": 1500,
     "kind": "same_brand",
@@ -109,6 +364,57 @@
       "source_url": "https://example.com/mock/lidl/presa",
       "found_at": "2026-12-12",
       "status": "unverified"
-    }
+    },
+    "score_parts": [
+      {
+        "key": "recency",
+        "label": "Recency",
+        "value": 0.3679,
+        "points": 0.092,
+        "estimated": false,
+        "unknown": false
+      },
+      {
+        "key": "paid_posts",
+        "label": "Paid posts",
+        "value": 0.2,
+        "points": 0.04,
+        "estimated": false,
+        "unknown": false
+      },
+      {
+        "key": "creators",
+        "label": "Creators",
+        "value": 0.6667,
+        "points": 0.1,
+        "estimated": false,
+        "unknown": false
+      },
+      {
+        "key": "views",
+        "label": "Views",
+        "value": 1.0,
+        "points": 0.15,
+        "estimated": false,
+        "unknown": false
+      },
+      {
+        "key": "budget_tier",
+        "label": "Budget tier",
+        "value": 0.75,
+        "points": 0.1125,
+        "estimated": false,
+        "unknown": false
+      },
+      {
+        "key": "contact",
+        "label": "Contact found",
+        "value": 1.0,
+        "points": 0.1,
+        "estimated": false,
+        "unknown": false
+      }
+    ],
+    "budget_is_floor": false
   }
 ]

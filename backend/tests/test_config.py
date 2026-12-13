@@ -9,7 +9,7 @@ from app.config import PRICING_PATH, data_dir, db_path, load_pricing
 from app.services.severity import EXCLUSION_CATEGORIES
 
 
-def test_pricing_yaml_has_the_twenty_two_keys() -> None:
+def test_pricing_yaml_has_the_twenty_four_keys() -> None:
     raw = cast(dict[str, Any], yaml.safe_load(PRICING_PATH.read_text(encoding="utf-8")))
     assert set(raw) == {
         "creator_cpm_eur",
@@ -35,6 +35,8 @@ def test_pricing_yaml_has_the_twenty_two_keys() -> None:
         "selection",
         "deliverables",
         "deal_terms",
+        "opportunity_score",
+        "radar_spend_floor_eur",
     }
 
 

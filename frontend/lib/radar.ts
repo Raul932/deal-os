@@ -1,4 +1,6 @@
 import { formatViews } from "./creators";
+import { toCents } from "./pricing";
+import { formatEurWhole } from "./production";
 import type { components } from "./types";
 
 export type Campaign = components["schemas"]["Campaign"];
@@ -7,6 +9,7 @@ export type BrandContact = components["schemas"]["BrandContact"];
 export type ContactStatus = BrandContact["status"];
 export type RadarLead = components["schemas"]["RadarLead"];
 export type LeadEvidence = components["schemas"]["LeadEvidence"];
+export type ScorePart = components["schemas"]["ScorePart"];
 
 export const PLATFORM_LABEL: Record<string, string> = {
   youtube: "YouTube",
@@ -53,6 +56,23 @@ export function groupOpportunities(
 
 export function formatScore(score: number): string {
   return `${Math.round(score * 100)}%`;
+}
+
+/** The score's parts, most points first; equal parts keep the backend's order (#158). */
+export function sortedParts(parts: readonly ScorePart[]): ScorePart[] {
+  return [...parts].sort((a, b) => b.points - a.points);
+}
+
+/** A part's share of the score in whole percentage points, e.g. "+15" (#158). */
+export function formatPoints(points: number): string {
+  return `+${Math.round(points * 100)}`;
+}
+
+/** The opportunity's budget: unknown, the campaign's estimated spend, or the tier floor (#158). */
+export function budgetLabel(o: Opportunity): string {
+  if (o.est_budget_eur == null) return "Budget unknown";
+  const eur = formatEurWhole(toCents(o.est_budget_eur));
+  return o.budget_is_floor ? `~${eur} budget floor (estimate)` : `~${eur} budget (estimate)`;
 }
 
 const DAY_MONTH = new Intl.DateTimeFormat("en-GB", {
@@ -118,6 +138,10 @@ export type ScanCounts = components["schemas"]["ScanCounts"];
  */
 export const SPEND_FORMULA =
   "Estimated by Deal OS from each creator's pricing (CPM × expected views, or a premium creator's base fee, × the brand factor), counted once per creator, summed.";
+
+/** How the floor works when no creator of the campaign has a known price (#158). */
+export const SPEND_FLOOR_NOTE =
+  "No creator in this campaign has known views, followers or a fixed fee, so Deal OS shows the minimum spend for the brand's budget tier. It is a floor, not a measured spend.";
 
 /** The warning for pitching a competitor of an ecosystem partner, or null. */
 export function partnerWarning(o: Opportunity): string | null {

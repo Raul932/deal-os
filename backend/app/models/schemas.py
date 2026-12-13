@@ -15,6 +15,7 @@ from app.config import (
     DeliverableFormat,
     Exclusivity,
     Platform,
+    ScorePartKey,
     load_pricing,
 )
 
@@ -1285,6 +1286,7 @@ class Campaign(BaseModel):
     est_spend_eur: float | None  # None: the spend is unknown, not €0
     est_spend_is_estimate: bool = True
     views_estimated: bool | None = None  # Instagram views from followers × reach rate (#114)
+    spend_is_floor: bool = False  # no creator price known: the budget-tier floor (#158)
     angle_summary: str
     key_messages: list[str]
     evidence: list[Exposure]
@@ -1341,6 +1343,17 @@ class RadarLead(BaseModel):
     contact: BrandContact | None = None
 
 
+class ScorePart(BaseModel):
+    """One part of an opportunity's score (#158): `value` 0..1, `points` = weight × value."""
+
+    key: ScorePartKey
+    label: str
+    value: float
+    points: float
+    estimated: bool = False  # only on `views`, when the campaign's views are estimated
+    unknown: bool = False  # only on `views`, when the views are unknown: value 0 is no real 0
+
+
 class Opportunity(BaseModel):
     id: int
     campaign_id: int
@@ -1357,6 +1370,9 @@ class Opportunity(BaseModel):
     kind: OpportunityKind = "competitor"
     # The brand's best contact that is not opted out or bounced; None when there is none.
     contact: BrandContact | None = None
+    # The score's six parts (#158); empty for rows saved before #158.
+    score_parts: list[ScorePart] = []
+    budget_is_floor: bool = False  # est_budget_eur is the budget-tier floor (#158)
 
 
 class PitchRequest(BaseModel):
