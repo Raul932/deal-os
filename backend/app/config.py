@@ -150,6 +150,16 @@ class FutureStarsProfileCheck(BaseModel):
     min_views_ratio: float  # median views / followers
 
 
+class CatalogSuggestionsConfig(BaseModel):
+    """Catalog suggestions (#162): the model is asked for at most `max_model_calls_per_scan`
+    campaign brands per Radar scan, and a brand whose call failed waits `retry_failed_hours`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    max_model_calls_per_scan: int = Field(default=5, ge=1)
+    retry_failed_hours: int = Field(default=24, ge=1)
+
+
 class FutureStarsConfig(BaseModel):
     """Future Stars (#96): momentum windows, model-check caps and score weights."""
 
@@ -333,6 +343,7 @@ class PricingConfig(BaseModel):
     selection: SelectionConfig
     deliverables: DeliverablesConfig
     deal_terms: DealTermsConfig
+    catalog_suggestions: CatalogSuggestionsConfig = CatalogSuggestionsConfig()
 
     @model_validator(mode="after")
     def _spend_floor_covers_every_tier(self) -> Self:
