@@ -2,7 +2,7 @@
 
 import { Loader2, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
 import { ChipInput } from "@/components/ChipInput";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,7 @@ import {
   emptyDraft,
   parseCooldown,
   type SponsorDraft,
+  type Sponsor,
 } from "@/lib/setup";
 import { INPUT, LABEL } from "./styles";
 
@@ -24,11 +25,21 @@ const block = "animate-pulse rounded-md bg-muted motion-reduce:animate-none";
 /**
  * Adds a sponsor: type a name, get the model's suggestion, check and edit it, save. The
  * brand is locked once the draft shows, because the suggested name variants include it.
+ * With `initialBrand` (the Live URL Analyzer), the suggestion is asked for at once; with
+ * `onSaved`, the caller handles the save instead of a page refresh.
  */
-export function AddSponsor({ knownCategories }: { knownCategories: string[] }) {
+export function AddSponsor({
+  knownCategories,
+  initialBrand,
+  onSaved,
+}: {
+  knownCategories: string[];
+  initialBrand?: string;
+  onSaved?: (sponsor: Sponsor) => void;
+}) {
   const router = useRouter();
   const [phase, setPhase] = useState<Phase>("idle");
-  const [brand, setBrand] = useState("");
+  const [brand, setBrand] = useState(initialBrand ?? "");
   const [draft, setDraft] = useState<SponsorDraft | null>(null);
   const [suggested, setSuggested] = useState(false);
   const [cooldownText, setCooldownText] = useState("60");
@@ -77,6 +88,15 @@ export function AddSponsor({ knownCategories }: { knownCategories: string[] }) {
     }
   }
 
+  const autoSuggested = useRef(false);
+  useEffect(() => {
+    if (!initialBrand || autoSuggested.current) return;
+    autoSuggested.current = true;
+    void suggest();
+    // Once, on mount: `suggest` reads the brand state, which starts as `initialBrand`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   function onSuggest(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (phase === "idle" || phase === "failed") void suggest();
@@ -92,9 +112,10 @@ export function AddSponsor({ knownCategories }: { knownCategories: string[] }) {
     setCategoryError(null);
     setSaveError(null);
     try {
-      await unwrap(api.POST("/api/sponsors", { body }));
+      const saved = await unwrap(api.POST("/api/sponsors", { body }));
       reset();
-      router.refresh();
+      if (onSaved) onSaved(saved);
+      else router.refresh();
     } catch (err) {
       const message = actionErrorMessage(err);
       if (err instanceof ApiError && err.status === 422 && message.startsWith("Unknown category")) {
