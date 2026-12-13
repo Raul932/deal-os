@@ -41,11 +41,44 @@ describe("VaultSlots", () => {
     expect(within(reserved).getByText("€15,000")).toBeInTheDocument();
   });
 
-  it("shows a card's newest preview with the Concept preview mark, else No preview yet", () => {
-    setup("cards");
-    expect(screen.getByRole("img", { name: "Pepsi hero concept preview" })).toBeInTheDocument();
-    expect(screen.getAllByText("Concept preview")).toHaveLength(1);
+  it("shows the card's picture the server chose, with its label", () => {
+    const [first, ...rest] = slots;
+    const glovo = { ...first!, image_url: "http://x/glovo.png", image_brand: "Glovo", image_kind: "buyer" as const, image_pending: false };
+    setup("cards", [glovo, ...rest]);
+    expect(screen.getByRole("img", { name: "Glovo concept preview" })).toHaveAttribute("src", "http://x/glovo.png");
+    expect(screen.getByText("Concept preview · Glovo")).toBeInTheDocument();
+  });
+
+  it("labels a suggested brand's preview as a suggestion, not a deal", () => {
+    const [first, ...rest] = slots;
+    const glovo = { ...first!, image_url: "http://x/glovo.png", image_brand: "Glovo", image_kind: "suggested" as const, image_pending: false };
+    setup("cards", [glovo, ...rest]);
+    expect(screen.getByText("Concept preview · suggested for Glovo")).toBeInTheDocument();
+    expect(screen.queryByText("Concept preview · Glovo")).not.toBeInTheDocument();
+  });
+
+  it("labels an unbranded still as Scene still", () => {
+    const [first, ...rest] = slots;
+    const still = { ...first!, image_url: "http://x/still.png", image_brand: null, image_pending: false };
+    setup("cards", [still, ...rest]);
+    expect(screen.getByRole("img", { name: "Scene still" })).toBeInTheDocument();
+    expect(screen.getByText("Scene still", { selector: "span" })).toBeInTheDocument();
+  });
+
+  it("says Making preview… while the picture is made, and No preview yet otherwise", () => {
+    const list = slots.map((s, i) => ({ ...s, image_url: null, image_brand: null, image_pending: i === 0 }));
+    setup("cards", list);
+    expect(screen.getAllByText("Making preview…")).toHaveLength(1);
     expect(screen.getAllByText("No preview yet")).toHaveLength(slots.length - 1);
+    expect(screen.queryAllByRole("img")).toHaveLength(0);
+  });
+
+  it("shows no picture from previews alone: the server decides", () => {
+    const list = slots.map((s) => ({ ...s, image_url: null, image_brand: null, image_pending: false }));
+    expect(list.some((s) => s.previews.length > 0)).toBe(true);
+    setup("cards", list);
+    expect(screen.queryAllByRole("img")).toHaveLength(0);
+    expect(screen.getAllByText("No preview yet")).toHaveLength(slots.length);
   });
 
   it("marks the selected slot and selects a clicked one", async () => {

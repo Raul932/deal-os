@@ -33,6 +33,7 @@ VerifiedVia = Literal["oauth", "import"]
 OfferSource = Literal["brief", "radar", "production"]
 RunStatus = Literal["running", "done", "error"]
 PreviewVariant = Literal["subtle", "hero"]
+ImageKind = Literal["buyer", "suggested", "still"]
 DetectionKind = Literal["logo", "product", "text", "risk"]
 Shares = dict[str, float]  # label → share between 0 and 1
 FitScore = Annotated[int, Field(ge=1, le=10)]
@@ -1109,6 +1110,7 @@ class Slot(BaseModel):
     blocked_brands: list[BlockedBrand]
     rewrite: SceneRewrite | None = None
     previews: list[SlotPreview]
+    still_url: str | None = None  # the unbranded scene still, once made
     available_from: date | None = None
     available_to: date | None = None
     offer_ids: list[int]
@@ -1178,9 +1180,17 @@ class DealRef(BaseModel):
 
 
 class VaultSlot(Slot):
-    """A slot with the deals that list it, newest offer first. Archived deals are left out."""
+    """A slot with the deals that list it, newest offer first. Archived deals are left out.
+    `image_url` is the picture its card shows: the buyer's or a suggested brand's concept
+    preview (`image_brand`; `image_kind` says whether that brand is the slot's "buyer" or only
+    "suggested"), or the unbranded scene still (`image_kind` "still", `image_brand` null);
+    `image_pending` while that picture is being made."""
 
     deals: list[DealRef]
+    image_url: str | None = None
+    image_brand: str | None = None
+    image_kind: ImageKind | None = None
+    image_pending: bool = False
 
 
 class StatusTotal(BaseModel):
@@ -1571,6 +1581,22 @@ class ProspectReason(BaseModel):
 
 Verdict = Literal["confirmed", "doubtful", "rejected"]
 AccountKind = Literal["person", "brand", "fan_page", "repost_page", "unclear"]
+# What the posts show: the creator talks to camera, performs a skill, posts personal photos
+# and clips, or posts edits set to music. Personal and edits are not content a brand pays for.
+ContentStyle = Literal["talks", "performs", "personal", "edits", "unclear"]
+# What a brand would not put an ad next to. Any one seen rejects the creator.
+AdRisk = Literal[
+    "profanity",
+    "sexual",
+    "violence",
+    "drugs",
+    "alcohol_tobacco",
+    "gambling",
+    "politics",
+    "hate",
+    "dangerous",
+    "shock",
+]
 
 
 class ProfileCheck(BaseModel):
@@ -1587,6 +1613,10 @@ class ProfileCheck(BaseModel):
     account_kind: AccountKind | None = None
     account_kind_reason: str | None = None
     romanian_reason: str | None = None
+    content_style: ContentStyle | None = None
+    content_style_reason: str | None = None
+    ad_risks: list[AdRisk] | None = None  # [] is ad-friendly; None is not checked
+    ad_risks_reason: str | None = None
     screenshot_url: str | None = None  # /media/... or None
 
 

@@ -288,6 +288,14 @@ Probe notes (Task 1 done by the orchestrator, 13 Dec 00:35; real answers):
 
 ### Task 4: The verdict
 
+> **Changed 13 Dec (after the user saw the first real checks):** two more facts in the check
+> file and the verdict. `contentStyle` (`personal` or `edits` Rejected; `unclear` or null
+> Doubtful) and `adRisks` (any risk Rejected; null Doubtful; `[]` adds nothing). Both are
+> stored in `star_prospect_checks`, carried on `ProfileCheck` and shown in the facts box
+> ("Content", "Ad-friendly"). Chrome cannot hear audio: `talks` rests on what is visible and
+> profanity on captions, on-screen text and subtitles. See the spec's "Calls made during the
+> build".
+
 **Files:**
 - Create: `backend/app/services/prospect_checks.py` (the verdict part)
 - Modify: `backend/app/models/schemas.py`: add `Verdict = Literal["confirmed", "doubtful",

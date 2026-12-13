@@ -1,5 +1,6 @@
 """Concept previews: the prompt, the Gemini image call with the brand packshot as its
-reference (cached under `data/cache/images`), and the watermark stamped on every image."""
+reference (or none, for an unbranded scene still), cached under `data/cache/images`, and the
+watermark stamped on every image."""
 
 import base64
 import hashlib
@@ -153,11 +154,12 @@ class ImageClient(Protocol):
     @property
     def model_id(self) -> str: ...
 
-    def generate_image(self, prompt: str, reference_png: bytes) -> bytes: ...
+    def generate_image(self, prompt: str, reference_png: bytes | None) -> bytes: ...
 
 
 class GeminiImageClient:
-    """Gemini `generateContent` over REST: a text prompt plus a reference PNG in, a PNG out."""
+    """Gemini `generateContent` over REST: a text prompt plus an optional reference PNG in, a
+    PNG out."""
 
     def __init__(
         self, model_id: str, api_key: str | None, http: httpx2.Client | None = None
@@ -170,20 +172,15 @@ class GeminiImageClient:
     def model_id(self) -> str:
         return self._model
 
-    def generate_image(self, prompt: str, reference_png: bytes) -> bytes:
+    def generate_image(self, prompt: str, reference_png: bytes | None) -> bytes:
         if not self._key:
             raise LlmConfigError("GEMINI_API_KEY is not set")
-        reference = base64.b64encode(reference_png).decode("ascii")
+        parts: list[JsonValue] = [{"text": prompt}]
+        if reference_png is not None:
+            reference = base64.b64encode(reference_png).decode("ascii")
+            parts.append({"inlineData": {"mimeType": "image/png", "data": reference}})
         body: dict[str, JsonValue] = {
-            "contents": [
-                {
-                    "role": "user",
-                    "parts": [
-                        {"text": prompt},
-                        {"inlineData": {"mimeType": "image/png", "data": reference}},
-                    ],
-                }
-            ],
+            "contents": [{"role": "user", "parts": parts}],
             "generationConfig": {"responseModalities": ["IMAGE"]},
         }
         try:
@@ -256,12 +253,29 @@ def preview_prompt(
     )
 
 
-def generate_image_cached(prompt: str, packshot: bytes, client: ImageClient) -> bytes:
-    """The raw (unstamped) image for `prompt` and `packshot`, cached as base64."""
+def still_prompt(
+    scene: Scene | SceneAnalysis, characters: list[str], category: str, variant: PreviewVariant
+) -> str:
+    """The image prompt for an unbranded product of `category` in `scene`: the scene still a
+    card shows when no brand has a product image."""
+    names = [c for c in dict.fromkeys(c.strip() for c in characters) if c]
+    return load_prompt(
+        "scene_still",
+        scene_heading=scene.heading,
+        scene_description=_cut(scene.text, MAX_SCENE_CHARS),
+        characters=", ".join(names) or DEFAULT_CHARACTERS,
+        product=category.replace("_", " "),
+        placement=PLACEMENTS[variant],
+    )
+
+
+def generate_image_cached(prompt: str, packshot: bytes | None, client: ImageClient) -> bytes:
+    """The raw (unstamped) image for `prompt` and `packshot` (None: no reference image),
+    cached as base64."""
     request: dict[str, JsonValue] = {
         "model": client.model_id,
         "prompt": prompt,
-        "packshot_sha256": hashlib.sha256(packshot).hexdigest(),
+        "packshot_sha256": hashlib.sha256(packshot).hexdigest() if packshot is not None else None,
     }
 
     def fetch() -> JsonValue:

@@ -52,6 +52,10 @@ def facts(**over: Any) -> CheckFacts:
         account_kind_reason="Talks to the camera in her own videos.",
         romanian=True,
         romanian_reason="Speaks Romanian in the videos.",
+        content_style="talks",
+        content_style_reason="Talks to the camera about her day.",
+        ad_risks=(),
+        ad_risks_reason="Clean language and everyday topics.",
         posts=tuple(post(days_ago=i + 1, n=i) for i in range(12)),
         screenshot_url=None,
     )
@@ -202,6 +206,77 @@ def test_reasons_carry_fields_through() -> None:
     assert result.romanian_reason == "Speaks Romanian in the videos."
 
 
+def test_personal_content_rejected() -> None:
+    result = judge(facts(content_style="personal"), 40000, CFG)
+    assert result.verdict == "rejected"
+    assert "Posts personal photos and clips, not content a brand pays for" in result.reasons
+
+
+def test_edits_content_rejected() -> None:
+    result = judge(facts(content_style="edits"), 40000, CFG)
+    assert result.verdict == "rejected"
+    assert "Posts edits set to music, with no voice of its own" in result.reasons
+
+
+def test_content_style_not_checked_doubtful() -> None:
+    result = judge(facts(content_style=None, content_style_reason=None), 40000, CFG)
+    assert result.verdict == "doubtful"
+    assert result.reasons == ["Content style not checked yet"]
+
+
+def test_content_style_unclear_doubtful() -> None:
+    result = judge(facts(content_style="unclear"), 40000, CFG)
+    assert result.verdict == "doubtful"
+    assert result.reasons == ["Content style unclear: not sure the creator talks or performs"]
+
+
+@pytest.mark.parametrize("style", ["talks", "performs"])
+def test_talks_or_performs_confirmed(style: str) -> None:
+    result = judge(facts(content_style=style, content_style_reason="Why."), 40000, CFG)
+    assert result.verdict == "confirmed"
+    assert result.reasons == []
+    assert result.content_style == style
+    assert result.content_style_reason == "Why."
+
+
+def test_content_style_skipped_when_not_found() -> None:
+    result = judge(facts(found=False, content_style=None, posts=()), 40000, CFG)
+    assert result.reasons == ["Profile not found"]
+
+
+def test_ad_risks_rejected() -> None:
+    result = judge(facts(ad_risks=("profanity", "alcohol_tobacco", "dangerous")), 40000, CFG)
+    assert result.verdict == "rejected"
+    assert result.reasons == ["Not ad-friendly: profanity, alcohol or tobacco, dangerous stunts"]
+    assert result.ad_risks == ["profanity", "alcohol_tobacco", "dangerous"]
+
+
+def test_every_ad_risk_has_a_readable_word() -> None:
+    risks = (
+        "profanity", "sexual", "violence", "drugs", "alcohol_tobacco",
+        "gambling", "politics", "hate", "dangerous", "shock",
+    )  # fmt: skip
+    result = judge(facts(ad_risks=risks), 40000, CFG)
+    assert result.reasons == [
+        "Not ad-friendly: profanity, sexual content, violence, drugs, alcohol or tobacco,"
+        " gambling, politics, hate, dangerous stunts, shock content"
+    ]
+
+
+def test_ad_risks_not_checked_doubtful() -> None:
+    result = judge(facts(ad_risks=None, ad_risks_reason=None), 40000, CFG)
+    assert result.verdict == "doubtful"
+    assert result.reasons == ["Ad-friendliness not checked yet"]
+    assert result.ad_risks is None
+
+
+def test_no_ad_risks_with_talks_confirmed() -> None:
+    result = judge(facts(ad_risks=(), content_style="talks"), 40000, CFG)
+    assert result.verdict == "confirmed"
+    assert result.ad_risks == []
+    assert result.ad_risks_reason == "Clean language and everyday topics."
+
+
 # --- Queue, import and the verdict on prospects --------------------------------------------
 
 NOW = datetime(2026, 12, 13, 8, 0, tzinfo=UTC)
@@ -238,6 +313,10 @@ def check_file(org: Organization, prospect_id: int, handle: str = "ana", **over:
         "accountKindReason": "Talks to the camera in her own videos.",
         "romanian": True,
         "romanianReason": "Speaks Romanian in the videos.",
+        "contentStyle": "talks",
+        "contentStyleReason": "Talks to the camera about her day.",
+        "adRisks": [],
+        "adRisksReason": "Clean language and everyday topics.",
         "posts": [
             {
                 "url": f"https://www.tiktok.com/@{handle}/video/{i}",
@@ -485,6 +564,99 @@ def test_import_stores_check_and_prospect_shows_verdict(
     assert check.followers_seen == 42000 and check.posts_30d == 12
     assert check.screenshot_url == "/media/prospect_checks/tiktok-ana.png"
     assert (data_dir() / "media" / "prospect_checks" / "tiktok-ana.png").read_bytes() == b"png"
+
+
+def test_import_stores_content_style(conn: sqlite3.Connection, org: Organization) -> None:
+    pid = add(conn, org, "@ana")
+    check_file(org, pid, contentStyle="edits", contentStyleReason="Slideshows set to songs.")
+    assert import_checks(conn, org.id).loaded == 1
+    check = prospect(conn, org, pid).check
+    assert check is not None
+    assert check.content_style == "edits"
+    assert check.content_style_reason == "Slideshows set to songs."
+    assert check.verdict == "rejected"
+
+
+def test_import_null_content_style_is_not_checked(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    pid = add(conn, org, "@ana")
+    check_file(org, pid, contentStyle=None, contentStyleReason=None)
+    assert import_checks(conn, org.id).loaded == 1
+    check = prospect(conn, org, pid).check
+    assert check is not None
+    assert check.content_style is None
+    assert "Content style not checked yet" in check.reasons
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("contentStyle", "dances"),
+        ("adRisks", "profanity"),
+        ("adRisks", {"a": 1}),
+        ("adRisks", ["profanity", 3]),
+        ("adRisksReason", 7),
+        ("adRiskz", []),
+    ],
+)
+def test_import_rejects_bad_content_and_ad_keys(
+    conn: sqlite3.Connection, org: Organization, field: str, value: Any
+) -> None:
+    pid = add(conn, org, "@ana")
+    check_file(org, pid, **{field: value})
+    result = import_checks(conn, org.id)
+    assert (result.loaded, result.skipped) == (0, 1)
+    assert prospect(conn, org, pid).check is None
+
+
+def test_import_stores_ad_risks(conn: sqlite3.Connection, org: Organization) -> None:
+    pid = add(conn, org, "@ana")
+    check_file(org, pid, adRisks=["profanity", "gambling", "profanity"], adRisksReason="Captions.")
+    assert import_checks(conn, org.id).loaded == 1
+    check = prospect(conn, org, pid).check
+    assert check is not None
+    assert check.ad_risks == ["profanity", "gambling"]
+    assert check.ad_risks_reason == "Captions."
+    assert check.verdict == "rejected"
+    assert "Not ad-friendly: profanity, gambling" in check.reasons
+
+
+def test_import_null_ad_risks_is_not_checked(conn: sqlite3.Connection, org: Organization) -> None:
+    pid = add(conn, org, "@ana")
+    check_file(org, pid, adRisks=None, adRisksReason=None)
+    assert import_checks(conn, org.id).loaded == 1
+    check = prospect(conn, org, pid).check
+    assert check is not None
+    assert check.ad_risks is None
+    assert check.verdict == "doubtful"
+    assert "Ad-friendliness not checked yet" in check.reasons
+
+
+@pytest.mark.parametrize("risks", [["swearing"], ["nudity"], ["profanity", "swearing"]])
+def test_import_unknown_ad_risk_is_never_ad_friendly(
+    conn: sqlite3.Connection, org: Organization, risks: list[str]
+) -> None:
+    pid = add(conn, org, "@ana")
+    check_file(org, pid, adRisks=risks, adRisksReason="Saw it in the captions.")
+    assert import_checks(conn, org.id).loaded == 1
+    check = prospect(conn, org, pid).check
+    assert check is not None
+    assert check.ad_risks is None
+    assert check.verdict == "doubtful"
+    assert "Ad-friendliness not checked yet" in check.reasons
+    assert check.ad_risks_reason is not None
+    assert "Saw it in the captions." in check.ad_risks_reason
+    assert ", ".join(risks) in check.ad_risks_reason
+
+
+def test_import_empty_ad_risks_kept(conn: sqlite3.Connection, org: Organization) -> None:
+    pid = add(conn, org, "@ana")
+    check_file(org, pid)
+    import_checks(conn, org.id)
+    check = prospect(conn, org, pid).check
+    assert check is not None
+    assert check.ad_risks == [] and check.verdict == "confirmed"
 
 
 def test_import_keeps_double_dot_handle_and_its_screenshot(
