@@ -225,6 +225,38 @@ FOLDER = ROOT\chrome\prospect_checks
    cannot tell). Write the reason in one sentence in "accountKindReason".
 7) Decide "romanian" from the bio, the captions and the spoken language: true, false, or
    null if you cannot tell. Write the reason in one sentence in "romanianReason".
+7b) Decide "contentStyle": what a brand would get from this creator. Open the 3 newest
+   videos (not pinned). Look at several frames of each, the on-screen text, the subtitles
+   and the caption. You cannot hear audio: decide only from what you can see.
+   "talks"    : in most of these videos the creator speaks to the camera or over the
+                video (a face that speaks to the camera in several frames, subtitles or
+                auto-captions of their own speech, or a caption that quotes what they say).
+   "performs" : the creator shows a skill on camera: music, dance, art, cooking, sport,
+                acted comedy sketches.
+   "personal" : selfies, photo slideshows, outfit, trip or day-in-my-life clips with no
+                format and no speech.
+   "edits"    : montages or clips (of cars, games, other people, scenery) set to music,
+                with no voice of their own.
+   "unclear"  : you cannot tell, or the videos mix the kinds with no main kind.
+   Write the reason in one sentence in "contentStyleReason". Name what you saw.
+   For an account that is not found or is private, write null for both.
+7c) Decide "adRisks": is this creator safe for a brand to put its name next to? Use the
+   same videos, plus the bio and the 12 newest captions. Write a list with each risk you
+   saw at least once (empty list [] when you saw none):
+   "profanity" : swear words or vulgar language in captions, on-screen text or subtitles
+   "sexual"    : nudity, sexual acts or strongly sexual poses or jokes
+   "violence"  : fights, weapons, threats, blood
+   "drugs"     : illegal drugs, or drug use shown as fun
+   "alcohol_tobacco" : drinking, smoking or vaping shown as the point of the post
+   "gambling"  : betting, casino, or crypto or "get rich" schemes promoted
+   "politics"  : political campaigning, a party or a politician promoted or attacked
+   "hate"      : insults or mockery of a group (ethnic, religious, gender, disability)
+   "dangerous" : dangerous stunts or challenges that people could copy
+   "shock"     : gore, cruelty to animals, or content made only to shock
+   Be strict, but count only what you saw. A single beer at a dinner is not a risk.
+   Write in "adRisksReason" one sentence that names the post and what you saw, or
+   "No risk seen in the 3 videos and 12 captions" for an empty list.
+   For an account that is not found or is private, write null for both.
 8) Take one screenshot of the profile header (name, follower count, bio). Save it as
    FOLDER\screens\<platform>-<handle in lower case>.png.
 9) Write FOLDER\<platform>-<handle in lower case>.json:
@@ -232,6 +264,10 @@ FOLDER = ROOT\chrome\prospect_checks
     "checkedAt": ISO 8601 with offset, "found": true|false, "private": true|false,
     "followers": number|null, "accountKind": "...", "accountKindReason": "...",
     "romanian": true|false|null, "romanianReason": "...",
+    "contentStyle": "talks"|"performs"|"personal"|"edits"|"unclear"|null,
+    "contentStyleReason": "..." or null,
+    "adRisks": [zero or more of the risk names above] or null,
+    "adRisksReason": "..." or null,
     "posts": [up to 12 posts, newest first],
     "screenshot": "<platform>-<handle in lower case>.png" or null}
    Then go to the next prospect.
