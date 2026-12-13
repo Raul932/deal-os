@@ -17,7 +17,7 @@ from fastapi import (
 from pydantic import TypeAdapter, ValidationError
 
 from app.api import creators as creators_api
-from app.api.deps import CurrentOrg, Db, fast_llm, strong_llm
+from app.api.deps import CurrentOrg, Db, fast_llm, image_gen, strong_llm
 from app.models.schemas import (
     CastMemberInput,
     ProductionAnalysis,
@@ -29,7 +29,8 @@ from app.models.schemas import (
     PublishResult,
     TypeSource,
 )
-from app.services import analysis_runs, pdf, productions, slots
+from app.services import analysis_runs, pdf, productions, slots, vault_images, vault_overview
+from app.services.images import ImageClient
 from app.services.llm import ModelClient
 from app.services.scenes import ScriptFileError, script_text
 
@@ -284,14 +285,26 @@ def delete_production(production_id: int, org: CurrentOrg, conn: Db) -> Response
 
 
 @router.post("/productions/{production_id}/publish", response_model=PublishResult)
-def publish_production(production_id: int, org: CurrentOrg, conn: Db) -> PublishResult:
+def publish_production(
+    production_id: int,
+    org: CurrentOrg,
+    conn: Db,
+    request: Request,
+    background: BackgroundTasks,
+    client: Annotated[ImageClient, Depends(image_gen)],
+) -> PublishResult:
     """Publishes the approved slots to the Vault and returns their IDs. Draft, rejected and
     unsafe slots stay where they are; a second call returns no IDs. 404 for another
-    organization's production, 409 while it is being analyzed."""
+    organization's production, 409 while it is being analyzed. The pictures the Vault cards
+    miss are then made in the background."""
     _known(conn, org.id, production_id)
     if analysis_runs.is_busy(conn, production_id):
         raise HTTPException(409, ALREADY_RUNNING)
     published = slots.publish_production(conn, org.id, production_id)
     if published is None:
         raise HTTPException(404, f"Unknown production: {production_id}")
+    media_base = str(request.base_url)
+    claimed = vault_images.claim(vault_overview.unmet_images(conn, org.id, media_base))
+    if claimed:
+        background.add_task(vault_images.run, org.id, claimed, media_base, client)
     return PublishResult(published_slot_ids=published)

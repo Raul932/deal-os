@@ -1,7 +1,8 @@
 """The Vault screen's data (#136): the inventory slots with the deals that list each one, the
 totals per status, the organization's own assets with their deals and scene fits (#138), and
 the two changes sales makes to an available slot (a new price, taking it out of the Vault).
-Holds come from `holds`; every sum goes through `pricing`."""
+Holds come from `holds`; every sum goes through `pricing`; the picture on each card comes from
+`vault_images` (#191)."""
 
 import math
 import sqlite3
@@ -18,9 +19,10 @@ from app.models.schemas import (
     VaultSlotUpdate,
     VaultTotals,
 )
-from app.services import holds, own_assets
+from app.services import holds, own_assets, vault_images
 from app.services.pricing import cents, offer_total
 from app.services.vault import SLOT_SELECT, list_vault, slot_from_row
+from app.services.vault_images import Want
 
 
 class VaultConflict(Exception):
@@ -63,15 +65,35 @@ def _assets(conn: sqlite3.Connection, org_id: int) -> list[OwnAsset]:
     ]
 
 
-def overview(conn: sqlite3.Connection, org_id: int, media_base: str) -> VaultOverview:
-    """The organization's published, reserved and sold sponsor slots, by production, scene and
-    id, each with its live deals; the totals; and its own assets, events first. `in_review`
-    counts the sponsor slots that are still draft or approved and not flagged unsafe."""
+def _inventory(
+    conn: sqlite3.Connection, org_id: int, media_base: str
+) -> tuple[list[VaultSlot], list[Want]]:
     deals = _slot_deals(conn, org_id)
     slots = [
         _with_deals(slot, deals.get(slot.id, []))
         for slot in list_vault(conn, org_id, media_base=media_base)
     ]
+    return vault_images.decorate(org_id, slots)
+
+
+def unmet_images(conn: sqlite3.Connection, org_id: int, media_base: str) -> list[Want]:
+    """The pictures the organization's Vault cards still miss."""
+    return _inventory(conn, org_id, media_base)[1]
+
+
+def overview(conn: sqlite3.Connection, org_id: int, media_base: str) -> VaultOverview:
+    """The organization's published, reserved and sold sponsor slots, by production, scene and
+    id, each with its live deals and its card's picture; the totals; and its own assets,
+    events first. `in_review` counts the sponsor slots that are still draft or approved and not
+    flagged unsafe."""
+    return overview_and_unmet(conn, org_id, media_base)[0]
+
+
+def overview_and_unmet(
+    conn: sqlite3.Connection, org_id: int, media_base: str
+) -> tuple[VaultOverview, list[Want]]:
+    """`overview`, and the pictures its cards still miss."""
+    slots, unmet = _inventory(conn, org_id, media_base)
 
     def of(status: SlotStatus) -> StatusTotal:
         return _total(s.value_eur for s in slots if s.status == status)
@@ -88,7 +110,7 @@ def overview(conn: sqlite3.Connection, org_id: int, media_base: str) -> VaultOve
         reserved=of("reserved"),
         sold=of("sold"),
     )
-    return VaultOverview(totals=totals, slots=slots, assets=_assets(conn, org_id))
+    return VaultOverview(totals=totals, slots=slots, assets=_assets(conn, org_id)), unmet
 
 
 def _row(conn: sqlite3.Connection, org_id: int, slot_id: int) -> sqlite3.Row | None:
@@ -107,7 +129,8 @@ def vault_slot(
     if row is None:
         return None
     deals = _slot_deals(conn, org_id).get(slot_id, [])
-    return _with_deals(slot_from_row(row, media_base), deals)
+    (slot,), _ = vault_images.decorate(org_id, [_with_deals(slot_from_row(row, media_base), deals)])
+    return slot
 
 
 def update_vault_slot(

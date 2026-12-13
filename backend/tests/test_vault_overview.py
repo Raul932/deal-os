@@ -1,12 +1,19 @@
 """The Vault overview and the slot routes (#136)."""
 
+import json
 import sqlite3
+from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.models.schemas import Organization
+from app.services.images import ImageClient
 from app.services.orgs import create_org
+from app.services.slots import save_analysis
 from tests.test_holds import deal, status_of
+from tests.test_previews import FakeImages, png
+from tests.test_slots_service import DRINK, SCENES_A, production
 from tests.test_vault import add_production, add_slot
 
 OVERVIEW = "/api/vault/overview"
@@ -194,3 +201,125 @@ def test_price_bounds(
             headers={**org_headers, "Content-Type": "application/json"},
         )
         assert r.status_code == 422, raw
+
+
+# --- the picture on each card (#191) -----------------------------------------------------
+
+
+def scripted_slot(
+    conn: sqlite3.Connection, org: Organization, status: str, brands: list[str]
+) -> tuple[int, int]:
+    """A soft-drinks slot of Script A with its scenes saved, and its production's ID."""
+    pid = production(conn, org)
+    save_analysis(conn, pid, SCENES_A, [DRINK])
+    (sid,) = [
+        r["id"]
+        for r in conn.execute("SELECT id FROM placement_slots WHERE production_id = ?", (pid,))
+    ]
+    suggested = [{"brand": b, "reason": "fits", "is_affinity": False} for b in brands]
+    with conn:
+        conn.execute(
+            "UPDATE placement_slots SET status = ?, suggested_brands_json = ? WHERE id = ?",
+            (status, json.dumps(suggested), sid),
+        )
+    return sid, pid
+
+
+def add_packshot(tmp_path: Path, slug: str) -> None:
+    (tmp_path / "packshots").mkdir(exist_ok=True)
+    (tmp_path / "packshots" / f"{slug}.png").write_bytes(png("red", (40, 40)))
+
+
+def test_overview_makes_missing_pictures(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    org_headers: dict[str, str],
+    use_image: list[ImageClient],
+    tmp_path: Path,
+) -> None:
+    sid, _ = scripted_slot(conn, org, "published", ["Pepsi"])
+    add_packshot(tmp_path, "pepsi")
+    fake = FakeImages()
+    use_image.append(fake)
+    (first,) = client.get(OVERVIEW, headers=org_headers).json()["slots"]
+    assert first["image_pending"] is True
+    assert first["image_url"] is None
+    # The test client ran the background job before it returned.
+    (second,) = client.get(OVERVIEW, headers=org_headers).json()["slots"]
+    assert second["image_url"].endswith(f"slot-{sid}-pepsi-hero.png")
+    assert second["image_brand"] == "Pepsi"
+    assert second["image_pending"] is False
+    assert len(fake.calls) == 1
+
+
+def test_overview_still_without_packshot(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    org_headers: dict[str, str],
+    use_image: list[ImageClient],
+) -> None:
+    sid, _ = scripted_slot(conn, org, "published", ["Pepsi"])
+    use_image.append(FakeImages())
+    client.get(OVERVIEW, headers=org_headers)
+    (slot,) = client.get(OVERVIEW, headers=org_headers).json()["slots"]
+    assert slot["image_brand"] is None
+    assert slot["image_url"].endswith(f"slot-{sid}-still.png")
+
+
+def test_overview_survives_image_failure(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    org_headers: dict[str, str],
+    use_image: list[ImageClient],
+) -> None:
+    scripted_slot(conn, org, "published", ["Pepsi"])
+    failing = FakeImages(fail=True)
+    use_image.append(failing)
+    pending: list[bool] = []
+    for _ in range(2):
+        response = client.get(OVERVIEW, headers=org_headers)
+        assert response.status_code == 200
+        (slot,) = response.json()["slots"]
+        assert slot["image_url"] is None
+        pending.append(slot["image_pending"])
+    assert len(failing.calls) == 1  # the cooldown: not called again on the next read
+    assert pending == [True, False]  # the card stops waiting, so the page stops refreshing
+
+
+def test_overview_demo_mode_cache_miss(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    org_headers: dict[str, str],
+    use_image: list[ImageClient],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scripted_slot(conn, org, "published", [])
+    monkeypatch.setenv("DEMO_MODE", "1")
+    fake = FakeImages()
+    use_image.append(fake)
+    for _ in range(2):
+        response = client.get(OVERVIEW, headers=org_headers)
+        assert response.status_code == 200
+        (slot,) = response.json()["slots"]
+        assert slot["image_url"] is None
+    assert fake.calls == []
+
+
+def test_publish_starts_pictures(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    org_headers: dict[str, str],
+    use_image: list[ImageClient],
+) -> None:
+    sid, pid = scripted_slot(conn, org, "approved", [])
+    use_image.append(FakeImages())
+    published = client.post(f"/api/productions/{pid}/publish", headers=org_headers)
+    assert published.json()["published_slot_ids"] == [sid]
+    (slot,) = client.get(OVERVIEW, headers=org_headers).json()["slots"]
+    assert slot["image_url"].endswith(f"slot-{sid}-still.png")
+    assert slot["image_pending"] is False
