@@ -5,6 +5,8 @@ import {
   BUDGET_TIER_LABEL,
   BUILD_LABEL,
   CONTACT_STATUS_LABEL,
+  contactedLine,
+  formatContacted,
   OPPORTUNITY_KIND_LABEL,
   formatCooldownEnd,
   formatDateRange,
@@ -151,5 +153,32 @@ describe("formatCooldownEnd (#37)", () => {
 
   it("keeps the calendar day whatever the time zone", () => {
     expect(formatCooldownEnd("2027-01-01", 19).date).toBe("1 Jan 2027");
+  });
+});
+
+describe("formatContacted (#160)", () => {
+  const now = new Date("2026-12-13T15:00:00Z");
+  it("counts local calendar days", () => {
+    expect(formatContacted("2026-12-13T08:00:00Z", now, "UTC")).toBe("Contacted today");
+    expect(formatContacted("2026-12-12T23:30:00Z", now, "UTC")).toBe("Contacted yesterday");
+    expect(formatContacted("2026-12-11T09:30:00Z", now, "UTC")).toBe("Contacted 2 days ago");
+    expect(formatContacted("2026-11-14T09:30:00Z", now, "UTC")).toBe("Contacted 29 days ago");
+    expect(formatContacted("2026-11-11T09:30:00Z", now, "UTC")).toBe("Contacted on 11 Nov");
+  });
+
+  it("uses the given time zone's day", () => {
+    // 23:30 UTC on 12 Dec is already 13 Dec in Bucharest.
+    expect(formatContacted("2026-12-12T23:30:00Z", now, "Europe/Bucharest")).toBe("Contacted today");
+  });
+
+  it("joins the channel", () => {
+    const outreach = {
+      id: 1,
+      brand: "Glovo",
+      channel: "form" as const,
+      action: "open_form" as const,
+      created_at: "2026-12-11T09:30:00Z",
+    };
+    expect(contactedLine(outreach, now, "UTC")).toBe("Contacted 2 days ago · Contact form");
   });
 });

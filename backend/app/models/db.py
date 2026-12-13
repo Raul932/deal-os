@@ -292,7 +292,20 @@ CREATE TABLE IF NOT EXISTS brand_contacts (
     source_url TEXT NOT NULL,
     found_at TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'unverified',
+    channel TEXT NOT NULL DEFAULT '',
     UNIQUE (org_id, brand, value)
+);
+
+CREATE TABLE IF NOT EXISTS brand_outreach (
+    id INTEGER PRIMARY KEY,
+    org_id INTEGER NOT NULL REFERENCES organizations(id),
+    brand TEXT NOT NULL,
+    channel TEXT NOT NULL,
+    contact_id INTEGER,
+    offer_id INTEGER,
+    campaign_id INTEGER,
+    action TEXT NOT NULL,
+    created_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS opportunities (
@@ -503,6 +516,7 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("offers", "answer_json", "TEXT"),
     ("offers", "landing_url", "TEXT"),
     ("sponsor_catalog", "added_by_user", "INTEGER NOT NULL DEFAULT 0"),
+    ("brand_contacts", "channel", "TEXT NOT NULL DEFAULT ''"),
 )
 
 # Created after `_ensure_columns`, because they may index an added column.
@@ -510,6 +524,7 @@ INDEXES = (
     "CREATE UNIQUE INDEX IF NOT EXISTS ux_exposure_detector"
     " ON brand_exposures (content_item_id, brand, detector)",
     "CREATE INDEX IF NOT EXISTS ix_voice_snippets_creator ON voice_snippets (creator_id)",
+    "CREATE INDEX IF NOT EXISTS ix_brand_outreach_org ON brand_outreach (org_id, created_at)",
     # One track per video and organization, also under two simultaneous adds (#138).
     "CREATE UNIQUE INDEX IF NOT EXISTS ux_own_assets_video"
     " ON own_assets (org_id, content_item_id) WHERE content_item_id IS NOT NULL",
@@ -602,6 +617,18 @@ def _has_table(conn: sqlite3.Connection, name: str) -> bool:
     )
 
 
+def _backfill_contact_channels(conn: sqlite3.Connection) -> None:
+    """Contacts stored before `channel` existed (#160) get it from their value."""
+    from app.services.brand_contacts import contact_channel  # the service imports this module
+
+    rows = conn.execute("SELECT id, value FROM brand_contacts WHERE channel = ''").fetchall()
+    for contact_id, value in rows:
+        conn.execute(
+            "UPDATE brand_contacts SET channel = ? WHERE id = ?",
+            (contact_channel(value), contact_id),
+        )
+
+
 def create_tables(conn: sqlite3.Connection) -> None:
     """Creates what is missing. The first time it creates `own_assets`, it imports the events
     of `internal_assets.yaml` (#138); after that the app is their only editor, so an event
@@ -613,6 +640,7 @@ def create_tables(conn: sqlite3.Connection) -> None:
         _backfill_added_by_user(conn)
     _ensure_autoincrement(conn)
     _ensure_reason_key(conn)
+    _backfill_contact_channels(conn)
     for ddl in INDEXES:
         conn.execute(ddl)
     if import_assets:

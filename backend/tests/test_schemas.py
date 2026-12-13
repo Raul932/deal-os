@@ -200,6 +200,7 @@ _CONTACT = {
     "brand": "Lidl",
     "handles": ["lidlromania"],
     "value": "presa@lidl.ro",
+    "channel": "email",
     "kind": "generic",
     "source_url": "https://corporate.lidl.ro/presa",
     "found_at": "2026-12-12",

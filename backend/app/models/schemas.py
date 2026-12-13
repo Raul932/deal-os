@@ -1298,6 +1298,7 @@ class Campaign(BaseModel):
 
 ContactKind = Literal["generic", "person", "agency"]
 ContactStatus = Literal["unverified", "verified", "bounced", "opted_out"]
+ContactChannel = Literal["email", "form", "phone"]  # the medium, inferred from the value
 OpportunityKind = Literal["same_brand", "competitor"]
 
 
@@ -1308,6 +1309,7 @@ class BrandContact(BaseModel):
     brand: str
     handles: list[str]  # the brand's Instagram/TikTok accounts, lower case, no `@`
     value: str  # email, phone or contact-form URL
+    channel: ContactChannel
     kind: ContactKind
     source_url: str
     found_at: date
@@ -1318,6 +1320,31 @@ class ContactStatusUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     status: ContactStatus
+
+
+OutreachAction = Literal["copy_email", "copy_form", "open_form"]
+
+
+class OutreachCreate(BaseModel):
+    """A rep copied a pitch or opened a brand's contact form (#160): the brand was contacted."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    brand: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    action: OutreachAction
+    contact_id: int | None = None
+    offer_id: int | None = None
+    campaign_id: int | None = None
+
+
+class BrandOutreach(BaseModel):
+    """One logged contact with a brand. It is kept per brand, so it outlives Radar rescans."""
+
+    id: int
+    brand: str
+    channel: Literal["email", "form"]  # email for copy_email, form for the other two
+    action: OutreachAction
+    created_at: datetime
 
 
 class LeadEvidence(BaseModel):
@@ -1374,6 +1401,8 @@ class Opportunity(BaseModel):
     kind: OpportunityKind = "competitor"
     # The brand's best contact that is not opted out or bounced; None when there is none.
     contact: BrandContact | None = None
+    # The newest logged contact with this brand (#160); None when the brand was never contacted.
+    last_outreach: BrandOutreach | None = None
     # The score's six parts (#158); empty for rows saved before #158.
     score_parts: list[ScorePart] = []
     budget_is_floor: bool = False  # est_budget_eur is the budget-tier floor (#158)
