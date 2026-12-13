@@ -84,6 +84,20 @@
     "result": null
   },
   {
+    "step": "detect_ad",
+    "status": "running",
+    "detail": "Running detect ad",
+    "result_id": null,
+    "result": null
+  },
+  {
+    "step": "detect_ad",
+    "status": "done",
+    "detail": "Ad for Red Bull, Brand X (not in catalog)",
+    "result_id": null,
+    "result": null
+  },
+  {
     "step": "save_analysis",
     "status": "running",
     "detail": "Running save analysis",
@@ -156,7 +170,48 @@
           "matched_text": "Videoclip sponsorizat de Red Bull",
           "confidence": 0.92
         }
-      ]
+      ],
+      "on_roster": true,
+      "ad": {
+        "verdict": "ad",
+        "reason": "Paid flag on; Red Bull in the description",
+        "brands": [
+          {
+            "brand": "Red Bull",
+            "in_catalog": true,
+            "is_roster": true,
+            "kind": "disclosed",
+            "evidence": [
+              {
+                "source": "description",
+                "quote": "Vlog la mare #ad",
+                "timestamp_sec": null,
+                "tile_index": null
+              },
+              {
+                "source": "speech",
+                "quote": "Videoclipul e susținut de Red Bull.",
+                "timestamp_sec": 42,
+                "tile_index": null
+              }
+            ]
+          },
+          {
+            "brand": "Brand X",
+            "in_catalog": false,
+            "is_roster": false,
+            "kind": "promotional",
+            "evidence": [
+              {
+                "source": "speech",
+                "quote": "folosiți codul X10 pe site",
+                "timestamp_sec": 252,
+                "tile_index": null
+              }
+            ]
+          }
+        ]
+      }
     }
   }
 ]
