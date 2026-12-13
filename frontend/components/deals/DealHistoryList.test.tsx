@@ -19,6 +19,7 @@ vi.mock("@/lib/api", async (importOriginal) => ({
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh }) }));
 
+import { REACH_LABEL } from "@/components/offer/ReachFigures";
 import { DealHistoryList } from "./DealHistoryList";
 
 const DEALS = offersFixture as OfferSummary[];
@@ -82,6 +83,8 @@ describe("DealHistoryList", () => {
   it("has a Reach column with the projected views and the offer CPM (#131)", () => {
     render(<DealHistoryList deals={DEALS} />);
     expect(screen.getByRole("columnheader", { name: "Reach" })).toBeInTheDocument();
+    // S1: the list says these are a projection, like every other place that shows them.
+    expect(screen.getByRole("columnheader", { name: "Reach" })).toHaveAttribute("title", REACH_LABEL);
     expect(within(rowOf("Pepsi")).getByText("2.5M views")).toBeInTheDocument();
     expect(within(rowOf("Pepsi")).getByText("€11.94 CPM")).toBeInTheDocument();
   });

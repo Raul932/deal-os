@@ -29,7 +29,7 @@ def answer_shared_offer(token: str, body: ClientAnswerRequest, conn: Db) -> Shar
     creator), 422 for a Tier 2 accept on an offer without Tier 2 extras."""
     try:
         shared = offers.answer_offer(conn, token, body, datetime.now(UTC))
-    except offers.AnswerError as error:
+    except (offers.AnswerError, offers.AnswerChangedError) as error:
         raise HTTPException(409, str(error)) from error
     except offers.AnswerTierError as error:
         raise HTTPException(422, str(error)) from error

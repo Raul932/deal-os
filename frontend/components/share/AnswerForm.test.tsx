@@ -25,6 +25,7 @@ const accepted: ClientAnswer = {
   note: "Please start in January.",
   tier: "tier1",
   total_eur: 29500,
+  declined_slot_ids: [],
   at: "2026-12-12T13:20:00Z",
 };
 
@@ -103,6 +104,7 @@ describe("AnswerForm: sending", () => {
       name: "Maria Enache",
       note: "Please start in January.",
       tier: "tier2",
+      shown_total_cents: 6450000,
     });
     // The answer shows at once, before the refreshed page arrives.
     expect(screen.getByRole("region", { name: "Your answer" })).toHaveTextContent(
@@ -136,7 +138,7 @@ describe("AnswerForm: sending", () => {
     await user.click(within(form).getByRole("button", { name: "Accept offer" }));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     const [, init] = post.mock.calls[0] as [string, { body: unknown }];
-    expect(init.body).toEqual({ kind: "accepted", name: "Maria Enache", note: null, tier: "tier1" });
+    expect(init.body).toEqual({ kind: "accepted", name: "Maria Enache", note: null, tier: "tier1", shown_total_cents: 2950000 });
   });
 
   it("needs a name: nothing is sent without one", async () => {
@@ -161,6 +163,23 @@ describe("AnswerForm: sending", () => {
     await user.click(within(form).getByRole("button", { name: "Accept offer" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("This offer was already answered");
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends the total the page showed, and says to reload when the offer changed (409)", async () => {
+    const user = userEvent.setup();
+    post.mockResolvedValue(refused(409, "The offer changed since you opened it. Please reload."));
+    render(<AnswerForm token={TOKEN} offer={open} />);
+    await user.click(screen.getByRole("button", { name: "Accept offer" }));
+    const form = screen.getByRole("region", { name: "Accept this offer" });
+    await user.type(within(form).getByRole("textbox", { name: "Your name" }), "Maria Enache");
+    await user.click(within(form).getByRole("radio", { name: /Creators and Tier 2 extras/ }));
+    await user.click(within(form).getByRole("button", { name: "Accept offer" }));
+    expect(post.mock.calls[0]?.[1]).toMatchObject({
+      body: { kind: "accepted", tier: "tier2", shown_total_cents: 6450000 },
+    });
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("The offer changed since you opened it. Please reload.");
+    expect(within(alert).getByRole("button", { name: "Reload" })).toBeInTheDocument();
   });
 
   it("Cancel goes back to the two buttons", async () => {

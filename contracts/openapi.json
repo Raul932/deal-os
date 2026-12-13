@@ -891,6 +891,61 @@
         "title": "CharacterSlots",
         "type": "object"
       },
+      "CheckImport": {
+        "description": "The result of \"Load check results\": check files stored, and files skipped with why.",
+        "properties": {
+          "loaded": {
+            "title": "Loaded",
+            "type": "integer"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "loaded",
+          "skipped",
+          "warnings"
+        ],
+        "title": "CheckImport",
+        "type": "object"
+      },
+      "CheckQueue": {
+        "description": "What \"Prepare next\" wrote to the queue file for the Chrome session (#168).",
+        "properties": {
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "prepared_at": {
+            "format": "date-time",
+            "title": "Prepared At",
+            "type": "string"
+          },
+          "prospects": {
+            "items": {
+              "$ref": "#/components/schemas/QueueItem"
+            },
+            "title": "Prospects",
+            "type": "array"
+          }
+        },
+        "required": [
+          "prepared_at",
+          "path",
+          "prospects"
+        ],
+        "title": "CheckQueue",
+        "type": "object"
+      },
       "ClientAnswer": {
         "description": "The answer stored on the deal. `tier` and `total_eur` (the Tier 1 or Tier 2 total when it\nwas accepted) are None for \"changes\".",
         "properties": {
@@ -898,6 +953,14 @@
             "format": "date-time",
             "title": "At",
             "type": "string"
+          },
+          "declined_slot_ids": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Declined Slot Ids",
+            "type": "array"
           },
           "kind": {
             "enum": [
@@ -989,6 +1052,18 @@
               }
             ],
             "title": "Note"
+          },
+          "shown_total_cents": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shown Total Cents"
           },
           "tier": {
             "anyOf": [
@@ -1397,7 +1472,6 @@
             "anyOf": [
               {
                 "additionalProperties": {
-                  "maximum": 10.0,
                   "minimum": 0.0,
                   "type": "integer"
                 },
@@ -2443,6 +2517,10 @@
             "title": "Format",
             "type": "string"
           },
+          "max_quantity": {
+            "title": "Max Quantity",
+            "type": "integer"
+          },
           "share": {
             "title": "Share",
             "type": "number"
@@ -2450,7 +2528,8 @@
         },
         "required": [
           "format",
-          "share"
+          "share",
+          "max_quantity"
         ],
         "title": "FormatOption",
         "type": "object"
@@ -5006,6 +5085,134 @@
         "title": "ProductionUpdate",
         "type": "object"
       },
+      "ProfileCheck": {
+        "description": "What a Chrome profile check saw and the verdict code gave it (#168). Every number and\nthe verdict come from code: the session only reads the page. None is unknown, never 0.",
+        "properties": {
+          "account_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "person",
+                  "brand",
+                  "fan_page",
+                  "repost_page",
+                  "unclear"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Kind"
+          },
+          "account_kind_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Kind Reason"
+          },
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "followers_seen": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Followers Seen"
+          },
+          "median_views": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Views"
+          },
+          "posts_30d": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posts 30D"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "romanian_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Romanian Reason"
+          },
+          "screenshot_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Screenshot Url"
+          },
+          "verdict": {
+            "enum": [
+              "confirmed",
+              "doubtful",
+              "rejected"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          },
+          "views_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Views Ratio"
+          }
+        },
+        "required": [
+          "verdict",
+          "checked_at",
+          "reasons"
+        ],
+        "title": "ProfileCheck",
+        "type": "object"
+      },
       "ProofReport": {
         "properties": {
           "creator_id": {
@@ -5102,6 +5309,16 @@
             ],
             "title": "Avatar Url"
           },
+          "check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProfileCheck"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "country": {
             "anyOf": [
               {
@@ -5128,6 +5345,28 @@
               }
             ],
             "title": "Followers"
+          },
+          "growth_months": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Growth Months"
+          },
+          "growth_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Growth Pct"
           },
           "handles": {
             "$ref": "#/components/schemas/Handles"
@@ -5260,7 +5499,8 @@
               "tiktok_hashtag",
               "tiktok_search",
               "youtube_search",
-              "youtube_trending"
+              "youtube_trending",
+              "influencers_club"
             ],
             "title": "Source",
             "type": "string"
@@ -5293,6 +5533,51 @@
           "published_slot_ids"
         ],
         "title": "PublishResult",
+        "type": "object"
+      },
+      "QueueItem": {
+        "description": "One prospect for the Chrome profile check session.",
+        "properties": {
+          "followers_stored": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Followers Stored"
+          },
+          "handle": {
+            "title": "Handle",
+            "type": "string"
+          },
+          "platform": {
+            "enum": [
+              "youtube",
+              "tiktok",
+              "instagram"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "profile_url": {
+            "title": "Profile Url",
+            "type": "string"
+          },
+          "prospect_id": {
+            "title": "Prospect Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "prospect_id",
+          "platform",
+          "handle",
+          "profile_url"
+        ],
+        "title": "QueueItem",
         "type": "object"
       },
       "RadarLead": {
@@ -10259,9 +10544,109 @@
         ]
       }
     },
+    "/api/radar/future-stars/checks/import": {
+      "post": {
+        "description": "Loads the check files the Chrome session wrote. A newer check replaces an older one;\na file that does not fit is skipped, and `warnings` says why.",
+        "operationId": "import_profile_checks",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckImport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Profile Checks",
+        "tags": [
+          "radar"
+        ]
+      }
+    },
+    "/api/radar/future-stars/checks/queue": {
+      "post": {
+        "description": "Writes the next prospects for the Chrome profile check session to the organisation's\n`imports/chrome/prospect_checks/<org id>/queue.json` and returns them: the first ones in list\norder that are not dismissed and not checked yet. Overwrites the file.",
+        "operationId": "prepare_profile_checks",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckQueue"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Prepare Profile Checks",
+        "tags": [
+          "radar"
+        ]
+      }
+    },
     "/api/radar/future-stars/discover": {
       "post": {
-        "description": "Searches TikTok and YouTube for new Romanian creators and records them as prospects.\n`notes` says which source or seed was skipped and why.",
+        "description": "Searches TikTok, YouTube and Influencers.club (fastest-growing Romanian creators) for new\ncreators and records them as prospects. `notes` says which source or seed was skipped and\nwhy, and how many Influencers.club credits are left.",
         "operationId": "discover_prospects",
         "parameters": [
           {

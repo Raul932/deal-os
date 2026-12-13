@@ -8,7 +8,7 @@ import { api, unwrap } from "@/lib/api";
 import { briefErrorMessage } from "@/lib/brief-form";
 import { discoverySummary } from "@/lib/prospects";
 
-/** Searches TikTok and YouTube for new Romanian creators, then reloads the prospects. */
+/** Searches TikTok, YouTube and Influencers.club for new Romanian creators, then reloads the prospects. */
 export function DiscoverButton() {
   const router = useRouter();
   // A ref, not state: a double click must not start a second run before the re-render.
@@ -73,8 +73,8 @@ export function DiscoverButton() {
       </p>
       {running && (
         <p className="max-w-sm text-right text-sm text-muted-foreground">
-          Searching TikTok and YouTube, up to 2 minutes. Stay on this tab to see the result; a
-          partial run lists what it skipped.
+          Searching TikTok, YouTube and Influencers.club, up to 4 minutes. Stay on this tab to see
+          the result; a partial run lists what it skipped.
         </p>
       )}
       {notes.length > 0 && (

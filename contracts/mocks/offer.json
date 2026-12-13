@@ -106,19 +106,23 @@
         "formats": [
           {
             "format": "youtube_integration",
-            "share": 1.0
+            "share": 1.0,
+            "max_quantity": 10
           },
           {
             "format": "youtube_dedicated",
-            "share": 2.0
+            "share": 2.0,
+            "max_quantity": 10
           },
           {
             "format": "youtube_short",
-            "share": 0.25
+            "share": 0.25,
+            "max_quantity": 10
           },
           {
             "format": "tiktok_video",
-            "share": 0.5
+            "share": 0.5,
+            "max_quantity": 10
           }
         ],
         "deliverables": [
@@ -225,15 +229,18 @@
         "formats": [
           {
             "format": "tiktok_video",
-            "share": 1.0
+            "share": 1.0,
+            "max_quantity": 10
           },
           {
             "format": "instagram_reel",
-            "share": 0.5
+            "share": 0.5,
+            "max_quantity": 10
           },
           {
             "format": "instagram_story_set",
-            "share": 0.25
+            "share": 0.25,
+            "max_quantity": 10
           }
         ],
         "deliverables": [
@@ -343,15 +350,18 @@
         "formats": [
           {
             "format": "youtube_integration",
-            "share": 1.0
+            "share": 1.0,
+            "max_quantity": 10
           },
           {
             "format": "youtube_dedicated",
-            "share": 2.0
+            "share": 2.0,
+            "max_quantity": 10
           },
           {
             "format": "youtube_short",
-            "share": 0.25
+            "share": 0.25,
+            "max_quantity": 10
           }
         ],
         "deliverables": [
@@ -435,15 +445,18 @@
         "formats": [
           {
             "format": "tiktok_video",
-            "share": 0.5
+            "share": 0.5,
+            "max_quantity": 10
           },
           {
             "format": "instagram_reel",
-            "share": 1.0
+            "share": 1.0,
+            "max_quantity": 10
           },
           {
             "format": "instagram_story_set",
-            "share": 0.25
+            "share": 0.25,
+            "max_quantity": 10
           }
         ],
         "deliverables": [
@@ -515,15 +528,18 @@
         "formats": [
           {
             "format": "youtube_integration",
-            "share": 1.0
+            "share": 1.0,
+            "max_quantity": 10
           },
           {
             "format": "youtube_dedicated",
-            "share": 2.0
+            "share": 2.0,
+            "max_quantity": 10
           },
           {
             "format": "youtube_short",
-            "share": 0.25
+            "share": 0.25,
+            "max_quantity": 10
           }
         ],
         "deliverables": [
@@ -614,19 +630,23 @@
         "formats": [
           {
             "format": "youtube_integration",
-            "share": 1.0
+            "share": 1.0,
+            "max_quantity": 10
           },
           {
             "format": "youtube_dedicated",
-            "share": 2.0
+            "share": 2.0,
+            "max_quantity": 10
           },
           {
             "format": "youtube_short",
-            "share": 0.25
+            "share": 0.25,
+            "max_quantity": 10
           },
           {
             "format": "tiktok_video",
-            "share": 0.5
+            "share": 0.5,
+            "max_quantity": 10
           }
         ],
         "deliverables": [
@@ -733,15 +753,18 @@
         "formats": [
           {
             "format": "tiktok_video",
-            "share": 1.0
+            "share": 1.0,
+            "max_quantity": 10
           },
           {
             "format": "instagram_reel",
-            "share": 0.5
+            "share": 0.5,
+            "max_quantity": 10
           },
           {
             "format": "instagram_story_set",
-            "share": 0.25
+            "share": 0.25,
+            "max_quantity": 10
           }
         ],
         "deliverables": [
@@ -851,15 +874,18 @@
         "formats": [
           {
             "format": "youtube_integration",
-            "share": 1.0
+            "share": 1.0,
+            "max_quantity": 10
           },
           {
             "format": "youtube_dedicated",
-            "share": 2.0
+            "share": 2.0,
+            "max_quantity": 10
           },
           {
             "format": "youtube_short",
-            "share": 0.25
+            "share": 0.25,
+            "max_quantity": 10
           }
         ],
         "deliverables": [
@@ -943,15 +969,18 @@
         "formats": [
           {
             "format": "tiktok_video",
-            "share": 0.5
+            "share": 0.5,
+            "max_quantity": 10
           },
           {
             "format": "instagram_reel",
-            "share": 1.0
+            "share": 1.0,
+            "max_quantity": 10
           },
           {
             "format": "instagram_story_set",
-            "share": 0.25
+            "share": 0.25,
+            "max_quantity": 10
           }
         ],
         "deliverables": [
@@ -1023,15 +1052,18 @@
         "formats": [
           {
             "format": "youtube_integration",
-            "share": 1.0
+            "share": 1.0,
+            "max_quantity": 10
           },
           {
             "format": "youtube_dedicated",
-            "share": 2.0
+            "share": 2.0,
+            "max_quantity": 10
           },
           {
             "format": "youtube_short",
-            "share": 0.25
+            "share": 0.25,
+            "max_quantity": 10
           }
         ],
         "deliverables": [

@@ -3,6 +3,7 @@
  * Figures are the backend's; nothing here adds up euros.
  */
 import { bandLabel, formatShare, sortedShares } from "./audience";
+import { toCents } from "./pricing";
 import type { components } from "./types";
 
 export type SharedOffer = components["schemas"]["SharedOffer"];
@@ -97,15 +98,20 @@ export function answerHeadline(answer: ClientAnswer): string {
 
 /**
  * The body of `POST /api/share/{token}/answer`: the name trimmed, an empty note left out, and for
- * an accept the tier ("tier1" unless the offer has Tier 2 extras and they were chosen).
+ * an accept the tier ("tier1" unless the offer has Tier 2 extras and they were chosen) and the
+ * total the page showed for it, in cents: the backend refuses (409) an accept whose offer changed.
  */
 export function answerBody(
   kind: AnswerKind,
   fields: { name: string; note: string; tier: AcceptTier },
   hasTier2: boolean,
+  shownTotalEur: number,
 ): AnswerBody {
   const note = fields.note.trim();
   const body: AnswerBody = { kind, name: fields.name.trim(), note: note === "" ? null : note };
-  if (kind === "accepted") body.tier = hasTier2 ? fields.tier : "tier1";
+  if (kind === "accepted") {
+    body.tier = hasTier2 ? fields.tier : "tier1";
+    body.shown_total_cents = toCents(shownTotalEur);
+  }
   return body;
 }

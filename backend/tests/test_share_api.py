@@ -1,23 +1,31 @@
 """The client link: `GET /api/share/{token}` (#128)."""
 
 import sqlite3
+import threading
+import time
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx2
+import pytest
 from fastapi.testclient import TestClient
 
 from app.api.mocks import mock
+from app.models.db import connect
 from app.models.schemas import (
     CreatorCreate,
+    CreatorEdit,
     DealTerms,
     InternalAsset,
     Offer,
+    OfferPatch,
     OfferTier,
     Organization,
     Slot,
     SlotPreview,
 )
-from app.services.offers import save_offer, shared_offer
+from app.services import offers as offers_service
+from app.services.offers import EditError, save_offer, shared_offer, update_offer
 from app.services.orgs import add_creator
 from tests.test_offers import packaged_offer, reach_offer, sample_offer, tiered_offer
 
@@ -224,8 +232,18 @@ def _answer(client: TestClient, token: str, **body: object) -> httpx2.Response:
     return client.post(f"/api/share/{token}/answer", json=body)
 
 
+def _shown_cents(client: TestClient, token: str, tier: object = "tier1") -> int:
+    """The total the client's page shows, in cents (what the answer form sends back)."""
+    r = client.get(f"/api/share/{token}")
+    if not r.is_success:
+        return 0
+    shared = r.json()
+    return round(shared["tier2_total_eur" if tier == "tier2" else "tier1_total_eur"] * 100)
+
+
 def _accept(client: TestClient, token: str, **extra: object) -> httpx2.Response:
     body: dict[str, object] = {"kind": "accepted", "name": "Maria Enache", **extra}
+    body.setdefault("shown_total_cents", _shown_cents(client, token, body.get("tier")))
     return client.post(f"/api/share/{token}/answer", json=body)
 
 
@@ -311,7 +329,7 @@ def test_second_answer_is_409(
     assert _accept(client, saved.share_token).is_success
     first = _deal(client, saved.id, org_headers)
     for body in (
-        {"kind": "accepted", "name": "Someone Else"},
+        {"kind": "accepted", "name": "Someone Else", "shown_total_cents": 250000},
         {"kind": "changes", "name": "Someone Else", "note": "Cheaper?"},
     ):
         r = client.post(f"/api/share/{saved.share_token}/answer", json=body)
@@ -362,6 +380,7 @@ def test_answer_needs_a_name_and_a_known_kind(
     for body in (
         {"kind": "accepted", "name": "   "},
         {"kind": "accepted"},
+        {"kind": "accepted", "name": "Maria"},
         {"kind": "maybe", "name": "Maria"},
         {"kind": "accepted", "name": "Maria", "price": 1},
         {"kind": "changes", "name": "Maria", "note": "x" * 1001},
@@ -369,6 +388,40 @@ def test_answer_needs_a_name_and_a_known_kind(
         r = client.post(f"/api/share/{saved.share_token}/answer", json=body)
         assert r.status_code == 422, (body, r.text)
     assert client.get(f"/api/share/{saved.share_token}").json()["can_answer"] is True
+
+
+def test_accept_of_a_total_the_rep_changed_is_409(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    """I2: the client opened €2,500; the rep then saved a term. The accept is refused, nothing
+    is saved, and a reload (the new total) accepts."""
+    saved = save_offer(conn, org.id, sample_offer())
+    shown = _shown_cents(client, saved.share_token)
+    assert shown == 250000
+    terms = {"terms": {"exclusivity": "3_months"}}
+    assert client.patch(f"/api/offers/{saved.id}", headers=org_headers, json=terms).is_success
+    before = _deal(client, saved.id, org_headers)
+    r = _accept(client, saved.share_token, shown_total_cents=shown)
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"] == "The offer changed since you opened it. Please reload."
+    after = _deal(client, saved.id, org_headers)
+    assert (after["status"], after["answer"], after["events"]) == (
+        before["status"],
+        None,
+        before["events"],
+    )
+    again = _accept(client, saved.share_token)
+    assert again.status_code == 200, again.text
+    assert again.json()["answer"]["total_eur"] > 2500.0
+
+
+def test_accept_of_the_unchanged_total_is_priced_at_it(
+    client: TestClient, conn: sqlite3.Connection, org: Organization
+) -> None:
+    saved = save_offer(conn, org.id, sample_offer())
+    r = _accept(client, saved.share_token, shown_total_cents=250000)
+    assert r.status_code == 200, r.text
+    assert r.json()["answer"]["total_eur"] == 2500.0
 
 
 def test_tier2_accept_needs_tier2_extras(
@@ -477,13 +530,55 @@ def test_leaving_won_clears_the_acceptance(
     assert again.json()["answer"]["total_eur"] == 2500.0
 
 
+NOW = datetime(2026, 12, 12, 15, 20, tzinfo=UTC)
+
+
+def test_a_rep_save_racing_an_accept_cannot_edit_the_won_deal(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    """S1: the Won check runs inside the write lock. A client accept holds the lock and commits
+    Won while the rep's save waits; the save then reads Won and is refused, nothing written."""
+    saved = save_offer(conn, org.id, _two_included())
+    patch = OfferPatch(edits={2: CreatorEdit(included=False)})
+    outcome: list[object] = []
+
+    def rep_save() -> None:
+        try:
+            outcome.append(update_offer(conn, org.id, saved.id, patch, NOW))
+        except EditError as error:
+            outcome.append(error)
+
+    client_conn = connect()
+    try:
+        client_conn.execute("BEGIN IMMEDIATE")
+        saver = threading.Thread(target=rep_save)
+        saver.start()
+        time.sleep(0.3)
+        client_conn.execute("UPDATE offers SET status = 'won' WHERE id = ?", (saved.id,))
+        client_conn.commit()
+        saver.join(timeout=10)
+    finally:
+        client_conn.close()
+    assert len(outcome) == 1 and isinstance(outcome[0], EditError)
+    row = conn.execute("SELECT edits_json, status FROM offers WHERE id = ?", (saved.id,)).fetchone()
+    assert (row["edits_json"], row["status"]) == ("{}", "won")
+
+
 # --- Funnel roles (#131, Part G) -------------------------------------------------------------
 
 
+def _no_lost_slots(conn: sqlite3.Connection, org_id: int, offer: Offer) -> set[int]:
+    return set()
+
+
 def test_client_view_carries_the_roles_and_the_stage(
-    client: TestClient, conn: sqlite3.Connection, org: Organization
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """G3: the client link shows each line's role next to the brief's stage."""
+    monkeypatch.setattr(offers_service, "_unavailable_slots", _no_lost_slots)
     offer = tiered_offer()
     brief = offer.parsed_brief.model_copy(update={"objective_stage": "awareness"})
     saved = save_offer(conn, org.id, offer.model_copy(update={"parsed_brief": brief}))
@@ -504,7 +599,10 @@ def test_old_client_link_gets_roles_from_the_database(
 ) -> None:
     """An offer saved before Part B: the creator's role comes from its handles, and the stage
     is not set."""
+    from tests.test_platforms import _posts  # pyright: ignore[reportPrivateUsage]
+
     tok = add_creator(conn, org.id, CreatorCreate(name="Tok", tiktok_handle="@tok"))[0].id
+    _posts(conn, tok, "tiktok", [1, 2])
     base = sample_offer()
     alpha, bravo = base.tier1.creators
     tier1 = base.tier1.model_copy(

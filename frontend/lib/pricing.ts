@@ -89,6 +89,19 @@ export function packageTotalCents(priceEur: number, lines: readonly PackageLine[
   return lines.reduce((sum, line) => sum + offerPriceCents(priceEur, line.share, 1) * line.quantity, 0);
 }
 
+/** `package_posts` (#131): the sum of the quantities above 0, each deliverable one post; 1 for none. */
+export function packagePosts(quantities: readonly number[]): number {
+  return Math.max(
+    quantities.reduce((sum, q) => (q > 0 ? sum + q : sum), 0),
+    1,
+  );
+}
+
+/** `package_views` (#131): the median views per post × the posts in the package; 0 without views. */
+export function packageViews(medianViews: number, posts: number): number {
+  return medianViews <= 0 ? 0 : medianViews * posts;
+}
+
 /**
  * `effective_cpm` (#131): the CPM a price works out to over some views, in cents, with the same
  * operation order as Python (`price / views * 1000`). Null without views (the backend's

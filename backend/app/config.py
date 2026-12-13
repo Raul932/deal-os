@@ -4,7 +4,7 @@ import os
 import subprocess
 from functools import cache
 from pathlib import Path
-from typing import Annotated, Literal, Self
+from typing import Annotated, Literal, Self, get_args
 
 import yaml
 from dotenv import load_dotenv
@@ -72,6 +72,8 @@ class CastReachConfig(BaseModel):
 
 MAX_BRAND_FACTOR = 10.0
 Factor = Annotated[float, Field(gt=0, le=MAX_BRAND_FACTOR, allow_inf_nan=False)]
+# A deal term only adds to the price (#131): 1 to MAX_BRAND_FACTOR, never a discount.
+SurchargeFactor = Annotated[float, Field(ge=1, le=MAX_BRAND_FACTOR, allow_inf_nan=False)]
 
 
 class BrandFactorConfig(BaseModel):
@@ -116,6 +118,36 @@ class FutureStarsDiscovery(BaseModel):
     trending_results: int
 
 
+class FutureStarsInfluencersClub(BaseModel):
+    """The Influencers.club discovery search (#168): its filters, paging and credit floor."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # The values of `schemas.Platform` (schemas imports this module, so it is not imported).
+    platforms: list[Literal["youtube", "tiktok", "instagram"]]
+    location: str  # the location classifier's exact string
+    followers_min: int
+    followers_max: int
+    growth_min_pct: int  # an int: the cache key of `10` and `10.0` differ
+    growth_months: int
+    page_size: int
+    max_creators_per_platform: int
+    credit_floor: float  # stop paging when the next page would go below this
+    credit_per_creator: float
+
+
+class FutureStarsProfileCheck(BaseModel):
+    """Thresholds for the verdict on a Chrome profile check (#168)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    queue_size: int  # prospects a "Prepare next" writes to the queue
+    followers_tolerance: float  # Doubtful when seen and stored differ by more than this share
+    min_posts_30d: int
+    posts_window_days: int
+    min_views_ratio: float  # median views / followers
+
+
 class FutureStarsConfig(BaseModel):
     """Future Stars (#96): momentum windows, model-check caps and score weights."""
 
@@ -133,6 +165,8 @@ class FutureStarsConfig(BaseModel):
     restricted_categories: list[str]  # exclusion tags, expanded by `excluded_categories`
     seeds: FutureStarsSeeds
     discovery: FutureStarsDiscovery
+    influencers_club: FutureStarsInfluencersClub
+    profile_check: FutureStarsProfileCheck
 
 
 class SelectionConfig(BaseModel):
@@ -150,6 +184,19 @@ class SelectionConfig(BaseModel):
 
 
 Platform = Literal["youtube", "tiktok", "instagram"]
+
+
+# A deliverable a creator's price can buy (#131): the formats of `deliverables.formats` in
+# `config/pricing.yaml`, plus "package", the one line of an offer saved before deliverables.
+DeliverableFormat = Literal[
+    "youtube_integration",
+    "youtube_dedicated",
+    "youtube_short",
+    "tiktok_video",
+    "instagram_reel",
+    "instagram_story_set",
+    "package",
+]
 
 
 class FormatConfig(BaseModel):
@@ -172,12 +219,27 @@ class DeliverablesConfig(BaseModel):
     max_quantity: int = Field(ge=1)
 
     @model_validator(mode="after")
+    def _formats_are_known(self) -> Self:
+        """Every format key must be a `DeliverableFormat`: a new format also needs its label
+        and generated type, so a typo or a config-only addition fails here, at load, not in a
+        brief run."""
+        unknown = sorted(set(self.formats) - set(get_args(DeliverableFormat)))
+        if unknown or "package" in self.formats:
+            raise ValueError(
+                f"deliverables.formats has unknown formats: {', '.join(unknown) or 'package'}"
+            )
+        return self
+
+    @model_validator(mode="after")
     def _main_formats_exist(self) -> Self:
         for platform, fmt in self.main.items():
             known = self.formats.get(fmt)
             if known is None or known.platform != platform:
                 raise ValueError(f"deliverables.main.{platform} must be a {platform} format")
         return self
+
+
+Exclusivity = Literal["none", "3_months", "6_months"]
 
 
 class DealTermsConfig(BaseModel):
@@ -187,9 +249,21 @@ class DealTermsConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    exclusivity: dict[str, Factor]
-    usage_rights: Factor
-    peak_season: Factor
+    exclusivity: dict[str, SurchargeFactor]
+    usage_rights: SurchargeFactor
+    peak_season: SurchargeFactor
+
+    @model_validator(mode="after")
+    def _exclusivity_lengths(self) -> Self:
+        """Exactly `3_months` and `6_months`: a renamed, misspelled or missing length fails
+        here, at load, not as an error on every deal that has it."""
+        lengths = {length for length in get_args(Exclusivity) if length != "none"}
+        if set(self.exclusivity) != lengths:
+            raise ValueError(
+                f"deal_terms.exclusivity must have exactly {', '.join(sorted(lengths))}; "
+                f"got {', '.join(sorted(self.exclusivity)) or 'none'}"
+            )
+        return self
 
 
 class PricingConfig(BaseModel):
