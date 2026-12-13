@@ -32,37 +32,36 @@ def creator_platforms(row: sqlite3.Row) -> list[Platform]:
     return found
 
 
-def main_platform(
-    conn: sqlite3.Connection, creator_id: int, *, single_handle_only: bool = False
-) -> Platform | None:
+def main_platform(conn: sqlite3.Connection, creator_id: int) -> Platform | None:
     """The platform most of the creator's 10 newest indexed posts are on; a tie goes to the
-    first in the order youtube, tiktok, instagram. With no posts, the first platform they have
-    a handle for; with neither, None. With `single_handle_only`, no posts and more than one
-    handle gives None too: the handle order is a guess, not a main platform."""
+    first in the order youtube, tiktok, instagram. None when there is no post to count, and
+    when the top platform is one the creator has no handle for: the main platform is unknown,
+    never guessed from a handle."""
     rows = conn.execute(
         "SELECT platform FROM content_items WHERE creator_id = ?"
         " ORDER BY posted_at IS NULL, posted_at DESC, id DESC LIMIT ?",
         (creator_id, RECENT_POSTS),
     ).fetchall()
     counts = Counter(str(r["platform"]) for r in rows if r["platform"] in PLATFORM_ORDER)
-    if counts:
-        top = max(counts.values())
-        return next(p for p in PLATFORM_ORDER if counts[p] == top)
-    row = conn.execute("SELECT * FROM creators WHERE id = ?", (creator_id,)).fetchone()
-    handles = creator_platforms(row) if row is not None else []
-    if single_handle_only and len(handles) > 1:
+    if not counts:
         return None
-    return handles[0] if handles else None
+    top = max(counts.values())
+    main = next(p for p in PLATFORM_ORDER if counts[p] == top)
+    row = conn.execute("SELECT * FROM creators WHERE id = ?", (creator_id,)).fetchone()
+    return main if row is not None and main in creator_platforms(row) else None
 
 
 def creator_formats(
     platforms: list[Platform], main: Platform | None, cfg: PricingConfig | None = None
 ) -> list[FormatOption]:
     """Every configured format of a platform the creator is on, in config order, each with its
-    share of the creator's price (`format_share`: the main format of `main` is 1.0). The main
-    platform counts even without a handle, so the default package is always one of the formats."""
+    share of the creator's price (`format_share`: the main format of `main` is 1.0). Only
+    platforms the creator has a handle for; with no main platform there are none (the standard
+    package)."""
     cfg = cfg or load_pricing()
-    on = {*platforms, *([main] if main else [])}
+    if main is None or main not in platforms:
+        return []
+    on = set(platforms)
     return [
         FormatOption(format=cast(DeliverableFormat, name), share=format_share(name, main, cfg))
         for name, fmt in cfg.deliverables.formats.items()

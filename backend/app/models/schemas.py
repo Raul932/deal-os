@@ -8,9 +8,15 @@ default to empty.
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from app.config import MAX_BRAND_FACTOR, Platform
+from app.config import (
+    MAX_BRAND_FACTOR,
+    DeliverableFormat,
+    Exclusivity,
+    Platform,
+    load_pricing,
+)
 
 IndexStatus = Literal["pending", "indexing", "ready", "failed"]
 ExposureType = Literal["paid_ad", "organic_visual", "audio_mention", "safety_risk"]
@@ -447,25 +453,18 @@ class PriceBuild(BaseModel):
 # line, or the list was already full.
 BenchReason = Literal["over_budget", "weak_fit", "not_needed"]
 
-# A deliverable a creator's price can buy (#131): the formats of `deliverables.formats` in
-# `config/pricing.yaml`, plus "package", the one line of an offer saved before deliverables.
-DeliverableFormat = Literal[
-    "youtube_integration",
-    "youtube_dedicated",
-    "youtube_short",
-    "tiktok_video",
-    "instagram_reel",
-    "instagram_story_set",
-    "package",
-]
-
 
 class FormatOption(BaseModel):
     """A format the creator can deliver and its share of the creator's price (1.0 for the main
     format of their main platform)."""
 
+    # Required in the generated type: the frontend takes its bound from here.
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
     format: DeliverableFormat
     share: float
+    # The most of this format one package may hold: `deliverables.max_quantity` in pricing.yaml.
+    max_quantity: int = Field(default_factory=lambda: load_pricing().deliverables.max_quantity)
 
 
 class Deliverable(BaseModel):
@@ -557,6 +556,15 @@ class ClientAnswerRequest(BaseModel):
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
     note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] | None = None
     tier: AcceptTier | None = None
+    # The total the client saw when it accepted, in cents: an accept is priced at that figure or
+    # refused (409) when the offer changed since (#131). Required for an accept.
+    shown_total_cents: Annotated[int, Field(ge=0)] | None = None
+
+    @model_validator(mode="after")
+    def _accept_needs_the_shown_total(self) -> "ClientAnswerRequest":
+        if self.kind == "accepted" and self.shown_total_cents is None:
+            raise ValueError("an accept needs shown_total_cents")
+        return self
 
 
 class ClientAnswer(BaseModel):
@@ -569,11 +577,13 @@ class ClientAnswer(BaseModel):
     tier: AcceptTier | None
     total_eur: float | None
     at: datetime
+    # The Vault slots a "Creators only" accept left out: they stay off the deal after an archive
+    # and a restore.
+    declined_slot_ids: list[int] = []
 
 
 # Deal terms (#131): each one set multiplies every creator's price by its factor in
 # `deal_terms` of `config/pricing.yaml`. Slots, owned events and tracks are not surcharged.
-Exclusivity = Literal["none", "3_months", "6_months"]
 
 
 class DealTerms(BaseModel):
@@ -637,7 +647,7 @@ class CreatorEdit(BaseModel):
         None  # base-fee creators only
     )
     # The creator's package (#131): quantity by format, each 0-10; None keeps the run's package.
-    deliverables: dict[DeliverableFormat, Annotated[int, Field(ge=0, le=10)]] | None = None
+    deliverables: dict[DeliverableFormat, Annotated[int, Field(ge=0)]] | None = None
 
 
 class OfferEvent(BaseModel):
@@ -711,6 +721,10 @@ class Offer(BaseModel):
     # ones with their factors) and `term_options` (every configured factor) are set when the
     # offer is read.
     terms: DealTerms = DealTerms()
+    # The factors of the set terms as saved with the deal ("exclusivity", "usage_rights",
+    # "peak_season"): pricing reads these, never the config, so a changed config leaves a saved
+    # deal at its price. Empty for an offer saved before they were kept: the config's then.
+    term_factors: dict[str, float] = Field(default_factory=dict, exclude=True)
     term_lines: list[TermLine] = []
     term_options: TermOptions | None = None
     # Projected views and the offer CPM (#131), from `offers.reach_of`; set when the offer is read.

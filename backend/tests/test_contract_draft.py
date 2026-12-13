@@ -21,9 +21,10 @@ from app.models.schemas import (
     TermLine,
 )
 from app.services.contract import contract_draft, exclusivity_line
-from app.services.offers import answer_offer, get_offer, save_offer, update_offer
+from app.services.offers import answer_offer, get_offer, get_shared_offer, save_offer, update_offer
 from app.services.orgs import create_org
 from tests.test_offers import packaged_offer, sample_offer
+from tests.test_vault import add_production, add_slot
 
 NOW = datetime(2026, 12, 12, 15, 20, tzinfo=UTC)
 
@@ -95,8 +96,19 @@ def test_brief_timeline_and_mandatory_messages(conn: sqlite3.Connection, org: Or
     assert draft.mandatory_messages == ["Pepsi Max: gust maxim, zero zahăr"]
 
 
-def _with_tier2() -> Offer:
-    slot = mock("slot", Slot).model_copy(update={"value_eur": 15000.0, "previews": []})
+def _shown_cents(conn: sqlite3.Connection, token: str, tier: str = "tier1") -> int:
+    """The total the client's page shows, in cents."""
+    shared = get_shared_offer(conn, token)
+    assert shared is not None
+    return round((shared.tier2_total_eur if tier == "tier2" else shared.tier1_total_eur) * 100)
+
+
+def _with_tier2(conn: sqlite3.Connection, org: Organization) -> Offer:
+    """A Tier 2 whose slot is in the organization's Vault, so it is still the deal's to sell."""
+    slot_id = add_slot(conn, add_production(conn, org.id, "Film A"), "soft_drinks")
+    slot = mock("slot", Slot).model_copy(
+        update={"id": slot_id, "value_eur": 15000.0, "previews": []}
+    )
     event = InternalAsset(
         id="event-1",
         kind="owned_event",
@@ -111,8 +123,13 @@ def _with_tier2() -> Offer:
 def test_tier2_acceptance_lists_the_extras_at_the_tier2_total(
     conn: sqlite3.Connection, org: Organization
 ) -> None:
-    saved = save_offer(conn, org.id, _with_tier2())
-    body = ClientAnswerRequest(kind="accepted", name="Maria Enache", tier="tier2")
+    saved = save_offer(conn, org.id, _with_tier2(conn, org))
+    body = ClientAnswerRequest(
+        kind="accepted",
+        name="Maria Enache",
+        tier="tier2",
+        shown_total_cents=_shown_cents(conn, saved.share_token, "tier2"),
+    )
     assert answer_offer(conn, saved.share_token, body, NOW) is not None
     offer = get_offer(conn, org.id, saved.id)
     assert offer is not None
@@ -129,8 +146,13 @@ def test_tier2_acceptance_lists_the_extras_at_the_tier2_total(
 def test_creators_only_acceptance_keeps_the_tier1_total(
     conn: sqlite3.Connection, org: Organization
 ) -> None:
-    saved = save_offer(conn, org.id, _with_tier2())
-    body = ClientAnswerRequest(kind="accepted", name="Maria Enache", note="Start in January.")
+    saved = save_offer(conn, org.id, _with_tier2(conn, org))
+    body = ClientAnswerRequest(
+        kind="accepted",
+        name="Maria Enache",
+        note="Start in January.",
+        shown_total_cents=_shown_cents(conn, saved.share_token),
+    )
     assert answer_offer(conn, saved.share_token, body, NOW) is not None
     offer = get_offer(conn, org.id, saved.id)
     assert offer is not None

@@ -3,7 +3,7 @@ import { formatViews } from "@/lib/creators";
 import { formatEur } from "@/lib/pricing";
 
 /** What the two figures are (#131): said wherever they are shown. */
-export const REACH_LABEL = "A projection from the median of each creator's last 10 posts. Creators only.";
+export const REACH_LABEL = "A projection from each creator's median views per post (last 10 posts) times the posts in their package. Creators only.";
 
 /**
  * The offer's projected views and CPM (#131), with the label that they are a projection: on the

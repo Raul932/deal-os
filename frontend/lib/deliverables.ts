@@ -30,9 +30,6 @@ const FORMAT_SHORT: Record<DeliverableFormat, string> = {
   package: "package",
 };
 
-/** The backend's ceiling on one format's quantity (`CreatorEdit.deliverables`). */
-export const MAX_QUANTITY = 10;
-
 /** Quantities by format, as the offer state and the saved edits hold them. */
 export type Quantities = Record<string, number>;
 
@@ -109,7 +106,7 @@ export function mainFormat(c: PackageCreator): DeliverableFormat | null {
 }
 
 /**
- * Sets one format's quantity, clamped to 0–`MAX_QUANTITY`. Null when nothing changes: a format
+ * Sets one format's quantity, clamped to 0–the format's `max_quantity` (`deliverables.max_quantity` in pricing.yaml). Null when nothing changes: a format
  * the creator cannot deliver, the same quantity, or a change that would empty the package.
  */
 export function withQuantity(
@@ -118,8 +115,9 @@ export function withQuantity(
   format: string,
   quantity: number,
 ): Quantities | null {
-  if (!(c.formats ?? []).some((f) => f.format === format)) return null;
-  const clamped = Math.min(MAX_QUANTITY, Math.max(0, Math.round(quantity)));
+  const option = (c.formats ?? []).find((f) => f.format === format);
+  if (!option) return null;
+  const clamped = Math.min(option.max_quantity, Math.max(0, Math.round(quantity)));
   if ((quantities[format] ?? 0) === clamped) return null;
   const next = positive({ ...quantities, [format]: clamped });
   return Object.keys(next).length === 0 ? null : next;

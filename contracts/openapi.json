@@ -899,6 +899,14 @@
             "title": "At",
             "type": "string"
           },
+          "declined_slot_ids": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Declined Slot Ids",
+            "type": "array"
+          },
           "kind": {
             "enum": [
               "accepted",
@@ -989,6 +997,18 @@
               }
             ],
             "title": "Note"
+          },
+          "shown_total_cents": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shown Total Cents"
           },
           "tier": {
             "anyOf": [
@@ -1397,7 +1417,6 @@
             "anyOf": [
               {
                 "additionalProperties": {
-                  "maximum": 10.0,
                   "minimum": 0.0,
                   "type": "integer"
                 },
@@ -2397,6 +2416,10 @@
             "title": "Format",
             "type": "string"
           },
+          "max_quantity": {
+            "title": "Max Quantity",
+            "type": "integer"
+          },
           "share": {
             "title": "Share",
             "type": "number"
@@ -2404,7 +2427,8 @@
         },
         "required": [
           "format",
-          "share"
+          "share",
+          "max_quantity"
         ],
         "title": "FormatOption",
         "type": "object"

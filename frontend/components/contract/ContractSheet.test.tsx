@@ -74,6 +74,7 @@ describe("ContractSheet", () => {
       note: null,
       tier: "tier1" as const,
       total_eur: 29500,
+      declined_slot_ids: [],
       at: "2026-12-12T13:20:00Z",
     };
     render(<ContractSheet draft={{ ...draft, answer }} />);

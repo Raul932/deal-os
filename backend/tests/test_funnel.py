@@ -122,8 +122,6 @@ def test_no_posts_and_two_handles_gives_no_guessed_platform(
     conn: sqlite3.Connection, org: Organization
 ) -> None:
     both = _with_handles(conn, org, "Both", youtube_handle="@b", tiktok_handle="@b")
-    assert main_platform(conn, both, single_handle_only=True) is None
-    one = _with_handles(conn, org, "One", tiktok_handle="@one")
-    assert main_platform(conn, one, single_handle_only=True) == "tiktok"
+    assert main_platform(conn, both) is None
     _posts(conn, both, "tiktok", [1, 2])
-    assert main_platform(conn, both, single_handle_only=True) == "tiktok"
+    assert main_platform(conn, both) == "tiktok"

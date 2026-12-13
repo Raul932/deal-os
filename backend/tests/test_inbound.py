@@ -664,6 +664,32 @@ def test_a_blocked_creator_is_not_a_fallback() -> None:
     assert pick.note == "No strong fit: these are the closest"
 
 
+def test_good_fits_all_over_budget_fall_back_to_the_affordable_closest() -> None:
+    # Creator 1 is a good fit (0.7) but costs more than the budget; the others are weak.
+    cands = [_cand(1, 0.7, 500_000.0), _cand(2, 0.5, 1000.0), _cand(3, 0.4, 1000.0)]
+    audits = {c.creator_id: _audit(c.creator_id) for c in cands}
+    pick = select_tier1(cands, audits, 5000.0)
+    assert [p.candidate.creator_id for p in pick.picked] == [2, 3]
+    assert pick.note == "No strong fit: these are the closest"
+    assert [(p.candidate.creator_id, p.bench_reason) for p in pick.benched] == [(1, "weak_fit")]
+
+
+def test_nobody_affordable_stays_empty_with_the_budget_reasons() -> None:
+    cands = [_cand(1, 0.7, 500_000.0), _cand(2, 0.5, 400_000.0)]
+    audits = {c.creator_id: _audit(c.creator_id) for c in cands}
+    pick = select_tier1(cands, audits, 5000.0)
+    assert pick.picked == [] and pick.note is None
+    assert {p.bench_reason for p in pick.benched} == {"over_budget", "weak_fit"}
+
+
+def test_a_good_fit_within_budget_means_no_fallback() -> None:
+    cands = [_cand(1, 0.7, 500_000.0), _cand(2, 0.65, 1000.0), _cand(3, 0.5, 1000.0)]
+    audits = {c.creator_id: _audit(c.creator_id) for c in cands}
+    pick = select_tier1(cands, audits, 5000.0)
+    assert [p.candidate.creator_id for p in pick.picked] == [2]
+    assert pick.note is None
+
+
 def test_no_candidates_no_note() -> None:
     pick = select_tier1([], {}, 1000.0)
     assert (pick.picked, pick.benched, pick.note) == ([], [], None)

@@ -1622,6 +1622,11 @@ export interface components {
              */
             at: string;
             /**
+             * Declined Slot Ids
+             * @default []
+             */
+            declined_slot_ids: number[];
+            /**
              * Kind
              * @enum {string}
              */
@@ -1650,6 +1655,8 @@ export interface components {
             name: string;
             /** Note */
             note?: string | null;
+            /** Shown Total Cents */
+            shown_total_cents?: number | null;
             /** Tier */
             tier?: ("tier1" | "tier2") | null;
         };
@@ -2128,6 +2135,8 @@ export interface components {
              * @enum {string}
              */
             format: "youtube_integration" | "youtube_dedicated" | "youtube_short" | "tiktok_video" | "instagram_reel" | "instagram_story_set" | "package";
+            /** Max Quantity */
+            max_quantity: number;
             /** Share */
             share: number;
         };
