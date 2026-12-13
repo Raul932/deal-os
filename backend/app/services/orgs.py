@@ -9,6 +9,7 @@ import sqlite3
 import unicodedata
 from collections.abc import Sequence
 from datetime import UTC, date, datetime
+from functools import lru_cache
 from typing import Literal, Self
 
 from pydantic import ValidationError, field_validator, model_validator
@@ -259,9 +260,17 @@ def fold(text: str) -> str:
     return "".join(c for c in decomposed if not unicodedata.combining(c)).casefold()
 
 
+# `fold` itself stays uncached: it also folds whole scripts and transcripts. Brand names are
+# short and folded for every catalog name on every match (#178), so only they are cached.
+@lru_cache(maxsize=4096)
+def _fold_name(name: str) -> str:
+    return fold(name)
+
+
+@lru_cache(maxsize=8192)
 def brand_key(name: str) -> str:
     """A brand name with case, diacritics, spaces and punctuation ignored: Coca Cola = Coca-Cola."""
-    return re.sub(r"[\W_]+", "", fold(name))
+    return re.sub(r"[\W_]+", "", _fold_name(name))
 
 
 def match_sponsor(sponsors: Sequence[Sponsor], brand: str) -> Sponsor | None:
@@ -269,7 +278,7 @@ def match_sponsor(sponsors: Sequence[Sponsor], brand: str) -> Sponsor | None:
     ignoring case and diacritics, else the same under `brand_key` (Coca Cola = Coca-Cola),
     else the longest catalog name that opens `brand` at a word boundary ("Pepsi Max Zero"
     finds "Pepsi Max"). The first sponsor wins a clash."""
-    wanted = fold(brand)
+    wanted = _fold_name(brand)
     if not wanted:
         return None
     key = brand_key(brand)
@@ -277,7 +286,7 @@ def match_sponsor(sponsors: Sequence[Sponsor], brand: str) -> Sponsor | None:
     best: tuple[int, Sponsor] | None = None
     for sponsor in sponsors:
         for name in (sponsor.brand, *sponsor.name_variants):
-            folded = fold(name)
+            folded = _fold_name(name)
             if folded == wanted:
                 return sponsor
             if by_key is None and key and brand_key(name) == key:
@@ -288,15 +297,16 @@ def match_sponsor(sponsors: Sequence[Sponsor], brand: str) -> Sponsor | None:
     return by_key or (best[1] if best else None)
 
 
-def catalog_sponsors(conn: sqlite3.Connection, org_id: int) -> list[Sponsor]:
-    """The org's catalog in insertion order: the order `match_sponsor` breaks clashes by."""
+def catalog_by_id(conn: sqlite3.Connection, org_id: int) -> list[Sponsor]:
+    """The org's catalog in id order: the order `match_sponsor` breaks clashes in. Read it once
+    and pass it to `match_sponsor` when matching many names."""
     rows = conn.execute("SELECT * FROM sponsor_catalog WHERE org_id = ? ORDER BY id", (org_id,))
     return [_sponsor(row) for row in rows]
 
 
 def find_sponsor(conn: sqlite3.Connection, org_id: int, brand: str) -> Sponsor | None:
     """The org's catalog entry that `match_sponsor` finds for `brand`."""
-    return match_sponsor(catalog_sponsors(conn, org_id), brand)
+    return match_sponsor(catalog_by_id(conn, org_id), brand)
 
 
 def catalog_categories(conn: sqlite3.Connection, org_id: int) -> list[str]:

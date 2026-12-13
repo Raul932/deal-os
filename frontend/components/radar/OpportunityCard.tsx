@@ -1,4 +1,5 @@
 import { CircleDot, CircleOff, TriangleAlert } from "lucide-react";
+import { WritePitchButton } from "@/components/PitchModal";
 import {
   BUDGET_TIER_LABEL,
   BUILD_LABEL,
@@ -9,6 +10,7 @@ import {
   type Opportunity,
 } from "@/lib/radar";
 import { BuildButton } from "./BuildButton";
+import { ContactedLine } from "./ContactedLine";
 import { ContactRow } from "./ContactRow";
 import { ScoreWhy } from "./ScoreWhy";
 
@@ -53,7 +55,15 @@ export function OpportunityCard({ opportunity: o }: { opportunity: Opportunity }
         </p>
       )}
       <ContactRow key={o.contact?.id ?? "none"} contact={o.contact} />
-      <BuildButton opportunityId={o.id} brand={o.brand} label={BUILD_LABEL[o.kind]} />
+      <ContactedLine outreach={o.last_outreach} />
+      <BuildButton
+        opportunityId={o.id}
+        brand={o.brand}
+        label={BUILD_LABEL[o.kind]}
+        beside={
+          <WritePitchButton request={{ campaign_id: o.campaign_id, brand: o.brand }} brand={o.brand} warning={warning} />
+        }
+      />
     </li>
   );
 }

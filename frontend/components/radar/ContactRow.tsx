@@ -13,6 +13,7 @@ import {
 import { api, unwrap } from "@/lib/api";
 import { briefErrorMessage } from "@/lib/brief-form";
 import {
+  CONTACT_CHANNEL_LABEL,
   CONTACT_KIND_LABEL,
   CONTACT_STATUS_LABEL,
   isContactUsable,
@@ -101,7 +102,20 @@ export function ContactRow({
     <div className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
         <span className="inline-flex min-w-0 items-center gap-1">
-          <span className="truncate font-medium">{contact.value}</span>
+          {contact.channel === "form" ? (
+            // A contact form is a page, not an address: link it rather than print the URL.
+            <a
+              href={contact.value}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-1 font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+            >
+              {CONTACT_CHANNEL_LABEL.form}
+              <ExternalLink aria-hidden className="size-4" />
+            </a>
+          ) : (
+            <span className="truncate font-medium">{contact.value}</span>
+          )}
           <button
             type="button"
             aria-label={copied ? `Copied ${contact.value}` : `Copy ${contact.value}`}
@@ -111,7 +125,11 @@ export function ContactRow({
             <CopyIcon aria-hidden className="size-4" />
           </button>
         </span>
-        <span className="text-muted-foreground">{CONTACT_KIND_LABEL[contact.kind]}</span>
+        <span className="text-muted-foreground">
+          {/* The form link already says "Contact form". */}
+          {contact.channel === "form" ? null : `${CONTACT_CHANNEL_LABEL[contact.channel]} · `}
+          {CONTACT_KIND_LABEL[contact.kind]}
+        </span>
         <span
           className={cn(
             PILL,

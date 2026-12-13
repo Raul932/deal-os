@@ -7,8 +7,12 @@
  * Never `Math.round(x * 100) / 100`: on floats it gives 1.00 for 1.005.
  *
  * `offerPriceCents` mirrors `offer_price` for the fee editor's preview only: the saved total comes
- * from the backend (`Offer.current_total`). The other pricing rules (`category_factor`,
- * `partner_factor`, …) are not mirrored.
+ * from the backend (`Offer.current_total`). `packageTotalCents` mirrors `package_total` (with
+ * `deliverable_unit`), so a changed deliverable quantity reprices the card at once (#131), and
+ * `applyTermsCents` mirrors `apply_terms`, so a deal term reprices every creator at once.
+ * `effectiveCpmCents` mirrors `effective_cpm` / `offer_cpm` and `isHighCpm` mirrors `is_high_cpm`,
+ * so the projected views and the offer CPM move when a creator is switched or repriced. The
+ * other pricing rules (`category_factor`, `partner_factor`, `format_share`, …) are not mirrored.
  */
 
 /** `"4.9e-7"` → `"0.00000049"`; plain text is returned as is. */
@@ -49,16 +53,75 @@ function scaled(x: number): { digits: bigint; scale: number } {
  * rounded to cents half-up once. Used for a base-fee creator's edited fee.
  */
 export function offerPriceCents(baseEur: number, categoryFactor: number, partnerFactor: number): number {
-  const a = scaled(baseEur);
-  const b = scaled(categoryFactor);
-  const c = scaled(partnerFactor);
-  const digits = a.digits * b.digits * c.digits;
-  const scale = a.scale + b.scale + c.scale;
+  return applyTermsCents(baseEur, [categoryFactor, partnerFactor]);
+}
+
+/**
+ * `apply_terms` (#131): the amount × every factor, multiplied in exact decimals (scaled integers)
+ * and rounded to cents half-up once. No factors gives the amount in cents.
+ */
+export function applyTermsCents(amountEur: number, factors: readonly number[]): number {
+  let { digits, scale } = scaled(amountEur);
+  for (const factor of factors) {
+    const f = scaled(factor);
+    digits *= f.digits;
+    scale += f.scale;
+  }
   const ten = BigInt(10);
   if (scale <= 2) return Number(digits * ten ** BigInt(2 - scale));
   const divisor = ten ** BigInt(scale - 2);
   const cents = digits / divisor;
   return Number((digits % divisor) * BigInt(2) >= divisor ? cents + BigInt(1) : cents);
+}
+
+/** One deliverable line of a creator's package: the format's share of the price and how many. */
+export interface PackageLine {
+  share: number;
+  quantity: number;
+}
+
+/**
+ * `package_total` (#131): Σ quantity × the line's unit, each unit `offer_price(price, share, 1)`
+ * rounded to cents first, so the sum is an exact integer of cents. The default package
+ * `[{ share: 1, quantity: 1 }]` costs the creator's price.
+ */
+export function packageTotalCents(priceEur: number, lines: readonly PackageLine[]): number {
+  return lines.reduce((sum, line) => sum + offerPriceCents(priceEur, line.share, 1) * line.quantity, 0);
+}
+
+/** `package_posts` (#131): the sum of the quantities above 0, each deliverable one post; 1 for none. */
+export function packagePosts(quantities: readonly number[]): number {
+  return Math.max(
+    quantities.reduce((sum, q) => (q > 0 ? sum + q : sum), 0),
+    1,
+  );
+}
+
+/** `package_views` (#131): the median views per post × the posts in the package; 0 without views. */
+export function packageViews(medianViews: number, posts: number): number {
+  return medianViews <= 0 ? 0 : medianViews * posts;
+}
+
+/**
+ * `effective_cpm` (#131): the CPM a price works out to over some views, in cents, with the same
+ * operation order as Python (`price / views * 1000`). Null without views (the backend's
+ * `offer_cpm` gives None there; `effective_cpm` alone gives 0.0, which the card never shows).
+ */
+export function effectiveCpmCents(priceCents: number, views: number): number | null {
+  if (views <= 0) return null;
+  return toCents((priceCents / 100 / views) * 1000);
+}
+
+/**
+ * `is_high_cpm` (#131): a creator's CPM at `ratio` × the offer's CPM or more. False with no offer
+ * CPM. Shown only: it never picks, prices or orders a creator.
+ */
+export function isHighCpm(creatorCpmCents: number, offerCpmCents: number | null, ratio: number): boolean {
+  if (offerCpmCents === null) return false;
+  // Exact, like the backend's decimals: creator × 10^scale ≥ ratio digits × offer.
+  const r = scaled(ratio);
+  const ten = BigInt(10);
+  return BigInt(creatorCpmCents) * ten ** BigInt(r.scale) >= r.digits * BigInt(offerCpmCents);
 }
 
 /** `offer_total` over prices the backend already rounded to cents: an exact integer sum. */

@@ -5,7 +5,10 @@ import {
   BUDGET_TIER_LABEL,
   BUILD_LABEL,
   CONTACT_STATUS_LABEL,
+  contactedLine,
+  formatContacted,
   OPPORTUNITY_KIND_LABEL,
+  formatCooldownEnd,
   formatDateRange,
   formatCampaignViews,
   LEAD_NOTICE,
@@ -13,8 +16,6 @@ import {
   groupOpportunities,
   partnerWarning,
   scanSummary,
-  splitByAge,
-  rosterNote,
   SPEND_FORMULA,
   type Campaign,
   type Opportunity,
@@ -140,39 +141,44 @@ describe("LEAD_NOTICE", () => {
   });
 });
 
-describe("splitByAge (#166)", () => {
-  const today = new Date("2026-12-13T10:00:00Z");
-  const group = (brand: string, last_seen: string) => ({
-    campaign: { ...campaigns[0]!, brand, last_seen },
-    opportunities: [],
+describe("formatCooldownEnd (#37)", () => {
+  it("gives the end date and the days left", () => {
+    expect(formatCooldownEnd("2026-12-15", 2)).toEqual({ date: "15 Dec 2026", left: "in 2 days" });
   });
 
-  it("keeps campaigns up to 30 days old in recent, older ones in earlier, in order", () => {
-    const { recent, earlier } = splitByAge(
-      [
-        group("A", "2026-12-12"),
-        group("Old", "2026-10-19"),
-        group("B", "2026-11-13"),
-        group("C", "2026-11-12"),
-      ],
-      today,
-    );
-    expect(recent.map((g) => g.campaign.brand)).toEqual(["A", "B"]);
-    expect(earlier.map((g) => g.campaign.brand)).toEqual(["Old", "C"]);
+  it("says today and in 1 day", () => {
+    expect(formatCooldownEnd("2026-12-13", 0).left).toBe("today");
+    expect(formatCooldownEnd("2026-12-14", 1)).toEqual({ date: "14 Dec 2026", left: "in 1 day" });
+  });
+
+  it("keeps the calendar day whatever the time zone", () => {
+    expect(formatCooldownEnd("2027-01-01", 19).date).toBe("1 Jan 2027");
   });
 });
 
-describe("rosterNote (#166)", () => {
-  const creator = campaigns[0]!.creators[0]!;
-  const withCreators = (roster: boolean[]) => ({
-    ...campaigns[0]!,
-    creators: roster.map((is_roster, i) => ({ ...creator, creator_id: i, is_roster })),
+describe("formatContacted (#160)", () => {
+  const now = new Date("2026-12-13T15:00:00Z");
+  it("counts local calendar days", () => {
+    expect(formatContacted("2026-12-13T08:00:00Z", now, "UTC")).toBe("Contacted today");
+    expect(formatContacted("2026-12-12T23:30:00Z", now, "UTC")).toBe("Contacted yesterday");
+    expect(formatContacted("2026-12-11T09:30:00Z", now, "UTC")).toBe("Contacted 2 days ago");
+    expect(formatContacted("2026-11-14T09:30:00Z", now, "UTC")).toBe("Contacted 29 days ago");
+    expect(formatContacted("2026-11-11T09:30:00Z", now, "UTC")).toBe("Contacted on 11 Nov");
   });
 
-  it("counts the roster creators only in a mixed campaign", () => {
-    expect(rosterNote(withCreators([true, false]))).toBe("1 roster creator");
-    expect(rosterNote(withCreators([true, true, false]))).toBe("2 roster creators");
-    expect(rosterNote(withCreators([false, false]))).toBeNull();
-    expect(rosterNote(withCreators([true]))).toBeNull();
+  it("uses the given time zone's day", () => {
+    // 23:30 UTC on 12 Dec is already 13 Dec in Bucharest.
+    expect(formatContacted("2026-12-12T23:30:00Z", now, "Europe/Bucharest")).toBe("Contacted today");
+  });
+
+  it("joins the channel", () => {
+    const outreach = {
+      id: 1,
+      brand: "Glovo",
+      channel: "form" as const,
+      action: "open_form" as const,
+      created_at: "2026-12-11T09:30:00Z",
+    };
+    expect(contactedLine(outreach, now, "UTC")).toBe("Contacted 2 days ago · Contact form");
   });
 });

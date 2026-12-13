@@ -18,7 +18,9 @@ from app.services.orgs import (
     add_creator,
     add_entity,
     add_sponsor,
+    brand_key,
     create_org,
+    fold,
     get_org,
     get_org_by_slug,
     import_creators_csv,
@@ -268,3 +270,11 @@ def test_normalize_handle(
     value: str | None, site: Literal["youtube", "tiktok"], expected: str | None
 ) -> None:
     assert normalize_handle(value, site) == expected
+
+
+def test_fold_is_not_cached_but_brand_names_are() -> None:
+    # `fold` also folds whole scripts and transcripts: caching it would keep them in memory.
+    assert not hasattr(fold, "cache_info")
+    assert hasattr(brand_key, "cache_info")
+    assert fold("  Ñandú ") == "nandu"
+    assert brand_key("Coca-Cola") == brand_key("coca cola")

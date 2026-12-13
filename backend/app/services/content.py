@@ -26,6 +26,8 @@ class IngestedPost(BaseModel):
     posted_at: str | None
     views: int | None
     comments_count: int | None
+    # Likes at fetch time (#131, the proof run reports them). Not stored in `content_items`.
+    likes: int | None = None
     cover_image_url: str | None = None
     is_sponsored: bool = False
     is_story: bool = False  # an Instagram or TikTok story, from the Chrome export (#114)

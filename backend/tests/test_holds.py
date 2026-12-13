@@ -5,10 +5,26 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
+
 from app.models.db import SCHEMA, create_tables
-from app.models.schemas import OfferPatch, OfferStatus, OfferTier, Organization
+from app.models.schemas import (
+    AcceptTier,
+    ClientAnswerRequest,
+    OfferPatch,
+    OfferStatus,
+    OfferTier,
+    Organization,
+)
 from app.services import holds
-from app.services.offers import save_offer, update_offer
+from app.services.offers import (
+    AnswerChangedError,
+    answer_offer,
+    get_offer,
+    get_shared_offer,
+    save_offer,
+    update_offer,
+)
 from app.services.orgs import create_org
 from app.services.slots import publish_production
 from app.services.vault import list_vault, query_vault
@@ -335,3 +351,94 @@ def test_a_guarded_restored_won_deal_is_not_shown_as_reserved(
     sent = deal(conn, org.id, [slot], "sent", brand="Fanta", now=at(11))
     assert update_offer(conn, org.id, first, OfferPatch(archived=False), at(12))
     assert refs(conn, org.id, slot) == {sent: ("reserved", False), first: ("none", False)}
+
+
+# --- The client's accept on the link (#131, Part A) -----------------------------------------
+
+
+def _client_accepts(
+    conn: sqlite3.Connection, org_id: int, offer_id: int, tier: AcceptTier, now: datetime
+) -> None:
+    offer = get_offer(conn, org_id, offer_id)
+    assert offer is not None
+    shared = get_shared_offer(conn, offer.share_token)
+    assert shared is not None
+    total = shared.tier2_total_eur if tier == "tier2" else shared.tier1_total_eur
+    body = ClientAnswerRequest(
+        kind="accepted", name="Maria Enache", tier=tier, shown_total_cents=round(total * 100)
+    )
+    assert answer_offer(conn, offer.share_token, body, now) is not None
+
+
+def test_creators_only_accept_releases_the_slots(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    """With "Creators only" the deal is Won but its Vault slot is released, not sold; set back to
+    Sent, the deal holds the slot again."""
+    slot = one_slot(conn, org.id)
+    offer = deal(conn, org.id, [slot], "sent")
+    assert status_of(conn, slot) == "reserved"
+    _client_accepts(conn, org.id, offer, "tier1", at(11))
+    won = get_offer(conn, org.id, offer)
+    assert won is not None and won.status == "won"
+    assert status_of(conn, slot) != "sold"
+    assert status_of(conn, slot) == "published"
+    assert refs(conn, org.id, slot) == {offer: ("none", True)}
+    assert won.slot_states[slot] == "not_held"
+    set_status(conn, org.id, offer, "sent", at(12))
+    assert status_of(conn, slot) == "reserved"
+    assert refs(conn, org.id, slot) == {offer: ("reserved", False)}
+
+
+def test_declined_slots_stay_declined_after_archive_and_restore(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    """I3: the Creators-only accept is saved with the deal, so an archive (which forgets the
+    slot releases) and a restore do not make the Won deal buy the slots it declined."""
+    slot = one_slot(conn, org.id)
+    offer = deal(conn, org.id, [slot], "sent")
+    _client_accepts(conn, org.id, offer, "tier1", at(11))
+    assert update_offer(conn, org.id, offer, OfferPatch(archived=True), at(12))
+    assert update_offer(conn, org.id, offer, OfferPatch(archived=False), at(13))
+    restored = get_offer(conn, org.id, offer)
+    assert restored is not None and restored.status == "won"
+    assert status_of(conn, slot) == "published"
+    assert refs(conn, org.id, slot) == {offer: ("none", True)}
+
+
+def _token(conn: sqlite3.Connection, org_id: int, offer_id: int) -> str:
+    offer = get_offer(conn, org_id, offer_id)
+    assert offer is not None
+    return offer.share_token
+
+
+def test_tier2_accept_leaves_out_a_slot_bought_by_another_deal(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    """S2: another deal bought the slot after the client opened the link. The total the client
+    saw included it, so the accept is refused; the reloaded view leaves the slot out."""
+    slot = one_slot(conn, org.id)
+    mine = deal(conn, org.id, [slot], "sent")
+    token = _token(conn, org.id, mine)
+    before = get_shared_offer(conn, token)
+    assert before is not None and len(before.slots) == 1
+    shown = round(before.tier2_total_eur * 100)
+    deal(conn, org.id, [slot], "won", brand="Fanta", now=at(10))
+    body = ClientAnswerRequest(kind="accepted", name="Maria", tier="tier2", shown_total_cents=shown)
+    with pytest.raises(AnswerChangedError):
+        answer_offer(conn, token, body, at(11))
+    after = get_shared_offer(conn, token)
+    assert after is not None and after.slots == [] and after.has_tier2 is False
+    lone = get_offer(conn, org.id, mine)
+    assert lone is not None and lone.status == "sent" and lone.answer is None
+
+
+def test_tier2_accept_sells_the_slots(conn: sqlite3.Connection, org: Organization) -> None:
+    slot = one_slot(conn, org.id)
+    offer = deal(conn, org.id, [slot])
+    _client_accepts(conn, org.id, offer, "tier2", at(11))
+    assert status_of(conn, slot) == "sold"
+    assert refs(conn, org.id, slot) == {offer: ("sold", False)}
+    won = get_offer(conn, org.id, offer)
+    assert won is not None and won.answer is not None and won.answer.tier == "tier2"
+    assert won.slot_states[slot] == "sold_here"

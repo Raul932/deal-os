@@ -421,6 +421,7 @@ def _post(video_id: str, item: dict[str, JsonValue]) -> IngestedPost:
         posted_at=as_str(snippet.get("publishedAt")),
         views=as_int(stats.get("viewCount")),
         comments_count=as_int(stats.get("commentCount")),
+        likes=as_int(stats.get("likeCount")),
         cover_image_url=cover,
         is_sponsored=paid is True,
     )
