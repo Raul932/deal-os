@@ -72,7 +72,7 @@ def reset() -> None:
         _backoff_until = 0.0
 
 
-def _holder(slot: VaultSlot) -> str | None:
+def holder(slot: VaultSlot) -> str | None:
     """The brand holding the slot: the newest deal that sold it, else the newest reserving it."""
     for hold in ("sold", "reserved"):
         for deal in slot.deals:  # newest first
@@ -98,11 +98,11 @@ def want_for(
     if slot.is_internal or slot.safety_flag or slot.status not in INVENTORY:
         return None
     variant = card_variant(slot.integration_level)
-    holder = _holder(slot)
-    if holder is not None:
+    buyer = holder(slot)
+    if buyer is not None:
         blocked = {fold(b.brand) for b in slot.blocked_brands}
-        usable = fold(holder) not in blocked and has_image(holder)
-        return Want(slot.id, holder if usable else None, variant)
+        usable = fold(buyer) not in blocked and has_image(buyer)
+        return Want(slot.id, buyer if usable else None, variant)
     is_blocked = blocked_check or _blocked_by_name
     for suggested in slot.suggested_brands:
         if has_image(suggested.brand) and not is_blocked(slot, suggested.brand):
