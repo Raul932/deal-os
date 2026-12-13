@@ -3175,12 +3175,69 @@
         "title": "InternalAsset",
         "type": "object"
       },
+      "LeadConfirmRequest": {
+        "description": "Confirm these items of an unconfirmed lead as paid ads, with the rep's note (#161).",
+        "properties": {
+          "content_item_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Content Item Ids",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "content_item_ids"
+        ],
+        "title": "LeadConfirmRequest",
+        "type": "object"
+      },
+      "LeadDismissRequest": {
+        "description": "Hide these items of an unconfirmed lead (#161).",
+        "properties": {
+          "content_item_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Content Item Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "content_item_ids"
+        ],
+        "title": "LeadDismissRequest",
+        "type": "object"
+      },
       "LeadEvidence": {
-        "description": "One suspected ad behind an unconfirmed lead: no paid label, so never in the ledger.",
+        "description": "One suspected ad behind an unconfirmed lead: no paid label, so never in the ledger. A\ncreator's stories for the brand on one day are one row, a story series (#161): the row\nshows the first story and lists every item in `content_item_ids`.",
         "properties": {
           "content_item_id": {
             "title": "Content Item Id",
             "type": "integer"
+          },
+          "content_item_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Content Item Ids",
+            "type": "array"
           },
           "creator_id": {
             "title": "Creator Id",
@@ -3193,6 +3250,18 @@
           "is_story": {
             "title": "Is Story",
             "type": "boolean"
+          },
+          "last_posted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Posted At"
           },
           "platform": {
             "enum": [
@@ -3237,6 +3306,7 @@
         },
         "required": [
           "content_item_id",
+          "content_item_ids",
           "creator_id",
           "creator_name",
           "platform",
@@ -6223,7 +6293,7 @@
         "type": "object"
       },
       "RadarLead": {
-        "description": "A brand that watchlist creators seem to promote without a paid label (#114). Read only:\nnever a campaign, never in the conflict audit, Build or a pitch.",
+        "description": "A brand that watchlist creators seem to promote without a paid label (#114). Never a\ncampaign, never in the conflict audit, Build or a pitch, until a rep confirms it (#161).",
         "properties": {
           "brand": {
             "title": "Brand",
@@ -11917,7 +11987,7 @@
     },
     "/api/radar/leads": {
       "get": {
-        "description": "Unconfirmed leads: watchlist creators' suspected ads with no paid label, per brand,\nnewest first (#114). Read only: they never reach the audit, Build or a pitch.",
+        "description": "Unconfirmed leads: watchlist creators' suspected ads with no paid label, per brand,\nnewest first (#114). A creator's stories for the brand on one day are one row (#161).\nThey never reach the audit, Build or a pitch until a rep confirms them.",
         "operationId": "list_radar_leads",
         "parameters": [
           {
@@ -11964,6 +12034,112 @@
           }
         },
         "summary": "List Radar Leads",
+        "tags": [
+          "radar"
+        ]
+      }
+    },
+    "/api/radar/leads/confirm": {
+      "post": {
+        "description": "Writes the lead's items to the ledger as paid ads by the rep, with the note; the next\nscan clusters them into a campaign (#161). 404, and nothing written, when an item is not\na current lead of the org.",
+        "operationId": "confirm_radar_leads",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeadConfirmRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Confirm Radar Leads",
+        "tags": [
+          "radar"
+        ]
+      }
+    },
+    "/api/radar/leads/dismiss": {
+      "post": {
+        "description": "Hides the lead's items, also after a re-import (#161). 404, and nothing written, when\nan item is not a current lead of the org.",
+        "operationId": "dismiss_radar_leads",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeadDismissRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dismiss Radar Leads",
         "tags": [
           "radar"
         ]

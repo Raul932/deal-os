@@ -22,6 +22,8 @@ from app.models.schemas import (
     CheckQueue,
     Cooldown,
     FutureStars,
+    LeadConfirmRequest,
+    LeadDismissRequest,
     Opportunity,
     Prospect,
     ProspectDiscovery,
@@ -38,7 +40,12 @@ from app.services.creators import expiring_cooldowns
 from app.services.future_stars import load_future_stars
 from app.services.indexing import IndexDeps
 from app.services.llm import ModelClient
-from app.services.radar_leads import list_leads
+from app.services.radar_leads import (
+    LeadNotFoundError,
+    confirm_leads,
+    dismiss_leads,
+    list_leads,
+)
 
 router = APIRouter(tags=["radar"])
 
@@ -64,8 +71,33 @@ def list_opportunities(org: CurrentOrg, conn: Db) -> list[Opportunity]:
 @router.get("/radar/leads", response_model=list[RadarLead])
 def list_radar_leads(org: CurrentOrg, conn: Db, request: Request) -> list[RadarLead]:
     """Unconfirmed leads: watchlist creators' suspected ads with no paid label, per brand,
-    newest first (#114). Read only: they never reach the audit, Build or a pitch."""
+    newest first (#114). A creator's stories for the brand on one day are one row (#161).
+    They never reach the audit, Build or a pitch until a rep confirms them."""
     return list_leads(conn, org.id, creators_api.today(), str(request.base_url), load_pricing())
+
+
+LEAD_NOT_FOUND = "Lead not found"
+
+
+@router.post("/radar/leads/confirm", status_code=204)
+def confirm_radar_leads(body: LeadConfirmRequest, org: CurrentOrg, conn: Db) -> None:
+    """Writes the lead's items to the ledger as paid ads by the rep, with the note; the next
+    scan clusters them into a campaign (#161). 404, and nothing written, when an item is not
+    a current lead of the org."""
+    try:
+        confirm_leads(conn, org.id, body.content_item_ids, body.note)
+    except LeadNotFoundError:
+        raise HTTPException(404, LEAD_NOT_FOUND) from None
+
+
+@router.post("/radar/leads/dismiss", status_code=204)
+def dismiss_radar_leads(body: LeadDismissRequest, org: CurrentOrg, conn: Db) -> None:
+    """Hides the lead's items, also after a re-import (#161). 404, and nothing written, when
+    an item is not a current lead of the org."""
+    try:
+        dismiss_leads(conn, org.id, body.content_item_ids)
+    except LeadNotFoundError:
+        raise HTTPException(404, LEAD_NOT_FOUND) from None
 
 
 @router.get("/radar/ads-this-week", response_model=list[AdWallItem])

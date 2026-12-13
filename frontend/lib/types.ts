@@ -974,11 +974,55 @@ export interface paths {
         /**
          * List Radar Leads
          * @description Unconfirmed leads: watchlist creators' suspected ads with no paid label, per brand,
-         *     newest first (#114). Read only: they never reach the audit, Build or a pitch.
+         *     newest first (#114). A creator's stories for the brand on one day are one row (#161).
+         *     They never reach the audit, Build or a pitch until a rep confirms them.
          */
         get: operations["list_radar_leads"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/radar/leads/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm Radar Leads
+         * @description Writes the lead's items to the ledger as paid ads by the rep, with the note; the next
+         *     scan clusters them into a campaign (#161). 404, and nothing written, when an item is not
+         *     a current lead of the org.
+         */
+        post: operations["confirm_radar_leads"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/radar/leads/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dismiss Radar Leads
+         * @description Hides the lead's items, also after a re-import (#161). 404, and nothing written, when
+         *     an item is not a current lead of the org.
+         */
+        post: operations["dismiss_radar_leads"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2613,18 +2657,42 @@ export interface components {
             role?: ("awareness" | "consideration" | "conversion") | null;
         };
         /**
+         * LeadConfirmRequest
+         * @description Confirm these items of an unconfirmed lead as paid ads, with the rep's note (#161).
+         */
+        LeadConfirmRequest: {
+            /** Content Item Ids */
+            content_item_ids: number[];
+            /** Note */
+            note?: string | null;
+        };
+        /**
+         * LeadDismissRequest
+         * @description Hide these items of an unconfirmed lead (#161).
+         */
+        LeadDismissRequest: {
+            /** Content Item Ids */
+            content_item_ids: number[];
+        };
+        /**
          * LeadEvidence
-         * @description One suspected ad behind an unconfirmed lead: no paid label, so never in the ledger.
+         * @description One suspected ad behind an unconfirmed lead: no paid label, so never in the ledger. A
+         *     creator's stories for the brand on one day are one row, a story series (#161): the row
+         *     shows the first story and lists every item in `content_item_ids`.
          */
         LeadEvidence: {
             /** Content Item Id */
             content_item_id: number;
+            /** Content Item Ids */
+            content_item_ids: number[];
             /** Creator Id */
             creator_id: number;
             /** Creator Name */
             creator_name: string;
             /** Is Story */
             is_story: boolean;
+            /** Last Posted At */
+            last_posted_at?: string | null;
             /**
              * Platform
              * @enum {string}
@@ -3674,8 +3742,8 @@ export interface components {
         };
         /**
          * RadarLead
-         * @description A brand that watchlist creators seem to promote without a paid label (#114). Read only:
-         *     never a campaign, never in the conflict audit, Build or a pitch.
+         * @description A brand that watchlist creators seem to promote without a paid label (#114). Never a
+         *     campaign, never in the conflict audit, Build or a pitch, until a rep confirms it (#161).
          */
         RadarLead: {
             /** Brand */
@@ -6360,6 +6428,72 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["RadarLead"][];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirm_radar_leads: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeadConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dismiss_radar_leads: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeadDismissRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
