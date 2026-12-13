@@ -63,7 +63,7 @@ class NoImages:
     def model_id(self) -> str:
         return "no-images"
 
-    def generate_image(self, prompt: str, reference_png: bytes) -> bytes:
+    def generate_image(self, prompt: str, reference_png: bytes | None) -> bytes:
         raise AssertionError("a test reached the real image model: inject a fake client")
 
 

@@ -11,10 +11,11 @@ from fastapi.testclient import TestClient
 from httpx2 import Response
 from PIL import Image
 
-from app.models.schemas import Organization, ProductionAnalysis
+from app.models.schemas import Organization, ProductionAnalysis, Slot
 from app.services.images import ImageClient
 from app.services.llm import LlmError
 from app.services.orgs import create_org
+from app.services.previews import PreviewError, generate_still
 from app.services.slots import save_analysis
 from tests.test_slots_api import UNSAFE_SPOT
 from tests.test_slots_service import DRINK, FOOD, SCENES_A, production
@@ -31,14 +32,14 @@ RAW = png()
 
 class FakeImages:
     def __init__(self, fail: bool = False) -> None:
-        self.calls: list[tuple[str, bytes]] = []
+        self.calls: list[tuple[str, bytes | None]] = []
         self.fail = fail
 
     @property
     def model_id(self) -> str:
         return "fake-image"
 
-    def generate_image(self, prompt: str, reference_png: bytes) -> bytes:
+    def generate_image(self, prompt: str, reference_png: bytes | None) -> bytes:
         self.calls.append((prompt, reference_png))
         if self.fail:
             raise LlmError("Gemini image: returned 500")
@@ -329,7 +330,7 @@ def test_preview_non_image_answer_502_and_not_cached(
     tmp_path: Path,
 ) -> None:
     class Junk(FakeImages):
-        def generate_image(self, prompt: str, reference_png: bytes) -> bytes:
+        def generate_image(self, prompt: str, reference_png: bytes | None) -> bytes:
             self.calls.append((prompt, reference_png))
             return b"not an image"
 
@@ -376,7 +377,7 @@ def test_concurrent_variants_both_stored(
     sid = slot_ids["soft_drinks"]
 
     class Racing(FakeImages):
-        def generate_image(self, prompt: str, reference_png: bytes) -> bytes:
+        def generate_image(self, prompt: str, reference_png: bytes | None) -> bytes:
             if "background" in prompt and not self.calls:
                 self.calls.append((prompt, reference_png))
                 assert post(client, org_headers, sid, "Pepsi", "hero").status_code == 200
@@ -385,3 +386,78 @@ def test_concurrent_variants_both_stored(
     use_image.append(Racing())
     assert post(client, org_headers, sid, "Pepsi", "subtle").status_code == 200
     assert sorted(e["variant"] for e in stored(conn, sid)) == ["hero", "subtle"]
+
+
+def production_slot(
+    client: TestClient, headers: dict[str, str], conn: sqlite3.Connection, sid: int
+) -> Slot:
+    pid = conn.execute("SELECT production_id FROM placement_slots WHERE id = ?", (sid,)).fetchone()[
+        0
+    ]
+    analysis = ProductionAnalysis.model_validate(
+        client.get(f"/api/productions/{pid}", headers=headers).json()
+    )
+    (slot,) = [s for s in analysis.slots if s.id == sid]
+    return slot
+
+
+def test_still_is_made_once_and_stamped(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    org_headers: dict[str, str],
+    slot_ids: dict[str, int],
+    fake: FakeImages,
+    tmp_path: Path,
+) -> None:
+    sid = slot_ids["soft_drinks"]
+    url = generate_still(conn, org.id, sid, "http://testserver/", fake)
+    path = f"media/previews/slot-{sid}-still.png"
+    assert url == f"http://testserver/{path}"
+    ((prompt, reference),) = fake.calls
+    assert reference is None
+    assert "unbranded soft drinks product" in prompt
+    saved = (tmp_path / path).read_bytes()
+    assert saved != RAW and saved.startswith(b"\x89PNG")
+    assert (
+        conn.execute("SELECT still_path FROM placement_slots WHERE id = ?", (sid,)).fetchone()[0]
+        == path
+    )
+
+    assert generate_still(conn, org.id, sid, "http://testserver/", fake) == url
+    assert len(fake.calls) == 1
+    assert production_slot(client, org_headers, conn, sid).still_url == url
+    assert production_slot(client, org_headers, conn, slot_ids["food_delivery"]).still_url is None
+
+
+def test_still_refused_for_unsafe_internal_rejected(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    org_headers: dict[str, str],
+    slot_ids: dict[str, int],
+    fake: FakeImages,
+) -> None:
+    with conn:
+        conn.execute(
+            "UPDATE placement_slots SET is_internal = 1, internal_kind = 'music_sync' WHERE id = ?",
+            (slot_ids["food_delivery"],),
+        )
+    client.patch(
+        f"/api/slots/{slot_ids['soft_drinks']}", json={"status": "rejected"}, headers=org_headers
+    )
+    for sid in slot_ids.values():
+        with pytest.raises(PreviewError) as info:
+            generate_still(conn, org.id, sid, "http://testserver/", fake)
+        assert info.value.status == 409
+    assert fake.calls == []
+
+
+def test_still_other_org_is_404(
+    conn: sqlite3.Connection, slot_ids: dict[str, int], fake: FakeImages
+) -> None:
+    other = create_org(conn, "Other Org")
+    with pytest.raises(PreviewError) as info:
+        generate_still(conn, other.id, slot_ids["soft_drinks"], "http://testserver/", fake)
+    assert info.value.status == 404
+    assert fake.calls == []

@@ -66,6 +66,10 @@ def _date(raw: str | None) -> date | None:
     return date.fromisoformat(raw) if raw else None
 
 
+def _still_path(row: sqlite3.Row) -> str | None:
+    return row["still_path"] if "still_path" in row.keys() else None
+
+
 def slot_from_row(row: sqlite3.Row, media_base: str) -> Slot:
     """A slot from a `SLOT_SELECT` row (slot columns plus production title and type).
     `media_base` is the app's base URL, ending in `/`: preview URLs start with it."""
@@ -93,6 +97,7 @@ def slot_from_row(row: sqlite3.Row, media_base: str) -> Slot:
         blocked_brands=_BLOCKED.validate_json(row["blocked_brands_json"]),
         rewrite=SceneRewrite.model_validate(json.loads(rewrite)) if rewrite else None,
         previews=_previews(row["preview_paths_json"], row["id"], media_base),
+        still_url=media_base + still if (still := _still_path(row)) else None,
         available_from=_date(row["available_from"]),
         available_to=_date(row["available_to"]),
         offer_ids=_INTS.validate_json(row["offer_ids_json"]),

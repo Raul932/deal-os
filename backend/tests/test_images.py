@@ -15,6 +15,7 @@ from app.services.images import (
     packshot_path,
     preview_prompt,
     stamp_concept_preview,
+    still_prompt,
 )
 from app.services.llm import LlmConfigError, LlmError
 from app.services.scenes import split_by_headings
@@ -164,7 +165,7 @@ class CountingImages:
     def model_id(self) -> str:
         return "fake-image"
 
-    def generate_image(self, prompt: str, reference_png: bytes) -> bytes:
+    def generate_image(self, prompt: str, reference_png: bytes | None) -> bytes:
         self.calls += 1
         return _white_png(16, 9)
 
@@ -216,7 +217,7 @@ class BadThenGood:
     def model_id(self) -> str:
         return "fake-image"
 
-    def generate_image(self, prompt: str, reference_png: bytes) -> bytes:
+    def generate_image(self, prompt: str, reference_png: bytes | None) -> bytes:
         self.calls += 1
         return self.answers[min(self.calls - 1, len(self.answers) - 1)]
 
@@ -239,3 +240,42 @@ def test_non_image_answer_is_retried_and_never_cached(
     with pytest.raises(LlmError):
         generate_image_cached("other", b"pack", always_bad)
     assert always_bad.calls == 4  # nothing was cached
+
+
+def test_generate_image_cached_without_packshot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    seen: list[bytes | None] = []
+
+    class Recording(CountingImages):
+        def generate_image(self, prompt: str, reference_png: bytes | None) -> bytes:
+            seen.append(reference_png)
+            return super().generate_image(prompt, reference_png)
+
+    fake = Recording()
+    generate_image_cached("p", None, fake)
+    generate_image_cached("p", None, fake)
+    assert seen == [None]
+    generate_image_cached("p", b"packshot-a", fake)
+    assert seen == [None, b"packshot-a"]
+
+
+def test_gemini_image_without_reference_sends_text_only() -> None:
+    bodies: list[dict[str, object]] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        bodies.append(json.loads(request.content))
+        return httpx2.Response(200, json=_image_answer(_white_png(16, 9)))
+
+    client = GeminiImageClient("img-x", "k", httpx2.Client(transport=httpx2.MockTransport(handler)))
+    client.generate_image("a still", None)
+    assert bodies[0]["contents"] == [{"role": "user", "parts": [{"text": "a still"}]}]
+
+
+def test_still_prompt_names_category_not_brand() -> None:
+    prompt = still_prompt(_scene_6(), ["ANDA"], "soft_drinks", "hero")
+    assert "soft drinks" in prompt
+    assert "unbranded" in prompt
+    assert "ANDA" in prompt
+    assert "held by the main character" in prompt

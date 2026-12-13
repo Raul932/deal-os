@@ -1066,6 +1066,7 @@ class Slot(BaseModel):
     blocked_brands: list[BlockedBrand]
     rewrite: SceneRewrite | None = None
     previews: list[SlotPreview]
+    still_url: str | None = None  # the unbranded scene still, once made
     available_from: date | None = None
     available_to: date | None = None
     offer_ids: list[int]

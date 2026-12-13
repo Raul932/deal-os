@@ -1,6 +1,7 @@
 """A slot's concept previews: the brand's product placed in the slot's scene, watermarked and
 saved under `data/media/previews/`, with the path kept in the slot's `preview_paths_json`.
-The same slot, brand and variant is served from there without calling the model again."""
+The same slot, brand and variant is served from there without calling the model again.
+A slot's scene still (an unbranded product of its category) is kept in `still_path`."""
 
 import logging
 import sqlite3
@@ -10,7 +11,13 @@ from PIL import Image
 from pydantic import TypeAdapter
 
 from app.config import data_dir
-from app.models.schemas import BlockedBrand, PreviewVariant, SlotPreview
+from app.models.schemas import (
+    BlockedBrand,
+    IntegrationLevel,
+    PreviewVariant,
+    SceneAnalysis,
+    SlotPreview,
+)
 from app.services.images import (
     ImageClient,
     brand_slug,
@@ -18,6 +25,7 @@ from app.services.images import (
     packshot_path,
     preview_prompt,
     stamp_concept_preview,
+    still_prompt,
 )
 from app.services.llm import LlmError
 from app.services.orgs import brand_key, fold
@@ -46,6 +54,49 @@ def _scene_characters(slot_character: str | None, cast: list[str | None], text: 
     return [c for c in (slot_character, *named) if c]
 
 
+def card_variant(level: IntegrationLevel | None) -> PreviewVariant:
+    """The picture a Vault card shows for a slot: `subtle` for a subtle spot, else `hero`."""
+    return "subtle" if level == "subtle" else "hero"
+
+
+def _offered_row(conn: sqlite3.Connection, org_id: int, slot_id: int) -> sqlite3.Row:
+    """The slot's row when it can get a picture. `PreviewError` 404 for another organization's
+    slot, 409 for an internal, unsafe or rejected one."""
+    row = conn.execute(
+        f"{SLOT_SELECT} WHERE s.id = ? AND p.org_id = ?", (slot_id, org_id)
+    ).fetchone()
+    if row is None:
+        raise PreviewError(404, f"Unknown slot: {slot_id}")
+    if row["is_internal"]:
+        raise PreviewError(409, "Internal slots have no sponsor to preview")
+    if row["safety_flag"]:
+        raise PreviewError(409, "Unsafe slots are never offered, so they get no preview")
+    if row["status"] == "rejected":
+        raise PreviewError(409, "Rejected slots get no preview")
+    return row
+
+
+def _scene_and_characters(
+    conn: sqlite3.Connection, org_id: int, row: sqlite3.Row
+) -> tuple[SceneAnalysis, list[str]]:
+    """The slot's scene and the characters to show in it. `PreviewError` 409 when the scene
+    is not saved."""
+    scenes = {s.scene_number: s for s in load_scenes(conn, row["production_id"])}
+    scene = scenes.get(row["scene_number"])
+    if scene is None:
+        raise PreviewError(409, "The slot's scene is not saved: analyze the production again")
+    production = get_production(conn, org_id, row["production_id"])
+    cast = [m.character for m in production.cast] if production else []
+    return scene, _scene_characters(row["character"], cast, scene.text)
+
+
+def _stamped(raw: bytes) -> bytes:
+    try:
+        return stamp_concept_preview(raw)
+    except (OSError, ValueError, Image.DecompressionBombError):
+        raise LlmError("Gemini image: the answer is not a valid image") from None
+
+
 def generate_preview(
     conn: sqlite3.Connection,
     org_id: int,
@@ -59,17 +110,7 @@ def generate_preview(
     the slot. `PreviewError` 404 for another organization's slot, 409 for an internal, unsafe
     or rejected slot, 422 for an empty brand, a blocked brand or no packshot."""
     started = time.perf_counter()
-    row = conn.execute(
-        f"{SLOT_SELECT} WHERE s.id = ? AND p.org_id = ?", (slot_id, org_id)
-    ).fetchone()
-    if row is None:
-        raise PreviewError(404, f"Unknown slot: {slot_id}")
-    if row["is_internal"]:
-        raise PreviewError(409, "Internal slots have no sponsor to preview")
-    if row["safety_flag"]:
-        raise PreviewError(409, "Unsafe slots are never offered, so they get no preview")
-    if row["status"] == "rejected":
-        raise PreviewError(409, "Rejected slots get no preview")
+    row = _offered_row(conn, org_id, slot_id)
     slug = brand_slug(brand)
     if not slug:
         raise PreviewError(422, "Send a brand name")
@@ -96,18 +137,9 @@ def generate_preview(
     packshot = packshot_path(org_id, brand)
     if packshot is None:
         raise PreviewError(422, f"No packshot for {brand}: add data/packshots/{slug}.png")
-    scenes = {s.scene_number: s for s in load_scenes(conn, row["production_id"])}
-    scene = scenes.get(row["scene_number"])
-    if scene is None:
-        raise PreviewError(409, "The slot's scene is not saved: analyze the production again")
-    production = get_production(conn, org_id, row["production_id"])
-    cast = [m.character for m in production.cast] if production else []
-    prompt = preview_prompt(scene, _scene_characters(row["character"], cast, scene.text), variant)
-    raw = generate_image_cached(prompt, packshot.read_bytes(), client)
-    try:
-        stamped = stamp_concept_preview(raw)
-    except (OSError, ValueError, Image.DecompressionBombError):
-        raise LlmError("Gemini image: the answer is not a valid image") from None
+    scene, characters = _scene_and_characters(conn, org_id, row)
+    prompt = preview_prompt(scene, characters, variant)
+    stamped = _stamped(generate_image_cached(prompt, packshot.read_bytes(), client))
 
     path = f"media/previews/slot-{slot_id}-{slug}-{variant}.png"
     target = data_dir() / path
@@ -131,6 +163,30 @@ def generate_preview(
     return SlotPreview(
         slot_id=slot_id, brand=brand.strip(), variant=variant, image_url=media_base + path
     )
+
+
+def generate_still(
+    conn: sqlite3.Connection, org_id: int, slot_id: int, media_base: str, client: ImageClient
+) -> str:
+    """The URL of the slot's scene still: an unbranded product of the slot's category in its
+    scene, watermarked, saved once as `media/previews/slot-<id>-still.png` and kept in
+    `still_path`. `PreviewError` as `generate_preview` for the slot itself (404, 409)."""
+    started = time.perf_counter()
+    row = _offered_row(conn, org_id, slot_id)
+    path = f"media/previews/slot-{slot_id}-still.png"
+    target = data_dir() / path
+    if not target.is_file():
+        scene, characters = _scene_and_characters(conn, org_id, row)
+        variant = card_variant(row["integration_level"])
+        prompt = still_prompt(scene, characters, row["category"], variant)
+        stamped = _stamped(generate_image_cached(prompt, None, client))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(stamped)
+        _log(slot_id, "(still)", variant, started, cached=False)
+    if row["still_path"] != path:
+        with conn:
+            conn.execute("UPDATE placement_slots SET still_path = ? WHERE id = ?", (path, slot_id))
+    return media_base + path
 
 
 def _log(slot_id: int, brand: str, variant: str, started: float, *, cached: bool) -> str:
