@@ -10,7 +10,8 @@ import { formatCooldownEnd, type Cooldown } from "@/lib/radar";
 export const NO_COOLDOWNS = "No cooldown ends in the next 30 days.";
 
 const TH = "px-3 py-2 text-left text-xs font-medium text-muted-foreground";
-const TD = "px-3 sm:py-3 sm:align-top";
+// Middle-aligned: the creator link's 44 px touch target would otherwise sit below the other cells.
+const TD = "px-3 sm:py-1 sm:align-middle";
 
 /**
  * Roster creators whose cooldown ends in the next 30 days, soonest first, as the backend sorts
