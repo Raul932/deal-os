@@ -739,6 +739,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/radar/ads-this-week": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Ads This Week
+         * @description Every outside creator's paid post and story of the last 7 days (today included),
+         *     newest first, with the current campaign that holds it (#165). Read only.
+         */
+        get: operations["list_ads_this_week"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/radar/campaigns": {
         parameters: {
             query?: never;
@@ -1120,7 +1141,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Sponsors */
+        /**
+         * List Sponsors
+         * @description The roster's sponsors: added by hand, or paid for by a roster creator (#182).
+         *     `include_market` adds the market brands, for the screens that look a brand up.
+         */
         get: operations["list_sponsors"];
         put?: never;
         /** Create Sponsor */
@@ -1382,6 +1407,47 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * AdBrand
+         * @description A brand the post advertises. `disclosed`: the post says it is paid; `promotional`: it
+         *     pushes the brand without saying so.
+         */
+        AdBrand: {
+            /** Brand */
+            brand: string;
+            /** Evidence */
+            evidence: components["schemas"]["AdEvidence"][];
+            /** In Catalog */
+            in_catalog: boolean;
+            /**
+             * Is Roster
+             * @default false
+             */
+            is_roster: boolean;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "disclosed" | "promotional";
+        };
+        /**
+         * AdEvidence
+         * @description One piece of evidence that a post advertises a brand, found word for word in the post.
+         *     `timestamp_sec` for speech, `tile_index` for the contact sheet.
+         */
+        AdEvidence: {
+            /** Quote */
+            quote: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "paid_flag" | "title" | "description" | "tags" | "speech" | "screen";
+            /** Tile Index */
+            tile_index?: number | null;
+            /** Timestamp Sec */
+            timestamp_sec?: number | null;
+        };
+        /**
          * AdReason
          * @description One brand-safety reason, with its evidence: a post URL and a quote or ledger row.
          */
@@ -1406,6 +1472,33 @@ export interface components {
             quote?: string | null;
             /** Text */
             text: string;
+        };
+        /**
+         * AdVerdict
+         * @description The analyzer's answer to "is this post an ad, and for whom". Set by code, not the
+         *     model.
+         */
+        AdVerdict: {
+            /** Brands */
+            brands: components["schemas"]["AdBrand"][];
+            /** Reason */
+            reason: string;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "ad" | "likely_ad" | "not_ad";
+        };
+        /**
+         * AdWallItem
+         * @description One paid post or story of an outside creator on the "Ads this week" wall (#165).
+         */
+        AdWallItem: {
+            /** Brand Has Contact */
+            brand_has_contact: boolean;
+            /** Campaign Id */
+            campaign_id: number | null;
+            exposure: components["schemas"]["Exposure"];
         };
         /**
          * AnalyzeUrlEvent
@@ -1623,6 +1716,11 @@ export interface components {
             angle_summary: string;
             /** Brand */
             brand: string;
+            /**
+             * Brand Is Partner
+             * @default false
+             */
+            brand_is_partner: boolean;
             /** Category */
             category: string;
             /** Creators */
@@ -2243,6 +2341,8 @@ export interface components {
         Exposure: {
             /** Brand */
             brand: string;
+            /** Captured At */
+            captured_at?: string | null;
             /** Category */
             category: string;
             /** Confidence */
@@ -3919,10 +4019,14 @@ export interface components {
             id: number;
             /** Is Ecosystem Partner */
             is_ecosystem_partner: boolean;
+            /** Is Roster Sponsor */
+            is_roster_sponsor?: boolean | null;
             /** Name Variants */
             name_variants: string[];
             /** Notes */
             notes?: string | null;
+            /** Roster Paid Posts */
+            roster_paid_posts?: number | null;
         };
         /** SponsorCreate */
         SponsorCreate: {
@@ -4076,6 +4180,7 @@ export interface components {
         };
         /** UrlAnalysis */
         UrlAnalysis: {
+            ad?: components["schemas"]["AdVerdict"] | null;
             /** Audio Mentions */
             audio_mentions: components["schemas"]["AudioMention"][];
             /** Contact Sheet Url */
@@ -4084,6 +4189,11 @@ export interface components {
             exposures: components["schemas"]["Exposure"][];
             /** Id */
             id: number;
+            /**
+             * On Roster
+             * @default false
+             */
+            on_roster: boolean;
             /**
              * Platform
              * @enum {string}
@@ -5790,6 +5900,37 @@ export interface operations {
             };
         };
     };
+    list_ads_this_week: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdWallItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_campaigns: {
         parameters: {
             query?: never;
@@ -6378,7 +6519,9 @@ export interface operations {
     };
     list_sponsors: {
         parameters: {
-            query?: never;
+            query?: {
+                include_market?: boolean;
+            };
             header?: {
                 "x-org-id"?: number | null;
             };

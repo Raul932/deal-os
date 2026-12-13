@@ -352,3 +352,31 @@ def test_vision_twice_invalid_raises_validation_error() -> None:
     fake = FakeVision(['{"tile_index":9}', '{"tile_index":-1}'])
     with pytest.raises(LlmValidationError):
         call_vision_llm("pet", "s", [PNG], Spot, client=fake)
+
+
+def _sent_config(gemini_factory: Callable[[httpx2.Client], GeminiClient]) -> dict[str, object]:
+    seen: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request)
+        return httpx2.Response(200, json=_gemini_body(VALID))
+
+    gemini_factory(httpx2.Client(transport=httpx2.MockTransport(handler))).generate(
+        "system", "user", {"type": "object"}
+    )
+    return json.loads(seen[0].content)["generationConfig"]
+
+
+def test_gemini_sends_a_thinking_level_when_set() -> None:
+    # The ad check (#183) reads a whole transcript: default thinking took 9.6-16 s, "low" 2.8 s.
+    config = _sent_config(lambda http: GeminiClient("m", "k", http, thinking_level="low"))
+    assert config["thinkingConfig"] == {"thinkingLevel": "low"}
+
+
+def test_gemini_leaves_thinking_to_the_model_by_default() -> None:
+    assert "thinkingConfig" not in _sent_config(lambda http: GeminiClient("m", "k", http))
+
+
+def test_client_for_passes_the_thinking_level_to_gemini() -> None:
+    client = real_client_for("fast", thinking_level="low")
+    assert isinstance(client, GeminiClient) and client.thinking_level == "low"

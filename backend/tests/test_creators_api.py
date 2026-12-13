@@ -138,6 +138,23 @@ def test_profile_returns_exposure_with_evidence(
     assert profile["verified_audience"] is None
 
 
+def test_story_exposure_carries_capture_time(
+    client: TestClient, world: World, conn: sqlite3.Connection
+) -> None:  # #164
+    r = client.get(f"/api/creators/{world.selly}", headers=_h(world.org_a))
+    [exposure] = r.json()["exposures"]
+    assert (exposure["is_story"], exposure["captured_at"]) == (False, None)
+    conn.execute(
+        "UPDATE content_items SET is_story = 1, captured_at = ? WHERE id = ?",
+        ("2026-12-13T00:00:08.307Z", world.paid_item),
+    )
+    conn.commit()
+    r = client.get(f"/api/creators/{world.selly}", headers=_h(world.org_a))
+    [exposure] = r.json()["exposures"]
+    assert exposure["is_story"] is True
+    assert exposure["captured_at"] == "2026-12-13T00:00:08.307000Z"
+
+
 def test_profile_metrics(client: TestClient, world: World) -> None:
     metrics = client.get(f"/api/creators/{world.selly}", headers=_h(world.org_a)).json()["metrics"]
     assert metrics["content_items_count"] == 3

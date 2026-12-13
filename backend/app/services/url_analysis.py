@@ -12,6 +12,7 @@ import httpx2
 from chromadb import Collection
 
 from app.models.schemas import (
+    AdVerdict,
     AudioMention,
     TextDetection,
     TranscriptChunk,
@@ -135,6 +136,8 @@ def _analysis(
     findings: Findings,
     content_item_id: int | None,
     media_base: str,
+    ad: AdVerdict | None,
+    on_roster: bool,
 ) -> UrlAnalysis:
     post = findings.post
     exposures = []
@@ -182,6 +185,8 @@ def _analysis(
             for d in findings.text
         ],
         exposures=exposures,
+        ad=ad,
+        on_roster=on_roster,
     )
 
 
@@ -193,9 +198,13 @@ def save_analysis(
     creator_id: int | None,
     content_item_id: int | None,
     media_base: str,
+    *,
+    ad: AdVerdict | None = None,
+    on_roster: bool = False,
 ) -> UrlAnalysis:
     """Stores the run's `UrlAnalysis` and returns it; its id is the `url_analyses` row id.
-    `exposures` are the post's ledger rows when it belongs to a roster creator, else empty."""
+    `exposures` are the post's ledger rows when it belongs to a roster creator, else empty.
+    `ad` is the ad check's verdict (None when it failed)."""
     cursor = conn.execute(
         "INSERT INTO url_analyses (org_id, url, platform, external_id, creator_id, result_json,"
         " created_at) VALUES (?, ?, ?, ?, ?, '{}', ?)",
@@ -210,7 +219,9 @@ def save_analysis(
     )
     analysis_id = cursor.lastrowid
     assert analysis_id is not None
-    result = _analysis(conn, analysis_id, org_id, url, findings, content_item_id, media_base)
+    result = _analysis(
+        conn, analysis_id, org_id, url, findings, content_item_id, media_base, ad, on_roster
+    )
     conn.execute(
         "UPDATE url_analyses SET result_json = ? WHERE id = ?",
         (result.model_dump_json(), analysis_id),

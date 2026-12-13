@@ -19,6 +19,9 @@ import {
   type Exposure,
 } from "@/lib/exposure";
 
+/** An Instagram or TikTok story stays up for 24 hours. */
+const STORY_LIFETIME_MS = 24 * 60 * 60 * 1000;
+
 export interface EvidenceViewerProps {
   exposure: Exposure;
   /** The dialog description: a severity label, or a ledger label on the Creators screens. */
@@ -46,9 +49,7 @@ export function EvidenceViewer({ exposure, label, open, onOpenChange }: Evidence
         )}
 
         {exposure.is_story ? (
-          <p className="text-sm text-muted-foreground">
-            {`Story, captured ${formatPostedAt(exposure.posted_at)}; the original has expired.`}
-          </p>
+          <StoryNote exposure={exposure} />
         ) : null}
 
         <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm">
@@ -77,6 +78,21 @@ export function EvidenceViewer({ exposure, label, open, onOpenChange }: Evidence
         </a>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Mounted only while the dialog is open, so it never renders on the server: "now" is read
+ * once on the client and the first render matches what hydration would see. */
+function StoryNote({ exposure }: { exposure: Exposure }) {
+  const [now] = useState(() => Date.now());
+  const postedMs = exposure.posted_at ? Date.parse(exposure.posted_at) : NaN;
+  const expired = Number.isFinite(postedMs) && now - postedMs > STORY_LIFETIME_MS;
+  return (
+    <p className="text-sm text-muted-foreground">
+      {`Story posted ${formatPostedAt(exposure.posted_at)}${
+        exposure.captured_at ? `, saved ${formatPostedAt(exposure.captured_at)}` : ""
+      }${expired ? "; the original has expired." : "."}`}
+    </p>
   );
 }
 

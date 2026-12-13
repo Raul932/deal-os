@@ -30,7 +30,7 @@ from app.models.schemas import (
 from app.services.brand_contacts import import_contacts
 from app.services.creator_pricing import BrandPricing, price_creator
 from app.services.creators import CreatorTerms
-from app.services.orgs import add_sponsor, create_org
+from app.services.orgs import add_sponsor, create_org, list_sponsors
 from app.services.pricing import creator_price, offer_total, premium_price
 from app.services.radar import CampaignDraft, OpportunityDraft
 from tests.test_inbound import (
@@ -864,6 +864,15 @@ def test_radar_spend_uses_the_creators_own_rule(
                               brand, CFG).price_eur  # fmt: skip
     assert (inna_price, ana_price) == (30000.0, 3000.0)
     assert draft.est_spend_eur == offer_total([inna_price, ana_price]) == 33000.0
+
+
+def test_competitors_that_are_market_brands_still_expand(  # #182 AC 5
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    wolt_catalog(conn, org)  # added without by_user: every brand is a market brand
+    assert not any(s.is_roster_sponsor for s in list_sponsors(conn, org.id))
+    opps = rivals(score_opportunities(conn, org.id, [draft()], [], TODAY, CFG))
+    assert sorted(o.brand for o in opps) == ["Bolt Food", "Glovo", "Uber Eats"]
 
 
 def test_counter_brief_never_words_a_floor_as_measured_spend() -> None:  # review I3 (#186)

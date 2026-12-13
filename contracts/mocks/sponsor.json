@@ -17,5 +17,7 @@
     "Pepsi Max",
     "PepsiCo"
   ],
-  "notes": null
+  "notes": null,
+  "is_roster_sponsor": true,
+  "roster_paid_posts": 3
 }

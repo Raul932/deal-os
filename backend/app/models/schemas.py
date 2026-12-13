@@ -92,6 +92,10 @@ class Sponsor(BaseModel):
     is_ecosystem_partner: bool
     name_variants: list[str]
     notes: str | None = None
+    # #182: a roster sponsor was added by hand or has a `paid_ad` by a roster creator.
+    # None = not computed: only GET /api/sponsors and the sponsor write paths fill them.
+    is_roster_sponsor: bool | None = None
+    roster_paid_posts: int | None = None
 
 
 class SponsorCreate(BaseModel):
@@ -260,6 +264,8 @@ class Exposure(BaseModel):
     # True: an Instagram or TikTok story; the evidence frame is the saved screenshot (#114).
     # Optional like in_catalog, so older clients and fixtures need no value (None = not a story).
     is_story: bool | None = None
+    # When the Chrome session saved the story's screenshot; None for posts and older rows (#164).
+    captured_at: datetime | None = None
 
 
 class AudienceEstimate(BaseModel):
@@ -1294,6 +1300,7 @@ class Campaign(BaseModel):
     est_spend_is_estimate: bool = True
     views_estimated: bool | None = None  # Instagram views from followers × reach rate (#114)
     spend_is_floor: bool = False  # no creator price known: the budget-tier floor (#158)
+    brand_is_partner: bool = False  # the brand is a catalog ecosystem partner (#166)
     angle_summary: str
     key_messages: list[str]
     evidence: list[Exposure]
@@ -1375,6 +1382,14 @@ class RadarLead(BaseModel):
     last_seen: date
     evidence: list[LeadEvidence]  # oldest first
     contact: BrandContact | None = None
+
+
+class AdWallItem(BaseModel):
+    """One paid post or story of an outside creator on the "Ads this week" wall (#165)."""
+
+    exposure: Exposure  # the screenshot is `exposure.evidence_frame_url`
+    campaign_id: int | None  # the current campaign that holds it; None before a scan has
+    brand_has_contact: bool  # the brand has a usable contact (never opted out or bounced)
 
 
 class ScorePart(BaseModel):
@@ -1628,6 +1643,42 @@ class TextDetection(BaseModel):
     confidence: float
 
 
+AdSource = Literal["paid_flag", "title", "description", "tags", "speech", "screen"]
+AdKind = Literal["disclosed", "promotional"]
+AdVerdictKind = Literal["ad", "likely_ad", "not_ad"]
+
+
+class AdEvidence(BaseModel):
+    """One piece of evidence that a post advertises a brand, found word for word in the post.
+    `timestamp_sec` for speech, `tile_index` for the contact sheet."""
+
+    source: AdSource
+    quote: str
+    timestamp_sec: int | None = None
+    tile_index: int | None = None
+
+
+class AdBrand(BaseModel):
+    """A brand the post advertises. `disclosed`: the post says it is paid; `promotional`: it
+    pushes the brand without saying so."""
+
+    brand: str
+    in_catalog: bool
+    # A roster sponsor (#182): a market brand is in the catalog but can still be added.
+    is_roster: bool = False
+    kind: AdKind
+    evidence: list[AdEvidence]
+
+
+class AdVerdict(BaseModel):
+    """The analyzer's answer to "is this post an ad, and for whom". Set by code, not the
+    model."""
+
+    verdict: AdVerdictKind
+    reason: str
+    brands: list[AdBrand]
+
+
 class UrlAnalysis(BaseModel):
     id: int
     url: str
@@ -1639,6 +1690,8 @@ class UrlAnalysis(BaseModel):
     visual_detections: list[VisualDetection]
     text_detections: list[TextDetection] = []
     exposures: list[Exposure]
+    ad: AdVerdict | None = None  # None when the ad check failed
+    on_roster: bool = False
 
 
 class AnalyzeUrlEvent(RunEvent):

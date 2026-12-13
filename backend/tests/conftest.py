@@ -125,6 +125,7 @@ def offline_analyze_deps() -> AnalyzeDeps:
         vision=NoLlm(),
         run=_no_tools,
         http=offline,
+        ad_client=NoLlm(),
     )
 
 
