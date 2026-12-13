@@ -335,3 +335,53 @@ def test_pitch_skips_an_opted_out_or_bounced_contact(
         )
         assert r.status_code == 200
         assert NOTICE not in r.json()["body"] and "ana@wolt.com" not in r.json()["body"]
+
+
+# --- The contact on the pitch: the modal's To line (#37) ----------------------------------
+
+
+def test_offer_pitch_carries_best_contact(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    org_headers: dict[str, str],
+    use_llm: list[ModelClient],
+) -> None:
+    from app.services.brand_contacts import import_contacts
+
+    saved = save_offer(conn, org.id, sample_offer())
+    import_contacts(
+        conn,
+        org.id,
+        [
+            {
+                "brand": "Pepsi",
+                "handles": ["pepsiromania"],
+                "value": "marketing@pepsi.ro",
+                "kind": "generic",
+                "sourceUrl": "https://www.pepsi.ro/contact",
+                "foundAt": "2026-12-12",
+            }
+        ],
+        [],
+    )
+    use_llm.append(FakeClient([OFFER_DRAFT]))
+    r = client.post("/api/pitches", headers=org_headers, json={"offer_id": saved.id})
+    assert r.status_code == 200
+    contact = r.json()["contact"]
+    assert contact["value"] == "marketing@pepsi.ro"
+    assert (contact["kind"], contact["status"]) == ("generic", "unverified")
+
+
+def test_pitch_contact_none_without_contact(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    org_headers: dict[str, str],
+    use_llm: list[ModelClient],
+) -> None:
+    saved = save_offer(conn, org.id, sample_offer())
+    use_llm.append(FakeClient([OFFER_DRAFT]))
+    r = client.post("/api/pitches", headers=org_headers, json={"offer_id": saved.id})
+    assert r.status_code == 200
+    assert r.json()["contact"] is None

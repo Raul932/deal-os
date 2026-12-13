@@ -128,3 +128,20 @@ export function partnerWarning(o: Opportunity): string | null {
 export function scanSummary(c: ScanCounts): string {
   return `Scanned ${c.exposures_scanned} exposures: ${c.campaigns} campaigns, ${c.opportunities} opportunities.`;
 }
+
+export type Cooldown = components["schemas"]["Cooldown"];
+
+const COOLDOWN_DATE = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+/** A cooldown's end (#37): `{date: "15 Dec 2026", left: "in 2 days"}`; "today" when it ends today. */
+export function formatCooldownEnd(ends_at: string, days_left: number): { date: string; left: string } {
+  // A calendar date with no time: read and printed in UTC so no time zone shifts the day.
+  const date = COOLDOWN_DATE.format(new Date(`${ends_at.slice(0, 10)}T00:00:00Z`));
+  const left = days_left <= 0 ? "today" : days_left === 1 ? "in 1 day" : `in ${days_left} days`;
+  return { date, left };
+}

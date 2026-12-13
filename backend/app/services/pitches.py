@@ -178,11 +178,11 @@ def person_notice(contact: BrandContact | None) -> str | None:
 
 
 def with_notice(pitch: PitchEmail, contact: BrandContact | None) -> PitchEmail:
-    """The pitch with the notice as its last paragraph, added by code and never by the model."""
+    """The pitch with its best contact (the modal's To line, #37) and, for a named person, the
+    notice as its last paragraph, added by code and never by the model."""
     notice = person_notice(contact)
-    if notice is None:
-        return pitch
-    return pitch.model_copy(update={"body": f"{pitch.body}\n\n{notice}"})
+    body = pitch.body if notice is None else f"{pitch.body}\n\n{notice}"
+    return pitch.model_copy(update={"body": body, "contact": contact})
 
 
 def fill(text: str, facts: Mapping[str, str]) -> str:

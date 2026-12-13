@@ -1,21 +1,24 @@
 import Link from "next/link";
+import { CooldownList } from "@/components/radar/CooldownList";
 import { FutureStars } from "@/components/radar/FutureStars";
 import { RadarFeed } from "@/components/radar/RadarFeed";
 import type { ProspectFilter } from "@/lib/prospects";
 import { cn } from "@/lib/utils";
 
-type Tab = "campaigns" | "future-stars";
+type Tab = "campaigns" | "future-stars" | "cooldowns";
 type SearchParams = Record<string, string | string[] | undefined>;
 
 const TABS: { key: Tab; label: string; href: string }[] = [
   { key: "campaigns", label: "Campaigns", href: "/radar" },
   { key: "future-stars", label: "Future Stars", href: "/radar?tab=future-stars" },
+  { key: "cooldowns", label: "Cooldowns", href: "/radar?tab=cooldowns" },
 ];
 
-/** Market Radar's two views, chosen by `?tab=`: the campaign feed, or Future Stars. */
+/** Market Radar's views, chosen by `?tab=`: the campaign feed, Future Stars, or the cooldowns ending soon. */
 export async function RadarTabs({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
-  const tab: Tab = params.tab === "future-stars" ? "future-stars" : "campaigns";
+  const tab: Tab =
+    params.tab === "future-stars" || params.tab === "cooldowns" ? params.tab : "campaigns";
   const filter: ProspectFilter =
     params.filter === "shortlisted" || params.filter === "confirmed" ? params.filter : "all";
 
@@ -38,7 +41,13 @@ export async function RadarTabs({ searchParams }: { searchParams: Promise<Search
           </Link>
         ))}
       </nav>
-      {tab === "future-stars" ? <FutureStars filter={filter} /> : <RadarFeed />}
+      {tab === "future-stars" ? (
+        <FutureStars filter={filter} />
+      ) : tab === "cooldowns" ? (
+        <CooldownList />
+      ) : (
+        <RadarFeed />
+      )}
     </div>
   );
 }
