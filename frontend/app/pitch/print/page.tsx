@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { PitchPrintSheet, PitchPrintSkeleton } from "@/components/pitch/PitchPrintSheet";
 
 export const metadata: Metadata = {
-  title: "Pitch · Deal OS",
+  title: "Pitch · DealSeek",
   robots: { index: false, follow: false },
 };
 

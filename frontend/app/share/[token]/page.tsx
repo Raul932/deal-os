@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { SharedOfferView } from "@/components/share/SharedOfferView";
 
 export const metadata: Metadata = {
-  title: "Offer · Deal OS",
+  title: "Offer · DealSeek",
   // A client link is private to whoever holds it.
   robots: { index: false, follow: false },
 };

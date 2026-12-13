@@ -45,7 +45,7 @@ describe("PitchPrintSheet (#37)", () => {
     search = new URLSearchParams({ key: "unknown" });
     render(<PitchPrintSheet />);
     expect(screen.getByRole("alert")).toHaveTextContent(GONE);
-    expect(GONE).toBe("This pitch is no longer here. Open it again from Deal OS.");
+    expect(GONE).toBe("This pitch is no longer here. Open it again from DealSeek.");
   });
 
   it("says the pitch is gone without a key", () => {

@@ -90,7 +90,7 @@ export function PitchModal({
       <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-4 sm:max-w-2xl">
         <DialogHeader className="pr-10">
           <DialogTitle>Pitch for {brand}</DialogTitle>
-          <DialogDescription>Edit it, copy it and send it yourself. Deal OS never sends it.</DialogDescription>
+          <DialogDescription>Edit it, copy it and send it yourself. DealSeek never sends it.</DialogDescription>
         </DialogHeader>
         {warning ? (
           <p className="flex items-start gap-2 rounded-lg border border-severity-soft/30 bg-severity-soft/10 p-3 text-sm text-severity-soft">

@@ -2,7 +2,7 @@ import { SeverityBadge } from "@/components/SeverityBadge";
 import { EXPOSURE_TYPE_LABEL, formatPostedAt } from "@/lib/exposure";
 import { MOCK_EXPOSURES } from "@/lib/exposure.mocks";
 
-export const metadata = { title: "Evidence components · Deal OS" };
+export const metadata = { title: "Evidence components · DealSeek" };
 
 export default function EvidenceDevPage() {
   return (
