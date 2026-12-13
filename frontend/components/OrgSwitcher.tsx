@@ -61,7 +61,7 @@ export function OrgSwitcher({
           aria-label={`Switch organization, current: ${current?.name ?? "none"}`}
           className={cn(
             "flex min-w-0 items-center gap-2 rounded-lg border border-border bg-surface text-left outline-none transition hover:bg-surface-2 focus-visible:ring-3 focus-visible:ring-ring/50",
-            compact ? "h-9 max-w-40 px-2.5 text-xs" : "w-full px-3 py-2.5",
+            compact ? "min-h-11 max-w-40 px-2.5 text-xs" : "w-full px-3 py-2.5",
           )}
         >
           {!compact && (

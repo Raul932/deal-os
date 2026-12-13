@@ -45,7 +45,7 @@ export function SidebarNav({
             href={href}
             aria-current={isCurrent ? "page" : undefined}
             className={cn(
-              "relative flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-sm outline-none transition focus-visible:ring-3 focus-visible:ring-ring/50",
+              "relative flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm outline-none transition focus-visible:ring-3 focus-visible:ring-ring/50",
               isCurrent
                 ? "bg-sidebar-accent text-sidebar-accent-foreground"
                 : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",

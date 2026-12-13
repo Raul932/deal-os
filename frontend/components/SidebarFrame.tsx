@@ -1,9 +1,10 @@
 "use client";
 
-import { Radar } from "lucide-react";
+import { Loader2, Radar } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
+import { useProductionRuns } from "@/lib/production-runs";
 import { cn } from "@/lib/utils";
 import type { Organization } from "@/lib/setup";
 import { WORKSPACES, activeWorkspace } from "@/lib/workspaces";
@@ -43,6 +44,7 @@ function LiveSidebarFrame({ orgs, currentOrgId }: Omit<SidebarFrameProps, "pendi
   const pathname = usePathname();
   const scope = `${currentOrgId ?? ""}|${pathname}`;
   const [openScope, setOpenScope] = useState<string | null>(null);
+  const { analyzing } = useProductionRuns();
   return (
     <>
       <FrameView
@@ -50,6 +52,7 @@ function LiveSidebarFrame({ orgs, currentOrgId }: Omit<SidebarFrameProps, "pendi
         currentOrgId={currentOrgId}
         current={activeWorkspace(pathname)}
         live
+        busyHref={analyzing ? "/script-to-sponsors" : null}
         onAnalyze={() => setOpenScope(scope)}
       />
       <UrlAnalyzerDrawer
@@ -66,6 +69,7 @@ function FrameView({
   currentOrgId,
   current,
   live = false,
+  busyHref = null,
   onAnalyze,
 }: {
   orgs: Organization[];
@@ -73,6 +77,8 @@ function FrameView({
   current: string | null;
   /** The real frame: the nav reads the pathname and the run spinner itself. */
   live?: boolean;
+  /** The workspace whose pill shows a spinner below 1024px: a script is analyzing. */
+  busyHref?: string | null;
   /** Opens the Analyzer drawer; absent in the fallback, where the buttons are disabled. */
   onAnalyze?: () => void;
 }) {
@@ -134,7 +140,7 @@ function FrameView({
               aria-label="Open Live URL Analyzer"
               disabled={disabled}
               onClick={onAnalyze}
-              className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50"
+              className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50"
             >
               <Radar className="size-4" aria-hidden />
             </button>
@@ -149,11 +155,18 @@ function FrameView({
                 href={href}
                 aria-current={isCurrent ? "page" : undefined}
                 className={cn(
-                  "shrink-0 rounded-full px-3 py-1.5 text-xs font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+                  "flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
                   isCurrent ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground",
                 )}
               >
                 {label}
+                {href === busyHref && (
+                  <Loader2
+                    role="img"
+                    aria-label="A script is being analyzed"
+                    className="size-3.5 animate-spin motion-reduce:animate-none"
+                  />
+                )}
               </Link>
             );
           })}

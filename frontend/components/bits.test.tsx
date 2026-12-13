@@ -1,4 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { Meter, PageHeader, Pill, Segmented } from "./bits";
 
@@ -43,6 +45,45 @@ describe("Segmented", () => {
   });
 });
 
+describe("Segmented keyboard", () => {
+  function Harness() {
+    const [v, setV] = useState("a");
+    return (
+      <Segmented
+        label="Tier"
+        value={v}
+        onChange={setV}
+        options={[
+          { value: "a", label: "A" },
+          { value: "b", label: "B" },
+          { value: "c", label: "C" },
+        ]}
+      />
+    );
+  }
+
+  it("is one tab stop and the arrow keys, Home and End move the choice", async () => {
+    render(<Harness />);
+    const radio = (n: string) => screen.getByRole("radio", { name: n });
+    expect(radio("A")).toHaveAttribute("tabindex", "0");
+    expect(radio("B")).toHaveAttribute("tabindex", "-1");
+    radio("A").focus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(radio("B")).toHaveAttribute("aria-checked", "true");
+    expect(radio("B")).toHaveFocus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(radio("C")).toHaveAttribute("aria-checked", "true");
+    await userEvent.keyboard("{ArrowRight}");
+    expect(radio("A")).toHaveAttribute("aria-checked", "true");
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(radio("C")).toHaveAttribute("aria-checked", "true");
+    await userEvent.keyboard("{Home}");
+    expect(radio("A")).toHaveAttribute("aria-checked", "true");
+    await userEvent.keyboard("{End}");
+    expect(radio("C")).toHaveAttribute("aria-checked", "true");
+  });
+});
+
 describe("Meter", () => {
   it("clamps the fill to 0–100%", () => {
     const { container, rerender } = render(<Meter value={140} />);
@@ -56,6 +97,6 @@ describe("Meter", () => {
 describe("Pill", () => {
   it("takes the block tone's colour", () => {
     render(<Pill tone="block">Blocked</Pill>);
-    expect(screen.getByText("Blocked")).toHaveClass("text-block");
+    expect(screen.getByText("Blocked")).toHaveClass("text-[var(--pill-block,var(--severity-hard))]");
   });
 });

@@ -3,6 +3,8 @@
 // Shared page parts of the Studio console look, ported class for class from the v0 export
 // (`components/deal/bits.tsx`) so the screen PRs reuse them instead of each adding their own.
 
+import { Radio } from "@base-ui/react/radio";
+import { RadioGroup } from "@base-ui/react/radio-group";
 import { Calculator } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
@@ -119,10 +121,10 @@ export type PillTone = "muted" | "primary" | "clean" | "warn" | "block";
 
 const PILL_TONES: Record<PillTone, string> = {
   muted: "bg-muted text-muted-foreground",
-  primary: "bg-primary/12 text-primary",
+  primary: "bg-primary/12 text-[var(--pill-primary,var(--primary))]",
   clean: "bg-clean/12 text-clean",
   warn: "bg-warn/12 text-warn",
-  block: "bg-block/12 text-block",
+  block: "bg-block/12 text-[var(--pill-block,var(--severity-hard))]",
 };
 
 export function Pill({
@@ -161,18 +163,28 @@ export function Segmented<T extends string>({
   size?: "sm" | "md";
 }) {
   return (
-    <div
-      role="radiogroup"
+    // Base UI's radio group: one tab stop (roving) and the arrow keys; Home and End added here.
+    <RadioGroup
       aria-label={label}
+      value={value}
+      onValueChange={(v) => onChange(v as T)}
+      onKeyDown={(e) => {
+        if (e.key !== "Home" && e.key !== "End") return;
+        const target = e.key === "Home" ? options[0] : options[options.length - 1];
+        if (!target) return;
+        e.preventDefault();
+        onChange(target.value);
+        const radios = e.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]');
+        radios[e.key === "Home" ? 0 : radios.length - 1]?.focus();
+      }}
       className="inline-flex flex-wrap gap-1 rounded-lg bg-muted p-1"
     >
       {options.map((o) => (
-        <button
+        <Radio.Root
           key={o.value}
-          type="button"
-          role="radio"
-          aria-checked={value === o.value}
-          onClick={() => onChange(o.value)}
+          value={o.value}
+          nativeButton
+          render={<button type="button" />}
           className={cn(
             "rounded-md font-medium transition",
             size === "sm" ? "px-2.5 py-1 text-xs" : "px-3 py-1.5 text-sm",
@@ -182,9 +194,9 @@ export function Segmented<T extends string>({
           )}
         >
           {o.label}
-        </button>
+        </Radio.Root>
       ))}
-    </div>
+    </RadioGroup>
   );
 }
 

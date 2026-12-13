@@ -2,12 +2,13 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 let pathname = "/";
+let analyzing = false;
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
   usePathname: () => pathname,
 }));
 vi.mock("@/lib/production-runs", () => ({
-  useProductionRuns: () => ({ analyzing: false }),
+  useProductionRuns: () => ({ analyzing }),
 }));
 
 import { WORKSPACES } from "@/lib/workspaces";
@@ -22,6 +23,30 @@ const analyzerButton = () => screen.getByRole("button", { name: "Live URL Analyz
 describe("SidebarFrame", () => {
   beforeEach(() => {
     pathname = "/";
+    analyzing = false;
+  });
+
+  it("keeps 44px tap targets on the sidebar links, the switcher and the narrow header", () => {
+    render(<SidebarFrame orgs={ORGS} currentOrgId="1" />);
+    const links = within(sidebar().getByRole("navigation", { name: "Workspaces" })).getAllByRole("link");
+    for (const link of links) expect(link).toHaveClass("min-h-11");
+    const header = within(screen.getByRole("banner"));
+    for (const pill of header.getAllByRole("link")) expect(pill).toHaveClass("min-h-11");
+    expect(header.getByRole("button", { name: "Open Live URL Analyzer" })).toHaveClass("size-11");
+    expect(header.getByRole("button", { name: /Switch organization/ })).toHaveClass("min-h-11");
+  });
+
+  it("shows the running-script spinner on the narrow header's Script-to-Sponsors pill", () => {
+    analyzing = true;
+    render(<SidebarFrame orgs={ORGS} currentOrgId="1" />);
+    const pill = within(screen.getByRole("banner")).getByRole("link", { name: /Script-to-Sponsors/ });
+    expect(within(pill).getByRole("img", { name: "A script is being analyzed" })).toBeInTheDocument();
+    expect(within(screen.getByRole("banner")).getAllByRole("img", { name: "A script is being analyzed" })).toHaveLength(1);
+  });
+
+  it("shows no spinner in the narrow header when no script is analyzing", () => {
+    render(<SidebarFrame orgs={ORGS} currentOrgId="1" />);
+    expect(within(screen.getByRole("banner")).queryByRole("img")).not.toBeInTheDocument();
   });
 
   it("shows the organization name", () => {

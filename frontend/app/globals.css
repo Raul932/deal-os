@@ -164,6 +164,10 @@
   --severity-hard: oklch(0.67 0.2 18);
   --severity-soft: oklch(0.82 0.14 78);
   --severity-clean: oklch(0.78 0.15 160);
+  /* Small Pill text on its own 12% tint: the plain tokens give only 3.98:1 (primary) and
+     3.73:1 (block). These are lighter, 6.1:1 and 6.3:1 on the page background. */
+  --pill-primary: oklch(0.8 0.12 258);
+  --pill-block: oklch(0.82 0.13 18);
 }
 
 /* The client view (`/share/[token]`), contract and printed sheets: a light sheet inside the
@@ -193,8 +197,12 @@
   --input: oklch(0.2 0.02 258 / 18%);
   --severity-hard: oklch(0.55 0.2 18);
   /* The client's accept (#131): a green that reads on white. */
-  --severity-clean: oklch(0.55 0.14 160);
-  --severity-soft: oklch(0.6 0.14 70);
+  /* AA (4.5:1) on both the white card and the paper background (oklch 0.975):
+     clean 0.5 0.13 160 = 5.5:1 white, 5.1:1 paper; soft 0.5 0.12 70 = 6.2:1 white, 5.7:1 paper. */
+  --severity-clean: oklch(0.5 0.13 160);
+  --severity-soft: oklch(0.5 0.12 70);
+  --pill-primary: var(--primary);
+  --pill-block: var(--severity-hard);
   color: var(--foreground);
 }
 
@@ -230,9 +238,9 @@
   html {
     @apply font-sans;
   }
-  /* Every number (prices, views, scores) in the mono face. */
-  .num,
-  .tabular-nums {
+  /* Figures in the mono face: prices, views, scores. Only where `num` is applied;
+     Tailwind's `tabular-nums` stays figures-only, so sentences keep the text face. */
+  .num {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.01em;
