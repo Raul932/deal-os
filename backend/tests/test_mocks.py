@@ -255,3 +255,13 @@ def test_analyze_url_mock_has_text_detections_and_the_real_steps() -> None:
     assert result is not None and result.text_detections
     assert events[-1].step == "save_analysis"
     assert "detect_text" in [e.step for e in events]
+
+
+def test_analyze_url_mock_has_an_ad_verdict_with_a_brand_outside_the_catalog() -> None:
+    events = mock_list("events_analyze_url", AnalyzeUrlEvent)
+    result = events[-1].result
+    assert result is not None and result.ad is not None and result.on_roster
+    assert result.ad.verdict == "ad"
+    outside = [b for b in result.ad.brands if not b.in_catalog]
+    assert outside and outside[0].evidence[0].source == "speech"
+    assert "detect_ad" in [e.step for e in events]
