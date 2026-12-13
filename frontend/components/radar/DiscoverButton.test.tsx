@@ -39,7 +39,7 @@ describe("DiscoverButton", () => {
     post.mockReturnValue(new Promise(() => {}));
     render(<DiscoverButton />);
     await userEvent.click(screen.getByRole("button", { name: "Discover" }));
-    expect(screen.getByText(/Searching TikTok and YouTube, up to 2 minutes/)).toBeInTheDocument();
+    expect(screen.getByText(/Searching TikTok, YouTube and Influencers.club, up to 4 minutes/)).toBeInTheDocument();
   });
 
   it("unlocks the button when hidden mid-run and shown again (Activity)", async () => {
@@ -60,7 +60,7 @@ describe("DiscoverButton", () => {
     expect(signal?.aborted).toBe(true);
     rerender(tree("visible"));
     expect(screen.getByRole("button", { name: "Discover" })).toBeEnabled();
-    expect(screen.queryByText(/up to 2 minutes/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/up to 4 minutes/)).not.toBeInTheDocument();
   });
 
   it("shows the error and does not refresh", async () => {

@@ -1376,7 +1376,9 @@ class FutureStars(BaseModel):
     not_enough_data: list[NotEnoughData] = []
 
 
-ProspectSource = Literal["tiktok_hashtag", "tiktok_search", "youtube_search", "youtube_trending"]
+ProspectSource = Literal[
+    "tiktok_hashtag", "tiktok_search", "youtube_search", "youtube_trending", "influencers_club"
+]
 ProspectStatus = Literal["new", "shortlisted", "dismissed"]
 
 
@@ -1387,6 +1389,27 @@ class ProspectReason(BaseModel):
     subject: str  # the hashtag, the query, or "trending"
     evidence_url: str
     seen_on: date
+
+
+Verdict = Literal["confirmed", "doubtful", "rejected"]
+AccountKind = Literal["person", "brand", "fan_page", "repost_page", "unclear"]
+
+
+class ProfileCheck(BaseModel):
+    """What a Chrome profile check saw and the verdict code gave it (#168). Every number and
+    the verdict come from code: the session only reads the page. None is unknown, never 0."""
+
+    verdict: Verdict
+    checked_at: datetime
+    followers_seen: int | None = None
+    posts_30d: int | None = None  # dated posts in the window; None when no post had a date
+    median_views: int | None = None  # of the posts with a view count
+    views_ratio: float | None = None  # median views / followers
+    reasons: list[str]  # one per rule that fired, with the numbers; empty when confirmed
+    account_kind: AccountKind | None = None
+    account_kind_reason: str | None = None
+    romanian_reason: str | None = None
+    screenshot_url: str | None = None  # /media/... or None
 
 
 class Prospect(BaseModel):
@@ -1407,6 +1430,37 @@ class Prospect(BaseModel):
     first_seen: date
     last_seen: date
     reasons: list[ProspectReason]  # newest first
+    # Follower growth in percent over `growth_months`, on `platform` (Influencers.club).
+    # None is unknown, never 0.
+    growth_pct: float | None = None
+    growth_months: int | None = None
+    check: ProfileCheck | None = None  # None: not checked yet
+
+
+class QueueItem(BaseModel):
+    """One prospect for the Chrome profile check session."""
+
+    prospect_id: int
+    platform: Platform
+    handle: str  # on `platform`, without the '@'
+    profile_url: str
+    followers_stored: int | None = None  # None is unknown, never 0
+
+
+class CheckQueue(BaseModel):
+    """What "Prepare next" wrote to the queue file for the Chrome session (#168)."""
+
+    prepared_at: datetime
+    path: str  # the queue file, relative to the data folder
+    prospects: list[QueueItem]  # in list order; not dismissed and not checked yet
+
+
+class CheckImport(BaseModel):
+    """The result of "Load check results": check files stored, and files skipped with why."""
+
+    loaded: int
+    skipped: int
+    warnings: list[str]  # one per skipped file, with the file name and the reason
 
 
 class ProspectDiscovery(BaseModel):

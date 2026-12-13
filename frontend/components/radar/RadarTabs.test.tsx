@@ -35,6 +35,16 @@ describe("RadarTabs", () => {
     expect(screen.getByText("future stars: shortlisted")).toBeInTheDocument();
   });
 
+  it("passes the confirmed filter", async () => {
+    await renderTabs({ tab: "future-stars", filter: "confirmed" });
+    expect(screen.getByText("future stars: confirmed")).toBeInTheDocument();
+  });
+
+  it("falls back to All on an unknown filter", async () => {
+    await renderTabs({ tab: "future-stars", filter: "nope" });
+    expect(screen.getByText("future stars: all")).toBeInTheDocument();
+  });
+
   it("falls back to Campaigns and All on unknown values", async () => {
     await renderTabs({ tab: ["x", "y"], filter: "nope" });
     expect(screen.getByText("campaigns feed")).toBeInTheDocument();
