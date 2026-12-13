@@ -4,6 +4,7 @@ import { formatViews } from "@/lib/creators";
 import { EXPOSURE_TYPE_LABEL } from "@/lib/exposure";
 import { toCents } from "@/lib/pricing";
 import { formatEurWhole } from "@/lib/production";
+import { cn } from "@/lib/utils";
 import {
   formatCampaignViews,
   formatDateRange,
@@ -12,18 +13,38 @@ import {
   SPEND_FLOOR_NOTE,
   type CampaignGroup,
 } from "@/lib/radar";
+import { FocusCampaign } from "./FocusCampaign";
 import { OpportunityCard } from "./OpportunityCard";
 import { SpendEstimate } from "./SpendEstimate";
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** A brand's campaign on outside creators, with the brand itself and its competitors to pitch. */
-export function CampaignCard({ group: { campaign: c, opportunities } }: { group: CampaignGroup }) {
+/**
+ * A brand's campaign on outside creators, with the brand itself and its competitors to pitch.
+ * `focused`: opened from the "Ads this week" wall (#165): highlighted, scrolled to and focused.
+ */
+export function CampaignCard({
+  group: { campaign: c, opportunities },
+  focused = false,
+}: {
+  group: CampaignGroup;
+  focused?: boolean;
+}) {
+  const id = `campaign-${c.id}`;
   const roster = rosterNote(c);
   // Roster creators first, so a mixed cluster shows our own creators at a glance (#166).
   const creators = [...c.creators].sort((a, b) => Number(b.is_roster) - Number(a.is_roster));
   return (
-    <article className="flex flex-col gap-5 rounded-xl border border-border bg-card p-5">
+    <article
+      id={id}
+      tabIndex={focused ? -1 : undefined}
+      aria-current={focused ? "true" : undefined}
+      className={cn(
+        "flex scroll-mt-6 flex-col gap-5 rounded-xl border border-border bg-card p-5",
+        focused && "border-foreground outline-none ring-2 ring-ring ring-offset-2 ring-offset-background",
+      )}
+    >
+      {focused && <FocusCampaign targetId={id} />}
       <header className="flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-lg font-semibold">{c.brand}</h2>

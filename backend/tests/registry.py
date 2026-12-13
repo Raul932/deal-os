@@ -3,6 +3,7 @@
 from pydantic import BaseModel
 
 from app.models.schemas import (
+    AdWallItem,
     AnalyzeUrlEvent,
     BrandOutreach,
     Campaign,
@@ -77,6 +78,7 @@ FIXTURES: dict[str, tuple[type[BaseModel], bool]] = {
     "radar_leads": (RadarLead, True),
     "events_radar_build": (RunEvent, True),
     "cooldowns": (Cooldown, True),
+    "ads_this_week": (AdWallItem, True),
     "pitch_email": (PitchEmail, False),
     "brand_outreach": (BrandOutreach, False),
     "events_analyze_url": (AnalyzeUrlEvent, True),
