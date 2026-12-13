@@ -165,11 +165,11 @@ export type ScanCounts = components["schemas"]["ScanCounts"];
  * (`pricing.creator_price`): the response carries no per-creator basis, so no one formula is claimed.
  */
 export const SPEND_FORMULA =
-  "Estimated by Deal OS from each creator's pricing (CPM × expected views, or a premium creator's base fee, × the brand factor), counted once per creator, summed.";
+  "Estimated by DealSeek from each creator's pricing (CPM × expected views, or a premium creator's base fee, × the brand factor), counted once per creator, summed.";
 
 /** How the floor works when no creator of the campaign has a known price (#158). */
 export const SPEND_FLOOR_NOTE =
-  "No creator in this campaign has known views, followers or a fixed fee, so Deal OS shows the minimum spend for the brand's budget tier. It is a floor, not a measured spend.";
+  "No creator in this campaign has known views, followers or a fixed fee, so DealSeek shows the minimum spend for the brand's budget tier. It is a floor, not a measured spend.";
 
 /** The warning for pitching a competitor of an ecosystem partner, or null. */
 export function partnerWarning(o: Opportunity): string | null {

@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Deal OS",
+  title: "DealSeek",
   description: "Commercial console",
 };
 

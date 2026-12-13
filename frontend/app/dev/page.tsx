@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { G0Panel } from "./g0-panel";
 
-export const metadata = { title: "G0 · Deal OS" };
+export const metadata = { title: "G0 · DealSeek" };
 
 export default function DevPage() {
   return (

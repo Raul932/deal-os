@@ -38,7 +38,7 @@ export function SidebarNav({
       className="flex h-full w-60 shrink-0 flex-col gap-1 border-r border-sidebar-border bg-sidebar px-3 pb-4"
     >
       <p className="mb-3 flex h-16 items-center px-3 text-base font-semibold tracking-tight text-sidebar-foreground">
-        Deal OS
+        DealSeek
       </p>
       {WORKSPACES.map(({ href, label, icon: Icon }) => {
         const isCurrent = href === current;

@@ -6,7 +6,7 @@ import { useSyncExternalStore } from "react";
 import { PrintButton } from "@/components/share/PrintButton";
 import { takePrintPayload, type PrintPayload } from "@/lib/pitch";
 
-export const GONE = "This pitch is no longer here. Open it again from Deal OS.";
+export const GONE = "This pitch is no longer here. Open it again from DealSeek.";
 
 // The payload is read once and removed from storage, so a reload or a second tab finds nothing.
 // The result is kept per key for this page: React may read it more than once (Strict Mode,

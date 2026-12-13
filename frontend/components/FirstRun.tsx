@@ -19,7 +19,7 @@ export function FirstRun({ orgs }: { orgs: Organization[] }) {
       <header>
         <h1 className="text-2xl font-semibold tracking-tight">Create your organization</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Everything in Deal OS belongs to an organization: its own brands, sponsors and
+          Everything in DealSeek belongs to an organization: its own brands, sponsors and
           creators. Name yours to set it up.
         </p>
       </header>

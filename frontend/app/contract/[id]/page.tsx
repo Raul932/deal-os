@@ -10,7 +10,7 @@ import { serverApi } from "@/lib/api.server";
 import { isUnknownOrgError, loadErrorMessage, parseCreatorId } from "@/lib/creators";
 
 export const metadata: Metadata = {
-  title: "Contract draft · Deal OS",
+  title: "Contract draft · DealSeek",
   robots: { index: false, follow: false },
 };
 
