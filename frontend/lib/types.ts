@@ -2920,11 +2920,12 @@ export interface components {
         };
         /**
          * PitchEmail
-         * @description LLM schema: a pitch email to a brand.
+         * @description A pitch email to a brand, with its best contact.
          */
         PitchEmail: {
             /** Body */
             body: string;
+            contact?: components["schemas"]["BrandContact"] | null;
             /** Evidence Bullets */
             evidence_bullets: string[];
             /** Subject */

@@ -4489,11 +4489,21 @@
         "type": "object"
       },
       "PitchEmail": {
-        "description": "LLM schema: a pitch email to a brand.",
+        "description": "A pitch email to a brand, with its best contact.",
         "properties": {
           "body": {
             "title": "Body",
             "type": "string"
+          },
+          "contact": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BrandContact"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "evidence_bullets": {
             "items": {

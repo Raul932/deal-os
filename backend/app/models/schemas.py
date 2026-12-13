@@ -1367,11 +1367,13 @@ class PitchRequest(BaseModel):
 
 
 class PitchEmail(BaseModel):
-    """LLM schema: a pitch email to a brand."""
+    """A pitch email to a brand, with its best contact."""
 
     subject: str
     body: str
     evidence_bullets: list[str]
+    # The brand's best usable contact (never bounced or opted out); None when there is none.
+    contact: BrandContact | None = None
 
 
 AdRating = Literal["yes", "caution", "no"]

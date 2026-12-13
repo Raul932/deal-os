@@ -357,7 +357,15 @@ def test_with_notice_appends_a_paragraph() -> None:
     pitch = PitchEmail(subject="S", body="Salut.", evidence_bullets=[])
     out = with_notice(pitch, contact())
     assert out.body == "Salut.\n\n" + str(person_notice(contact()))
-    assert with_notice(pitch, contact(kind="generic")) == pitch
+    generic = with_notice(pitch, contact(kind="generic"))
+    assert generic.body == pitch.body
+    assert generic.contact == contact(kind="generic")
+
+
+def test_with_notice_keeps_the_contact() -> None:  # #37: the modal's To line
+    pitch = PitchEmail(subject="S", body="Salut.", evidence_bullets=[])
+    assert with_notice(pitch, contact()).contact == contact()
+    assert with_notice(pitch, None).contact is None
 
 
 def test_offer_facts_use_the_saved_edits() -> None:
