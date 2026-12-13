@@ -184,6 +184,37 @@ describe("SharedOfferSheet", () => {
     expect(screen.queryByText(/match/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/block/i)).not.toBeInTheDocument();
   });
+
+  // The client link carries a code and a link only once the deal is Won: these are such a view.
+  const wonView: SharedOffer = {
+    ...offer,
+    creators: offer.creators.map((c, i) => ({
+      ...c,
+      code: `CODE${i + 1}`,
+      link: `https://example.com/p?utm_source=creator-${i + 1}`,
+    })),
+  };
+
+  it("puts each creator's tracked link and promo code under the name (#131)", () => {
+    render(<SharedOfferSheet offer={wonView} />);
+    const [tier1] = screen.getAllByRole("table");
+    const first = bodyRows(tier1 as HTMLElement)[0] as HTMLElement;
+    expect(first).toHaveTextContent("Tracked link: https://example.com/p?utm_source=creator-1");
+    expect(first).toHaveTextContent("Promo code: CODE1");
+  });
+
+  it("shows neither before the deal is Won (the fixture is a Sent deal)", () => {
+    render(<SharedOfferSheet offer={offer} />);
+    expect(screen.queryByText(/Tracked link:/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Promo code:/)).not.toBeInTheDocument();
+  });
+
+  it("shows the code alone before the landing page", () => {
+    const codeOnly = { ...wonView, creators: wonView.creators.map((c) => ({ ...c, link: null })) };
+    render(<SharedOfferSheet offer={codeOnly} />);
+    expect(screen.queryByText(/Tracked link:/)).not.toBeInTheDocument();
+    expect(screen.getAllByText(/Promo code:/)).toHaveLength(offer.creators.length);
+  });
 });
 
 describe("PrintButton", () => {

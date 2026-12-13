@@ -327,7 +327,19 @@ CREATE TABLE IF NOT EXISTS offers (
     archived_at TEXT,
     selection_note TEXT,
     terms_json TEXT NOT NULL DEFAULT '{}',
-    answer_json TEXT
+    answer_json TEXT,
+    landing_url TEXT
+);
+
+-- The last proof run on each included creator's published post of a Won deal (#131): a check
+-- again replaces it.
+CREATE TABLE IF NOT EXISTS proof_reports (
+    offer_id INTEGER NOT NULL REFERENCES offers(id),
+    creator_id INTEGER NOT NULL,
+    url TEXT NOT NULL,
+    report_json TEXT NOT NULL,
+    checked_at TEXT NOT NULL,
+    PRIMARY KEY (offer_id, creator_id)
 );
 
 -- A deal's activity. The "built" event is not stored: it comes from the offer itself.
@@ -480,6 +492,7 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("offers", "selection_note", "TEXT"),
     ("offers", "terms_json", "TEXT NOT NULL DEFAULT '{}'"),
     ("offers", "answer_json", "TEXT"),
+    ("offers", "landing_url", "TEXT"),
 )
 
 # Created after `_ensure_columns`, because they may index an added column.

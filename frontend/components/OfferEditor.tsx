@@ -48,6 +48,7 @@ import { ClientAnswerBanner, WonLockNote } from "./offer/ClientAnswerBanner";
 import { DealActivity } from "./offer/DealActivity";
 import { DealHeader } from "./offer/DealHeader";
 import { DealTermsPanel } from "./offer/DealTermsPanel";
+import { ResultsSection } from "./offer/ResultsSection";
 import { ShareActions } from "./offer/ShareActions";
 
 const GRID = "grid gap-4 sm:grid-cols-2 2xl:grid-cols-3";
@@ -81,6 +82,9 @@ function saveErrorMessage(error: unknown): string {
  * A Won deal is locked (#131): switches, sliders, fees, deliverables, Add and the terms are
  * disabled and Save is hidden until the status goes back to Sent or Draft. The client's answer on
  * the link shows above the brief.
+ *
+ * Once the saved status is Won, the Results section (#131 Part C) opens above the terms: the
+ * landing page, each creator's tracked link and promo code, and the proof check of their post.
  */
 export function OfferEditor({ offer: loaded }: { offer: Offer }) {
   const router = useRouter();
@@ -263,6 +267,20 @@ export function OfferEditor({ offer: loaded }: { offer: Offer }) {
 
       <div className="grid items-start gap-6 lg:grid-cols-[1fr_20rem]">
         <div className="flex min-w-0 flex-col gap-10">
+          {offer.status === "won" ? (
+            <ResultsSection
+              offer={offer}
+              onOffer={(update) => {
+                // Only the landing page, the tracking and the reports: unsaved edits stay.
+                setOffer((current) => {
+                  const next = update(current);
+                  return { ...current, landing_url: next.landing_url, tracking: next.tracking, proofs: next.proofs };
+                });
+                router.refresh();
+              }}
+            />
+          ) : null}
+
           {offer.term_options ? (
             <section aria-labelledby="deal-terms" className="flex flex-col gap-4">
               <h2 id="deal-terms" className="text-lg font-semibold">

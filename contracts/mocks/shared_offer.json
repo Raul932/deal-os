@@ -64,7 +64,9 @@
           "quantity": 1
         }
       ],
-      "role": "consideration"
+      "role": "consideration",
+      "code": null,
+      "link": null
     },
     {
       "name": "Mara Stan (mock)",
@@ -110,7 +112,9 @@
           "quantity": 1
         }
       ],
-      "role": "awareness"
+      "role": "awareness",
+      "code": null,
+      "link": null
     },
     {
       "name": "Vlad Dobre (mock)",
@@ -159,7 +163,9 @@
           "quantity": 1
         }
       ],
-      "role": "consideration"
+      "role": "consideration",
+      "code": null,
+      "link": null
     }
   ],
   "tier1_total_eur": 29500.0,
