@@ -806,6 +806,7 @@ def shared_offer(
         can_answer=_can_answer(offer, creators),
         has_tier2=bool(slots or offer.tier2.internal_assets),
         objective_stage=brief.objective_stage,
+        target_default=brief.target_default,
     )
 
 

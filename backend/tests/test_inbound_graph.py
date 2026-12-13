@@ -1222,3 +1222,57 @@ def test_run_saves_offer_when_a_concepts_call_is_late(
     assert by_id[ids["Alpha"]].concepts == []
     assert len(by_id[ids["Bravo"]].concepts) == 3
     assert "concepts unavailable: timed out (Alpha)" in _detail_of(events, "generate_concepts")
+
+
+# --- Tier 1 count and "why this creator" (#159) ---------------------------------------------
+
+
+def test_assemble_text_counts_included_creators_only(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    seed_run(conn, org)  # Alpha €1,000, Bravo €500, Selly blocked
+    events = collect(org.id, run_request(budget_eur=1000))
+    offer = saved_offer(conn, org, events)
+    included = [c for c in offer.tier1.creators if c.included]
+    over = [c for c in offer.tier1.creators if not c.included]
+    assert (len(included), len(over)) == (1, 1)
+    assert _detail_of(events, "assemble_offer") == (
+        f"1 creator in Tier 1 · 1 over budget · {len(offer.excluded)} excluded"
+        f" · total €{offer.tier1.total_eur:,.2f}"
+    )
+
+
+def test_why_only_on_included_creators_and_bench_reason_kept(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    seed_run(conn, org)
+    offer = saved_offer(conn, org, collect(org.id, run_request(budget_eur=1000)))
+    included = [c for c in offer.tier1.creators if c.included]
+    benched = [c for c in offer.tier1.creators if not c.included]
+    assert included and benched
+    assert all(1 <= len(c.why) <= 2 for c in included)
+    # a benched creator keeps its bench reason and shows no "why" that would contradict it
+    assert all(c.why == [] and c.bench_reason is not None for c in benched)
+    assert offer.excluded and all(c.why == [] for c in offer.excluded)
+
+
+def test_assemble_text_counts_benched_by_their_reason(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    seed_run(conn, org)
+    events = collect(org.id, run_request(budget_eur=1000))
+    offer = saved_offer(conn, org, events)
+    reasons = [c.bench_reason for c in offer.tier1.creators if not c.included]
+    text = _detail_of(events, "assemble_offer")
+    assert text.startswith("1 creator in Tier 1")
+    if reasons == ["over_budget"]:
+        assert "1 over budget" in text and "weak fit" not in text
+    # the same text, built from rows where the benched are weak fits and not needed
+    from app.graphs.inbound import _assemble_detail
+
+    rows = [c.model_copy(update={"included": False, "bench_reason": r}) for c, r in zip(
+        offer.tier1.creators * 3, ["weak_fit", "weak_fit", "not_needed"], strict=False)]
+    fake = offer.model_copy(update={"tier1": offer.tier1.model_copy(update={"creators": rows})})
+    out = _assemble_detail({}, {"offer": fake})  # type: ignore[typeddict-item, arg-type]
+    assert "2 weak fit" in out and "1 not needed" in out and "over budget" not in out
+    assert out.startswith("0 creators in Tier 1")

@@ -3622,6 +3622,13 @@
             ],
             "title": "Severity",
             "type": "string"
+          },
+          "why": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Why",
+            "type": "array"
           }
         },
         "required": [

@@ -408,4 +408,36 @@ describe("OfferCreatorCard", () => {
       expect(screen.queryByText("High price for the reach")).toBeNull();
     });
   });
+  });
+
+  it("lists why this creator is in Tier 1", () => {
+    editable(TUDOR);
+    const why = screen.getByRole("list", { name: "Why this creator" });
+    const items = within(why).getAllByRole("listitem").map((li) => li.textContent);
+    expect(items).toEqual(TUDOR.why);
+    expect(items.length).toBeGreaterThan(0);
+  });
+
+  it("shows no why list next to a bench reason", () => {
+    editable(
+      { ...TUDOR, bench_reason: "weak_fit", why: ["Audience fit 78%: 18-24, RO"] },
+      { included: false, benchedAtRun: true },
+    );
+    expect(screen.getByText("Weak fit for this brief")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Why this creator" })).toBeNull();
+  });
+
+  it("shows no why list without reasons or on a blocked creator", () => {
+    const { unmount } = render(
+      <OfferCreatorCard
+        variant="blocked"
+        creator={{ ...ANDA, why: ["Audience fit 90%: 18-24, RO"] }}
+        priceCents={950_000}
+      />,
+    );
+    expect(screen.queryByRole("list", { name: "Why this creator" })).toBeNull();
+    unmount();
+    editable({ ...TUDOR, why: [] });
+    expect(screen.queryByRole("list", { name: "Why this creator" })).toBeNull();
+  });
 });

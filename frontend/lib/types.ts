@@ -2695,6 +2695,8 @@ export interface components {
              * @enum {string}
              */
             severity: "hard_block" | "soft_warning" | "clean" | "prior_partner";
+            /** Why */
+            why?: string[];
         };
         /** OfferEvent */
         OfferEvent: {
