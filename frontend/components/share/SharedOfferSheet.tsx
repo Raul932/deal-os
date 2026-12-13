@@ -27,7 +27,8 @@ const eur = (x: number) => formatEur(toCents(x));
  * and offer CPM (#131), the deal terms in the
  * prices when any is set (#131), the Tier 2 extras when there are any, and the
  * brand-safety line. Each line carries its funnel role chip, marked when it serves the brief's
- * stage (#131). No scores, findings, bench or blocked creators: the backend sends none.
+ * stage (#131). Under each creator, the tracked link and the promo code when the deal has them
+ * (#131). No scores, findings, bench or blocked creators: the backend sends none.
  */
 export function SharedOfferSheet({ offer, autoPrint = false }: { offer: SharedOffer; autoPrint?: boolean }) {
   const target = targetLine(offer);
@@ -111,6 +112,18 @@ export function SharedOfferSheet({ offer, autoPrint = false }: { offer: SharedOf
                         <p className="text-xs text-muted-foreground">{creator.entity_name}</p>
                       ) : null}
                       <RoleChip role={creator.role} serves={servesStage(creator.role, stage)} className="mt-1" />
+                      {creator.link ? (
+                        <p className="mt-2 text-xs break-all">
+                          <span className="text-muted-foreground">Tracked link: </span>
+                          {creator.link}
+                        </p>
+                      ) : null}
+                      {creator.code ? (
+                        <p className="mt-1 text-xs">
+                          <span className="text-muted-foreground">Promo code: </span>
+                          <span className="font-mono">{creator.code}</span>
+                        </p>
+                      ) : null}
                     </td>
                     <td className={TD}>
                       <p className="tabular-nums">{formatViews(creator.median_views_10)} median views</p>

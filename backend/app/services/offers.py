@@ -6,6 +6,9 @@ A deal is an offer. The run's tiers are never rewritten: saved edits are overrid
 editable Tier 1 creators, repriced here through `pricing`; the deal terms (#131), saved in
 `terms_json`, multiply every editable creator's price. The client's answer on the link (#131)
 is saved in `answer_json`; an accept sets the deal Won, and a Won deal takes no edits or terms.
+Its landing page (`landing_url`) may still be set: each included creator's promo code and
+tracked link are computed from it when the offer is read, and the proof reports of the creators'
+published posts (`proof_reports`, written by `services/proof.py`) are read with it.
 The "built" event is computed from the offer; the other events are rows of `offer_events`."""
 
 import hashlib
@@ -25,6 +28,7 @@ from app.models.schemas import (
     ClientAnswer,
     ClientAnswerRequest,
     CreatorEdit,
+    CreatorTracking,
     DealTerms,
     Deliverable,
     DeliverableFormat,
@@ -40,6 +44,7 @@ from app.models.schemas import (
     OfferSummary,
     OfferTier,
     ParsedBrief,
+    ProofReport,
     SharedAudience,
     SharedConcept,
     SharedCreator,
@@ -50,7 +55,7 @@ from app.models.schemas import (
     TermLine,
     TermOptions,
 )
-from app.services import funnel, holds, pricing
+from app.services import funnel, holds, pricing, tracking
 from app.services.orgs import brand_key, fold
 from app.services.platforms import main_platform
 
@@ -64,7 +69,8 @@ _SOURCE_NAMES = {"brief": "a brief", "radar": "the Radar", "production": "a prod
 
 class EditError(ValueError):
     """Saved edits the offer cannot take: a creator that is not editable, a price of the
-    wrong kind, or any edit or term on a Won deal. Nothing is saved."""
+    wrong kind, any edit or term on a Won deal, or a landing page that is not an http or https
+    link. Nothing is saved."""
 
 
 class AnswerError(ValueError):
@@ -83,6 +89,7 @@ class AnswerTierError(ValueError):
 
 CHANGED_SINCE_OPENED = "The offer changed since you opened it. Please reload."
 WON_LOCKED = "The deal is Won: set the status back to Sent or Draft to change it"
+BAD_LANDING = "The landing page must be an http or https link"
 _TIER_NAMES: dict[AcceptTier, str] = {
     "tier1": "Creators only",
     "tier2": "Creators and Tier 2 extras",
@@ -148,6 +155,8 @@ def save_offer(conn: sqlite3.Connection, org_id: int, offer: Offer) -> Offer:
             "updated_at": None,
             "archived_at": None,
             "answer": None,
+            "landing_url": None,
+            "proofs": [],
         }
     )
     return saved.model_copy(
@@ -158,6 +167,7 @@ def save_offer(conn: sqlite3.Connection, org_id: int, offer: Offer) -> Offer:
             "term_options": term_options(saved),
             "reach": reach_of(saved),
             "roles": line_roles(saved, conn),
+            "tracking": tracking_of(saved),
         }
     )
 
@@ -201,6 +211,7 @@ def _offer(row: sqlite3.Row) -> Offer:
         answer=(
             ClientAnswer.model_validate_json(row["answer_json"]) if row["answer_json"] else None
         ),
+        landing_url=row["landing_url"],
     )
 
 
@@ -232,8 +243,46 @@ def get_offer(conn: sqlite3.Connection, org_id: int, offer_id: int) -> Offer | N
             "term_options": term_options(offer),
             "reach": reach_of(offer),
             "roles": line_roles(offer, conn),
+            "tracking": tracking_of(offer),
+            "proofs": proofs_of(conn, offer_id),
         }
     )
+
+
+# --- Campaign results -----------------------------------------------------------------------
+
+
+def tracking_of(offer: Offer) -> list[CreatorTracking]:
+    """Each included current creator's promo code and tracked link (#131), in offer order. The
+    codes are made over every editable creator of the deal, so switching one in or out never
+    changes another's code; the link is None without a landing page."""
+    editable = current_creators(offer)
+    codes = tracking.promo_codes(offer.id, [(c.creator_id, c.name) for c in editable])
+    sources = tracking.utm_sources([(c.creator_id, c.name) for c in editable])
+    landing = offer.landing_url
+    return [
+        CreatorTracking(
+            creator_id=c.creator_id,
+            name=c.name,
+            code=codes[c.creator_id],
+            link=(
+                tracking.tracked_link(landing, offer.brand, offer.id, c.name, sources[c.creator_id])
+                if landing
+                else None
+            ),
+        )
+        for c in editable
+        if c.included
+    ]
+
+
+def proofs_of(conn: sqlite3.Connection, offer_id: int) -> list[ProofReport]:
+    """The stored proof reports of the offer, the oldest check first."""
+    rows = conn.execute(
+        "SELECT report_json FROM proof_reports WHERE offer_id = ? ORDER BY checked_at, creator_id",
+        (offer_id,),
+    ).fetchall()
+    return [ProofReport.model_validate_json(r["report_json"]) for r in rows]
 
 
 # --- Funnel roles ---------------------------------------------------------------------------
@@ -694,13 +743,17 @@ def shared_offer(
     (deal terms included), each with its deliverables, and one line per set term; Tier 2 adds
     the run's slots and owned events, never surcharged, to that Tier 1 total. The slots in
     `unavailable` (#144: gone, bought by another deal) are left out of Tier 2 and its total.
-    Every line carries its funnel role from `offer.roles` (#131), next to the brief's stage."""
+    Every line carries its funnel role from `offer.roles` (#131), next to the brief's stage, and
+    its promo code and tracked link (#131, `tracking_of`)."""
     slots = [s for s in offer.tier2.slots if s.id not in unavailable]
     creators = [c for c in current_creators(offer) if c.included]
     tier1_total = pricing.offer_total(c.price_eur for c in creators)
     reach = _reach(creators)
     brief = offer.parsed_brief
     roles = offer.roles
+    # The code and link are the client's only once the deal is Won: a deal still open, or one
+    # the client turned down, has handed out nothing.
+    tracked = {t.creator_id: t for t in tracking_of(offer)} if offer.status == "won" else {}
     return SharedOffer(
         organization=organization,
         brand=offer.brand,
@@ -728,6 +781,8 @@ def shared_offer(
                     SharedDeliverable(format=d.format, quantity=d.quantity) for d in c.deliverables
                 ],
                 role=roles.creators.get(c.creator_id),
+                code=tracked[c.creator_id].code if c.creator_id in tracked else None,
+                link=tracked[c.creator_id].link if c.creator_id in tracked else None,
             )
             for c in creators
         ],
@@ -938,11 +993,13 @@ def update_offer(
     conn: sqlite3.Connection, org_id: int, offer_id: int, patch: OfferPatch, now: datetime
 ) -> Offer | None:
     """Applies the patch in one transaction and returns the offer, or None outside the
-    organization. Raises `EditError` (nothing saved) for edits the offer cannot take, and for
-    new edits or terms on a Won deal that the patch does not move out of Won (#131).
+    organization. Raises `EditError` (nothing saved) for edits the offer cannot take, for
+    new edits or terms on a Won deal that the patch does not move out of Won (#131), and for a
+    landing page that is not an http or https link. The landing page is allowed on a Won deal.
 
     The client's answer (#131): new edits or terms clear a "changes" answer (the link opens
-    again); a status leaving Won clears an accept and the slots it declined.
+    again); a status leaving Won clears an accept and the slots it declined. A landing page
+    that is not an http or https link is an `EditError`; a Won deal takes it.
     The write lock is taken before the offer is read."""
     # The write lock comes first: the Won lock below reads the status inside it, so a client's
     # accept racing this save cannot be overwritten with edits (#131).
@@ -960,6 +1017,12 @@ def update_offer(
         if stays_won and (new_edits or terms is not None):
             raise EditError(WON_LOCKED)
         leaves_won = offer.status == "won" and patch.status is not None and patch.status != "won"
+        # The landing page (#131): "" clears it; a Won deal takes it (the Results section sets it).
+        landing: str | None = None
+        if patch.landing_url is not None:
+            landing = patch.landing_url
+            if landing and not tracking.valid_landing(landing):
+                raise EditError(BAD_LANDING)
         # The edited event's total is the one saved: with the new terms when they change too.
         termed = (
             offer.model_copy(update={"terms": terms, "term_factors": _kept_factors(offer, terms)})
@@ -996,6 +1059,12 @@ def update_offer(
             for detail in describe_terms(offer.terms, terms):
                 _add_event(conn, offer_id, now, "terms", detail)
             changed = True
+        if patch.landing_url is not None and (landing or None) != offer.landing_url:
+            # No event and no new `updated_at`: the landing page changes no price, and the
+            # contract's "saved on" stays the rep's last save of the offer.
+            conn.execute(
+                "UPDATE offers SET landing_url = ? WHERE id = ?", (landing or None, offer_id)
+            )
         if patch.status is not None and patch.status != offer.status:
             conn.execute("UPDATE offers SET status = ? WHERE id = ?", (patch.status, offer_id))
             _add_event(

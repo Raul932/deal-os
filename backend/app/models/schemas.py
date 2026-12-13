@@ -642,6 +642,17 @@ class LineRoles(BaseModel):
     assets: dict[str, FunnelStage] = {}
 
 
+class CreatorTracking(BaseModel):
+    """An included creator's promo code and tracked link (#131), from `services/tracking.py`:
+    the same brand, deal and creator always give the same code and link. `link` is None until
+    the deal has a landing page."""
+
+    creator_id: int
+    name: str
+    code: str
+    link: str | None
+
+
 class CreatorEdit(BaseModel):
     """A saved override on one editable Tier 1 creator. The run's tiers are never rewritten."""
 
@@ -697,6 +708,11 @@ class OfferPatch(BaseModel):
     edits: dict[int, CreatorEdit] | None = None  # replaces the saved edits
     archived: bool | None = None
     terms: DealTerms | None = None  # replaces the saved terms (#131)
+    # The deal's landing page (#131): "" clears it; anything but an http(s) URL is refused.
+    # Allowed on a Won deal: the Results section sets it after the accept.
+    landing_url: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] | None = (
+        None
+    )
 
 
 class Offer(BaseModel):
@@ -742,6 +758,11 @@ class Offer(BaseModel):
     answer: ClientAnswer | None = None
     # The funnel role of every line (#131), from `offers.line_roles`; set when the offer is read.
     roles: LineRoles = LineRoles()
+    # Campaign results (#131): the landing page the rep typed, each included creator's code and
+    # tracked link (set when the offer is read), and the stored proof reports, one per creator.
+    landing_url: str | None = None
+    tracking: list[CreatorTracking] = []
+    proofs: "list[ProofReport]" = []
 
 
 class SharedAudience(BaseModel):
@@ -784,6 +805,9 @@ class SharedCreator(BaseModel):
     deliverables: list[SharedDeliverable] = []
     # The funnel role of the creator's main platform (#131); None when it has none.
     role: FunnelStage | None = None
+    # The creator's promo code and tracked link (#131); the link is None without a landing page.
+    code: str | None = None
+    link: str | None = None
 
 
 class SharedSlot(BaseModel):
@@ -1597,15 +1621,38 @@ class SentimentSplit(BaseModel):
 
 
 class ProofReport(BaseModel):
+    """One proof run on a creator's published post for a Won deal (#131, #41), stored per deal
+    and creator. Every figure is the platform's at `checked_at` or comes from `pricing.py`; none
+    from a model. `actual_cpm_eur` is the creator's price over the actual views,
+    `projected_cpm_eur` over the offer's projected views for the creator (`projected_views`: the
+    median per post × the posts in the package, as the deal page shows it); both None without
+    views. The actual CPM divides the whole package price by the one checked post's views. The
+    sentiment splits are None on TikTok, and when the comments could not be read. `new_exposure`
+    is the paid exposure written to the ledger: None when the post is not on the creator's
+    channel. `notes` say what was not checked and why."""
+
     offer_id: int
     creator_id: int
     url: str
+    platform: Platform
+    checked_at: datetime
+    views: int | None
+    likes: int | None
+    comments: int | None
+    projected_views: int
+    price_eur: float
+    actual_cpm_eur: float | None
+    projected_cpm_eur: float | None
+    link_found: bool
+    code_found: bool
+    tracking_quote: str | None
     messages: list[MessageCheck]
     disclosure_found: bool
     disclosure_term: str | None = None
-    sponsor_sentiment: SentimentSplit
-    creator_sentiment: SentimentSplit
-    new_exposure: Exposure
+    sponsor_sentiment: SentimentSplit | None = None
+    creator_sentiment: SentimentSplit | None = None
+    new_exposure: Exposure | None = None
+    notes: list[str] = []
 
 
 CreatorSummary.model_rebuild()

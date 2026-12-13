@@ -16,12 +16,21 @@ from app.models.schemas import (
     Offer,
     OfferCreator,
     ProductionAnalysis,
+    ProofReport,
     RunEvent,
     SharedOffer,
     UrlAnalysis,
 )
 from app.services.contract import contract_draft
-from app.services.offers import current_total, line_roles, reach_of, shared_offer
+from app.services.offers import (
+    current_creators,
+    current_total,
+    line_roles,
+    reach_of,
+    shared_offer,
+    tracking_of,
+)
+from app.services.pricing import offer_cpm
 from tests.registry import FIXTURES
 
 EVENT_FIXTURES = [
@@ -124,6 +133,28 @@ def test_contract_draft_fixture_is_the_offer_fixture_draft() -> None:
     assert draft == contract_draft(offer, draft.organization)
     assert draft.total_eur == current_total(offer) == 29500
     assert draft.exclusivity_line is not None and draft.answer is None
+
+
+def test_tracking_and_proof_fixtures_are_the_backends() -> None:
+    """Part C (#131): the offer fixture's codes and links are `tracking_of`'s, the client view
+    carries them, and the proof report's figures are `pricing.py`'s for its creator."""
+    offer = mock("offer", Offer)
+    shared = mock("shared_offer", SharedOffer)
+    assert offer.landing_url is not None and offer.tracking == tracking_of(offer)
+    # The client link holds no code or link until the deal is Won.
+    assert offer.status == "sent"
+    assert [(c.code, c.link) for c in shared.creators] == [(None, None)] * len(shared.creators)
+    won = shared_offer(offer.model_copy(update={"status": "won"}), shared.organization)
+    assert [(c.code, c.link) for c in won.creators] == [(t.code, t.link) for t in offer.tracking]
+    report = mock("proof_report", ProofReport)
+    creator = next(c for c in current_creators(offer) if c.creator_id == report.creator_id)
+    assert (report.offer_id, report.price_eur) == (offer.id, creator.price_eur)
+    assert report.projected_views == creator.median_views_10
+    assert report.views is not None
+    assert report.actual_cpm_eur == offer_cpm(report.price_eur, report.views) == 12.5
+    assert report.projected_cpm_eur == offer_cpm(report.price_eur, report.projected_views) == 10.0
+    assert report.sponsor_sentiment is not None and report.creator_sentiment is not None
+    assert report.sponsor_sentiment.comments + report.creator_sentiment.comments == report.comments
 
 
 def test_offer_fixture_has_price_builds_and_a_refusal() -> None:

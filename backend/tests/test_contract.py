@@ -39,17 +39,6 @@ PRODUCTION_FORM = {
     "budget_eur": "250000",
     "cast": '[{"creator_id": 1, "character": "ANDA"}]',
 }
-JSON_CASES: list[Case] = [
-    Case(
-        "POST",
-        "/api/proof",
-        "/api/proof",
-        200,
-        "proof_report",
-        json={"offer_id": 1, "creator_id": 2, "url": "https://example.com/mock/post/9"},
-    ),
-]
-
 # Real routes: their behaviour is tested in test_creators_api.py, test_briefs_api.py,
 # test_offers.py, test_briefs_run.py, test_entities_api.py, test_sponsors_api.py and
 # test_radar_api.py, test_productions_api.py, test_production_analyze.py,
@@ -335,6 +324,16 @@ REAL_CASES: list[Case] = [
     ),
     # Pitches: tested in test_pitches_api.py. Offer 1 is not in the empty test database → 404.
     Case("POST", "/api/pitches", "/api/pitches", 404, None, json={"offer_id": 1}),
+    # The proof run (#131): tested in test_proof_api.py. Offer 1 is not in the empty test
+    # database → 404; the stub that answered with the mock is gone.
+    Case(
+        "POST",
+        "/api/proof",
+        "/api/proof",
+        404,
+        None,
+        json={"offer_id": 1, "creator_id": 2, "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"},
+    ),
     # SSE: the Live URL Analyzer's run is tested in test_analyze_url_api.py.
     Case(
         "POST",
@@ -360,19 +359,7 @@ def fixture_as_json(name: str) -> Any:
     )
 
 
-@pytest.mark.parametrize("case", JSON_CASES, ids=case_id)
-def test_stub_answers_with_its_fixture(
-    client: TestClient, org_headers: dict[str, str], case: Case
-) -> None:  # AC 1, AC 3
-    r = client.request(case.method, case.path, headers=org_headers, **case.kwargs)
-    assert r.status_code == case.status, r.text
-    if case.fixture is None:
-        assert r.content == b""
-    else:
-        assert r.json() == fixture_as_json(case.fixture)
-
-
-@pytest.mark.parametrize("case", JSON_CASES + REAL_CASES, ids=case_id)
+@pytest.mark.parametrize("case", REAL_CASES, ids=case_id)
 def test_scoped_route_rejects_missing_and_unknown_org(
     client: TestClient, org: Organization, case: Case
 ) -> None:  # AC 9
@@ -409,7 +396,7 @@ def declared_operations() -> set[tuple[str, str]]:
 
 
 def test_the_contract_has_74_operations_and_each_one_has_a_test() -> None:  # AC 1
-    covered = {(c.method, c.template) for c in JSON_CASES + REAL_CASES} | UNSCOPED
+    covered = {(c.method, c.template) for c in REAL_CASES} | UNSCOPED
     assert declared_operations() == covered and len(covered) == 74
 
 
