@@ -15,12 +15,12 @@ vi.mock("@/lib/analyze-url", async (importOriginal) => {
   return { ...actual, analyzeUrl: (url: string, options: AnalyzeUrlOptions) => analyzeUrl(url, options) };
 });
 
-const post = vi.fn((path: string) =>
+const answerPost = (path: string) =>
   Promise.resolve({
     data: path === "/api/sponsors/suggest" ? suggestion : { id: 9 },
     response: new Response(null, { status: 200 }),
-  }),
-);
+  });
+const post = vi.fn(answerPost);
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
   api: { POST: (path: string) => post(path) },
@@ -38,6 +38,7 @@ async function replay(_url: string, { onEvent }: AnalyzeUrlOptions) {
 }
 
 beforeEach(() => {
+  post.mockImplementation(answerPost);
   analyzeUrl.mockImplementation(replay);
 });
 afterEach(() => vi.clearAllMocks());
@@ -232,5 +233,33 @@ describe("UrlAnalyzerDrawer: add a roster sponsor", () => {
     await userEvent.click(await screen.findByRole("button", { name: /Save sponsor/ }));
     await vi.waitFor(() => expect(analyzeUrl).toHaveBeenCalledTimes(2));
     expect(analyzeUrl.mock.calls[1][0]).toBe(ANALYSIS.url);
+  });
+
+  it("does not start a run when the drawer was closed while the sponsor was saving", async () => {
+    let finishSave: () => void = () => {};
+    post.mockImplementation((path: string) =>
+      path === "/api/sponsors/suggest"
+        ? Promise.resolve({ data: suggestion, response: new Response(null, { status: 200 }) })
+        : new Promise((resolve) => {
+            finishSave = () => resolve({ data: { id: 9 }, response: new Response(null, { status: 200 }) });
+          }),
+    );
+    open();
+    await submit();
+    await userEvent.click(await screen.findByRole("button", { name: "Add Brand X as roster sponsor" }));
+    await userEvent.click(await screen.findByRole("button", { name: /Save sponsor/ }));
+    await userEvent.keyboard("{Escape}");
+    await act(async () => finishSave());
+    expect(analyzeUrl).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps keyboard focus in the analysis after the sponsor is saved", async () => {
+    open();
+    await submit();
+    await userEvent.click(await screen.findByRole("button", { name: "Add Brand X as roster sponsor" }));
+    await userEvent.click(await screen.findByRole("button", { name: /Save sponsor/ }));
+    await vi.waitFor(() => expect(analyzeUrl).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole("list", { name: "Detected brands" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Analysis" })).toHaveFocus();
   });
 });

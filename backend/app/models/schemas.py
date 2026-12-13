@@ -1574,7 +1574,7 @@ class TextDetection(BaseModel):
     confidence: float
 
 
-AdSource = Literal["paid_flag", "title", "description", "speech", "screen"]
+AdSource = Literal["paid_flag", "title", "description", "tags", "speech", "screen"]
 AdKind = Literal["disclosed", "promotional"]
 AdVerdictKind = Literal["ad", "likely_ad", "not_ad"]
 

@@ -8,12 +8,12 @@ import pytest
 from app.config import data_dir
 from app.graphs import url_analysis
 from app.graphs.url_analysis import AnalyzeDeps, run_url_analysis
-from app.models.schemas import CreatorCreate, Organization, RunEvent, UrlAnalysis
+from app.models.schemas import CreatorCreate, Organization, RunEvent, SponsorCreate, UrlAnalysis
 from app.services import contact_sheet
 from app.services.cache import JsonValue
 from app.services.llm import LlmError
 from app.services.media import video_rel_path
-from app.services.orgs import add_creator
+from app.services.orgs import add_creator, add_sponsor
 from app.services.post_url import parse_post_url
 from app.services.tiktok_apify import TikTokPost
 from app.services.tiktok_apify import fetch_post as real_fetch_post
@@ -252,7 +252,13 @@ def test_run_limit_is_above_the_calls_budget() -> None:
 BRAND_X_SPEECH: dict[str, JsonValue] = {
     "brand": "Brand X",
     "kind": "promotional",
-    "evidence": [{"source": "speech", "quote": "salut tuturor", "timestamp_sec": 2}],
+    "evidence": [
+        {
+            "source": "speech",
+            "quote": "folositi codul brand x pentru reducere",
+            "timestamp_sec": 70,
+        }
+    ],
 }
 
 
@@ -341,3 +347,59 @@ def test_tiktok_ad_check_sees_the_contact_sheet(
     assert analysis.ad is not None
     coke = next(b for b in analysis.ad.brands if b.brand == "Coca-Cola")
     assert coke.evidence[-1].tile_index == 4
+
+
+ELFI_LINES: JsonValue = {
+    "language": "ro",
+    "lines": [
+        {"start": 2.0, "text": "salut tuturor"},
+        {"start": 100.0, "text": "multumim elfie pentru sustinere"},
+    ],
+}
+ELFI_SPOKEN: dict[str, JsonValue] = {
+    "brand": "Elfi",
+    "kind": "disclosed",
+    "evidence": [
+        {"source": "speech", "quote": "multumim elfie pentru sustinere", "timestamp_sec": 100}
+    ],
+}
+
+
+def _elfi_rows(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute(
+        "SELECT exposure_type, timestamp_sec FROM brand_exposures WHERE brand = 'Elfi'"
+    ).fetchall()
+
+
+def test_added_sponsor_gets_a_ledger_row_from_a_spoken_spelling(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    """The re-run after "Add as roster sponsor": the caption says "elfie", the new sponsor's
+    term is "Elfi", so Layer 2 never sees the chunk; the ad check's checked quote writes the row."""
+    _roster(conn, org.id)
+    deps = analyze_deps(captions=Captions(ELFI_LINES), ad_model=FakeAdModel([ELFI_SPOKEN]))
+    first = _result(conn, run(org.id, YOUTUBE_URL, deps))
+    assert first.ad is not None and _elfi_rows(conn) == []
+    assert {b.brand: b.in_catalog for b in first.ad.brands}["Elfi"] is False
+
+    add_sponsor(conn, org.id, SponsorCreate(brand="Elfi", category="food_delivery"))
+    again = _result(conn, run(org.id, YOUTUBE_URL, deps))
+    assert again.ad is not None
+    assert {b.brand: b.in_catalog for b in again.ad.brands}["Elfi"] is True
+    rows = _elfi_rows(conn)
+    assert [(r["exposure_type"], r["timestamp_sec"]) for r in rows] == [("paid_ad", 100)]
+    assert [e.brand for e in again.exposures if e.brand == "Elfi"] == ["Elfi"]
+
+
+def test_added_sponsor_on_a_non_roster_post_still_writes_nothing(
+    conn: sqlite3.Connection, org: Organization
+) -> None:
+    add_sponsor(conn, org.id, SponsorCreate(brand="Elfi", category="food_delivery"))
+    before = _counts(conn)
+    deps = analyze_deps(
+        youtube_client=youtube("UC-not-roster"),
+        captions=Captions(ELFI_LINES),
+        ad_model=FakeAdModel([ELFI_SPOKEN]),
+    )
+    _result(conn, run(org.id, YOUTUBE_URL, deps))
+    assert _counts(conn) == before and _elfi_rows(conn) == []

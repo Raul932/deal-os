@@ -26,6 +26,7 @@ from app.services.ad_detection import (
     ad_verdict,
     merge_brands,
     run_ad_check,
+    spoken_ad_hits,
 )
 from app.services.cache import CacheMissError
 from app.services.contact_sheet import TILES, ContactSheet
@@ -310,11 +311,21 @@ def _ad_detail(state: AnalyzeState, update: Update) -> str:
     return detail
 
 
+def _audio_hits(state: AnalyzeState) -> list[AudioHit]:
+    """Layer 2's hits plus the catalog brands the ad check heard disclosed in speech. The ad
+    check's quote is checked against the captions, so it stands in for a Layer 2 term match
+    that a spoken spelling missed."""
+    audio = state.get("audio", [])
+    if state.get("ad_note"):
+        return audio
+    return [*audio, *spoken_ad_hits(state.get("ad_brands", []), audio, state["brands"])]
+
+
 def _verdict(state: AnalyzeState) -> AdVerdict | None:
     if state.get("ad_note") or "ad_brands" not in state:
         return None
     merged = merge_brands(
-        state["ad_brands"], state["text"], state.get("audio", []), state["brands"]
+        state["ad_brands"], state["text"], _audio_hits(state), state["brands"], state["post"]
     )
     return ad_verdict(state["post"].is_sponsored, merged)
 
@@ -331,7 +342,7 @@ def _save(state: AnalyzeState) -> Update:
         transcript=state.get("transcript"),
         chunks=state.get("chunks", []),
         text=state["text"],
-        audio=state.get("audio", []),
+        audio=_audio_hits(state),
         sheet=state.get("sheet"),
         visual=state.get("visual"),
         visual_findings=state.get("visual_findings", []),

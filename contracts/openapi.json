@@ -49,6 +49,7 @@
               "paid_flag",
               "title",
               "description",
+              "tags",
               "speech",
               "screen"
             ],

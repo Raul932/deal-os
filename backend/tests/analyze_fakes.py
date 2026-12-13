@@ -28,6 +28,7 @@ RED_BULL_LINES: JsonValue = {
         {"start": 2.0, "text": "salut tuturor"},
         {"start": 61.4, "text": "multumim red bull pentru"},
         {"start": 64.0, "text": "sustinere"},
+        {"start": 70.0, "text": "folositi codul brand x pentru reducere"},
     ],
 }
 

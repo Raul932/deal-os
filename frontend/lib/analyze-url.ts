@@ -212,6 +212,8 @@ export function evidenceLabel(e: AdEvidence): string {
       return "Title";
     case "description":
       return "Description";
+    case "tags":
+      return "Tags";
     case "speech":
       return `Speech ${formatSecond(e.timestamp_sec ?? 0)}`;
     case "screen":

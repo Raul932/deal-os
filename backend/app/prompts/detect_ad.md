@@ -30,8 +30,9 @@ List every brand the post advertises. For each brand return:
     out", "comandați de la", a product review that ends in a call to buy) and does not say it
     is paid.
 - evidence: one to three items, each with:
-  - source: "title", "description", "speech" or "screen".
-  - quote: the words copied verbatim from that section, at most 20 words. Do not fix
+  - source: "title", "description", "tags", "speech" or "screen".
+  - quote: the words copied verbatim from that section, at most 20 words, with the brand's
+    name in it as written there and at least four words or 20 letters (except for "screen"). Do not fix
     spelling, do not add punctuation, do not translate. For "screen", copy the brand or the
     words in brackets from one SCREEN line.
   - timestamp_sec: for "speech", the second of the line where the quote begins.

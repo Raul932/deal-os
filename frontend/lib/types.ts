@@ -1375,7 +1375,7 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "paid_flag" | "title" | "description" | "speech" | "screen";
+            source: "paid_flag" | "title" | "description" | "tags" | "speech" | "screen";
             /** Tile Index */
             tile_index?: number | null;
             /** Timestamp Sec */
