@@ -1,6 +1,7 @@
 """Productions: script upload, the analysis as a background run, the organization's scripts,
 their details and publishing to the Vault (#116)."""
 
+import logging
 from typing import Annotated
 
 from fastapi import (
@@ -34,6 +35,7 @@ from app.services.images import ImageClient
 from app.services.llm import ModelClient
 from app.services.scenes import ScriptFileError, script_text
 
+logger = logging.getLogger(__name__)
 router = APIRouter(tags=["productions"])
 
 _CAST = TypeAdapter(list[CastMemberInput])
@@ -303,8 +305,11 @@ def publish_production(
     published = slots.publish_production(conn, org.id, production_id)
     if published is None:
         raise HTTPException(404, f"Unknown production: {production_id}")
-    media_base = str(request.base_url)
-    claimed = vault_images.claim(vault_overview.unmet_images(conn, org.id, media_base))
-    if claimed:
-        background.add_task(vault_images.run, org.id, claimed, media_base, client)
+    try:  # the slots are published: starting their pictures must not fail the request
+        media_base = str(request.base_url)
+        claimed = vault_images.claim(vault_overview.unmet_images(conn, org.id, media_base))
+        if claimed:
+            background.add_task(vault_images.run, org.id, claimed, media_base, client)
+    except Exception:
+        logger.exception("publish: the Vault pictures did not start (production %s)", production_id)
     return PublishResult(published_slot_ids=published)

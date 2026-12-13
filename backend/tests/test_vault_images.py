@@ -19,6 +19,7 @@ from app.models.schemas import (
 )
 from app.services import vault_images
 from app.services.slots import save_analysis
+from app.services.previews import still_key, still_rel_path
 from app.services.vault_images import Want, claim, decorate, run, shown, want_for
 from app.services.vault_overview import vault_slot
 from tests.test_previews import FakeImages, png
@@ -51,6 +52,18 @@ def vslot(**overrides: Any) -> VaultSlot:
     }
     fields.update(overrides)
     return VaultSlot.model_validate(fields)
+
+
+def still_of(slot: VaultSlot) -> str:
+    """The still URL a slot's current scene, category and level call for."""
+    key = still_key(
+        slot.production_id,
+        slot.scene_number,
+        slot.scene_heading,
+        slot.category,
+        slot.integration_level,
+    )
+    return "http://x/" + still_rel_path(slot.id, key)
 
 
 def suggested(*brands: str) -> list[SuggestedBrand]:
@@ -137,26 +150,60 @@ def test_shown_prefers_wanted_variant() -> None:
 
 
 def test_shown_falls_back_to_still_while_brand_preview_missing() -> None:
-    slot = vslot(previews=[preview("Lidl", "hero")], still_url="still.png")
-    assert shown(slot, Want(7, "Pepsi", "hero")) == ("still.png", None)
-    assert shown(slot, Want(7, None, "hero")) == ("still.png", None)
+    slot = vslot(previews=[preview("Lidl", "hero")])
+    slot = slot.model_copy(update={"still_url": still_of(slot)})
+    assert shown(slot, Want(7, "Pepsi", "hero")) == (still_of(slot), None)
+    assert shown(slot, Want(7, None, "hero")) == (still_of(slot), None)
     assert shown(slot, None) == (None, None)
+
+
+def test_shown_ignores_a_still_of_another_scene_or_level() -> None:
+    slot = vslot(still_url=still_of(vslot(integration_level="subtle")))
+    assert shown(slot, Want(7, None, "hero")) == (None, None)
+    assert shown(vslot(still_url=still_of(vslot(id=8))), Want(7, None, "hero")) == (None, None)
+
+
+def test_blocked_suggested_brand_is_skipped() -> None:
+    slot = vslot(
+        suggested_brands=suggested("Pepsi", "Glovo"),
+        blocked_brands=[BlockedBrand(brand="pepsi", reason="Cast conflict")],
+    )
+    assert want_for(slot, images_of("Pepsi", "Glovo")) == Want(7, "Glovo", "hero")
+    assert want_for(slot, images_of("Pepsi")) == Want(7, None, "hero")
+
+
+def test_image_kind_tells_buyer_from_suggestion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    (tmp_path / "packshots").mkdir()
+    (tmp_path / "packshots" / "pepsi.png").write_bytes(png("red", (40, 40)))
+    offered = vslot(id=1, suggested_brands=suggested("Pepsi"), previews=[preview("Pepsi", "hero")])
+    sold = vslot(
+        id=2, status="sold", deals=[deal(1, "Pepsi", "sold")], previews=[preview("Pepsi", "hero")]
+    )
+    plain = vslot(id=3)
+    plain = plain.model_copy(update={"still_url": still_of(plain)})
+    slots, _ = decorate(1, [offered, sold, plain, vslot(id=4)])
+    assert [s.image_kind for s in slots] == ["suggested", "buyer", "still", None]
 
 
 def test_decorate_lists_unmet_wants(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     (tmp_path / "packshots").mkdir()
     (tmp_path / "packshots" / "pepsi.png").write_bytes(png("red", (40, 40)))
-    missing = vslot(id=1, suggested_brands=suggested("Fanta", "Pepsi"), still_url="s1.png")
+    missing = vslot(id=1, suggested_brands=suggested("Fanta", "Pepsi"))
+    missing = missing.model_copy(update={"still_url": still_of(missing)})
     done = vslot(id=2, suggested_brands=suggested("Pepsi"), previews=[preview("Pepsi", "hero")])
-    still = vslot(id=3, still_url="s3.png")
+    still = vslot(id=3)
+    still = still.model_copy(update={"still_url": still_of(still)})
     draft = vslot(id=4, status="draft")
     slots, unmet = decorate(1, [missing, done, still, draft])
     assert unmet == [Want(1, "Pepsi", "hero")]
     assert [(s.image_url, s.image_brand) for s in slots] == [
-        ("s1.png", None),
+        (still_of(missing), None),
         ("Pepsi-hero.png", "Pepsi"),
-        ("s3.png", None),
+        (still_of(still), None),
         (None, None),
     ]
     assert not any(s.image_pending for s in slots)
@@ -243,7 +290,7 @@ def test_run_makes_brand_preview_and_still(
     run(org.id, claim(wants), BASE, fake)
     assert len(fake.calls) == 2
     assert (tmp_path / f"media/previews/slot-{drink}-pepsi-hero.png").is_file()
-    assert (tmp_path / f"media/previews/slot-{food}-still.png").is_file()
+    assert len(list((tmp_path / "media/previews").glob(f"slot-{food}-still-*.png"))) == 1
     previews = conn.execute(
         "SELECT preview_paths_json FROM placement_slots WHERE id = ?", (drink,)
     ).fetchone()[0]
@@ -251,7 +298,7 @@ def test_run_makes_brand_preview_and_still(
     still = conn.execute("SELECT still_path FROM placement_slots WHERE id = ?", (food,)).fetchone()[
         0
     ]
-    assert still == f"media/previews/slot-{food}-still.png"
+    assert still.startswith(f"media/previews/slot-{food}-still-")
 
 
 def test_run_falls_back_to_still_on_preview_error(
@@ -266,5 +313,77 @@ def test_run_falls_back_to_still_on_preview_error(
     run(org.id, claim([want]), BASE, fake)
     ((_, reference),) = fake.calls
     assert reference is None
-    assert (tmp_path / f"media/previews/slot-{sid}-still.png").is_file()
+    assert len(list((tmp_path / "media/previews").glob(f"slot-{sid}-still-*.png"))) == 1
     assert claim([want]) == []  # the brand want waits out the cooldown, no retry per read
+
+
+def test_stale_claim_is_taken_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = [1000.0]
+    monkeypatch.setattr(vault_images, "_now", lambda: clock[0])
+    want = Want(7, None, "hero")
+    assert claim([want]) == [want]  # the job never runs
+    clock[0] += vault_images.CLAIM_TTL_S - 1
+    assert vault_images.is_pending(want)
+    assert claim([want]) == []
+    clock[0] += 2
+    assert not vault_images.is_pending(want)  # the card stops waiting
+    assert claim([want]) == [want]  # and is retried
+
+
+def test_quota_answer_backs_off_every_picture(
+    conn: sqlite3.Connection,
+    org: Organization,
+    slot_ids: dict[str, int],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = [1000.0]
+    monkeypatch.setattr(vault_images, "_now", lambda: clock[0])
+    drink, food = slot_ids["soft_drinks"], slot_ids["food_delivery"]
+    quota = FakeImages(fail=True, message="Gemini image: returned 402")
+    run(org.id, claim([Want(drink, None, "hero")]), BASE, quota)
+    assert len(quota.calls) == 1
+    other = Want(food, None, "hero")
+    assert claim([other]) == []  # a different picture waits too
+    clock[0] += vault_images.BACKOFF_S + 1
+    assert claim([other]) == [other]
+
+
+def test_server_error_does_not_back_off(
+    conn: sqlite3.Connection, org: Organization, slot_ids: dict[str, int]
+) -> None:
+    run(org.id, claim([Want(slot_ids["soft_drinks"], None, "hero")]), BASE, FakeImages(fail=True))
+    other = Want(slot_ids["food_delivery"], None, "hero")
+    assert claim([other]) == [other]
+
+
+def test_at_most_two_pictures_at_once_across_runs(
+    conn: sqlite3.Connection, org: Organization, slot_ids: dict[str, int]
+) -> None:
+    import threading
+    import time
+
+    state = {"now": 0, "peak": 0}
+    guard = threading.Lock()
+
+    class Slow(FakeImages):
+        def generate_image(self, prompt: str, reference_png: bytes | None) -> bytes:
+            with guard:
+                state["now"] += 1
+                state["peak"] = max(state["peak"], state["now"])
+            time.sleep(0.05)
+            with guard:
+                state["now"] -= 1
+            return super().generate_image(prompt, reference_png)
+
+    slow = Slow()
+    ids = [slot_ids["soft_drinks"], slot_ids["food_delivery"]]
+    wants = [Want(i, None, v) for i in ids for v in ("hero", "subtle")]
+    threads = [
+        threading.Thread(target=run, args=(org.id, claim([w]), BASE, slow)) for w in wants
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(slow.calls) >= 1
+    assert state["peak"] <= vault_images.WORKERS

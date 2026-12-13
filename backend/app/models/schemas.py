@@ -33,6 +33,7 @@ VerifiedVia = Literal["oauth", "import"]
 OfferSource = Literal["brief", "radar", "production"]
 RunStatus = Literal["running", "done", "error"]
 PreviewVariant = Literal["subtle", "hero"]
+ImageKind = Literal["buyer", "suggested", "still"]
 DetectionKind = Literal["logo", "product", "text", "risk"]
 Shares = dict[str, float]  # label → share between 0 and 1
 FitScore = Annotated[int, Field(ge=1, le=10)]
@@ -1144,12 +1145,14 @@ class DealRef(BaseModel):
 class VaultSlot(Slot):
     """A slot with the deals that list it, newest offer first. Archived deals are left out.
     `image_url` is the picture its card shows: the buyer's or a suggested brand's concept
-    preview (`image_brand`), or the unbranded scene still (`image_brand` null);
+    preview (`image_brand`; `image_kind` says whether that brand is the slot's "buyer" or only
+    "suggested"), or the unbranded scene still (`image_kind` "still", `image_brand` null);
     `image_pending` while that picture is being made."""
 
     deals: list[DealRef]
     image_url: str | None = None
     image_brand: str | None = None
+    image_kind: ImageKind | None = None
     image_pending: bool = False
 
 

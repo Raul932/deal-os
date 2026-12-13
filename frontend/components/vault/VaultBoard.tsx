@@ -98,7 +98,7 @@ export function VaultBoard({
 }) {
   const router = useRouter();
   // A card whose picture is being made fills in without a reload.
-  useRefreshWhile(overview.slots.some((s) => s.image_pending), 4000);
+  const { gaveUp } = useRefreshWhile(overview.slots.some((s) => s.image_pending), 4000);
   const idBase = useId();
   const listId = `${idBase}-list`;
   const layout = useSyncExternalStore(subscribe, readLayout, serverLayout);
@@ -164,6 +164,11 @@ export function VaultBoard({
   return (
     <div className="flex flex-col gap-5">
       <VaultTiles totals={overview.totals} state={filters.state} onState={chooseState} />
+      {gaveUp && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Preview is taking longer, reload later.
+        </p>
+      )}
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-0 flex-1">
           <VaultTabs tab={tab} counts={tabCounts(overview)} onTab={chooseTab} idBase={idBase} panelId={listId} />

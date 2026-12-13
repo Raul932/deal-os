@@ -15,7 +15,13 @@ from app.models.schemas import Organization, ProductionAnalysis, Slot
 from app.services.images import ImageClient
 from app.services.llm import LlmError
 from app.services.orgs import create_org
-from app.services.previews import PreviewError, generate_still
+from app.services.previews import (
+    PreviewError,
+    generate_still,
+    still_key,
+    still_rel_path,
+    write_atomically,
+)
 from app.services.slots import save_analysis
 from tests.test_slots_api import UNSAFE_SPOT
 from tests.test_slots_service import DRINK, FOOD, SCENES_A, production
@@ -31,9 +37,10 @@ RAW = png()
 
 
 class FakeImages:
-    def __init__(self, fail: bool = False) -> None:
+    def __init__(self, fail: bool = False, message: str = "Gemini image: returned 500") -> None:
         self.calls: list[tuple[str, bytes | None]] = []
         self.fail = fail
+        self.message = message
 
     @property
     def model_id(self) -> str:
@@ -42,7 +49,7 @@ class FakeImages:
     def generate_image(self, prompt: str, reference_png: bytes | None) -> bytes:
         self.calls.append((prompt, reference_png))
         if self.fail:
-            raise LlmError("Gemini image: returned 500")
+            raise LlmError(self.message)
         return RAW
 
 
@@ -401,6 +408,59 @@ def production_slot(
     return slot
 
 
+def _still_args(conn: sqlite3.Connection, sid: int) -> tuple[int, int, str, str, str | None]:
+    row = conn.execute("SELECT * FROM placement_slots WHERE id = ?", (sid,)).fetchone()
+    return (
+        row["production_id"],
+        row["scene_number"],
+        row["scene_heading"],
+        row["category"],
+        row["integration_level"],
+    )
+
+
+def test_still_is_made_again_when_the_slot_changes(
+    conn: sqlite3.Connection,
+    org: Organization,
+    slot_ids: dict[str, int],
+    fake: FakeImages,
+    tmp_path: Path,
+) -> None:
+    sid = slot_ids["soft_drinks"]
+    first = generate_still(conn, org.id, sid, "http://testserver/", fake)
+    with conn:
+        conn.execute("UPDATE placement_slots SET category = 'snacks' WHERE id = ?", (sid,))
+    second = generate_still(conn, org.id, sid, "http://testserver/", fake)
+    assert first != second
+    assert len(fake.calls) == 2
+    stored = conn.execute("SELECT still_path FROM placement_slots WHERE id = ?", (sid,)).fetchone()
+    assert second.endswith(stored[0])
+
+
+def test_write_atomically_leaves_no_temp_file(tmp_path: Path) -> None:
+    target = tmp_path / "media" / "x.png"
+    write_atomically(target, b"one")
+    write_atomically(target, b"two")
+    assert target.read_bytes() == b"two"
+    assert [p.name for p in target.parent.iterdir()] == ["x.png"]
+
+
+def test_write_atomically_keeps_old_file_when_the_move_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "x.png"
+    target.write_bytes(b"old")
+
+    def boom(src: object, dst: object) -> None:
+        raise OSError("disk")
+
+    monkeypatch.setattr("app.services.previews.os.replace", boom)
+    with pytest.raises(OSError):
+        write_atomically(target, b"new")
+    assert target.read_bytes() == b"old"
+    assert [p.name for p in tmp_path.iterdir()] == ["x.png"]
+
+
 def test_still_is_made_once_and_stamped(
     client: TestClient,
     conn: sqlite3.Connection,
@@ -412,7 +472,7 @@ def test_still_is_made_once_and_stamped(
 ) -> None:
     sid = slot_ids["soft_drinks"]
     url = generate_still(conn, org.id, sid, "http://testserver/", fake)
-    path = f"media/previews/slot-{sid}-still.png"
+    path = still_rel_path(sid, still_key(*_still_args(conn, sid)))
     assert url == f"http://testserver/{path}"
     ((prompt, reference),) = fake.calls
     assert reference is None

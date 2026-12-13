@@ -265,7 +265,7 @@ def test_overview_still_without_packshot(
     client.get(OVERVIEW, headers=org_headers)
     (slot,) = client.get(OVERVIEW, headers=org_headers).json()["slots"]
     assert slot["image_brand"] is None
-    assert slot["image_url"].endswith(f"slot-{sid}-still.png")
+    assert f"slot-{sid}-still-" in slot["image_url"]
 
 
 def test_overview_survives_image_failure(
@@ -321,5 +321,25 @@ def test_publish_starts_pictures(
     published = client.post(f"/api/productions/{pid}/publish", headers=org_headers)
     assert published.json()["published_slot_ids"] == [sid]
     (slot,) = client.get(OVERVIEW, headers=org_headers).json()["slots"]
-    assert slot["image_url"].endswith(f"slot-{sid}-still.png")
+    assert f"slot-{sid}-still-" in slot["image_url"]
     assert slot["image_pending"] is False
+
+
+def test_publish_succeeds_when_pictures_cannot_start(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    org_headers: dict[str, str],
+    use_image: list[ImageClient],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sid, pid = scripted_slot(conn, org, "approved", [])
+    use_image.append(FakeImages())
+
+    def boom(*args: object) -> list[object]:
+        raise OSError("packshots unreadable")
+
+    monkeypatch.setattr("app.services.vault_overview.unmet_images", boom)
+    published = client.post(f"/api/productions/{pid}/publish", headers=org_headers)
+    assert published.status_code == 200
+    assert published.json()["published_slot_ids"] == [sid]
