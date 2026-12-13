@@ -7,7 +7,6 @@ import { SetupChecklist } from "@/components/setup/SetupChecklist";
 import { SetupCreatorList } from "@/components/setup/SetupCreatorList";
 import { SetupListSkeleton } from "@/components/setup/SetupSkeletons";
 import { SponsorList } from "@/components/setup/SponsorList";
-import { SponsorSuggestions } from "@/components/setup/SponsorSuggestions";
 
 export default function Page() {
   return (
@@ -25,9 +24,6 @@ export default function Page() {
       {/* Each list reads the org cookie and calls the backend per request, so it streams in. */}
       <Suspense fallback={<SetupListSkeleton label="your brands" />}>
         <BrandList before={<AddBrandForm />} />
-      </Suspense>
-      <Suspense fallback={<SetupListSkeleton label="suggested sponsors" />}>
-        <SponsorSuggestions />
       </Suspense>
       <Suspense fallback={<SetupListSkeleton label="sponsors" />}>
         <SponsorList />

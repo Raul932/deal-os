@@ -16,7 +16,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ValidationError
 
-from app.models.schemas import DealRef, OfferStatus, SlotHold, SlotStatus
+from app.models.schemas import DealRef, OfferSlotState, OfferStatus, SlotHold, SlotStatus
 from app.services.vault import INVENTORY
 
 logger = logging.getLogger(__name__)
@@ -44,7 +44,9 @@ class _Tier2(BaseModel):
 class Deal:
     """One saved offer, as the Vault sees it. `status_at` is the time it last became a live
     candidate for a slot: its last status change or restore (ISO text), or its creation time
-    when neither happened. `restored` says that the last of those was a restore."""
+    when neither happened. `restored` says that the last of those was a restore. `declined` is
+    the slots a client accept ("Creators only") left out: they stay off the deal after an archive
+    and a restore, because the answer is saved with the deal (#131)."""
 
     offer_id: int
     brand: str
@@ -55,6 +57,26 @@ class Deal:
     asset_keys: tuple[str, ...]
     status_at: str
     restored: bool = False
+    declined: frozenset[int] = frozenset()
+
+
+class _Answer(BaseModel):
+    """The parts of a saved client answer this module needs."""
+
+    kind: str
+    declined_slot_ids: list[int] = []
+
+
+def _declined(offer_id: int, raw: str | None) -> frozenset[int]:
+    """The slots the client's accept declined; none for no answer or one that cannot be read."""
+    if not raw:
+        return frozenset()
+    try:
+        answer = _Answer.model_validate_json(raw)
+    except ValidationError as error:
+        logger.warning("holds: offer %s has an answer that cannot be read: %s", offer_id, error)
+        return frozenset()
+    return frozenset(answer.declined_slot_ids) if answer.kind == "accepted" else frozenset()
 
 
 def _tier2(offer_id: int, raw: str | None) -> _Tier2:
@@ -72,6 +94,7 @@ def org_deals(conn: sqlite3.Connection, org_id: int) -> list[Deal]:
     cannot be read lists no slot and no asset."""
     rows = conn.execute(
         "SELECT o.id, o.brand, o.status, o.created_at, o.archived_at, o.tier2_json,"
+        " o.answer_json,"
         " (SELECT e.at FROM offer_events e WHERE e.offer_id = o.id"
         "  AND e.kind IN ('status', 'restored') ORDER BY e.id DESC LIMIT 1) AS status_at,"
         " (SELECT e.kind FROM offer_events e WHERE e.offer_id = o.id"
@@ -93,6 +116,7 @@ def org_deals(conn: sqlite3.Connection, org_id: int) -> list[Deal]:
                 asset_keys=tuple(dict.fromkeys(a.id for a in tier2.internal_assets)),
                 status_at=row["status_at"] or row["created_at"],
                 restored=row["last_kind"] == "restored",
+                declined=_declined(row["id"], row["answer_json"]),
             )
         )
     return deals
@@ -119,6 +143,11 @@ def _ref(deal: Deal, hold: SlotHold, released: bool) -> DealRef:
     )
 
 
+def _off(deal: Deal, slot_id: int, released: AbstractSet[tuple[int, int]]) -> bool:
+    """The deal does not hold the slot: released in the Vault or declined by a client accept."""
+    return (slot_id, deal.offer_id) in released or slot_id in deal.declined
+
+
 def slot_deals(
     deals: Sequence[Deal], released: AbstractSet[tuple[int, int]]
 ) -> dict[int, list[DealRef]]:
@@ -138,9 +167,7 @@ def slot_deals(
     result: dict[int, list[DealRef]] = {}
     for slot_id, listed in by_slot.items():
         candidates = {
-            d.offer_id: d
-            for d in listed
-            if d.status in HOLDING and (slot_id, d.offer_id) not in released
+            d.offer_id: d for d in listed if d.status in HOLDING and not _off(d, slot_id, released)
         }
         won = [
             d
@@ -166,7 +193,7 @@ def slot_deals(
                     hold = "sold"
             elif deal.offer_id in candidates and deal.offer_id not in guarded:
                 hold = "reserved"
-            was_released = deal.status in HOLDING and (slot_id, deal.offer_id) in released
+            was_released = deal.status in HOLDING and _off(deal, slot_id, released)
             refs.append(_ref(deal, hold, was_released))
         result[slot_id] = refs
     return result
@@ -191,6 +218,53 @@ def held_status(refs: Sequence[DealRef]) -> SlotStatus:
     if any(ref.hold == "reserved" for ref in refs):
         return "reserved"
     return "published"
+
+
+def offer_slot_states(
+    conn: sqlite3.Connection, org_id: int, offer_id: int, slot_ids: Sequence[int]
+) -> dict[int, OfferSlotState]:
+    """Where each of the offer's Tier 2 slots stands now (#142). "gone" when the slot is no
+    longer the organization's or has left the Vault (taken out, deleted by a new analysis);
+    "held_here" / "sold_here" when this offer holds it; "sold_elsewhere" when another deal
+    bought it; "not_held" when this offer is archived, or Sent or Won but no longer holds the
+    slot (released in the Vault, or a restored Won deal kept off it), unless another deal
+    bought it; "held_elsewhere" when only other Sent deals hold it; else "available"."""
+    wanted = list(dict.fromkeys(slot_ids))
+    if not wanted:
+        return {}
+    marks = ", ".join("?" for _ in wanted)
+    rows = conn.execute(
+        "SELECT s.id, s.status FROM placement_slots s JOIN productions p"
+        f" ON p.id = s.production_id WHERE p.org_id = ? AND s.id IN ({marks})",
+        (org_id, *wanted),
+    ).fetchall()
+    in_vault = {row["id"] for row in rows if row["status"] in INVENTORY}
+    all_deals = org_deals(conn, org_id)
+    me = next((d for d in all_deals if d.offer_id == offer_id), None)
+    # A Sent or Won deal that holds nothing, or an archived one, has lost what it once held.
+    could_hold = me is not None and (me.archived or me.status in HOLDING)
+    deals = slot_deals(all_deals, released_pairs(conn, org_id))
+    states: dict[int, OfferSlotState] = {}
+    for slot_id in wanted:
+        if slot_id not in in_vault:
+            states[slot_id] = "gone"
+            continue
+        refs = deals.get(slot_id, [])
+        here = next((r.hold for r in refs if r.offer_id == offer_id), "none")
+        others = {r.hold for r in refs if r.offer_id != offer_id}
+        if here == "sold":
+            states[slot_id] = "sold_here"
+        elif "sold" in others:
+            states[slot_id] = "sold_elsewhere"
+        elif here == "reserved":
+            states[slot_id] = "held_here"
+        elif could_hold:
+            states[slot_id] = "not_held"
+        elif "reserved" in others:
+            states[slot_id] = "held_elsewhere"
+        else:
+            states[slot_id] = "available"
+    return states
 
 
 def sync_slot_statuses(conn: sqlite3.Connection, org_id: int) -> None:

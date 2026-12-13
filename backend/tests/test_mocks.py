@@ -11,15 +11,26 @@ from app.api.mocks import mock, mock_events, mock_list
 from app.config import MOCKS_DIR
 from app.models.schemas import (
     AnalyzeUrlEvent,
+    ContractDraft,
     CreatorSummary,
     Offer,
     OfferCreator,
     ProductionAnalysis,
+    ProofReport,
     RunEvent,
     SharedOffer,
     UrlAnalysis,
 )
-from app.services.offers import current_total, shared_offer
+from app.services.contract import contract_draft
+from app.services.offers import (
+    current_creators,
+    current_total,
+    line_roles,
+    reach_of,
+    shared_offer,
+    tracking_of,
+)
+from app.services.pricing import offer_cpm
 from tests.registry import FIXTURES
 
 EVENT_FIXTURES = [
@@ -48,7 +59,7 @@ def walk(value: Any) -> Iterator[Any]:
 
 def test_every_fixture_file_is_registered_and_none_is_missing() -> None:
     assert {p.stem for p in MOCKS_DIR.glob("*.json")} == set(FIXTURES)
-    assert len(FIXTURES) == 40
+    assert len(FIXTURES) == 41
 
 
 @pytest.mark.parametrize("name", FIXTURES)
@@ -102,6 +113,48 @@ def test_shared_offer_fixture_is_the_offer_fixture_client_view() -> None:
     assert shared == shared_offer(offer, shared.organization)
     assert shared.tier1_total_eur == current_total(offer) == 29500
     assert "Ioana Radu (mock)" not in {c.name for c in shared.creators}  # removed by a saved edit
+    # The reach (#131): the fixture's figures are the backend's.
+    assert offer.reach == reach_of(offer)
+    assert (shared.projected_views, shared.cpm_eur) == (2_470_000, 11.94)
+    # The client's answer (#131): the fixture deal is Sent and not answered.
+    assert (shared.answer, shared.can_answer, shared.has_tier2) == (None, True, True)
+    # The funnel roles (#131): the fixture's roles are the table's, and the sheet's lines carry
+    # them next to the brief's stage.
+    assert offer.roles == line_roles(offer)
+    assert shared.objective_stage == offer.parsed_brief.objective_stage == "awareness"
+    assert [c.role for c in shared.creators] == ["consideration", "awareness", "consideration"]
+    assert [s.role for s in shared.slots] == ["consideration"]
+    assert [a.role for a in shared.internal_assets] == ["awareness"]
+
+
+def test_contract_draft_fixture_is_the_offer_fixture_draft() -> None:
+    offer = mock("offer", Offer)
+    draft = mock("contract_draft", ContractDraft)
+    assert draft == contract_draft(offer, draft.organization)
+    assert draft.total_eur == current_total(offer) == 29500
+    assert draft.exclusivity_line is not None and draft.answer is None
+
+
+def test_tracking_and_proof_fixtures_are_the_backends() -> None:
+    """Part C (#131): the offer fixture's codes and links are `tracking_of`'s, the client view
+    carries them, and the proof report's figures are `pricing.py`'s for its creator."""
+    offer = mock("offer", Offer)
+    shared = mock("shared_offer", SharedOffer)
+    assert offer.landing_url is not None and offer.tracking == tracking_of(offer)
+    # The client link holds no code or link until the deal is Won.
+    assert offer.status == "sent"
+    assert [(c.code, c.link) for c in shared.creators] == [(None, None)] * len(shared.creators)
+    won = shared_offer(offer.model_copy(update={"status": "won"}), shared.organization)
+    assert [(c.code, c.link) for c in won.creators] == [(t.code, t.link) for t in offer.tracking]
+    report = mock("proof_report", ProofReport)
+    creator = next(c for c in current_creators(offer) if c.creator_id == report.creator_id)
+    assert (report.offer_id, report.price_eur) == (offer.id, creator.price_eur)
+    assert report.projected_views == creator.median_views_10
+    assert report.views is not None
+    assert report.actual_cpm_eur == offer_cpm(report.price_eur, report.views) == 12.5
+    assert report.projected_cpm_eur == offer_cpm(report.price_eur, report.projected_views) == 10.0
+    assert report.sponsor_sentiment is not None and report.creator_sentiment is not None
+    assert report.sponsor_sentiment.comments + report.creator_sentiment.comments == report.comments
 
 
 def test_offer_fixture_has_price_builds_and_a_refusal() -> None:
@@ -202,3 +255,13 @@ def test_analyze_url_mock_has_text_detections_and_the_real_steps() -> None:
     assert result is not None and result.text_detections
     assert events[-1].step == "save_analysis"
     assert "detect_text" in [e.step for e in events]
+
+
+def test_analyze_url_mock_has_an_ad_verdict_with_a_brand_outside_the_catalog() -> None:
+    events = mock_list("events_analyze_url", AnalyzeUrlEvent)
+    result = events[-1].result
+    assert result is not None and result.ad is not None and result.on_roster
+    assert result.ad.verdict == "ad"
+    outside = [b for b in result.ad.brands if not b.in_catalog]
+    assert outside and outside[0].evidence[0].source == "speech"
+    assert "detect_ad" in [e.step for e in events]

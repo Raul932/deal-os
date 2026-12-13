@@ -48,6 +48,7 @@ function row(
     is_premium: false,
     refused_categories: [],
     category_factors: {},
+    platforms: [],
     ...extra,
   };
 }

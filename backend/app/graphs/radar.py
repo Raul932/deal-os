@@ -43,12 +43,11 @@ from app.models.schemas import (
 from app.services.audience import combined_target, creator_audience
 from app.services.brand_contacts import best_contact
 from app.services.cache import CacheMissError, JsonValue, cached
-from app.services.catalog_suggestions import import_suggestions_file, suggest_for_brands
 from app.services.creator_pricing import BrandPricing, org_pricing, price_creator
 from app.services.creators import NO_TERMS, CreatorTerms, creator_terms, local_day
 from app.services.llm import LlmValidationError, ModelClient, call_llm
 from app.services.offers import find_radar_offer
-from app.services.orgs import find_sponsor, fold, list_sponsors, match_sponsor
+from app.services.orgs import find_sponsor, fold
 from app.services.pricing import (
     counter_budget,
     estimated_post_views,
@@ -116,9 +115,7 @@ def load_paid_posts(
     conn: sqlite3.Connection, org_id: int, cfg: PricingConfig | None = None
 ) -> list[PaidPost]:
     """Every `paid_ad` post of the org's creators (roster and watchlist), one per post and
-    brand. Ledger rows without a content item are left out: a campaign is made of posts. A
-    ledger brand the catalog knows (an account handle that is a name variant, #162) is named
-    by its catalog brand."""
+    brand. Ledger rows without a content item are left out: a campaign is made of posts."""
     rows = conn.execute(
         "SELECT b.id, b.content_item_id, b.creator_id, b.brand, b.category, b.posted_at,"
         " ci.views, ci.platform, ci.is_story, c.is_roster, c.instagram_followers"
@@ -129,15 +126,9 @@ def load_paid_posts(
         " ORDER BY b.id",
         (org_id,),
     ).fetchall()
-    sponsors = list_sponsors(conn, org_id)
-    names: dict[str, str] = {}
     grouped: dict[tuple[int, str], list[sqlite3.Row]] = {}
     for row in rows:
-        raw: str = row["brand"]
-        if raw not in names:
-            sponsor = match_sponsor(sponsors, raw)
-            names[raw] = sponsor.brand if sponsor else raw
-        grouped.setdefault((row["content_item_id"], names[raw]), []).append(row)
+        grouped.setdefault((row["content_item_id"], row["brand"]), []).append(row)
     posts: list[PaidPost] = []
     for (item, brand), group in grouped.items():
         first = group[0]
@@ -446,6 +437,7 @@ def score_parts(
             value=round(values[key], 4),
             points=round(weights[key] * values[key], 4),
             estimated=key == "views" and views_estimated and bool(total_views),
+            unknown=key == "views" and not total_views,
         )
         for key in SCORE_PART_KEYS
     ]
@@ -582,13 +574,7 @@ def score_opportunities(
     return sorted(found, key=lambda o: (-o.score, o.campaign_index, o.brand))
 
 
-STEPS = (
-    "cluster_campaigns",
-    "summarize_campaigns",
-    "score_opportunities",
-    "save_scan",
-    "suggest_sponsors",
-)
+STEPS = ("cluster_campaigns", "summarize_campaigns", "score_opportunities", "save_scan")
 
 
 class RadarState(TypedDict):
@@ -605,7 +591,6 @@ class RadarState(TypedDict):
     opportunities: list[OpportunityDraft]
     counts: ScanCounts
     save: bool
-    suggested: tuple[int, int, int]  # imported from the Chrome file, made by the model, failed
 
 
 def _in_window(paid: Sequence[PaidPost], today: date, cfg: PricingConfig) -> list[PaidPost]:
@@ -674,42 +659,14 @@ def _save_detail(state: RadarState, update: Update) -> str:
     return f"{verb} {counts.campaigns} campaigns and {counts.opportunities} opportunities"
 
 
-def _suggest_node(state: RadarState) -> Update:
-    """Catalog suggestions (#162), only when the scan saves: the Chrome research file, then the
-    model for each campaign brand that is outside the catalog and that no suggestion covers. A
-    model error skips the brand and never fails the scan."""
-    if not state["save"]:
-        return {"suggested": (0, 0, 0)}
-    with closing(connect()) as conn:
-        imported = import_suggestions_file(conn, state["org_id"], [])
-        made, failed = suggest_for_brands(
-            conn,
-            state["org_id"],
-            [d.brand for d in state["drafts"]],
-            state["llm"],
-            state["today"],
-        )
-    return {"suggested": (imported, made, failed)}
-
-
-def _suggest_detail(state: RadarState, update: Update) -> str:
-    if not state["save"]:
-        return "skipped (dry run)"
-    imported, made, failed = update["suggested"]
-    text = f"{imported} catalog suggestions read, {made} new from the model"
-    return text + (f", {failed} failed" if failed else "")
-
-
 def build_radar_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
-    """cluster_campaigns → summarize_campaigns → score_opportunities → save_scan →
-    suggest_sponsors."""
+    """cluster_campaigns → summarize_campaigns → score_opportunities → save_scan."""
     graph = StateGraph(RadarState)
     nodes = [
         step("cluster_campaigns", _cluster_node, _cluster_detail),
         step("summarize_campaigns", _summarize_node, _summarize_detail),
         step("score_opportunities", _score_node, _score_detail),
         step("save_scan", _save_node, _save_detail),
-        step("suggest_sponsors", _suggest_node, _suggest_detail),
     ]
     for name, node in zip(STEPS, nodes, strict=True):
         graph.add_node(name, node)  # pyright: ignore[reportUnknownMemberType]
@@ -769,6 +726,7 @@ class CounterBrief:
     est_spend_eur: float | None  # None: the campaign's spend is unknown
     blocked: dict[int, Finding]  # creator id → forced hard_block finding
     same_brand: bool = False  # a pitch to the campaign brand itself (#114)
+    spend_is_floor: bool = False  # est_spend_eur is the budget-tier floor, not a measured spend
 
 
 def _counter_chips(conn: sqlite3.Connection, org_id: int, brand: str, rival: str) -> list[str]:
@@ -872,6 +830,7 @@ def build_counter_brief(
         campaign_id=campaign["id"],
         rival=rival,
         est_spend_eur=known_spend,
+        spend_is_floor=bool(campaign["spend_is_floor"]),
         blocked=blocked,
     )
 
@@ -916,6 +875,7 @@ def _same_brand_brief(
         campaign_id=campaign["id"],
         rival=brand,
         est_spend_eur=known_spend,
+        spend_is_floor=bool(campaign["spend_is_floor"]),
         blocked={},
         same_brand=True,
     )
@@ -933,8 +893,13 @@ def _eur(amount: float) -> str:
     return f"€{amount:,.2f}"
 
 
-def _spend(amount: float | None) -> str:
-    return "unknown" if amount is None else f"est. {_eur(amount)}"
+def _spend(amount: float | None, is_floor: bool = False) -> str:
+    """A spend for a detail line. A budget-tier floor is never worded as a measured spend."""
+    if amount is None:
+        return "unknown"
+    if is_floor:
+        return f"at least {_eur(amount)} (budget-tier floor estimate)"
+    return f"est. {_eur(amount)}"
 
 
 class _CounterFirstStep:
@@ -963,14 +928,15 @@ class _CounterFirstStep:
     def detail(self, state: inbound.InboundState, update: Update) -> str:
         assert self.counter is not None
         brief: ParsedBrief = update["brief"]
+        spend = _spend(self.counter.est_spend_eur, self.counter.spend_is_floor)
         if self.counter.same_brand:
             return (
                 f"{brief.brand}'s next wave · budget {_eur(brief.budget_eur or 0.0)}"
-                f" (campaign spend {_spend(self.counter.est_spend_eur)})"
+                f" (campaign spend {spend})"
             )
         return (
             f"{brief.brand} vs {self.counter.rival} · budget {_eur(brief.budget_eur or 0.0)}"
-            f" (rival spend {_spend(self.counter.est_spend_eur)})"
+            f" (rival spend {spend})"
             f" · {len(self.counter.blocked)} rival creators blocked"
         )
 

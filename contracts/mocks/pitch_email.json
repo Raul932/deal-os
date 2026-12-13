@@ -2,8 +2,20 @@
   "subject": "Glovo × Global Records Group: answer #adorpeWolt this month",
   "body": "Bună ziua,\n\nWolt has run #adorpeWolt on four creators since 10 November (2.1 million views). We can put Glovo in front of the same audience with our roster in January.\n\nThe offer is attached.\n\nGlobal Records Group (mock)",
   "evidence_bullets": [
-    "4 creators posted #adorpeWolt between 2026-11-10 and 2026-12-05",
-    "2,100,000 views in total",
-    "Glovo has no live creator campaign"
-  ]
+    "Antonia · 10.11.2026 · https://example.com/mock/wolt/post-1",
+    "Selly · 05.12.2026 · https://example.com/mock/wolt/post-2"
+  ],
+  "contact": {
+    "id": 2,
+    "brand": "Glovo",
+    "handles": [
+      "glovo_ro"
+    ],
+    "value": "marketing@glovo.ro",
+    "channel": "email",
+    "kind": "generic",
+    "source_url": "https://example.com/mock/glovo/contact",
+    "found_at": "2026-12-12",
+    "status": "unverified"
+  }
 }

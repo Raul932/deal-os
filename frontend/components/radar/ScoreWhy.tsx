@@ -36,9 +36,10 @@ export function ScoreWhy({ score, parts }: { score: number; parts: readonly Scor
               <span>
                 {p.label}
                 {p.estimated && <span className="text-muted-foreground"> (estimate)</span>}
+                {p.key === "contact" && <span className="text-muted-foreground"> (at scan time)</span>}
               </span>
-              <span className={cn("font-medium tabular-nums", p.points === 0 && "text-muted-foreground")}>
-                {formatPoints(p.points)}
+              <span className={cn("font-medium tabular-nums", (p.points === 0 || p.unknown) && "text-muted-foreground")}>
+                {p.unknown ? "unknown" : formatPoints(p.points)}
               </span>
             </li>
           ))}

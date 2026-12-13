@@ -197,3 +197,23 @@ describe("AddSponsor: suggestion fails", () => {
     expect(saveButton()).toBeDisabled();
   });
 });
+
+describe("AddSponsor: from the analyzer", () => {
+  it("asks for a suggestion at once for the brand it is given", async () => {
+    render(<AddSponsor knownCategories={[]} initialBrand="Brand X" />);
+    expect(await screen.findByText("Suggested details. Check them before saving.")).toBeInTheDocument();
+    expect(post.mock.calls.filter((c) => c[0] === "/api/sponsors/suggest")).toEqual([
+      ["/api/sponsors/suggest", { body: { brand: "Brand X" } }],
+    ]);
+    expect(brand()).toHaveValue("Brand X");
+  });
+
+  it("calls onSaved after the save instead of refreshing the page", async () => {
+    const onSaved = vi.fn();
+    render(<AddSponsor knownCategories={[]} initialBrand="Brand X" onSaved={onSaved} />);
+    await screen.findByText("Suggested details. Check them before saving.");
+    await userEvent.click(saveButton());
+    expect(onSaved).toHaveBeenCalledWith({ id: 9 });
+    expect(refresh).not.toHaveBeenCalled();
+  });
+});

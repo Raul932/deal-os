@@ -86,7 +86,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"  {e.name} | {e.exclusion} | exposure {e.exposure_id}")
 
     print("\nRANKING")
-    priced = {p.candidate.creator_id: p for p in tier1.picked + tier1.blocked + tier1.over_budget}
+    priced = {p.candidate.creator_id: p for p in tier1.picked + tier1.blocked + tier1.benched}
     for i, c in enumerate(match.candidates, 1):
         print(f"  {i}. {c.name} | {c.match_score:.4f} | €{priced[c.creator_id].price_eur:,.2f}")
 
@@ -94,9 +94,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     for label, items in (
         ("picked", tier1.picked),
         ("blocked", tier1.blocked),
-        ("over budget", tier1.over_budget),
+        ("benched", tier1.benched),
     ):
-        names = ", ".join(f"{p.candidate.name} €{p.price_eur:,.2f}" for p in items)
+        names = ", ".join(
+            f"{p.candidate.name} €{p.price_eur:,.2f}"
+            + (f" ({p.bench_reason})" if p.bench_reason else "")
+            for p in items
+        )
         print(f"  {label}: {names or '(none)'}")
     print(f"  total: €{tier1.total_eur:,.2f}")
     print(f"  not indexed: {len(match.not_indexed)}")

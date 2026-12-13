@@ -24,7 +24,11 @@
     "is_premium": false,
     "base_fee_eur": null,
     "refused_categories": [],
-    "category_factors": {}
+    "category_factors": {},
+    "content_profile": "She makes pop music videos and behind-the-scenes vlogs for Romanian teenagers and young adults, in a warm, upbeat tone with a lot of direct talk to her fans.",
+    "platforms": ["youtube", "tiktok", "instagram"],
+    "price_tier": "top",
+    "top_age_band": "18-24"
   },
   {
     "id": 2,
@@ -51,7 +55,10 @@
     "is_premium": false,
     "base_fee_eur": null,
     "refused_categories": [],
-    "category_factors": {}
+    "category_factors": {},
+    "platforms": ["youtube", "tiktok", "instagram"],
+    "price_tier": "top",
+    "top_age_band": "25-34"
   },
   {
     "id": 3,
@@ -80,7 +87,10 @@
     "refused_categories": [
       "betting"
     ],
-    "category_factors": {}
+    "category_factors": {},
+    "platforms": ["youtube", "tiktok", "instagram"],
+    "price_tier": "mid",
+    "top_age_band": "18-24"
   },
   {
     "id": 4,
@@ -107,7 +117,10 @@
     "is_premium": false,
     "base_fee_eur": null,
     "refused_categories": [],
-    "category_factors": {}
+    "category_factors": {},
+    "platforms": ["youtube", "tiktok", "instagram"],
+    "price_tier": "top",
+    "top_age_band": "18-24"
   },
   {
     "id": 5,
@@ -134,7 +147,10 @@
     "is_premium": false,
     "base_fee_eur": null,
     "refused_categories": [],
-    "category_factors": {}
+    "category_factors": {},
+    "platforms": ["youtube", "tiktok", "instagram"],
+    "price_tier": "mid",
+    "top_age_band": "18-24"
   },
   {
     "id": 6,
@@ -161,7 +177,10 @@
     "is_premium": false,
     "base_fee_eur": null,
     "refused_categories": [],
-    "category_factors": {}
+    "category_factors": {},
+    "platforms": ["youtube", "tiktok", "instagram"],
+    "price_tier": null,
+    "top_age_band": null
   },
   {
     "id": 7,
@@ -188,6 +207,9 @@
     "is_premium": false,
     "base_fee_eur": null,
     "refused_categories": [],
-    "category_factors": {}
+    "category_factors": {},
+    "platforms": ["youtube", "tiktok", "instagram"],
+    "price_tier": null,
+    "top_age_band": null
   }
 ]

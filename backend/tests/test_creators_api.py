@@ -14,7 +14,13 @@ from app.models.schemas import Audience, CreatorCreate, EntityCreate, Organizati
 from app.services import indexing, ingest, ledger
 from app.services.audience import store_estimate
 from app.services.content import IngestedPost, upsert_content_items
-from app.services.creators import CreatorTerms, creator_terms, local_day
+from app.services.creators import (
+    CreatorTerms,
+    creator_terms,
+    local_day,
+    price_tier,
+    top_age_band,
+)
 from app.services.indexing import IndexDeps, claim, release
 from app.services.ledger import detect_creator
 from app.services.orgs import add_creator, add_entity, create_org
@@ -130,6 +136,23 @@ def test_profile_returns_exposure_with_evidence(
     assert cooldown["exposure_id"] == exposure["id"]
     assert profile["estimated_audience"] is None
     assert profile["verified_audience"] is None
+
+
+def test_story_exposure_carries_capture_time(
+    client: TestClient, world: World, conn: sqlite3.Connection
+) -> None:  # #164
+    r = client.get(f"/api/creators/{world.selly}", headers=_h(world.org_a))
+    [exposure] = r.json()["exposures"]
+    assert (exposure["is_story"], exposure["captured_at"]) == (False, None)
+    conn.execute(
+        "UPDATE content_items SET is_story = 1, captured_at = ? WHERE id = ?",
+        ("2026-12-13T00:00:08.307Z", world.paid_item),
+    )
+    conn.commit()
+    r = client.get(f"/api/creators/{world.selly}", headers=_h(world.org_a))
+    [exposure] = r.json()["exposures"]
+    assert exposure["is_story"] is True
+    assert exposure["captured_at"] == "2026-12-13T00:00:08.307000Z"
 
 
 def test_profile_metrics(client: TestClient, world: World) -> None:
@@ -1085,3 +1108,102 @@ def test_patch_that_resends_a_stale_category_is_not_rejected_but_a_new_one_is(  
     )
     assert bad.status_code == 422
     assert bad.json()["detail"] == "Unknown category: poker"
+
+
+# --- What the creators page filters read (#131 Part D) ---------------------------------------
+
+
+def _listed(client: TestClient, org: Organization, creator_id: int) -> dict[str, object]:
+    [row] = [
+        c for c in client.get("/api/creators", headers=_h(org)).json() if c["id"] == creator_id
+    ]
+    return row
+
+
+def test_summary_lists_the_platforms_with_a_handle(  # D1
+    client: TestClient, conn: sqlite3.Connection, org: Organization
+) -> None:
+    both, _ = add_creator(
+        conn, org.id, CreatorCreate(name="Both", youtube_handle="@both", tiktok_handle="@both")
+    )
+    insta, _ = add_creator(conn, org.id, CreatorCreate(name="Insta", instagram_handle="@insta"))
+    blank, _ = add_creator(conn, org.id, CreatorCreate(name="Blank", tiktok_handle="  "))
+    assert _listed(client, org, both.id)["platforms"] == ["youtube", "tiktok"]
+    assert _listed(client, org, insta.id)["platforms"] == ["instagram"]
+    assert _listed(client, org, blank.id)["platforms"] == []
+
+
+@pytest.mark.parametrize(
+    ("views", "tier"),
+    [(49_999, "micro"), (50_000, "mid"), (499_999, "mid"), (500_000, "top"), (None, None)],
+)
+def test_summary_price_tier_follows_median_views(  # D1
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    views: int | None,
+    tier: str | None,
+) -> None:
+    creator, _ = add_creator(conn, org.id, CreatorCreate(name="Sized", tiktok_handle="@sized"))
+    conn.execute("UPDATE creators SET median_views_10 = ? WHERE id = ?", (views, creator.id))
+    conn.commit()
+    assert _listed(client, org, creator.id)["price_tier"] == tier
+
+
+def test_summary_top_age_band_is_the_largest_share(  # D1
+    client: TestClient, conn: sqlite3.Connection, world: World
+) -> None:
+    assert _listed(client, world.org_a, world.selly)["top_age_band"] is None  # no audience
+    store_estimate(conn, world.selly, ESTIMATE)  # 13-17: 0.3, 18-24: 0.7
+    assert _listed(client, world.org_a, world.selly)["top_age_band"] == "18-24"
+    tie = Audience(
+        source="verified",
+        verified_via="import",
+        age_band_shares={"35+": 0.4, "25-34": 0.4, "18-24": 0.2},
+        country_shares={"RO": 1.0},
+        language_mix={},
+    )
+    conn.execute(
+        "UPDATE creators SET verified_audience_json = ?, audience_source = 'verified' WHERE id = ?",
+        (tie.model_dump_json(), world.selly),
+    )
+    conn.commit()
+    # the shown audience is the verified one; a tie goes to the younger band
+    assert _listed(client, world.org_a, world.selly)["top_age_band"] == "25-34"
+
+
+def test_top_age_band_ignores_unknown_labels_and_empty_shares() -> None:  # D1
+    odd = Audience(
+        source="estimated",
+        age_band_shares={"55+": 0.9, "13-17": 0.1},
+        country_shares={},
+        language_mix={},
+    )
+    empty = Audience(source="estimated", age_band_shares={}, country_shares={}, language_mix={})
+    assert top_age_band(odd) == "13-17"
+    assert top_age_band(empty) is None
+    assert top_age_band(None) is None
+    assert price_tier(None) is None
+
+
+def test_list_loads_pricing_once_for_all_creators(  # S1
+    client: TestClient, world: World, conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for i in range(4):
+        cid, _ = add_creator(conn, world.org_a.id, CreatorCreate(name=f"Extra {i}"))
+        conn.execute("UPDATE creators SET median_views_10 = 50000 WHERE id = ?", (cid.id,))
+    conn.commit()
+    from app.services import creators as creators_service
+
+    calls: list[int] = []
+    real = creators_service.load_pricing
+
+    def counting() -> object:
+        calls.append(1)
+        return real()
+
+    monkeypatch.setattr(creators_service, "load_pricing", counting)
+    rows = client.get("/api/creators", headers=_h(world.org_a)).json()
+    assert len(rows) >= 6
+    assert len(calls) == 1
+    assert any(r["price_tier"] is not None for r in rows)

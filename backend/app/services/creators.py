@@ -6,11 +6,13 @@ import sqlite3
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, tzinfo
+from typing import cast, get_args
 
 from pydantic import ValidationError
 
-from app.config import load_categories
+from app.config import PricingConfig, load_categories, load_pricing
 from app.models.schemas import (
+    AgeBand,
     Audience,
     AudienceSource,
     Cooldown,
@@ -20,8 +22,13 @@ from app.models.schemas import (
     CreatorUpdate,
     Exposure,
     Handles,
+    PriceTier,
     WatchReason,
 )
+from app.services.platforms import creator_platforms
+from app.services.pricing import creator_tier
+
+AGE_BANDS: tuple[AgeBand, ...] = get_args(AgeBand)  # youngest first
 
 
 @dataclass(frozen=True)
@@ -138,7 +145,34 @@ def expiring_cooldowns(
     ]
 
 
-def creator_summary(conn: sqlite3.Connection, creator_id: int, today: date) -> CreatorSummary:
+def price_tier(median_views_10: int | None, cfg: PricingConfig | None = None) -> PriceTier | None:
+    """The creator's size by median views (`pricing.creator_tier`); None without views."""
+    if median_views_10 is None:
+        return None
+    return cast(PriceTier, creator_tier(median_views_10, cfg))
+
+
+def top_age_band(audience: Audience | None) -> AgeBand | None:
+    """The age band with the largest share of the audience; a tie goes to the younger band.
+    None without an audience or without a share above 0. Labels outside `AgeBand` are
+    ignored."""
+    if audience is None:
+        return None
+    shares = audience.age_band_shares
+    best: AgeBand | None = None
+    for band in AGE_BANDS:
+        share = shares.get(band, 0.0)
+        if share > 0 and (best is None or share > shares[best]):
+            best = band
+    return best
+
+
+def creator_summary(
+    conn: sqlite3.Connection,
+    creator_id: int,
+    today: date,
+    pricing: PricingConfig | None = None,
+) -> CreatorSummary:
     row = conn.execute(
         "SELECT c.*, e.name AS entity_name,"
         # A video and brand count once, whichever detectors found it (caption and speech).
@@ -148,6 +182,9 @@ def creator_summary(conn: sqlite3.Connection, creator_id: int, today: date) -> C
         " FROM creators c LEFT JOIN entities e ON e.id = c.entity_id WHERE c.id = ?",
         (creator_id,),
     ).fetchone()
+    audience = parse_audience(row["verified_audience_json"], "verified") or parse_audience(
+        row["estimated_audience_json"], "estimated"
+    )
     return CreatorSummary(
         id=row["id"],
         name=row["name"],
@@ -165,8 +202,7 @@ def creator_summary(conn: sqlite3.Connection, creator_id: int, today: date) -> C
         comments_to_views=row["comments_to_views"],
         default_cpm_eur=row["default_cpm_eur"],
         audience_source=row["audience_source"],
-        audience=parse_audience(row["verified_audience_json"], "verified")
-        or parse_audience(row["estimated_audience_json"], "estimated"),
+        audience=audience,
         index_status=row["index_status"],
         index_error=row["index_error"],
         paid_exposures_count=row["paid_exposures_count"],
@@ -175,6 +211,10 @@ def creator_summary(conn: sqlite3.Connection, creator_id: int, today: date) -> C
         base_fee_eur=row["base_fee_eur"],
         refused_categories=_refused(row),
         category_factors=_factors(row),
+        content_profile=row["content_profile"],
+        platforms=creator_platforms(row),
+        price_tier=price_tier(row["median_views_10"], pricing),
+        top_age_band=top_age_band(audience),
     )
 
 
@@ -275,12 +315,13 @@ def list_creator_summaries(
         sql += " AND is_roster = ?"
         params.append(int(is_roster))
     rows = conn.execute(sql + " ORDER BY is_roster DESC, name COLLATE NOCASE, id", params)
-    return [creator_summary(conn, r["id"], today) for r in rows.fetchall()]
+    pricing = load_pricing()  # once per request, not once per creator
+    return [creator_summary(conn, r["id"], today, pricing) for r in rows.fetchall()]
 
 
 EXPOSURE_SELECT = (
     "SELECT b.*, c.name AS creator_name, ci.platform, ci.url AS post_url, ci.external_id,"
-    " ci.is_story"
+    " ci.is_story, ci.captured_at"
     " FROM brand_exposures b JOIN creators c ON c.id = b.creator_id"
     " JOIN content_items ci ON ci.id = b.content_item_id"
 )
@@ -310,6 +351,7 @@ def exposure_from_row(r: sqlite3.Row, media_base: str) -> Exposure:
         confidence=r["confidence"],
         in_catalog=bool(r["in_catalog"]),
         is_story=bool(r["is_story"]),
+        captured_at=r["captured_at"],
     )
 
 

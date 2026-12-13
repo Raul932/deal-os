@@ -15,6 +15,7 @@ from app.api.deps import (
     google_deps,
     image_gen,
     index_deps,
+    proof_deps,
     strong_llm,
     track_deps,
 )
@@ -29,6 +30,7 @@ from app.services.indexing import IndexDeps
 from app.services.ledger import AudioDeps
 from app.services.llm import ModelClient, VisionClient
 from app.services.orgs import create_org
+from app.services.proof import ProofDeps
 from app.services.transcripts import TranscriptSources
 
 
@@ -115,6 +117,7 @@ def offline_analyze_deps() -> AnalyzeDeps:
         vision=NoLlm(),
         run=_no_tools,
         http=offline,
+        ad_client=NoLlm(),
     )
 
 
@@ -124,6 +127,27 @@ def no_real_analyze_clients() -> Iterator[None]:
     app.dependency_overrides[analyze_deps] = offline_analyze_deps
     yield
     app.dependency_overrides.pop(analyze_deps, None)
+
+
+def offline_proof_deps() -> ProofDeps:
+    """No YouTube client, no Apify token, no model, no captions, no network."""
+    offline = httpx2.Client(transport=httpx2.MockTransport(_no_network))
+    sources = TranscriptSources(_no_captions, _no_audio, offline, None)
+    return ProofDeps(
+        youtube=None,
+        tiktok_token=None,
+        http=offline,
+        audio=AudioDeps(sources=sources, collection=None, client=NoLlm()),
+        llm=NoLlm(),
+    )
+
+
+@pytest.fixture(autouse=True)
+def no_real_proof_clients() -> Iterator[None]:
+    """`POST /api/proof` reaches no real service unless a test overrides `proof_deps` (#131)."""
+    app.dependency_overrides[proof_deps] = offline_proof_deps
+    yield
+    app.dependency_overrides.pop(proof_deps, None)
 
 
 @pytest.fixture(autouse=True)

@@ -7,6 +7,7 @@ import { useId, type ReactNode } from "react";
 import { categoryLabel } from "@/lib/creator-pricing";
 import { STATUSES, STATUS_LABEL, formatBuilt, type OfferStatus } from "@/lib/deals";
 import type { Offer } from "@/lib/offer-state";
+import { contactedLine, type BrandOutreach } from "@/lib/radar";
 import { useNow } from "@/lib/use-now";
 
 const FROM: Record<Offer["source"], string> = {
@@ -22,10 +23,12 @@ export interface DealHeaderProps {
   /** Disables the status select while a change is saving. */
   statusBusy?: boolean;
   actions?: ReactNode;
+  /** The brand's newest outreach (#160), shown as "Contacted 2 days ago · Email". */
+  contacted?: BrandOutreach | null;
 }
 
 /** The deal page's header: brand, category and id, the status, where it came from, and actions. */
-export function DealHeader({ offer, status, onStatus, statusBusy = false, actions }: DealHeaderProps) {
+export function DealHeader({ offer, status, onStatus, statusBusy = false, actions, contacted }: DealHeaderProps) {
   const now = useNow();
   const statusId = useId();
   return (
@@ -73,6 +76,7 @@ export function DealHeader({ offer, status, onStatus, statusBusy = false, action
       <p className="text-sm text-muted-foreground">
         {FROM[offer.source]}
         {now ? ` · built ${formatBuilt(offer.created_at, now)}` : null}
+        {now && contacted ? ` · ${contactedLine(contacted, now)}` : null}
       </p>
     </header>
   );

@@ -2,10 +2,9 @@ import sqlite3
 
 import pytest
 
-from app.graphs.radar import STEPS, build_radar_graph, load_paid_posts, run_scan, scan_state
+from app.graphs.radar import STEPS, build_radar_graph, run_scan
 from app.models.schemas import Organization, ScanCounts, SponsorCreate
 from app.services.cache import JsonValue
-from app.services.catalog_suggestions import list_suggestions
 from app.services.llm import LlmConfigError
 from app.services.orgs import add_sponsor, create_org
 from app.services.radar import (
@@ -131,49 +130,3 @@ def test_get_campaign_include_past(conn: sqlite3.Connection, org: Organization) 
     assert get_campaign(conn, org.id, listed.id, "/") is None
     past = get_campaign(conn, org.id, listed.id, "/", include_past=True)
     assert past is not None and past.brand == "Wolt"
-
-
-def test_paid_posts_use_the_catalog_name_for_a_handle(
-    conn: sqlite3.Connection, org: Organization
-) -> None:  # #162
-    add_sponsor(
-        conn,
-        org.id,
-        SponsorCreate(brand="Smile Provide", category="beauty", name_variants=["getsmileprovide"]),
-    )
-    ana = creator(conn, org, "Ana", 200_000)
-    paid(conn, ana, 5, 100_000, brand="getsmileprovide", category="uncategorized")
-    paid(conn, ana, 3, 100_000, brand="Smile Provide", category="beauty")
-    assert {p.brand for p in load_paid_posts(conn, org.id)} == {"Smile Provide"}
-
-
-def test_scan_suggests_a_sponsor_for_a_campaign_brand_outside_the_catalog(
-    conn: sqlite3.Connection, org: Organization
-) -> None:  # #162
-    ana = creator(conn, org, "Ana", 200_000)
-    paid(conn, ana, 5, 100_000, brand="feetzandco", category="uncategorized")
-    feetz = (
-        '{"category": "fashion", "competitors": ["Happy Socks"], "adjacent_categories": [],'
-        ' "cooldown_days": 60, "name_variants": ["Feetz & Co"]}'
-    )
-    run_scan(org.id, TODAY, FakeClient([ANSWER, feetz]))
-    [found] = list_suggestions(conn, org.id)
-    assert (found.brand, found.source, found.campaign_brand) == (
-        "Feetz & Co",
-        "model",
-        "feetzandco",
-    )
-
-
-def test_scan_survives_a_failed_suggestion(conn: sqlite3.Connection, org: Organization) -> None:
-    ana = creator(conn, org, "Ana", 200_000)
-    paid(conn, ana, 5, 100_000, brand="feetzandco", category="uncategorized")
-    assert run_scan(org.id, TODAY, FakeClient([ANSWER, "{}", "{}"])).campaigns == 1
-    assert list_suggestions(conn, org.id) == []
-
-
-def test_dry_run_writes_no_suggestion(conn: sqlite3.Connection, org: Organization) -> None:
-    ana = creator(conn, org, "Ana", 200_000)
-    paid(conn, ana, 5, 100_000, brand="feetzandco", category="uncategorized")
-    scan_state(org.id, TODAY, FakeClient([ANSWER]), save=False)
-    assert list_suggestions(conn, org.id) == []

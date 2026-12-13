@@ -30,6 +30,28 @@ describe("OfferView", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Pepsi");
   });
 
+  it("shows when the brand was last contacted (#160)", async () => {
+    get.mockImplementation(async (path: string) =>
+      path === "/api/brand-outreach/latest"
+        ? ok({ id: 1, brand: "Pepsi", channel: "email", action: "copy_email", created_at: new Date().toISOString() })
+        : ok({ ...fixture, id: 7 }),
+    );
+    render(await view("7"));
+    expect(get).toHaveBeenCalledWith("/api/brand-outreach/latest", { params: { query: { brand: "Pepsi" } } });
+    expect(await screen.findByText(/· Contacted today · Email/)).toBeInTheDocument();
+  });
+
+  it("a failed outreach read only hides the Contacted line (#160)", async () => {
+    get.mockImplementation(async (path: string) =>
+      path === "/api/brand-outreach/latest"
+        ? { error: { detail: "boom" }, response: { ok: false, status: 500 } }
+        : ok({ ...fixture, id: 7 }),
+    );
+    render(await view("7"));
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Pepsi");
+    expect(screen.queryByText(/Contacted/)).toBeNull();
+  });
+
   it("404 → notFound", async () => {
     get.mockResolvedValueOnce({
       error: { detail: "Unknown offer: 7" },

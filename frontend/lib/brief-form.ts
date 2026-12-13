@@ -8,6 +8,7 @@
  */
 import { ApiError, BackendUnreachableError } from "./api";
 import { isUnknownOrgError, loadErrorMessage } from "./creators";
+import { FUNNEL_STAGES, type FunnelStage } from "./funnel";
 import { RunError } from "./sse";
 import type { components } from "./types";
 
@@ -131,6 +132,32 @@ export function formFromOffer(offer: Offer): BriefForm {
   };
 }
 
+/**
+ * A new brief opened from a Vault slot ("Start an offer with it", #142): the brand picked there
+ * and the slot's category, nothing parsed. The brand goes through `withBrand`, so a catalog
+ * sponsor brings its competitors and its catalog category (the one the backend prices with);
+ * any other brand keeps the slot's category.
+ */
+export function formFromVault(brand: string, category: string | null, catalog: readonly Sponsor[] | null): BriefForm {
+  const blank: BriefForm = {
+    brief: {
+      brand: null,
+      category,
+      budget_eur: null,
+      target_age_bands: [],
+      target_countries: [],
+      objectives: [],
+      mandatory_messages: [],
+      exclusions: [],
+    },
+    competitors: [],
+    competitorSource: catalog === null ? "catalog-unavailable" : "not-in-catalog",
+    catalogBrand: null,
+    competitorsEdited: false,
+  };
+  return brand ? withBrand(blank, brand, catalog) : blank;
+}
+
 export function withCompetitors(form: BriefForm, competitors: string[]): BriefForm {
   return { ...form, competitors, competitorsEdited: true };
 }
@@ -146,6 +173,30 @@ export function addChip(list: readonly string[], raw: string): string[] {
 
 export function removeChip(list: readonly string[], value: string): string[] {
   return list.filter((item) => item !== value);
+}
+
+/** The backend's limit on `creators_wanted` (`ParsedBrief` in `schemas.py`). */
+export const MAX_CREATORS_WANTED = 50;
+
+/**
+ * The "Creators wanted" field as the brief's `creators_wanted` (#131): a whole number from 1,
+ * capped at the backend's 50; empty, zero or not a number is null, and the run then picks
+ * the best fits.
+ */
+export function creatorsWanted(raw: string): number | null {
+  const value = Number(raw.trim());
+  if (!raw.trim() || !Number.isFinite(value)) return null;
+  const whole = Math.floor(value);
+  return whole < 1 ? null : Math.min(whole, MAX_CREATORS_WANTED);
+}
+
+/**
+ * The "Stage" select's value as the brief's `objective_stage` (#131): one of the three funnel
+ * stages, or null for "Not set" (the empty value). Shown only: the run's creators, scores,
+ * prices and order do not depend on it.
+ */
+export function objectiveStage(raw: string): FunnelStage | null {
+  return FUNNEL_STAGES.find((stage) => stage === raw) ?? null;
 }
 
 /** A two-letter country code, upper-cased, or `null`. */

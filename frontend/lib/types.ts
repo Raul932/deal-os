@@ -42,6 +42,40 @@ export interface paths {
         patch: operations["update_contact_status"];
         trace?: never;
     };
+    "/api/brand-outreach": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Brand Outreach */
+        post: operations["create_brand_outreach"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/brand-outreach/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Latest Brand Outreach */
+        get: operations["get_latest_brand_outreach"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/briefs/parse": {
         parameters: {
             query?: never;
@@ -330,6 +364,27 @@ export interface paths {
          *     offer's brief. 422 for an edit the offer cannot take; nothing is saved then.
          */
         patch: operations["update_offer"];
+        trace?: never;
+    };
+    "/api/offers/{offer_id}/contract": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Contract Draft
+         * @description The deal's contract draft (#131), built from the saved offer: its total is the deal
+         *     page's. 404 outside the organization.
+         */
+        get: operations["get_contract_draft"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/orgs": {
@@ -668,7 +723,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create Proof */
+        /**
+         * Create Proof
+         * @description Fetches the post fresh (up to a minute) and returns the stored report; a second check of
+         *     the same creator replaces it. 404: unknown offer or a creator not included; 409: the deal is
+         *     not Won; 422: not one YouTube or TikTok video (Instagram included), or no such post; 502:
+         *     the platform did not answer; 503: its key or token is not set, or DEMO_MODE
+         *     is on and the post is not cached.
+         */
         post: operations["create_proof"];
         delete?: never;
         options?: never;
@@ -734,6 +796,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/radar/future-stars/checks/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Profile Checks
+         * @description Loads the check files the Chrome session wrote. A newer check replaces an older one;
+         *     a file that does not fit is skipped, and `warnings` says why.
+         */
+        post: operations["import_profile_checks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/radar/future-stars/checks/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Prepare Profile Checks
+         * @description Writes the next prospects for the Chrome profile check session to the organisation's
+         *     `imports/chrome/prospect_checks/<org id>/queue.json` and returns them: the first ones in list
+         *     order that are not dismissed and not checked yet. Overwrites the file.
+         */
+        post: operations["prepare_profile_checks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/radar/future-stars/discover": {
         parameters: {
             query?: never;
@@ -745,8 +850,9 @@ export interface paths {
         put?: never;
         /**
          * Discover Prospects
-         * @description Searches TikTok and YouTube for new Romanian creators and records them as prospects.
-         *     `notes` says which source or seed was skipped and why.
+         * @description Searches TikTok, YouTube and Influencers.club (fastest-growing Romanian creators) for new
+         *     creators and records them as prospects. `notes` says which source or seed was skipped and
+         *     why, and how many Influencers.club credits are left.
          */
         post: operations["discover_prospects"];
         delete?: never;
@@ -937,6 +1043,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/share/{token}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer Shared Offer
+         * @description The client accepts the offer or asks for changes. An accept sets the deal Won. 404 for an
+         *     unknown link, 409 when the link is closed (already answered, Won, Lost, archived or with no
+         *     creator), 422 for a Tier 2 accept on an offer without Tier 2 extras.
+         */
+        post: operations["answer_shared_offer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/slots/{slot_id}": {
         parameters: {
             query?: never;
@@ -991,7 +1119,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Sponsors */
+        /**
+         * List Sponsors
+         * @description The roster's sponsors: added by hand, or paid for by a roster creator (#182).
+         *     `include_market` adds the market brands, for the screens that look a brand up.
+         */
         get: operations["list_sponsors"];
         put?: never;
         /** Create Sponsor */
@@ -1034,65 +1166,6 @@ export interface paths {
         put?: never;
         /** Suggest Sponsor */
         post: operations["suggest_sponsor"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/sponsors/suggestions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Suggestions
-         * @description Pending catalog suggestions whose brand is not in the catalog, the ones that name a
-         *     current Radar campaign brand first.
-         */
-        get: operations["list_suggestions"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/sponsors/suggestions/{suggestion_id}/approve": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Approve Suggestion
-         * @description Adds the suggestion to the catalog (the rep's brand and category when given) and reruns
-         *     Layer 1, so posts that tag the brand's handle move to the catalog brand.
-         */
-        post: operations["approve_suggestion"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/sponsors/suggestions/{suggestion_id}/dismiss": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Dismiss Suggestion */
-        post: operations["dismiss_suggestion"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1311,6 +1384,47 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * AdBrand
+         * @description A brand the post advertises. `disclosed`: the post says it is paid; `promotional`: it
+         *     pushes the brand without saying so.
+         */
+        AdBrand: {
+            /** Brand */
+            brand: string;
+            /** Evidence */
+            evidence: components["schemas"]["AdEvidence"][];
+            /** In Catalog */
+            in_catalog: boolean;
+            /**
+             * Is Roster
+             * @default false
+             */
+            is_roster: boolean;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "disclosed" | "promotional";
+        };
+        /**
+         * AdEvidence
+         * @description One piece of evidence that a post advertises a brand, found word for word in the post.
+         *     `timestamp_sec` for speech, `tile_index` for the contact sheet.
+         */
+        AdEvidence: {
+            /** Quote */
+            quote: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "paid_flag" | "title" | "description" | "tags" | "speech" | "screen";
+            /** Tile Index */
+            tile_index?: number | null;
+            /** Timestamp Sec */
+            timestamp_sec?: number | null;
+        };
+        /**
          * AdReason
          * @description One brand-safety reason, with its evidence: a post URL and a quote or ledger row.
          */
@@ -1335,6 +1449,22 @@ export interface components {
             quote?: string | null;
             /** Text */
             text: string;
+        };
+        /**
+         * AdVerdict
+         * @description The analyzer's answer to "is this post an ad, and for whom". Set by code, not the
+         *     model.
+         */
+        AdVerdict: {
+            /** Brands */
+            brands: components["schemas"]["AdBrand"][];
+            /** Reason */
+            reason: string;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "ad" | "likely_ad" | "not_ad";
         };
         /**
          * AnalyzeUrlEvent
@@ -1476,6 +1606,11 @@ export interface components {
             /** Brand */
             brand: string;
             /**
+             * Channel
+             * @enum {string}
+             */
+            channel: "email" | "form" | "phone";
+            /**
              * Found At
              * Format: date
              */
@@ -1498,6 +1633,31 @@ export interface components {
             status: "unverified" | "verified" | "bounced" | "opted_out";
             /** Value */
             value: string;
+        };
+        /**
+         * BrandOutreach
+         * @description One logged contact with a brand. It is kept per brand, so it outlives Radar rescans.
+         */
+        BrandOutreach: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "copy_email" | "copy_form" | "open_form";
+            /** Brand */
+            brand: string;
+            /**
+             * Channel
+             * @enum {string}
+             */
+            channel: "email" | "form";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: number;
         };
         /** BriefRunRequest */
         BriefRunRequest: {
@@ -1522,6 +1682,11 @@ export interface components {
             angle_summary: string;
             /** Brand */
             brand: string;
+            /**
+             * Brand Is Partner
+             * @default false
+             */
+            brand_is_partner: boolean;
             /** Category */
             category: string;
             /** Creators */
@@ -1605,37 +1770,6 @@ export interface components {
             name: string;
         };
         /**
-         * CatalogSuggestion
-         * @description A sponsor catalog entry a rep can approve (#162): from the Chrome research file
-         *     (`competitors_suggested.json`) or from the model, for a Radar campaign brand that is not in
-         *     the catalog. `category` is `None` when the research gave none on the shared list: the rep
-         *     picks one on approval. `campaign_brand` is the current Radar campaign brand (often an
-         *     account handle) the suggestion names.
-         */
-        CatalogSuggestion: {
-            /** Brand */
-            brand: string;
-            /** Campaign Brand */
-            campaign_brand: string | null;
-            /** Category */
-            category: string | null;
-            /** Competitors */
-            competitors: string[];
-            /** Id */
-            id: number;
-            /** Name Variants */
-            name_variants: string[];
-            /** Reason */
-            reason: string | null;
-            /**
-             * Source
-             * @enum {string}
-             */
-            source: "chrome" | "model";
-            /** Suggested At */
-            suggested_at: string | null;
-        };
-        /**
          * CategoryPrice
          * @description One row of the pricing editor: a category and the creator's price for a brand in it,
          *     with no partner discount.
@@ -1663,6 +1797,83 @@ export interface components {
             slots: number;
         };
         /**
+         * CheckImport
+         * @description The result of "Load check results": check files stored, and files skipped with why.
+         */
+        CheckImport: {
+            /** Loaded */
+            loaded: number;
+            /** Skipped */
+            skipped: number;
+            /** Warnings */
+            warnings: string[];
+        };
+        /**
+         * CheckQueue
+         * @description What "Prepare next" wrote to the queue file for the Chrome session (#168).
+         */
+        CheckQueue: {
+            /** Path */
+            path: string;
+            /**
+             * Prepared At
+             * Format: date-time
+             */
+            prepared_at: string;
+            /** Prospects */
+            prospects: components["schemas"]["QueueItem"][];
+        };
+        /**
+         * ClientAnswer
+         * @description The answer stored on the deal. `tier` and `total_eur` (the Tier 1 or Tier 2 total when it
+         *     was accepted) are None for "changes".
+         */
+        ClientAnswer: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Declined Slot Ids
+             * @default []
+             */
+            declined_slot_ids: number[];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "accepted" | "changes";
+            /** Name */
+            name: string;
+            /** Note */
+            note: string | null;
+            /** Tier */
+            tier: ("tier1" | "tier2") | null;
+            /** Total Eur */
+            total_eur: number | null;
+        };
+        /**
+         * ClientAnswerRequest
+         * @description `POST /api/share/{token}/answer`: the client's name, an optional note and, for an accept,
+         *     what is accepted (`tier1` when not sent).
+         */
+        ClientAnswerRequest: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "accepted" | "changes";
+            /** Name */
+            name: string;
+            /** Note */
+            note?: string | null;
+            /** Shown Total Cents */
+            shown_total_cents?: number | null;
+            /** Tier */
+            tier?: ("tier1" | "tier2") | null;
+        };
+        /**
          * CompetitorExpansion
          * @description LLM schema: the competitor set for a brand.
          */
@@ -1685,6 +1896,64 @@ export interface components {
              * @enum {string}
              */
             status: "unverified" | "verified" | "bounced" | "opted_out";
+        };
+        /**
+         * ContractCreator
+         * @description One included creator in the contract draft: what they deliver and one price (terms in).
+         */
+        ContractCreator: {
+            /** Deliverables */
+            deliverables: components["schemas"]["SharedDeliverable"][];
+            /** Name */
+            name: string;
+            /** Price Eur */
+            price_eur: number;
+        };
+        /**
+         * ContractDraft
+         * @description `GET /api/offers/{id}/contract`: a printable draft built from the saved offer. `total_eur`
+         *     is the deal page's total (the Tier 2 total when the client accepted the extras).
+         *     `exclusivity_line` is the exclusivity set on the deal, else the brief's cooldown, else None.
+         */
+        ContractDraft: {
+            answer: components["schemas"]["ClientAnswer"] | null;
+            /** Brand */
+            brand: string;
+            /** Creators */
+            creators: components["schemas"]["ContractCreator"][];
+            /** Exclusivity Line */
+            exclusivity_line: string | null;
+            /** Extras */
+            extras: components["schemas"]["ContractExtra"][];
+            /** Mandatory Messages */
+            mandatory_messages: string[];
+            /** Offer Id */
+            offer_id: number;
+            /** Organization */
+            organization: string;
+            /**
+             * Saved At
+             * Format: date-time
+             */
+            saved_at: string;
+            /** Term Lines */
+            term_lines: components["schemas"]["TermLine"][];
+            /** Timeline */
+            timeline: string | null;
+            /** Total Eur */
+            total_eur: number;
+        };
+        /**
+         * ContractExtra
+         * @description A Tier 2 slot or owned event, listed only when the client accepted the Tier 2 extras.
+         */
+        ContractExtra: {
+            /** Detail */
+            detail: string | null;
+            /** Label */
+            label: string;
+            /** Price Eur */
+            price_eur: number;
         };
         /** Cooldown */
         Cooldown: {
@@ -1740,6 +2009,10 @@ export interface components {
         CreatorEdit: {
             /** Cpm Eur */
             cpm_eur?: number | null;
+            /** Deliverables */
+            deliverables?: {
+                [key: string]: number;
+            } | null;
             /** Fee Eur */
             fee_eur?: number | null;
             /** Included */
@@ -1850,6 +2123,8 @@ export interface components {
             };
             /** Comments To Views */
             comments_to_views?: number | null;
+            /** Content Profile */
+            content_profile?: string | null;
             /** Default Cpm Eur */
             default_cpm_eur?: number | null;
             /** Entity Id */
@@ -1880,10 +2155,35 @@ export interface components {
             /** Paid Exposures Count */
             paid_exposures_count: number;
             /**
+             * Platforms
+             * @default []
+             */
+            platforms: ("youtube" | "tiktok" | "instagram")[];
+            /** Price Tier */
+            price_tier?: ("micro" | "mid" | "top") | null;
+            /**
              * Refused Categories
              * @default []
              */
             refused_categories: string[];
+            /** Top Age Band */
+            top_age_band?: ("13-17" | "18-24" | "25-34" | "35+") | null;
+        };
+        /**
+         * CreatorTracking
+         * @description An included creator's promo code and tracked link (#131), from `services/tracking.py`:
+         *     the same brand, deal and creator always give the same code and link. `link` is None until
+         *     the deal has a landing page.
+         */
+        CreatorTracking: {
+            /** Code */
+            code: string;
+            /** Creator Id */
+            creator_id: number;
+            /** Link */
+            link: string | null;
+            /** Name */
+            name: string;
         };
         /**
          * CreatorUpdate
@@ -1939,6 +2239,48 @@ export interface components {
              */
             status: "draft" | "sent" | "won" | "lost";
         };
+        /**
+         * DealTerms
+         * @description The terms set on a deal: exclusivity by length, usage rights (the brand may run the
+         *     content as paid ads) and peak season (the campaign runs in Q4).
+         */
+        DealTerms: {
+            /**
+             * Exclusivity
+             * @default none
+             * @enum {string}
+             */
+            exclusivity: "none" | "3_months" | "6_months";
+            /**
+             * Peak Season
+             * @default false
+             */
+            peak_season: boolean;
+            /**
+             * Usage Rights
+             * @default false
+             */
+            usage_rights: boolean;
+        };
+        /**
+         * Deliverable
+         * @description One line of a creator's package: quantity × unit, the unit the creator's price × share.
+         */
+        Deliverable: {
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "youtube_integration" | "youtube_dedicated" | "youtube_short" | "tiktok_video" | "instagram_reel" | "instagram_story_set" | "package";
+            /** Quantity */
+            quantity: number;
+            /** Share */
+            share: number;
+            /** Total Eur */
+            total_eur: number;
+            /** Unit Eur */
+            unit_eur: number;
+        };
         /** Entity */
         Entity: {
             /** Id */
@@ -1965,6 +2307,8 @@ export interface components {
         Exposure: {
             /** Brand */
             brand: string;
+            /** Captured At */
+            captured_at?: string | null;
             /** Category */
             category: string;
             /** Confidence */
@@ -2019,6 +2363,22 @@ export interface components {
              * @enum {string}
              */
             severity: "hard_block" | "soft_warning" | "clean" | "prior_partner";
+        };
+        /**
+         * FormatOption
+         * @description A format the creator can deliver and its share of the creator's price (1.0 for the main
+         *     format of their main platform).
+         */
+        FormatOption: {
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "youtube_integration" | "youtube_dedicated" | "youtube_short" | "tiktok_video" | "instagram_reel" | "instagram_story_set" | "package";
+            /** Max Quantity */
+            max_quantity: number;
+            /** Share */
+            share: number;
         };
         /** FutureStar */
         FutureStar: {
@@ -2125,6 +2485,8 @@ export interface components {
             name: string;
             /** Price Eur */
             price_eur: number;
+            /** Role */
+            role?: ("awareness" | "consideration" | "conversion") | null;
         };
         /**
          * LeadEvidence
@@ -2155,6 +2517,35 @@ export interface components {
             screenshot_url: string | null;
             /** Url */
             url: string;
+        };
+        /**
+         * LineRoles
+         * @description The funnel role of every offer line (#131), from `config/funnel.yaml`: creators by id
+         *     (their main platform), slots by id (their integration level), owned events and tracks by
+         *     their `InternalAsset.id` (their kind). A line with no role is left out. Shown only.
+         */
+        LineRoles: {
+            /**
+             * Assets
+             * @default {}
+             */
+            assets: {
+                [key: string]: "awareness" | "consideration" | "conversion";
+            };
+            /**
+             * Creators
+             * @default {}
+             */
+            creators: {
+                [key: string]: "awareness" | "consideration" | "conversion";
+            };
+            /**
+             * Slots
+             * @default {}
+             */
+            slots: {
+                [key: string]: "awareness" | "consideration" | "conversion";
+            };
         };
         /** MessageCheck */
         MessageCheck: {
@@ -2206,6 +2597,7 @@ export interface components {
         };
         /** Offer */
         Offer: {
+            answer?: components["schemas"]["ClientAnswer"] | null;
             /** Archived At */
             archived_at?: string | null;
             /** Brand */
@@ -2239,9 +2631,34 @@ export interface components {
             excluded: components["schemas"]["OfferCreator"][];
             /** Id */
             id: number;
+            /** Landing Url */
+            landing_url?: string | null;
             parsed_brief: components["schemas"]["ParsedBrief"];
+            /**
+             * Proofs
+             * @default []
+             */
+            proofs: components["schemas"]["ProofReport"][];
+            reach?: components["schemas"]["OfferReach"] | null;
+            /**
+             * @default {
+             *       "assets": {},
+             *       "creators": {},
+             *       "slots": {}
+             *     }
+             */
+            roles: components["schemas"]["LineRoles"];
+            /** Selection Note */
+            selection_note?: string | null;
             /** Share Token */
             share_token: string;
+            /**
+             * Slot States
+             * @default {}
+             */
+            slot_states: {
+                [key: string]: "available" | "held_here" | "held_elsewhere" | "sold_here" | "sold_elsewhere" | "not_held" | "gone";
+            };
             /**
              * Source
              * @enum {string}
@@ -2255,8 +2672,27 @@ export interface components {
              * @enum {string}
              */
             status: "draft" | "sent" | "won" | "lost";
+            /**
+             * Term Lines
+             * @default []
+             */
+            term_lines: components["schemas"]["TermLine"][];
+            term_options?: components["schemas"]["TermOptions"] | null;
+            /**
+             * @default {
+             *       "exclusivity": "none",
+             *       "peak_season": false,
+             *       "usage_rights": false
+             *     }
+             */
+            terms: components["schemas"]["DealTerms"];
             tier1: components["schemas"]["OfferTier"];
             tier2: components["schemas"]["OfferTier"];
+            /**
+             * Tracking
+             * @default []
+             */
+            tracking: components["schemas"]["CreatorTracking"][];
             /** Updated At */
             updated_at?: string | null;
         };
@@ -2265,18 +2701,36 @@ export interface components {
             audience?: components["schemas"]["Audience"] | null;
             /** Avatar Url */
             avatar_url?: string | null;
+            /** Bench Reason */
+            bench_reason?: ("over_budget" | "weak_fit" | "not_needed") | null;
+            /** Brand Fit */
+            brand_fit?: number | null;
+            /** Brand Fit Reason */
+            brand_fit_reason?: string | null;
             /** Concepts */
             concepts: components["schemas"]["InVoiceConcept"][];
             /** Cpm Eur */
             cpm_eur: number;
             /** Creator Id */
             creator_id: number;
+            /**
+             * Deliverables
+             * @default []
+             */
+            deliverables: components["schemas"]["Deliverable"][];
             /** Entity Name */
             entity_name?: string | null;
             /** Findings */
             findings: components["schemas"]["Finding"][];
+            /**
+             * Formats
+             * @default []
+             */
+            formats: components["schemas"]["FormatOption"][];
             /** Included */
             included: boolean;
+            /** Main Platform */
+            main_platform?: ("youtube" | "tiktok" | "instagram") | null;
             /** Match Score */
             match_score: number;
             /** Median Views 10 */
@@ -2312,7 +2766,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "built" | "edited" | "status" | "archived" | "restored";
+            kind: "built" | "edited" | "status" | "archived" | "restored" | "terms" | "client";
         };
         /** OfferPatch */
         OfferPatch: {
@@ -2322,8 +2776,27 @@ export interface components {
             edits?: {
                 [key: string]: components["schemas"]["CreatorEdit"];
             } | null;
+            /** Landing Url */
+            landing_url?: string | null;
             /** Status */
             status?: ("draft" | "sent" | "won" | "lost") | null;
+            terms?: components["schemas"]["DealTerms"] | null;
+        };
+        /**
+         * OfferReach
+         * @description The offer's reach (#131), from the included creators with the saved edits and terms: the
+         *     projected views (the sum of their median views over the last 10 posts) and the offer's CPM
+         *     (their total over those views; None without views). `high_cpm_ratio` is the configured
+         *     multiple of the offer CPM at which a card says "High price for the reach". Creators only:
+         *     Tier 2 slots and owned events change neither figure. Shown only, never used to pick.
+         */
+        OfferReach: {
+            /** Cpm Eur */
+            cpm_eur: number | null;
+            /** High Cpm Ratio */
+            high_cpm_ratio: number;
+            /** Projected Views */
+            projected_views: number;
         };
         /** OfferRun */
         OfferRun: {
@@ -2354,6 +2827,8 @@ export interface components {
             budget_eur: number | null;
             /** Category */
             category: string;
+            /** Cpm Eur */
+            cpm_eur?: number | null;
             /**
              * Created At
              * Format: date-time
@@ -2365,6 +2840,11 @@ export interface components {
             id: number;
             /** Included Count */
             included_count: number;
+            /**
+             * Projected Views
+             * @default 0
+             */
+            projected_views: number;
             /**
              * Source
              * @enum {string}
@@ -2426,6 +2906,7 @@ export interface components {
              * @enum {string}
              */
             kind: "same_brand" | "competitor";
+            last_outreach?: components["schemas"]["BrandOutreach"] | null;
             /** Score */
             score: number;
             /**
@@ -2454,6 +2935,25 @@ export interface components {
         OrganizationCreate: {
             /** Name */
             name: string;
+        };
+        /**
+         * OutreachCreate
+         * @description A rep copied a pitch or opened a brand's contact form (#160): the brand was contacted.
+         */
+        OutreachCreate: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "copy_email" | "copy_form" | "open_form";
+            /** Brand */
+            brand: string;
+            /** Campaign Id */
+            campaign_id?: number | null;
+            /** Contact Id */
+            contact_id?: number | null;
+            /** Offer Id */
+            offer_id?: number | null;
         };
         /**
          * OwnAsset
@@ -2566,12 +3066,16 @@ export interface components {
             budget_eur?: number | null;
             /** Category */
             category?: string | null;
+            /** Creators Wanted */
+            creators_wanted?: number | null;
             /** Exclusions */
             exclusions: string[];
             /** Mandatory Messages */
             mandatory_messages: string[];
             /** Max Under18 Share */
             max_under18_share?: number | null;
+            /** Objective Stage */
+            objective_stage?: ("awareness" | "consideration" | "conversion") | null;
             /** Objectives */
             objectives: string[];
             /** Target Age Bands */
@@ -2583,11 +3087,12 @@ export interface components {
         };
         /**
          * PitchEmail
-         * @description LLM schema: a pitch email to a brand.
+         * @description A pitch email to a brand, with its best contact.
          */
         PitchEmail: {
             /** Body */
             body: string;
+            contact?: components["schemas"]["BrandContact"] | null;
             /** Evidence Bullets */
             evidence_bullets: string[];
             /** Subject */
@@ -2823,23 +3328,104 @@ export interface components {
             /** Type */
             type?: ("film" | "youtube_show" | "music_video") | null;
         };
-        /** ProofReport */
+        /**
+         * ProfileCheck
+         * @description What a Chrome profile check saw and the verdict code gave it (#168). Every number and
+         *     the verdict come from code: the session only reads the page. None is unknown, never 0.
+         */
+        ProfileCheck: {
+            /** Account Kind */
+            account_kind?: ("person" | "brand" | "fan_page" | "repost_page" | "unclear") | null;
+            /** Account Kind Reason */
+            account_kind_reason?: string | null;
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /** Followers Seen */
+            followers_seen?: number | null;
+            /** Median Views */
+            median_views?: number | null;
+            /** Posts 30D */
+            posts_30d?: number | null;
+            /** Reasons */
+            reasons: string[];
+            /** Romanian Reason */
+            romanian_reason?: string | null;
+            /** Screenshot Url */
+            screenshot_url?: string | null;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "confirmed" | "doubtful" | "rejected";
+            /** Views Ratio */
+            views_ratio?: number | null;
+        };
+        /**
+         * ProofReport
+         * @description One proof run on a creator's published post for a Won deal (#131, #41), stored per deal
+         *     and creator. Every figure is the platform's at `checked_at` or comes from `pricing.py`; none
+         *     from a model. `actual_cpm_eur` is the creator's price over the actual views,
+         *     `projected_cpm_eur` over the offer's projected views for the creator (`projected_views`: the
+         *     median per post × the posts in the package, as the deal page shows it); both None without
+         *     views. The actual CPM divides the whole package price by the one checked post's views. The
+         *     sentiment splits are None on TikTok, and when the comments could not be read. `new_exposure`
+         *     is the paid exposure written to the ledger: None when the post is not on the creator's
+         *     channel. `notes` say what was not checked and why.
+         */
         ProofReport: {
+            /** Actual Cpm Eur */
+            actual_cpm_eur: number | null;
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /** Code Found */
+            code_found: boolean;
+            /** Comments */
+            comments: number | null;
             /** Creator Id */
             creator_id: number;
-            creator_sentiment: components["schemas"]["SentimentSplit"];
+            creator_sentiment?: components["schemas"]["SentimentSplit"] | null;
             /** Disclosure Found */
             disclosure_found: boolean;
             /** Disclosure Term */
             disclosure_term?: string | null;
+            /** Likes */
+            likes: number | null;
+            /** Link Found */
+            link_found: boolean;
             /** Messages */
             messages: components["schemas"]["MessageCheck"][];
-            new_exposure: components["schemas"]["Exposure"];
+            new_exposure?: components["schemas"]["Exposure"] | null;
+            /**
+             * Notes
+             * @default []
+             */
+            notes: string[];
             /** Offer Id */
             offer_id: number;
-            sponsor_sentiment: components["schemas"]["SentimentSplit"];
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "youtube" | "tiktok" | "instagram";
+            /** Price Eur */
+            price_eur: number;
+            /** Projected Cpm Eur */
+            projected_cpm_eur: number | null;
+            /** Projected Views */
+            projected_views: number;
+            sponsor_sentiment?: components["schemas"]["SentimentSplit"] | null;
+            /** Tracking Quote */
+            tracking_quote: string | null;
             /** Url */
             url: string;
+            /** Views */
+            views: number | null;
         };
         /** ProofRequest */
         ProofRequest: {
@@ -2857,6 +3443,7 @@ export interface components {
         Prospect: {
             /** Avatar Url */
             avatar_url?: string | null;
+            check?: components["schemas"]["ProfileCheck"] | null;
             /** Country */
             country?: string | null;
             /**
@@ -2866,6 +3453,10 @@ export interface components {
             first_seen: string;
             /** Followers */
             followers?: number | null;
+            /** Growth Months */
+            growth_months?: number | null;
+            /** Growth Pct */
+            growth_pct?: number | null;
             handles: components["schemas"]["Handles"];
             /** Id */
             id: number;
@@ -2925,7 +3516,7 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "tiktok_hashtag" | "tiktok_search" | "youtube_search" | "youtube_trending";
+            source: "tiktok_hashtag" | "tiktok_search" | "youtube_search" | "youtube_trending" | "influencers_club";
             /** Subject */
             subject: string;
         };
@@ -2933,6 +3524,25 @@ export interface components {
         PublishResult: {
             /** Published Slot Ids */
             published_slot_ids: number[];
+        };
+        /**
+         * QueueItem
+         * @description One prospect for the Chrome profile check session.
+         */
+        QueueItem: {
+            /** Followers Stored */
+            followers_stored?: number | null;
+            /** Handle */
+            handle: string;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "youtube" | "tiktok" | "instagram";
+            /** Profile Url */
+            profile_url: string;
+            /** Prospect Id */
+            prospect_id: number;
         };
         /**
          * RadarLead
@@ -3043,6 +3653,11 @@ export interface components {
             label: string;
             /** Points */
             points: number;
+            /**
+             * Unknown
+             * @default false
+             */
+            unknown: boolean;
             /** Value */
             value: number;
         };
@@ -3050,6 +3665,8 @@ export interface components {
         ScoreParts: {
             /** Audience Fit */
             audience_fit?: number | null;
+            /** Brand Fit */
+            brand_fit?: number | null;
             /** Category Affinity */
             category_affinity?: number | null;
             /** Engagement Momentum */
@@ -3129,16 +3746,40 @@ export interface components {
             audience: components["schemas"]["SharedAudience"] | null;
             /** Avatar Url */
             avatar_url: string | null;
+            /** Code */
+            code?: string | null;
             /** Concepts */
             concepts: components["schemas"]["SharedConcept"][];
+            /**
+             * Deliverables
+             * @default []
+             */
+            deliverables: components["schemas"]["SharedDeliverable"][];
             /** Entity Name */
             entity_name: string | null;
+            /** Link */
+            link?: string | null;
             /** Median Views 10 */
             median_views_10: number;
             /** Name */
             name: string;
             /** Price Eur */
             price_eur: number;
+            /** Role */
+            role?: ("awareness" | "consideration" | "conversion") | null;
+        };
+        /**
+         * SharedDeliverable
+         * @description One line of a creator's package as the client sees it: the format and how many (#131).
+         */
+        SharedDeliverable: {
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "youtube_integration" | "youtube_dedicated" | "youtube_short" | "tiktok_video" | "instagram_reel" | "instagram_story_set" | "package";
+            /** Quantity */
+            quantity: number;
         };
         /**
          * SharedOffer
@@ -3146,14 +3787,22 @@ export interface components {
          *     saved edits, at their saved prices. No blocked or excluded creator, findings or scores.
          */
         SharedOffer: {
+            answer?: components["schemas"]["ClientAnswer"] | null;
             /** Brand */
             brand: string;
+            /**
+             * Can Answer
+             * @default false
+             */
+            can_answer: boolean;
             /** Category */
             category: string;
             /** Competitors */
             competitors: string[];
             /** Cooldown Days */
             cooldown_days: number;
+            /** Cpm Eur */
+            cpm_eur?: number | null;
             /**
              * Created At
              * Format: date-time
@@ -3161,18 +3810,35 @@ export interface components {
             created_at: string;
             /** Creators */
             creators: components["schemas"]["SharedCreator"][];
+            /**
+             * Has Tier2
+             * @default false
+             */
+            has_tier2: boolean;
             /** Internal Assets */
             internal_assets: components["schemas"]["InternalAsset"][];
+            /** Objective Stage */
+            objective_stage?: ("awareness" | "consideration" | "conversion") | null;
             /** Objectives */
             objectives: string[];
             /** Organization */
             organization: string;
+            /**
+             * Projected Views
+             * @default 0
+             */
+            projected_views: number;
             /** Slots */
             slots: components["schemas"]["SharedSlot"][];
             /** Target Age Bands */
             target_age_bands: ("13-17" | "18-24" | "25-34" | "35+")[];
             /** Target Countries */
             target_countries: string[];
+            /**
+             * Term Lines
+             * @default []
+             */
+            term_lines: components["schemas"]["TermLine"][];
             /** Tier1 Total Eur */
             tier1_total_eur: number;
             /** Tier2 Total Eur */
@@ -3196,6 +3862,8 @@ export interface components {
              * @enum {string}
              */
             production_type: "film" | "youtube_show" | "music_video";
+            /** Role */
+            role?: ("awareness" | "consideration" | "conversion") | null;
             /** Scene Heading */
             scene_heading: string;
             /** Scene Number */
@@ -3315,10 +3983,14 @@ export interface components {
             id: number;
             /** Is Ecosystem Partner */
             is_ecosystem_partner: boolean;
+            /** Is Roster Sponsor */
+            is_roster_sponsor?: boolean | null;
             /** Name Variants */
             name_variants: string[];
             /** Notes */
             notes?: string | null;
+            /** Roster Paid Posts */
+            roster_paid_posts?: number | null;
         };
         /** SponsorCreate */
         SponsorCreate: {
@@ -3410,14 +4082,28 @@ export interface components {
             reason: string;
         };
         /**
-         * SuggestionApproval
-         * @description The rep's edits on approval: `None` keeps the suggestion's value.
+         * TermLine
+         * @description One set term as the build-up shows it: "Exclusivity, 3 months" × 1.3.
          */
-        SuggestionApproval: {
-            /** Brand */
-            brand?: string | null;
-            /** Category */
-            category?: string | null;
+        TermLine: {
+            /** Factor */
+            factor: number;
+            /** Label */
+            label: string;
+        };
+        /**
+         * TermOptions
+         * @description The configured factor of every term, for the deal page's terms panel.
+         */
+        TermOptions: {
+            /** Exclusivity */
+            exclusivity: {
+                [key: string]: number;
+            };
+            /** Peak Season */
+            peak_season: number;
+            /** Usage Rights */
+            usage_rights: number;
         };
         /**
          * TextDetection
@@ -3458,6 +4144,7 @@ export interface components {
         };
         /** UrlAnalysis */
         UrlAnalysis: {
+            ad?: components["schemas"]["AdVerdict"] | null;
             /** Audio Mentions */
             audio_mentions: components["schemas"]["AudioMention"][];
             /** Contact Sheet Url */
@@ -3466,6 +4153,11 @@ export interface components {
             exposures: components["schemas"]["Exposure"][];
             /** Id */
             id: number;
+            /**
+             * On Roster
+             * @default false
+             */
+            on_roster: boolean;
             /**
              * Platform
              * @enum {string}
@@ -3745,6 +4437,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BrandContact"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_brand_outreach: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OutreachCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrandOutreach"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_latest_brand_outreach: {
+        parameters: {
+            query: {
+                brand: string;
+            };
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrandOutreach"] | null;
                 };
             };
             /** @description Validation Error */
@@ -4352,6 +5112,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Offer"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_contract_draft: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path: {
+                offer_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractDraft"];
                 };
             };
             /** @description Validation Error */
@@ -5150,6 +5943,68 @@ export interface operations {
             };
         };
     };
+    import_profile_checks: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckImport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    prepare_profile_checks: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckQueue"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     discover_prospects: {
         parameters: {
             query?: never;
@@ -5472,6 +6327,41 @@ export interface operations {
             };
         };
     };
+    answer_shared_offer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClientAnswerRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedOffer"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     update_slot: {
         parameters: {
             query?: never;
@@ -5548,7 +6438,9 @@ export interface operations {
     };
     list_sponsors: {
         parameters: {
-            query?: never;
+            query?: {
+                include_market?: boolean;
+            };
             header?: {
                 "x-org-id"?: number | null;
             };
@@ -5670,105 +6562,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CompetitorExpansion"];
                 };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_suggestions: {
-        parameters: {
-            query?: never;
-            header?: {
-                "x-org-id"?: number | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CatalogSuggestion"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    approve_suggestion: {
-        parameters: {
-            query?: never;
-            header?: {
-                "x-org-id"?: number | null;
-            };
-            path: {
-                suggestion_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SuggestionApproval"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Sponsor"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    dismiss_suggestion: {
-        parameters: {
-            query?: never;
-            header?: {
-                "x-org-id"?: number | null;
-            };
-            path: {
-                suggestion_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description Validation Error */
             422: {

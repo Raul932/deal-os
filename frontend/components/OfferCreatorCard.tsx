@@ -1,40 +1,71 @@
+import { TriangleAlert } from "lucide-react";
 import { cn } from "cn";
 import { formatViews } from "@/lib/creators";
-import { buildLines } from "@/lib/offer-build";
-import type { CreatorEdit, OfferCreator } from "@/lib/offer-state";
+import { FORMAT_LABEL, type DeliverableFormat } from "@/lib/deliverables";
+import type { TermLine } from "@/lib/deal-terms";
+import type { FunnelStage } from "@/lib/funnel";
+import { buildLines, termBuildLines, type BuildLine, type PackageOnScreen } from "@/lib/offer-build";
+import { benchReasonLabel, type CreatorEdit, type OfferCreator } from "@/lib/offer-state";
 import { formatEur } from "@/lib/pricing";
 import { AudienceChips } from "./AudienceChips";
 import { CreatorAvatar } from "./CreatorAvatar";
 import { FeeEditor } from "./FeeEditor";
 import { ConceptList } from "./offer/ConceptList";
+import { DeliverablesEditor } from "./offer/DeliverablesEditor";
 import { MatchParts } from "./offer/MatchParts";
+import { RoleChip } from "./offer/RoleChip";
 import { PriceSlider } from "./PriceSlider";
 import { SeverityBadge, SeverityPill } from "./SeverityBadge";
 
+/** The creator's funnel role (#131) and whether it is the brief's stage; shown only. */
+interface RoleProps {
+  role?: FunnelStage | null;
+  serves?: boolean;
+}
+
 export type OfferCreatorCardProps =
-  | {
+  | (RoleProps & {
       variant: "editable";
       creator: OfferCreator;
       priceCents: number;
+      /** The creator price, one post in the main format; the deliverables are shares of it. */
+      unitPriceCents: number;
+      /** The package before the deal terms (#131); `priceCents` when none is set. */
+      packageCents?: number;
+      /** The deal terms set on screen, one build-up line each (#131). */
+      terms?: readonly TermLine[];
+      /** The CPM `priceCents` works out to over the median views (#131); null without views. */
+      cpmCents?: number | null;
+      /** The CPM is at the configured multiple of the offer CPM or more: "High price for the reach". */
+      highCpm?: boolean;
       edit: CreatorEdit;
-      /** The backend left this creator out because the budget ran out. */
-      overBudgetAtRun: boolean;
+      /** The run left this creator out: the card says why (`benchReasonLabel`). */
+      benchedAtRun: boolean;
+      /** A Won deal (#131): the switch, the deliverables and the CPM or fee are shown, not editable. */
+      locked?: boolean;
       onToggle(): void;
       onCpmChange(cpmEur: number): void;
       onCpmReset(): void;
       onFeeChange(feeEur: number): void;
       onFeeReset(): void;
-    }
-  | { variant: "blocked"; creator: OfferCreator; priceCents: number };
+      onQuantity(format: DeliverableFormat, quantity: number): void;
+    })
+  | (RoleProps & { variant: "blocked"; creator: OfferCreator; priceCents: number });
 
 /**
- * One creator in an offer: badges with their evidence, the in-voice concepts, and on Tier 1 the
- * match parts, the include switch and the CPM or fee editor.
+ * One creator in an offer: the model's brand fit and its reason, badges with their evidence, the
+ * in-voice concepts, and on Tier 1 the match parts, the include switch, the deliverables and the
+ * CPM or fee editor.
  */
 export function OfferCreatorCard(props: OfferCreatorCardProps) {
   const { creator, priceCents, variant } = props;
   const blocked = variant === "blocked";
   const included = !blocked && props.edit.included;
+  const locked = !blocked && (props.locked ?? false);
+  const terms = blocked ? [] : (props.terms ?? []);
+  const pkg: PackageOnScreen | undefined = blocked
+    ? undefined
+    : { quantities: props.edit.deliverables, totalCents: props.packageCents ?? priceCents };
 
   return (
     <article
@@ -62,6 +93,10 @@ export function OfferCreatorCard(props: OfferCreatorCardProps) {
         )}
       </header>
 
+      <RoleChip role={props.role} serves={props.serves} />
+
+      <BrandFit creator={creator} />
+
       {!blocked && <MatchParts parts={creator.score_parts} />}
 
       <p className="text-sm text-muted-foreground">
@@ -71,7 +106,11 @@ export function OfferCreatorCard(props: OfferCreatorCardProps) {
         median views, last 10
       </p>
 
-      <AudienceChips audience={creator.audience} />
+      {creator.audience ? (
+        <AudienceChips audience={creator.audience} />
+      ) : (
+        <p className="text-sm text-muted-foreground">No audience data</p>
+      )}
 
       <Findings creator={creator} />
 
@@ -96,21 +135,37 @@ export function OfferCreatorCard(props: OfferCreatorCardProps) {
             >
               {formatEur(priceCents)}
             </span>
-            <IncludeSwitch name={creator.name} checked={included} onToggle={props.onToggle} />
+            <IncludeSwitch name={creator.name} checked={included} disabled={locked} onToggle={props.onToggle} />
           </div>
+          <CpmAtPrice cpmCents={props.cpmCents ?? null} high={props.highCpm ?? false} />
           {props.edit.feeEur !== null ? (
             props.edit.feeEur !== creator.price_build?.base_eur ? (
-              <p className="text-sm text-muted-foreground">Price edited with the fee</p>
+              <>
+                <p className="text-sm text-muted-foreground">Price edited with the fee</p>
+                <BuildList lines={termBuildLines(terms)} />
+              </>
             ) : (
-              <PriceBuildUp creator={creator} />
+              <PriceBuildUp creator={creator} pkg={pkg} terms={terms} />
             )
           ) : props.edit.cpmEur !== creator.cpm_eur ? (
-            <p className="text-sm text-muted-foreground">Price edited with the slider</p>
+            <>
+              <p className="text-sm text-muted-foreground">Price edited with the slider</p>
+              <BuildList lines={termBuildLines(terms)} />
+            </>
           ) : (
-            <PriceBuildUp creator={creator} />
+            <PriceBuildUp creator={creator} pkg={pkg} terms={terms} />
           )}
-          {props.overBudgetAtRun && (
-            <p className="text-sm text-muted-foreground">Over budget at the offer&apos;s run</p>
+          {props.benchedAtRun && <p className="text-sm text-muted-foreground">{benchReasonLabel(creator)}</p>}
+          {(creator.formats ?? []).length > 0 ? (
+            <DeliverablesEditor
+              creator={creator}
+              quantities={props.edit.deliverables}
+              priceEur={props.unitPriceCents / 100}
+              onQuantity={props.onQuantity}
+              disabled={locked}
+            />
+          ) : (
+            <p className="text-sm text-muted-foreground">1 × {FORMAT_LABEL.package}</p>
           )}
           {props.edit.feeEur !== null && creator.price_build ? (
             <FeeEditor
@@ -119,6 +174,7 @@ export function OfferCreatorCard(props: OfferCreatorCardProps) {
               runFeeEur={creator.price_build.base_eur}
               onChange={props.onFeeChange}
               onReset={props.onFeeReset}
+              disabled={locked}
             />
           ) : (
             <PriceSlider
@@ -127,6 +183,7 @@ export function OfferCreatorCard(props: OfferCreatorCardProps) {
               offerCpmEur={creator.cpm_eur}
               onChange={props.onCpmChange}
               onReset={props.onCpmReset}
+              disabled={locked}
             />
           )}
         </div>
@@ -135,9 +192,55 @@ export function OfferCreatorCard(props: OfferCreatorCardProps) {
   );
 }
 
-/** The lines of the backend's price build-up; nothing for an offer saved before it existed. */
-function PriceBuildUp({ creator }: { creator: OfferCreator }) {
-  const lines = buildLines(creator);
+/**
+ * "€35.00 CPM at this price" and, at the configured multiple of the offer CPM or more, "High price
+ * for the reach" (#131). Shown only: it never picks, prices or orders a creator.
+ */
+export function CpmAtPrice({ cpmCents, high }: { cpmCents: number | null; high: boolean }) {
+  if (cpmCents === null) return null;
+  return (
+    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+      <span className="tabular-nums">{formatEur(cpmCents)} CPM at this price</span>
+      {high && (
+        <span className="inline-flex items-center gap-1 font-medium text-severity-soft">
+          <TriangleAlert aria-hidden className="size-3.5" />
+          High price for the reach
+        </span>
+      )}
+    </p>
+  );
+}
+
+/** "Brand fit 8 / 10" and the model's one-line reason; nothing when the run had none. */
+function BrandFit({ creator }: { creator: OfferCreator }) {
+  if (creator.brand_fit == null) return null;
+  return (
+    <div className="flex flex-col gap-1">
+      <p className="text-sm font-medium tabular-nums">Brand fit {creator.brand_fit} / 10</p>
+      {creator.brand_fit_reason && (
+        <p className="text-sm text-pretty text-muted-foreground">{creator.brand_fit_reason}</p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The lines of the backend's price build-up and the deal terms; only the terms for an offer saved
+ * before the build-up existed.
+ */
+function PriceBuildUp({
+  creator,
+  pkg,
+  terms = [],
+}: {
+  creator: OfferCreator;
+  pkg?: PackageOnScreen;
+  terms?: readonly TermLine[];
+}) {
+  return <BuildList lines={buildLines(creator, pkg, terms)} />;
+}
+
+function BuildList({ lines }: { lines: BuildLine[] }) {
   if (lines.length === 0) return null;
   return (
     <ul aria-label="How the price is built" className="flex flex-col gap-1 text-sm">
@@ -182,10 +285,12 @@ function Findings({ creator }: { creator: OfferCreator }) {
 function IncludeSwitch({
   name,
   checked,
+  disabled,
   onToggle,
 }: {
   name: string;
   checked: boolean;
+  disabled: boolean;
   onToggle(): void;
 }) {
   return (
@@ -194,8 +299,9 @@ function IncludeSwitch({
       role="switch"
       aria-checked={checked}
       aria-label={`Include ${name} in offer`}
+      disabled={disabled}
       onClick={onToggle}
-      className="group inline-flex min-h-11 items-center gap-2 rounded-md px-1 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      className="group inline-flex min-h-11 items-center gap-2 rounded-md px-1 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50"
     >
       <span aria-hidden className="text-muted-foreground group-aria-checked:text-foreground">
         {checked ? "Included" : "Left out"}
