@@ -91,6 +91,7 @@ def test_scan_without_key_is_503(
         ("get", "/api/radar/campaigns"),
         ("get", "/api/radar/opportunities"),
         ("get", "/api/radar/cooldowns"),
+        ("get", "/api/radar/ads-this-week"),
         ("get", "/api/radar/future-stars"),
         ("post", "/api/radar/future-stars/run"),
         ("post", "/api/radar/opportunities/1/build"),

@@ -16,6 +16,7 @@ from app.api.deps import CurrentOrg, Db, fast_llm, index_deps, llm_http_errors
 from app.config import load_pricing
 from app.graphs import radar
 from app.models.schemas import (
+    AdWallItem,
     Campaign,
     Cooldown,
     FutureStars,
@@ -30,6 +31,7 @@ from app.models.schemas import (
 )
 from app.services import future_stars, prospects
 from app.services import radar as radar_store
+from app.services.ad_wall import list_ad_wall
 from app.services.creators import expiring_cooldowns
 from app.services.future_stars import load_future_stars
 from app.services.indexing import IndexDeps
@@ -62,6 +64,13 @@ def list_radar_leads(org: CurrentOrg, conn: Db, request: Request) -> list[RadarL
     """Unconfirmed leads: watchlist creators' suspected ads with no paid label, per brand,
     newest first (#114). Read only: they never reach the audit, Build or a pitch."""
     return list_leads(conn, org.id, creators_api.today(), str(request.base_url), load_pricing())
+
+
+@router.get("/radar/ads-this-week", response_model=list[AdWallItem])
+def list_ads_this_week(org: CurrentOrg, conn: Db, request: Request) -> list[AdWallItem]:
+    """Every outside creator's paid post and story of the last 7 days (today included),
+    newest first, with the current campaign that holds it (#165). Read only."""
+    return list_ad_wall(conn, org.id, creators_api.today(), str(request.base_url))
 
 
 @router.get("/radar/cooldowns", response_model=list[Cooldown])
