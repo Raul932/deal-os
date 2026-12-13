@@ -147,3 +147,66 @@ def test_slot_is_freed_after_a_run_and_not_taken_by_a_rejected_link(
 
 def org_headers_org_id(headers: dict[str, str]) -> int:
     return int(headers["X-Org-Id"])
+
+
+# --- #199: turn an analysis into Radar opportunities -----------------------------------------
+
+
+@pytest.fixture
+def summary_model(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    from app.api import creators as creators_api
+    from app.api.deps import fast_llm
+    from tests.test_llm import FakeClient
+    from tests.test_radar import TODAY
+    from tests.test_radar_graph import ANSWER
+
+    monkeypatch.setattr(creators_api, "today", lambda: TODAY)
+    app.dependency_overrides[fast_llm] = lambda: FakeClient([ANSWER] * 5)
+    yield
+    app.dependency_overrides.pop(fast_llm, None)
+
+
+def _saved(conn: sqlite3.Connection, org: Organization, verdict: str = "ad") -> int:
+    from tests.test_analyzer_opportunities import analysis
+
+    return analysis(conn, org, verdict=verdict)  # type: ignore[arg-type]
+
+
+def _opportunities(client: TestClient, headers: dict[str, str], analysis_id: int) -> Any:
+    return client.post(f"/api/analyze-url/{analysis_id}/opportunities", headers=headers)
+
+
+def test_opportunities_route_returns_the_list(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    org_headers: dict[str, str],
+    summary_model: None,
+) -> None:
+    response = _opportunities(client, org_headers, _saved(conn, org))
+    assert response.status_code == 200
+    [only] = response.json()
+    assert (only["kind"], only["brand"]) == ("same_brand", "Elfi")
+    assert isinstance(only["id"], int)
+
+
+def test_opportunities_route_refusal_is_409(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    org_headers: dict[str, str],
+    summary_model: None,
+) -> None:
+    response = _opportunities(client, org_headers, _saved(conn, org, verdict="not_ad"))
+    assert response.status_code == 409
+    assert response.json()["detail"] == "The ad check found no ad in this post"
+
+
+def test_opportunities_route_other_org_is_404(
+    client: TestClient, conn: sqlite3.Connection, org: Organization, summary_model: None
+) -> None:
+    from app.services.orgs import create_org
+
+    other = create_org(conn, "Other")
+    response = _opportunities(client, {"X-Org-Id": str(other.id)}, _saved(conn, org))
+    assert response.status_code == 404

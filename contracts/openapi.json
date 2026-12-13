@@ -8327,6 +8327,69 @@
         ]
       }
     },
+    "/api/analyze-url/{analysis_id}/opportunities": {
+      "post": {
+        "description": "Turns an analyzed ad into Radar opportunities (#199): the poster becomes a watchlist\ncreator, the post goes into the ledger, and Radar's own steps make the campaigns that hold\nit. Returns their opportunities, best score first; the rest of the feed is unchanged. 404\nfor another org's analysis, 409 when the post cannot be a Radar campaign.",
+        "operationId": "analysis_opportunities",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "analysis_id",
+            "required": true,
+            "schema": {
+              "title": "Analysis Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Opportunity"
+                  },
+                  "title": "Response Analysis Opportunities",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Analysis Opportunities",
+        "tags": [
+          "analyze_url"
+        ]
+      }
+    },
     "/api/brand-contacts/{contact_id}": {
       "patch": {
         "operationId": "update_contact_status",

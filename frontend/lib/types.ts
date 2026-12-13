@@ -25,6 +25,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/analyze-url/{analysis_id}/opportunities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Analysis Opportunities
+         * @description Turns an analyzed ad into Radar opportunities (#199): the poster becomes a watchlist
+         *     creator, the post goes into the ledger, and Radar's own steps make the campaigns that hold
+         *     it. Returns their opportunities, best score first; the rest of the feed is unchanged. 404
+         *     for another org's analysis, 409 when the post cannot be a Radar campaign.
+         */
+        post: operations["analysis_opportunities"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/brand-contacts/{contact_id}": {
         parameters: {
             query?: never;
@@ -4253,6 +4276,39 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    analysis_opportunities: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-org-id"?: number | null;
+            };
+            path: {
+                analysis_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Opportunity"][];
                 };
             };
             /** @description Validation Error */

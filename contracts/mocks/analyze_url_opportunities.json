@@ -1,0 +1,32 @@
+[
+  {
+    "id": 41,
+    "campaign_id": 12,
+    "campaign_brand": "Red Bull",
+    "campaign_brand_is_partner": false,
+    "brand": "Red Bull",
+    "category": "energy_drinks",
+    "is_active": true,
+    "budget_tier": "high",
+    "score": 0.18,
+    "why_now": "Red Bull paid Vlad Munteanu for paid posts on 2026-12-10; offer them our roster next.",
+    "est_budget_eur": 2400,
+    "kind": "same_brand",
+    "contact": null
+  },
+  {
+    "id": 42,
+    "campaign_id": 12,
+    "campaign_brand": "Red Bull",
+    "campaign_brand_is_partner": false,
+    "brand": "Monster Energy",
+    "category": "energy_drinks",
+    "is_active": false,
+    "budget_tier": "mid",
+    "score": 0.12,
+    "why_now": "Red Bull ran paid posts with 1 creator on 2026-12-10; Monster Energy has no paid post in the last 30 days",
+    "est_budget_eur": 2400,
+    "kind": "competitor",
+    "contact": null
+  }
+]
