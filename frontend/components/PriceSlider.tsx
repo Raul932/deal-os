@@ -12,7 +12,7 @@ export interface PriceSliderProps {
   offerCpmEur: number;
   onChange(cpmEur: number): void;
   onReset(): void;
-  /** A Won deal (#131): the slider shows the CPM and cannot move. */
+  /** A Won deal (#131): only the CPM is shown, no slider. */
   disabled?: boolean;
 }
 
@@ -45,18 +45,20 @@ export function PriceSlider({ label, valueEur, offerCpmEur, onChange, onReset, d
           </button>
         )}
       </div>
-      <input
-        id={id}
-        type="range"
-        aria-label={label}
-        min={min}
-        max={max}
-        step={step}
-        value={valueEur}
-        disabled={disabled}
-        onChange={(e) => onChange(Number(e.currentTarget.value))}
-        className="h-11 w-full cursor-pointer accent-primary disabled:cursor-not-allowed disabled:opacity-50"
-      />
+      {/* A Won deal's CPM is fixed: the value alone, no greyed-out range (#221). */}
+      {!disabled && (
+        <input
+          id={id}
+          type="range"
+          aria-label={label}
+          min={min}
+          max={max}
+          step={step}
+          value={valueEur}
+          onChange={(e) => onChange(Number(e.currentTarget.value))}
+          className="h-11 w-full cursor-pointer accent-primary"
+        />
+      )}
     </div>
   );
 }

@@ -20,7 +20,9 @@ export default function ConsoleLayout({ children }: LayoutProps<"/">) {
           <Suspense fallback={<TopBar orgs={[]} currentOrgId={null} analyzerDisabled />}>
             <ConsoleTopBar />
           </Suspense>
-          <main className="flex-1 overflow-y-auto px-8 py-8">
+          {/* relative: absolutely positioned children (sr-only texts) stay inside the scroll area
+              instead of making the whole page taller than the window. */}
+          <main className="relative flex-1 overflow-y-auto px-8 py-8">
             {/* No org selected, or one that is gone: the first-run screen replaces the workspace. */}
             <Suspense fallback={null}>
               <OrgGate>{children}</OrgGate>

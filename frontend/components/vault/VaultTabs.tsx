@@ -53,7 +53,7 @@ export function VaultTabs({
       role="tablist"
       aria-label="Kind of inventory"
       onKeyDown={onKeyDown}
-      className="flex gap-1 overflow-x-auto border-b border-border"
+      className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-border"
     >
       {VAULT_TABS.map(({ key, label }) => {
         const selected = key === tab;
