@@ -6,11 +6,15 @@ import { NO_TERMS } from "@/lib/deal-terms";
 import type { Offer } from "@/lib/offer-state";
 
 const patch = vi.fn();
+const post = vi.fn();
 const refresh = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
-  api: { PATCH: (...args: unknown[]) => patch(...args) },
+  api: {
+    PATCH: (...args: unknown[]) => patch(...args),
+    POST: (...args: unknown[]) => post(...args),
+  },
 }));
 
 import { OfferEditor } from "./OfferEditor";
@@ -28,6 +32,7 @@ const switchFor = (name: string) => screen.getByRole("switch", { name: `Include 
 afterEach(() => {
   vi.restoreAllMocks();
   patch.mockReset();
+  post.mockReset();
   refresh.mockReset();
 });
 
@@ -45,6 +50,15 @@ describe("OfferEditor: layout", () => {
       "href",
       "/deal-room?from=40",
     );
+  });
+
+  it("the header writes a pitch for this offer (#37)", async () => {
+    post.mockReturnValue(new Promise(() => {}));
+    render(<OfferEditor offer={{ ...runOffer, id: 40 }} />);
+    const header = within(screen.getByRole("heading", { level: 1 }).closest("header")!);
+    await userEvent.click(header.getByRole("button", { name: `Write pitch for ${runOffer.brand}` }));
+    expect(await screen.findByText("Writing the pitch…")).toBeInTheDocument();
+    expect(post).toHaveBeenCalledWith("/api/pitches", expect.objectContaining({ body: { offer_id: 40 } }));
   });
 
   it("a brief offer has no Radar tag", () => {

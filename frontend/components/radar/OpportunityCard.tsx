@@ -1,4 +1,5 @@
 import { CircleDot, CircleOff, TriangleAlert } from "lucide-react";
+import { WritePitchButton } from "@/components/PitchModal";
 import { toCents } from "@/lib/pricing";
 import { formatEurWhole } from "@/lib/production";
 import {
@@ -53,7 +54,14 @@ export function OpportunityCard({ opportunity: o }: { opportunity: Opportunity }
         </p>
       )}
       <ContactRow key={o.contact?.id ?? "none"} contact={o.contact} />
-      <BuildButton opportunityId={o.id} brand={o.brand} label={BUILD_LABEL[o.kind]} />
+      <BuildButton
+        opportunityId={o.id}
+        brand={o.brand}
+        label={BUILD_LABEL[o.kind]}
+        beside={
+          <WritePitchButton request={{ campaign_id: o.campaign_id, brand: o.brand }} brand={o.brand} warning={warning} />
+        }
+      />
     </li>
   );
 }
