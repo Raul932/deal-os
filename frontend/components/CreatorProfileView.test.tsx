@@ -114,6 +114,26 @@ describe("CreatorProfileView", () => {
     expect(within(header).getByRole("button", { name: "Edit details" })).toBeInTheDocument();
   });
 
+  it("gives the name the id the drawer is labelled by", async () => {
+    render(await view("12"));
+    expect(screen.getByRole("heading", { level: 1, name: "Anda Ionescu" })).toHaveAttribute(
+      "id",
+      "creator-name",
+    );
+  });
+
+  it("joins the handles on one line under the agency", async () => {
+    render(await view("12"));
+    expect(screen.getByRole("link", { name: "YouTube @anda" })).toHaveAttribute(
+      "href",
+      "https://www.youtube.com/@anda",
+    );
+    expect(screen.getByRole("link", { name: "TikTok @anda.tt" })).toHaveAttribute(
+      "href",
+      "https://www.tiktok.com/@anda.tt",
+    );
+  });
+
   it("still shows the profile when the agencies fail to load", async () => {
     get.mockImplementation(async (path: string) =>
       path === "/api/entities" ? Promise.reject(new TypeError("fetch failed")) : ok(profile),
@@ -135,6 +155,10 @@ describe("CreatorProfileView", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Anda Ionescu" })).toBeInTheDocument();
     expect(screen.getByText("Global Records · Roster")).toBeInTheDocument();
     const metrics = within(screen.getByRole("region", { name: "Metrics" }));
+    expect(metrics.getByText("Median views")).toBeInTheDocument();
+    expect(metrics.getByText("Comments / view")).toBeInTheDocument();
+    expect(metrics.getByText("Posts / week")).toBeInTheDocument();
+    expect(metrics.getByText("Items indexed")).toBeInTheDocument();
     expect(metrics.getByText("950K")).toBeInTheDocument();
     expect(metrics.getByText("2.1%")).toBeInTheDocument();
     expect(metrics.getByText("3.5")).toBeInTheDocument();
@@ -167,8 +191,9 @@ describe("CreatorProfileView", () => {
   it("lists active cooldowns, and hides the section when there are none", async () => {
     const { unmount } = render(await view("12"));
     const cooldowns = within(screen.getByRole("region", { name: "Active cooldowns" }));
-    expect(cooldowns.getByText("Coca-Cola")).toBeInTheDocument();
-    expect(cooldowns.getByText(/23 days left/)).toBeInTheDocument();
+    const line = cooldowns.getByRole("listitem");
+    expect(line).toHaveTextContent("Coca-Cola · Soft drinks · ends 1 Jan 2027 · 23 days left");
+    expect(line).toHaveClass("text-warn");
     unmount();
     get.mockResolvedValueOnce(ok({ ...profile, cooldowns: [] }));
     render(await view("12"));

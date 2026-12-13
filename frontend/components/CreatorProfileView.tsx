@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 import { io } from "next/cache";
 import { notFound } from "next/navigation";
-import { ExternalLink } from "lucide-react";
+import { cn } from "cn";
 import { ApiError, unwrap } from "@/lib/api";
 import { serverApi } from "@/lib/api.server";
+import { categoryLabel } from "@/lib/creator-pricing";
 import {
   exposureBadge,
   isUnknownOrgError,
@@ -56,13 +57,20 @@ export async function CreatorProfileView({ params }: { params: Promise<{ id: str
 
   const { creator, metrics, cooldowns, exposures } = profile;
   return (
-    <div className="flex flex-col gap-10">
+    <div className="flex flex-col gap-8">
       <header className="flex items-center gap-4">
-        <CreatorAvatar name={creator.name} src={creator.avatar_url} size="lg" />
+        <CreatorAvatar
+          name={creator.name}
+          src={creator.avatar_url}
+          size="lg"
+          className="size-16 rounded-2xl"
+        />
         <div className="flex min-w-0 flex-col gap-1">
-          <h1 id="creator-name" className="text-2xl font-semibold tracking-tight">{creator.name}</h1>
+          <h1 id="creator-name" className="text-2xl font-semibold">
+            {creator.name}
+          </h1>
           <p className="text-sm text-muted-foreground">
-            {[creator.entity_name, creator.is_roster ? "Roster" : "Watchlist"]
+            {[creator.entity_name, creator.is_roster ? "Roster" : "Market creator"]
               .filter(Boolean)
               .join(" · ")}
           </p>
@@ -73,32 +81,47 @@ export async function CreatorProfileView({ params }: { params: Promise<{ id: str
         </div>
       </header>
 
-      <Region id="pricing" title="Pricing">
-        <CreatorPricingEditor creator={creator} initial={profile.pricing} />
-      </Region>
+      <section aria-labelledby="pricing">
+        <CreatorPricingEditor
+          creator={creator}
+          initial={profile.pricing}
+          title={
+            <h2 id="pricing" className="font-semibold">
+              Pricing
+            </h2>
+          }
+        />
+      </section>
 
-      <Region id="metrics" title="Metrics">
+      <section aria-labelledby="metrics" className="flex flex-col gap-4">
+        <h2 id="metrics" className="sr-only">
+          Metrics
+        </h2>
         <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-          <Metric caption="Median views, last 10" value={formatViews(metrics.median_views_10)} />
-          <Metric caption="Comments per view" value={formatEngagement(metrics.comments_to_views)} />
+          <Metric caption="Median views" value={formatViews(metrics.median_views_10)} />
+          <Metric caption="Comments / view" value={formatEngagement(metrics.comments_to_views)} />
           <Metric
-            caption="Posts per week"
+            caption="Posts / week"
             value={metrics.posts_per_week == null ? "—" : String(metrics.posts_per_week)}
           />
-          <Metric caption="Content items indexed" value={String(metrics.content_items_count)} />
+          <Metric caption="Items indexed" value={String(metrics.content_items_count)} />
         </dl>
-      </Region>
-
-      {creator.content_profile && (
-        <Region id="content-profile" title="Content profile">
-          <p className="max-w-prose text-sm leading-relaxed text-pretty">{creator.content_profile}</p>
-        </Region>
-      )}
+        {creator.content_profile && (
+          <section aria-labelledby="content-profile">
+            <h2 id="content-profile" className="sr-only">
+              Content profile
+            </h2>
+            <p className="text-sm leading-relaxed text-pretty text-muted-foreground">
+              {creator.content_profile}
+            </p>
+          </section>
+        )}
+      </section>
 
       <AudienceSection audience={profile.verified_audience ?? profile.estimated_audience ?? null} />
 
       {cooldowns.length > 0 && (
-        <Region id="cooldowns" title="Active cooldowns">
+        <Region id="cooldowns" title="Active cooldowns" className="gap-2">
           <CooldownList cooldowns={cooldowns} />
         </Region>
       )}
@@ -136,10 +159,20 @@ export async function CreatorProfileView({ params }: { params: Promise<{ id: str
   );
 }
 
-function Region({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+function Region({
+  id,
+  title,
+  className,
+  children,
+}: {
+  id: string;
+  title: string;
+  className?: string;
+  children: ReactNode;
+}) {
   return (
-    <section aria-labelledby={id} className="flex flex-col gap-4">
-      <h2 id={id} className="text-lg font-semibold">
+    <section aria-labelledby={id} className={cn("flex flex-col gap-3", className)}>
+      <h2 id={id} className="font-semibold">
         {title}
       </h2>
       {children}
@@ -149,27 +182,30 @@ function Region({ id, title, children }: { id: string; title: string; children: 
 
 function Metric({ caption, value }: { caption: string; value: string }) {
   return (
-    <div className="flex flex-col-reverse rounded-xl border border-border bg-card p-4">
-      <dt className="text-sm text-muted-foreground">{caption}</dt>
-      <dd className="text-2xl font-semibold tabular-nums">{value}</dd>
+    <div className="flex flex-col-reverse">
+      <dt className="text-xs text-muted-foreground">{caption}</dt>
+      <dd className="num text-xl font-semibold">{value}</dd>
     </div>
   );
 }
 
+/** One amber line per active cooldown, as v0. */
 function CooldownList({ cooldowns }: { cooldowns: Cooldown[] }) {
   return (
     <ul className="flex flex-col gap-2">
       {cooldowns.map((c) => (
         <li
           key={`${c.brand}-${c.exposure_id ?? c.started_at}`}
-          className="flex flex-wrap items-baseline gap-x-4 rounded-xl border border-border bg-card px-4 py-3"
+          className="num rounded-lg bg-warn/10 p-3 text-sm text-warn"
         >
-          <span className="font-medium">{c.brand}</span>
-          <span className="text-sm text-muted-foreground">{c.category}</span>
-          <span className="ml-auto text-sm tabular-nums">
-            ends {formatPostedAt(c.ends_at)} ·{" "}
-            {c.days_left <= 0 ? "ends today" : `${c.days_left} ${c.days_left === 1 ? "day" : "days"} left`}
-          </span>
+          {[
+            c.brand,
+            categoryLabel(c.category),
+            `ends ${formatPostedAt(c.ends_at)}`,
+            c.days_left <= 0
+              ? "ends today"
+              : `${c.days_left} ${c.days_left === 1 ? "day" : "days"} left`,
+          ].join(" · ")}
         </li>
       ))}
     </ul>
@@ -189,17 +225,16 @@ function Handles({ handles }: { handles: CreatorProfile["creator"]["handles"] })
   ].filter((link): link is { label: string; href: string } => Boolean(link));
   if (links.length === 0) return null;
   return (
-    <ul className="flex flex-wrap gap-x-4">
+    <ul className="num flex flex-wrap gap-x-1 text-xs text-muted-foreground [&>li+li]:before:mr-1 [&>li+li]:before:content-['·']">
       {links.map((link) => (
         <li key={link.href}>
           <a
             href={link.href}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex min-h-11 items-center gap-1.5 text-sm text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+            className="rounded-sm underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
           >
             {link.label}
-            <ExternalLink aria-hidden className="size-3.5" />
           </a>
         </li>
       ))}

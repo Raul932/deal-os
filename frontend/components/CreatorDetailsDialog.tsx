@@ -121,7 +121,7 @@ export function CreatorDetailsDialog({
 
   return (
     <>
-      <Button type="button" variant="outline" className="min-h-11 px-4" onClick={() => onOpenChange(true)}>
+      <Button type="button" size="sm" variant="ghost" onClick={() => onOpenChange(true)}>
         Edit details
       </Button>
       <Dialog open={open} onOpenChange={onOpenChange}>
@@ -179,7 +179,7 @@ export function CreatorDetailsDialog({
                 {(
                   [
                     [true, "Roster"],
-                    [false, "Watchlist"],
+                    [false, "Market creator"],
                   ] as const
                 ).map(([isRoster, label]) => (
                   <button

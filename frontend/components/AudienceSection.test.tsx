@@ -54,6 +54,35 @@ describe("AudienceSection", () => {
     expect(rows.map((row) => row.textContent)).toEqual(["RO14%", "RU14%", "MX6%", "FR5%", "IR5%", "Other56%"]);
   });
 
+  it("draws the source as an amber pill for an estimate and a green one when verified", () => {
+    const { unmount } = render(<AudienceSection audience={estimate} />);
+    expect(screen.getByText("Estimated · High confidence")).toHaveClass("text-warn");
+    unmount();
+    render(<AudienceSection audience={verified} />);
+    expect(screen.getByText("Verified audience")).toHaveClass("text-clean");
+  });
+
+  it("keeps the region named Audience with the pill beside the heading", () => {
+    render(<AudienceSection audience={estimate} />);
+    expect(screen.getByRole("heading", { level: 2, name: "Audience" })).toBeInTheDocument();
+  });
+
+  it.each([
+    [0.64, "Positive", "text-clean"],
+    [0, "Mixed", "text-warn"],
+    [-0.5, "Negative", "text-block"],
+  ])("colours a sentiment of %s as %s", (value, word, tone) => {
+    render(<AudienceSection audience={{ ...estimate, sentiment: value }} />);
+    expect(screen.getByText(new RegExp(`^${word} · `))).toHaveClass(tone);
+  });
+
+  it("draws no bar for a missing age band", () => {
+    render(<AudienceSection audience={{ ...estimate, age_band_shares: { "18-24": 1 } }} />);
+    const ages = within(screen.getByRole("list", { name: "Age bands" })).getAllByRole("listitem");
+    expect(ages[0]!.querySelector(".bg-primary")).toBeNull();
+    expect(ages[1]!.querySelector(".bg-primary")).not.toBeNull();
+  });
+
   it("says when there is no audience data", () => {
     render(<AudienceSection audience={null} />);
     expect(screen.getByRole("region", { name: "Audience" })).toHaveTextContent("No audience data yet");

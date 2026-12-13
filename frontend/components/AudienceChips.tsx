@@ -1,9 +1,8 @@
 import { Fragment } from "react";
-import { BadgeCheck, Users } from "lucide-react";
+import { BadgeCheck } from "lucide-react";
 import { cn } from "cn";
 import { audienceChips, sourceLabel, type Audience } from "@/lib/audience";
-
-const PILL = "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-sm font-medium";
+import { Pill } from "./bits";
 
 /**
  * v0's one audience line: where the audience came from (a check before a verified one), then
@@ -41,22 +40,12 @@ export function AudienceChips({
   );
 }
 
-/** "Verified audience", "Verified (imported)" or "Estimated · {level} confidence". */
+/** "Verified audience", "Verified (imported)" or "Estimated · {level} confidence", as v0's pill. */
 export function AudienceSourceBadge({ audience }: { audience: Audience }) {
   const verified = audience.source === "verified";
-  const Icon = verified ? BadgeCheck : Users;
   return (
-    <span
-      data-source={audience.source}
-      className={cn(
-        PILL,
-        verified
-          ? "border-severity-clean/30 bg-severity-clean/15 text-severity-clean"
-          : "border-border bg-muted text-muted-foreground",
-      )}
-    >
-      <Icon aria-hidden className="size-4" />
+    <Pill tone={verified ? "clean" : "warn"}>
       {sourceLabel(audience)}
-    </span>
+    </Pill>
   );
 }

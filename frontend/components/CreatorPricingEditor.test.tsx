@@ -71,8 +71,7 @@ const flush = () =>
     await vi.advanceTimersByTimeAsync(PREVIEW_DELAY_MS);
   });
 
-const rule = (label: string, kind: string) =>
-  within(screen.getByRole("group", { name: `Rule for ${label}` })).getByRole("button", { name: kind });
+const rule = (label: string) => screen.getByRole("combobox", { name: `Rule for ${label}` });
 const own = (label: string) => screen.getByRole("textbox", { name: `Own multiplier for ${label}` });
 const row = (label: string) => screen.getByRole("rowheader", { name: label }).closest("tr") as HTMLElement;
 
@@ -95,16 +94,37 @@ describe("CreatorPricingEditor", () => {
       "Betting",
     ]);
     expect(within(row("Beer")).getByText("€35,000.00")).toBeInTheDocument();
-    expect(rule("Beer", "Default")).toHaveAttribute("aria-pressed", "true");
+    expect(rule("Beer")).toHaveValue("default");
     expect(screen.getByRole("textbox", { name: "Base fee (€)" })).toHaveValue("25000");
     expect(screen.queryByText(/unsaved change/)).toBeNull();
     expect(post).not.toHaveBeenCalled();
   });
 
+  it("names the organization's default factor in each rule's select", () => {
+    renderEditor();
+    const select = rule("Beer") as HTMLSelectElement;
+    expect(select.selectedOptions[0]).toHaveTextContent("Default (× 1.4)");
+    expect([...select.options].map((o) => o.value)).toEqual(["default", "own", "never"]);
+  });
+
+  it("switches the price basis with v0's segmented control", async () => {
+    post.mockResolvedValue(ok(pricing()));
+    renderEditor();
+    const fee = screen.getByRole("radio", { name: "Fixed base fee" });
+    const cpm = screen.getByRole("radio", { name: "Views × CPM" });
+    expect(fee).toHaveAttribute("aria-checked", "true");
+    expect(cpm).toHaveAttribute("aria-checked", "false");
+    await user.click(cpm);
+    expect(cpm).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("textbox", { name: "CPM (€)" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Base fee (€)" })).toBeNull();
+    expect(screen.getByText("1 unsaved change")).toBeInTheDocument();
+  });
+
   it("previews an own multiplier and shows the backend's price", async () => {
     post.mockResolvedValue(ok(pricing({ own_factor: 5, price_eur: 125000 })));
     renderEditor();
-    await user.click(rule("Betting", "Own"));
+    await user.selectOptions(rule("Betting"), "own");
     expect(own("Betting")).toHaveValue("1.8");
     await typeOwn("Betting", "5");
     await flush();
@@ -120,16 +140,15 @@ describe("CreatorPricingEditor", () => {
   it("leaves a never category out of offers", async () => {
     post.mockResolvedValue(ok(pricing({ refused: true, price_eur: null })));
     renderEditor();
-    await user.click(rule("Betting", "Never"));
-    expect(within(row("Betting")).getByText("Left out of offers")).toBeInTheDocument();
-    expect(within(row("Betting")).getByText("No ads")).toBeInTheDocument();
+    await user.selectOptions(rule("Betting"), "never");
+    expect(within(row("Betting")).getByText("Left out of offers")).toHaveClass("text-muted-foreground");
     await flush();
     expect(post.mock.calls[0][1].body.refused_categories).toEqual(["betting"]);
   });
 
   it("refuses a multiplier above 10: message, Save disabled, no preview", async () => {
     renderEditor();
-    await user.click(rule("Betting", "Own"));
+    await user.selectOptions(rule("Betting"), "own");
     await typeOwn("Betting", "11");
     await flush();
     expect(screen.getByText("Multipliers go from 0.01 to 10.")).toBeInTheDocument();
@@ -153,7 +172,7 @@ describe("CreatorPricingEditor", () => {
     const answers: ((value: unknown) => void)[] = [];
     post.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
     renderEditor();
-    await user.click(rule("Betting", "Own"));
+    await user.selectOptions(rule("Betting"), "own");
     await typeOwn("Betting", "2");
     await flush();
     await typeOwn("Betting", "3");
@@ -171,7 +190,7 @@ describe("CreatorPricingEditor", () => {
     const updated = { ...INNA, category_factors: { betting: 5 } };
     patch.mockResolvedValue(ok(updated));
     const onSaved = renderEditor();
-    await user.click(rule("Betting", "Own"));
+    await user.selectOptions(rule("Betting"), "own");
     await typeOwn("Betting", "5");
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     expect(patch).toHaveBeenCalledWith("/api/creators/{creator_id}", {
@@ -201,7 +220,7 @@ describe("CreatorPricingEditor", () => {
       response: new Response(null, { status: 422 }),
     });
     renderEditor();
-    await user.click(rule("Betting", "Own"));
+    await user.selectOptions(rule("Betting"), "own");
     await typeOwn("Betting", "5");
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -215,9 +234,9 @@ describe("CreatorPricingEditor", () => {
   it("discards the changes", async () => {
     post.mockResolvedValue(ok(pricing()));
     renderEditor();
-    await user.click(rule("Betting", "Never"));
+    await user.selectOptions(rule("Betting"), "never");
     await user.click(screen.getByRole("button", { name: "Discard" }));
-    expect(rule("Betting", "Default")).toHaveAttribute("aria-pressed", "true");
+    expect(rule("Betting")).toHaveValue("default");
     expect(within(row("Betting")).getByText("€45,000.00")).toBeInTheDocument();
     expect(screen.queryByText(/unsaved change/)).toBeNull();
   });
@@ -227,7 +246,7 @@ describe("CreatorPricingEditor", () => {
     renderEditor();
     await user.selectOptions(screen.getByRole("combobox", { name: "Another category" }), "cars");
     expect(screen.getByRole("rowheader", { name: "Cars" })).toBeInTheDocument();
-    expect(rule("Cars", "Default")).toHaveAttribute("aria-pressed", "true");
+    expect(rule("Cars")).toHaveValue("default");
     expect(screen.queryByText(/unsaved change/)).toBeNull();
     await flush();
     expect(post.mock.calls[0][1].body.extra_categories).toEqual([
@@ -241,7 +260,7 @@ describe("CreatorPricingEditor", () => {
   it("asks again when an invalid draft is retyped to the same value while a preview is pending", async () => {
     post.mockImplementation(() => new Promise(() => {}));
     renderEditor();
-    await user.click(rule("Betting", "Own"));
+    await user.selectOptions(rule("Betting"), "own");
     await typeOwn("Betting", "5");
     await flush();
     expect(post).toHaveBeenCalledTimes(1);
@@ -253,7 +272,7 @@ describe("CreatorPricingEditor", () => {
 
   it("clears the prices while the draft is invalid", async () => {
     renderEditor();
-    await user.click(rule("Betting", "Own"));
+    await user.selectOptions(rule("Betting"), "own");
     await typeOwn("Betting", "11");
     expect(within(row("Betting")).queryByText("€45,000.00")).toBeNull();
   });
@@ -263,7 +282,7 @@ describe("CreatorPricingEditor", () => {
     let resolve: (v: unknown) => void = () => {};
     patch.mockImplementation(() => new Promise((r) => (resolve = r)));
     renderEditor();
-    await user.click(rule("Betting", "Own"));
+    await user.selectOptions(rule("Betting"), "own");
     await typeOwn("Betting", "5");
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await typeOwn("Betting", "7");
@@ -290,7 +309,7 @@ describe("CreatorPricingEditor", () => {
     post.mockResolvedValue(ok(pricing()));
     patch.mockImplementation(() => new Promise(() => {}));
     const { unmount } = render(<CreatorPricingEditor creator={INNA} initial={pricing()} />);
-    await user.click(rule("Betting", "Never"));
+    await user.selectOptions(rule("Betting"), "never");
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     const signal = patch.mock.calls[0][1].signal as AbortSignal;
     expect(signal.aborted).toBe(false);
@@ -307,7 +326,7 @@ describe("CreatorPricingEditor", () => {
       </Activity>
     );
     const { rerender } = render(tree("visible"));
-    await user.click(rule("Betting", "Never"));
+    await user.selectOptions(rule("Betting"), "never");
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("nope");
     rerender(tree("hidden"));

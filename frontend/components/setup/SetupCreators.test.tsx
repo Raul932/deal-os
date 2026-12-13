@@ -291,8 +291,8 @@ describe("SetupCreators pricing editor", () => {
     render(<SetupCreators initial={[INNA]} entities={[]} />);
     await userEvent.click(screen.getByRole("button", { name: "Edit INNA" }));
     const sheet = await screen.findByRole("dialog");
-    const betting = await within(sheet).findByRole("group", { name: "Rule for Betting" });
-    await userEvent.click(within(betting).getByRole("button", { name: "Never" }));
+    const betting = await within(sheet).findByRole("combobox", { name: "Rule for Betting" });
+    await userEvent.selectOptions(betting, "never");
     await userEvent.click(within(sheet).getByRole("button", { name: "Save changes" }));
     expect(patch).toHaveBeenCalledWith(
       "/api/creators/{creator_id}",

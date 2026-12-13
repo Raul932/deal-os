@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import {
   AGE_BANDS,
   bandLabel,
@@ -9,66 +10,71 @@ import {
   type Audience,
 } from "@/lib/audience";
 import { AudienceSourceBadge } from "./AudienceChips";
+import { Meter } from "./bits";
 
 const TOP_COUNTRIES = 5;
 
-/** The creator profile's audience: age bands as bars, countries and languages, sentiment. */
+const SENTIMENT_TONE: Record<string, string> = {
+  Positive: "text-clean",
+  Mixed: "text-warn",
+  Negative: "text-block",
+};
+
+/** Inline list items joined by " · " (drawn by CSS, so the items' text stays theirs). */
+const INLINE = "inline-flex flex-wrap gap-x-1 [&>li+li]:before:mr-1 [&>li+li]:before:content-['·']";
+
+/**
+ * The creator profile's audience in v0's look: the source pill, age bands as bars, then
+ * countries, languages and sentiment on one line.
+ */
 export function AudienceSection({ audience }: { audience: Audience | null }) {
   const sentiment = audience ? sentimentLabel(audience.sentiment) : null;
   return (
-    <section aria-labelledby="audience" className="flex flex-col gap-4">
-      <h2 id="audience" className="text-lg font-semibold">
-        Audience
-      </h2>
+    <section aria-labelledby="audience" className="flex flex-col gap-3">
+      <div className="flex items-center gap-2">
+        <h2 id="audience" className="font-semibold">
+          Audience
+        </h2>
+        {audience && <AudienceSourceBadge audience={audience} />}
+      </div>
       {!audience ? (
         <p className="text-sm text-muted-foreground">No audience data yet</p>
       ) : (
         <>
-          <p>
-            <AudienceSourceBadge audience={audience} />
-          </p>
-          <div className="grid gap-6 rounded-xl border border-border bg-card p-5 md:grid-cols-[2fr_1fr_1fr]">
-            <div className="flex flex-col gap-2">
-              <h3 className="text-sm font-medium text-muted-foreground">Age</h3>
-              {AGE_BANDS.every((band) => audience.age_band_shares[band] === undefined) && (
-                <p className="text-sm text-muted-foreground">Age: unknown</p>
-              )}
-              <ul aria-label="Age bands" className="flex flex-col gap-2">
-                {AGE_BANDS.map((band) => {
-                  const share = audience.age_band_shares[band];
-                  // A band the data leaves out is unknown, never a 0% claim.
-                  if (share === undefined) {
-                    return (
-                      <li key={band} className="grid grid-cols-[3.5rem_1fr_3rem] items-center gap-3 text-sm">
-                        <span>{bandLabel(band)}</span>
-                        <span aria-hidden />
-                        <span className="text-right text-muted-foreground">—</span>
-                      </li>
-                    );
-                  }
-                  return (
-                    <li key={band} className="grid grid-cols-[3.5rem_1fr_3rem] items-center gap-3 text-sm">
-                      <span>{bandLabel(band)}</span>
-                      <span aria-hidden className="h-2 overflow-hidden rounded-full bg-muted">
-                        <span className="block h-full rounded-full bg-primary" style={{ width: formatShare(share) }} />
-                      </span>
-                      <span className="text-right tabular-nums">{formatShare(share)}</span>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-            <ShareList label="Countries" shares={topShares(audience.country_shares, TOP_COUNTRIES)} />
-            <ShareList label="Languages" shares={sortedShares(audience.language_mix)} />
-          </div>
-          {sentiment && (
-            <p className="text-sm">
-              <span className="text-muted-foreground">Sentiment </span>
-              <span className="font-medium tabular-nums">
-                {sentiment} · {audience.sentiment?.toFixed(2)}
-              </span>
-            </p>
+          {AGE_BANDS.every((band) => audience.age_band_shares[band] === undefined) && (
+            <p className="text-xs text-muted-foreground">Age: unknown</p>
           )}
+          <ul aria-label="Age bands" className="flex flex-col gap-2">
+            {AGE_BANDS.map((band) => {
+              const share = audience.age_band_shares[band];
+              return (
+                <li key={band} className="grid grid-cols-[3.5rem_1fr_2.5rem] items-center gap-2 text-xs">
+                  <span className="text-muted-foreground">{bandLabel(band)}</span>
+                  {/* A band the data leaves out is unknown, never a 0% claim: no bar, a dash. */}
+                  {share === undefined ? <span aria-hidden /> : <Meter value={share * 200} />}
+                  <span className={cn("num text-right", share === undefined && "text-muted-foreground")}>
+                    {share === undefined ? "—" : formatShare(share)}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="num flex flex-wrap items-center gap-x-1 text-sm">
+            <ShareList label="Countries" shares={topShares(audience.country_shares, TOP_COUNTRIES)} />
+            <span aria-hidden>·</span>
+            <ShareList label="Languages" shares={sortedShares(audience.language_mix)} />
+            {sentiment && (
+              <>
+                <span aria-hidden>·</span>
+                <span>
+                  Sentiment{" "}
+                  <span className={SENTIMENT_TONE[sentiment]}>
+                    {sentiment} · {audience.sentiment?.toFixed(2)}
+                  </span>
+                </span>
+              </>
+            )}
+          </div>
         </>
       )}
     </section>
@@ -77,20 +83,17 @@ export function AudienceSection({ audience }: { audience: Audience | null }) {
 
 function ShareList({ label, shares }: { label: string; shares: [string, number][] }) {
   return (
-    <div className="flex flex-col gap-2">
-      <h3 className="text-sm font-medium text-muted-foreground">{label}</h3>
-      <ul aria-label={label} className="flex flex-col gap-1.5 text-sm">
-        {shares.length === 0 ? (
-          <li className="text-muted-foreground">—</li>
-        ) : (
-          shares.map(([key, share]) => (
-            <li key={key} className="flex justify-between gap-3">
-              <span>{shareLabel(key)}</span>
-              <span className="tabular-nums">{formatShare(share)}</span>
-            </li>
-          ))
-        )}
-      </ul>
-    </div>
+    <ul aria-label={label} className={INLINE}>
+      {shares.length === 0 ? (
+        <li className="text-muted-foreground">—</li>
+      ) : (
+        shares.map(([key, share]) => (
+          <li key={key} className="inline-flex gap-1">
+            <span>{shareLabel(key)}</span>
+            <span>{formatShare(share)}</span>
+          </li>
+        ))
+      )}
+    </ul>
   );
 }
