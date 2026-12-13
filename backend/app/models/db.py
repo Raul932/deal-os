@@ -272,6 +272,20 @@ CREATE TABLE IF NOT EXISTS brand_contacts (
     UNIQUE (org_id, brand, value)
 );
 
+CREATE TABLE IF NOT EXISTS catalog_suggestions (
+    id INTEGER PRIMARY KEY,
+    org_id INTEGER NOT NULL REFERENCES organizations(id),
+    brand TEXT NOT NULL,
+    category TEXT,
+    competitors_json TEXT NOT NULL DEFAULT '[]',
+    name_variants_json TEXT NOT NULL DEFAULT '[]',
+    reason TEXT,
+    source TEXT NOT NULL,
+    suggested_at TEXT,
+    status TEXT NOT NULL DEFAULT 'pending',
+    UNIQUE (org_id, brand)
+);
+
 CREATE TABLE IF NOT EXISTS opportunities (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     org_id INTEGER NOT NULL REFERENCES organizations(id),

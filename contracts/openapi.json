@@ -832,6 +832,99 @@
         "title": "CastSuggestion",
         "type": "object"
       },
+      "CatalogSuggestion": {
+        "description": "A sponsor catalog entry a rep can approve (#162): from the Chrome research file\n(`competitors_suggested.json`) or from the model, for a Radar campaign brand that is not in\nthe catalog. `category` is `None` when the research gave none on the shared list: the rep\npicks one on approval. `campaign_brand` is the current Radar campaign brand (often an\naccount handle) the suggestion names.",
+        "properties": {
+          "brand": {
+            "title": "Brand",
+            "type": "string"
+          },
+          "campaign_brand": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Campaign Brand"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "competitors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Competitors",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name_variants": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Name Variants",
+            "type": "array"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "source": {
+            "enum": [
+              "chrome",
+              "model"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "suggested_at": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested At"
+          }
+        },
+        "required": [
+          "id",
+          "brand",
+          "category",
+          "competitors",
+          "name_variants",
+          "reason",
+          "source",
+          "suggested_at",
+          "campaign_brand"
+        ],
+        "title": "CatalogSuggestion",
+        "type": "object"
+      },
       "CategoryPrice": {
         "description": "One row of the pricing editor: a category and the creator's price for a brand in it,\nwith no partner discount.",
         "properties": {
@@ -5958,6 +6051,35 @@
         "title": "SuggestedBrand",
         "type": "object"
       },
+      "SuggestionApproval": {
+        "description": "The rep's edits on approval: `None` keeps the suggestion's value.",
+        "properties": {
+          "brand": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          }
+        },
+        "title": "SuggestionApproval",
+        "type": "object"
+      },
       "TextDetection": {
         "description": "A Layer 1 hit in the post's title, description or tags.",
         "properties": {
@@ -10252,6 +10374,180 @@
           }
         },
         "summary": "Suggest Sponsor",
+        "tags": [
+          "sponsors"
+        ]
+      }
+    },
+    "/api/sponsors/suggestions": {
+      "get": {
+        "description": "Pending catalog suggestions whose brand is not in the catalog, the ones that name a\ncurrent Radar campaign brand first.",
+        "operationId": "list_suggestions",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CatalogSuggestion"
+                  },
+                  "title": "Response List Suggestions",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Suggestions",
+        "tags": [
+          "sponsors"
+        ]
+      }
+    },
+    "/api/sponsors/suggestions/{suggestion_id}/approve": {
+      "post": {
+        "description": "Adds the suggestion to the catalog (the rep's brand and category when given) and reruns\nLayer 1, so posts that tag the brand's handle move to the catalog brand.",
+        "operationId": "approve_suggestion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "suggestion_id",
+            "required": true,
+            "schema": {
+              "title": "Suggestion Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuggestionApproval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sponsor"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Suggestion",
+        "tags": [
+          "sponsors"
+        ]
+      }
+    },
+    "/api/sponsors/suggestions/{suggestion_id}/dismiss": {
+      "post": {
+        "operationId": "dismiss_suggestion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "suggestion_id",
+            "required": true,
+            "schema": {
+              "title": "Suggestion Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-org-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dismiss Suggestion",
         "tags": [
           "sponsors"
         ]

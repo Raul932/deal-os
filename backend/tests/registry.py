@@ -5,6 +5,7 @@ from pydantic import BaseModel
 from app.models.schemas import (
     AnalyzeUrlEvent,
     Campaign,
+    CatalogSuggestion,
     CompetitorExpansion,
     Cooldown,
     CreatorProfile,
@@ -46,6 +47,7 @@ FIXTURES: dict[str, tuple[type[BaseModel], bool]] = {
     "sponsors": (Sponsor, True),
     "sponsor": (Sponsor, False),
     "sponsor_suggestion": (CompetitorExpansion, False),
+    "catalog_suggestions": (CatalogSuggestion, True),
     "import_counts": (ImportCounts, False),
     "pricing_rules": (PricingRulesView, False),
     "creators": (CreatorSummary, True),
