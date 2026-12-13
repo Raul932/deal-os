@@ -241,11 +241,19 @@ class CategoryTarget(BaseModel):
 
 
 class CategoryAudienceConfig(BaseModel):
-    """Every category of categories.yaml with its default target, no other category."""
+    """Every category of categories.yaml with its default target, no other category, and the
+    target for a brand with no known category."""
 
     model_config = ConfigDict(extra="forbid")
 
+    default: CategoryTarget
     by_category: dict[str, CategoryTarget]
+
+    def target(self, category: str | None) -> tuple[CategoryTarget, str]:
+        """The category's default target and its name for a step detail ("beauty"), else the
+        general default ("general")."""
+        found = self.by_category.get(category or "")
+        return (found, category or "") if found else (self.default, "general")
 
     @model_validator(mode="after")
     def _every_category_once(self) -> Self:
@@ -260,8 +268,7 @@ class CategoryAudienceConfig(BaseModel):
         return self
 
 
-def load_category_audience(path: Path | None = None) -> dict[str, CategoryTarget]:
-    """The default target audience of each sponsor category, by category name."""
+def load_category_audience(path: Path | None = None) -> CategoryAudienceConfig:
+    """The default target audience of each sponsor category, and the general default."""
     source = path or CATEGORY_AUDIENCE_PATH
-    raw: object = yaml.safe_load(source.read_text(encoding="utf-8"))
-    return CategoryAudienceConfig.model_validate({"by_category": raw}).by_category
+    return CategoryAudienceConfig.model_validate(yaml.safe_load(source.read_text(encoding="utf-8")))

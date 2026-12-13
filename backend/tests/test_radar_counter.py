@@ -100,13 +100,25 @@ def test_brief_target_is_the_rivals_combined_audience(
 def test_brief_without_audience_data_uses_the_category_default(
     conn: sqlite3.Connection, org: Organization, wolt: Opportunity
 ) -> None:
-    default = load_category_audience()["food_delivery"]
+    default = load_category_audience().by_category["food_delivery"]
     for opportunity in (wolt, same_brand(conn, org)):
         counter = build_counter_brief(conn, org.id, opportunity.id, MEDIA)
         brief = counter.request.brief
         assert brief.target_age_bands == default.age_bands
         assert brief.target_countries == default.countries
         assert counter.target_source == "the food delivery default"
+
+
+def test_brief_of_a_brand_without_category_uses_the_general_default(
+    conn: sqlite3.Connection, org: Organization, wolt: Opportunity
+) -> None:
+    conn.execute("UPDATE campaigns SET category = 'uncategorized' WHERE org_id = ?", (org.id,))
+    conn.commit()
+    counter = build_counter_brief(conn, org.id, same_brand(conn, org).id, MEDIA)
+    default = load_category_audience().default
+    assert counter.request.brief.target_age_bands == default.age_bands
+    assert counter.request.brief.target_countries == default.countries
+    assert counter.target_source == "the general default"
 
 
 def test_brief_takes_only_the_missing_part_from_the_default(
@@ -124,7 +136,7 @@ def test_brief_takes_only_the_missing_part_from_the_default(
     counter = build_counter_brief(conn, org.id, glovo(conn, org).id, MEDIA)
     brief = counter.request.brief
     assert brief.target_age_bands == ["18-24", "25-34"]
-    assert brief.target_countries == load_category_audience()["food_delivery"].countries
+    assert brief.target_countries == load_category_audience().by_category["food_delivery"].countries
     assert counter.target_source == "1 creator's audience and the food delivery default"
 
 

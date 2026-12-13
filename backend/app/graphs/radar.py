@@ -776,7 +776,8 @@ def _counter_target(
 ) -> _Target:
     """The campaign creators' combined audience, each weighted by their views in the campaign
     (estimated views count, #158); creators without audience data are skipped. When that gives
-    no age band, or no country, that part is the category's default (#159)."""
+    no age band, or no country, that part is the category's default, else the general one
+    (#159)."""
     audiences: dict[int, Audience] = {}
     if creators:
         marks = ",".join("?" * len(creators))
@@ -797,11 +798,11 @@ def _counter_target(
     if bands or countries:
         n = len(weighted)
         sources.append(f"{n} creator's audience" if n == 1 else f"{n} creators' audience")
-    default = load_category_audience().get(category or "")
-    if default is not None and (not bands or not countries):
+    if not bands or not countries:
+        default, name = load_category_audience().target(category)
         bands = bands or list(default.age_bands)
         countries = countries or list(default.countries)
-        sources.append(f"the {_words(category or '')} default")
+        sources.append(f"the {_words(name)} default")
     return _Target(bands, countries, " and ".join(sources))
 
 
