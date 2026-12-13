@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import campaigns from "../../../contracts/mocks/campaigns.json";
 import opportunities from "../../../contracts/mocks/opportunities.json";
 import leads from "../../../contracts/mocks/radar_leads.json";
@@ -38,6 +38,73 @@ describe("RadarFeed", () => {
   beforeEach(() => {
     get.mockReset();
     io.mockReset();
+    // The "Earlier" cut is 30 days before today: pin today next to the mocks' dates (#166).
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-13T10:00:00Z"));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("keeps the backend's campaign order (#166)", async () => {
+    await renderFeed([...campaigns].reverse());
+    const brands = screen
+      .getAllByRole("article")
+      .map((a) => within(a).getByRole("heading", { level: 2 }).textContent);
+    expect(brands).toEqual([...campaigns].reverse().map((c) => c.brand));
+  });
+
+  it("collapses campaigns older than 30 days under Earlier (#166)", async () => {
+    const [wolt, vodafone] = campaigns;
+    await renderFeed([wolt!, { ...vodafone!, last_seen: "2026-10-19" }]);
+    const earlier = screen.getByText("Earlier (1)").closest("details")!;
+    expect(earlier).not.toHaveAttribute("open");
+    expect(within(earlier).getByText("Last post more than 30 days ago.")).toBeInTheDocument();
+    expect(earlier).toContainElement(card("Vodafone"));
+    expect(earlier).not.toContainElement(card("Wolt"));
+    await userEvent.click(screen.getByText("Earlier (1)"));
+    expect(earlier).toHaveAttribute("open");
+  });
+
+  it("says when every campaign is older than 30 days (#166)", async () => {
+    await renderFeed(campaigns.map((c) => ({ ...c, last_seen: "2020-01-01" })));
+    expect(screen.getByText("No campaigns in the last 30 days.")).toBeInTheDocument();
+    expect(screen.getByText(`Earlier (${campaigns.length})`)).toBeInTheDocument();
+  });
+
+  it("no Earlier section when every campaign is recent (#166)", async () => {
+    await renderFeed();
+    expect(screen.queryByText(/^Earlier/)).toBeNull();
+  });
+
+  it("marks a catalog-partner campaign brand (#166)", async () => {
+    const [wolt, ...rest] = campaigns;
+    await renderFeed([{ ...wolt!, brand_is_partner: true }, ...rest]);
+    expect(within(card("Wolt")).getByText("Catalog partner")).toBeInTheDocument();
+    expect(within(card("Vodafone")).queryByText("Catalog partner")).toBeNull();
+  });
+
+  it("marks roster creators in a mixed campaign, roster first (#166)", async () => {
+    const [wolt, ...rest] = campaigns;
+    const [first, second, ...others] = wolt!.creators;
+    const mixed = {
+      ...wolt!,
+      creators: [{ ...first!, is_roster: false }, { ...second!, is_roster: true }, ...others],
+    };
+    await renderFeed([mixed, ...rest]);
+    const w = within(card("Wolt"));
+    expect(w.getByText(/· 1 roster creator$/)).toBeInTheDocument();
+    const items = within(w.getByRole("list", { name: "Creators" })).getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent(second!.name);
+    expect(within(items[0]!).getByText("Roster")).toBeInTheDocument();
+    expect(within(items[1]!).queryByText("Roster")).toBeNull();
+  });
+
+  it("no roster note when every creator is an outside creator (#166)", async () => {
+    await renderFeed();
+    expect(within(card("Wolt")).queryByText(/roster creator/)).toBeNull();
+    expect(within(card("Wolt")).queryByText("Roster")).toBeNull();
   });
 
   it("calls io() before reading both lists", async () => {
