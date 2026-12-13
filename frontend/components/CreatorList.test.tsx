@@ -64,7 +64,7 @@ describe("CreatorList", () => {
     replace.mockReset();
   });
 
-  it("lists roster and watchlist creators in two sections, fetched after io()", async () => {
+  it("lists roster and market creators in two sections with their counts, fetched after io()", async () => {
     const order: string[] = [];
     io.mockImplementationOnce(async () => {
       order.push("io");
@@ -76,17 +76,20 @@ describe("CreatorList", () => {
     await list();
     expect(get).toHaveBeenCalledWith("/api/creators");
     expect(order).toEqual(["io", "get"]);
-    expect(screen.getByRole("heading", { name: "Roster" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Watchlist" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /^Roster/ })).toHaveTextContent(/Roster\s*· 2/);
+    expect(screen.getByRole("heading", { name: /^Market creators/ })).toHaveTextContent(
+      /Market creators\s*· 1/,
+    );
+    expect(screen.getByText("Outside creators we follow to see which brands are buying.")).toBeInTheDocument();
     expect(cardHrefs()).toEqual(["/creators/1", "/creators/2", "/creators/3"]);
     expect(screen.getByRole("status")).toHaveTextContent("3 creators of 3");
     expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
   });
 
-  it("omits the Watchlist section when there are no watchlist creators", async () => {
+  it("omits the Market creators section when there are no market creators", async () => {
     get.mockResolvedValueOnce(ok([creator(1, "Anda", true)]));
     await list();
-    expect(screen.queryByRole("heading", { name: "Watchlist" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: /^Market creators/ })).toBeNull();
   });
 
   it("lists only the creators the URL's filters let through, and counts the cards shown", async () => {
@@ -103,8 +106,8 @@ describe("CreatorList", () => {
     await list({ list: "roster", cooldown: "1" });
     expect(cardHrefs()).toEqual(["/creators/1"]);
     expect(screen.getByRole("status")).toHaveTextContent("1 creator of 4");
-    expect(screen.getByRole("heading", { name: "Roster" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Watchlist" })).toBeNull();
+    expect(screen.getByRole("heading", { name: /^Roster/ })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /^Market creators/ })).toBeNull();
     expect(screen.getByRole("combobox", { name: "List" })).toHaveValue("roster");
     expect(screen.getByRole("checkbox", { name: "Active cooldown" })).toBeChecked();
   });
@@ -113,11 +116,11 @@ describe("CreatorList", () => {
     get.mockResolvedValueOnce(ok(PEOPLE));
     await list({ sort: "views" });
     const hrefs = (title: string) =>
-      within(screen.getByRole("heading", { name: title }).closest("section")!)
+      within(screen.getByRole("heading", { name: new RegExp(`^${title}`) }).closest("section")!)
         .getAllByRole("link")
         .map((a) => a.getAttribute("href"));
     expect(hrefs("Roster")).toEqual(["/creators/2", "/creators/1"]);
-    expect(hrefs("Watchlist")).toEqual(["/creators/4", "/creators/3"]); // no views last
+    expect(hrefs("Market creators")).toEqual(["/creators/4", "/creators/3"]); // no views last
     expect(screen.getByRole("status")).toHaveTextContent("4 creators of 4");
   });
 

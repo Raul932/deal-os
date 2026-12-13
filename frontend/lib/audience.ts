@@ -54,7 +54,7 @@ export function topShares(
 export function audienceChips(audience: Audience): string[] {
   const chips: string[] = [];
   const [band] = sortedShares(audience.age_band_shares);
-  if (band) chips.push(`${bandLabel(band[0])} · ${formatShare(band[1])}`);
+  if (band) chips.push(`${bandLabel(band[0])} ${formatShare(band[1])}`);
   const [country] = sortedShares(audience.country_shares);
   if (country && !isOther(country[0])) chips.push(`${country[0]} ${formatShare(country[1])}`);
   return chips;

@@ -64,7 +64,7 @@ describe("shareLabel", () => {
 
 describe("audienceChips", () => {
   it("names the top age band and the top country", () => {
-    expect(audienceChips(estimate)).toEqual(["18–24 · 48%", "RO 82%"]);
+    expect(audienceChips(estimate)).toEqual(["18–24 48%", "RO 82%"]);
   });
 
   it("leaves out a dimension with no shares", () => {
@@ -76,7 +76,7 @@ describe("audienceChips", () => {
 
   it("never makes a chip of the leftover country bucket", () => {
     const spread = { ...estimate, country_shares: { OTHER: 0.44, RO: 0.14, RU: 0.13 } };
-    expect(audienceChips(spread)).toEqual(["18–24 · 48%", "RO 14%"]);
+    expect(audienceChips(spread)).toEqual(["18–24 48%", "RO 14%"]);
     expect(audienceChips({ ...estimate, age_band_shares: {}, country_shares: { OTHER: 1 } })).toEqual([]);
   });
 });

@@ -40,35 +40,42 @@ describe("CreatorCard", () => {
   });
 
   it("links to the creator's profile", () => {
-    render(<CreatorCard creator={anda} />);
+    render(<CreatorCard creator={anda} index={0} />);
     const link = screen.getByRole("link", { name: /Anda Ionescu/ });
     expect(link).toHaveAttribute("href", "/creators/1");
+  });
+
+  it("staggers its rise by its place in the grid", () => {
+    render(<CreatorCard creator={anda} index={3} />);
+    expect(screen.getByRole("link", { name: /Anda Ionescu/ })).toHaveStyle({ animationDelay: "120ms" });
   });
 
   it("shows median views and engagement with their captions", () => {
     render(<CreatorCard creator={anda} />);
     expect(screen.getByText("950K")).toBeInTheDocument();
-    expect(screen.getByText("median views, last 10")).toBeInTheDocument();
+    expect(screen.getByText("median views · last 10")).toBeInTheDocument();
     expect(screen.getByText("2.1%")).toBeInTheDocument();
     expect(screen.getByText("comments per view")).toBeInTheDocument();
   });
 
-  it("shows ledger badges for cooldowns and paid posts", () => {
+  it("shows the cooldown as an amber pill and the paid posts as a muted one", () => {
     render(<CreatorCard creator={anda} />);
-    expect(screen.getByText("1 active cooldown")).toBeInTheDocument();
-    expect(screen.getByText("1 paid post")).toBeInTheDocument();
+    expect(screen.getByText("1 active cooldown")).toHaveClass("text-warn");
+    expect(screen.getByText("1 paid post")).toHaveClass("text-muted-foreground");
   });
 
-  it("says No paid posts for a clean ledger", () => {
+  it("says No paid posts for a clean ledger, in a muted pill", () => {
     render(<CreatorCard creator={{ ...anda, paid_exposures_count: 0, active_cooldowns_count: 0 }} />);
-    expect(screen.getByText("No paid posts")).toBeInTheDocument();
+    expect(screen.getByText("No paid posts")).toHaveClass("text-muted-foreground");
   });
 
-  it("tags watchlist creators only", () => {
+  it("names the agency and the list under the name", () => {
     const { rerender } = render(<CreatorCard creator={anda} />);
-    expect(screen.queryByText("Watchlist")).toBeNull();
+    expect(screen.getByText("Global Records · Roster")).toBeInTheDocument();
     rerender(<CreatorCard creator={{ ...anda, is_roster: false }} />);
-    expect(screen.getByText("Watchlist")).toBeInTheDocument();
+    expect(screen.getByText("Global Records · Market creator")).toBeInTheDocument();
+    rerender(<CreatorCard creator={{ ...anda, entity_name: null, is_roster: false }} />);
+    expect(screen.getByText("Market creator")).toBeInTheDocument();
   });
 
   it("shows a dash for metrics a creator does not have yet", () => {
@@ -97,7 +104,7 @@ describe("CreatorCard", () => {
     const vlad = creators.find((c) => c.audience_source === "verified")!;
     render(<CreatorCard creator={vlad} />);
     expect(screen.getByText("Verified audience")).toBeInTheDocument();
-    expect(screen.getByText("18–24 · 46%")).toBeInTheDocument();
+    expect(screen.getByText("18–24 46%")).toBeInTheDocument();
   });
 
   it("shows an estimate with its confidence", () => {

@@ -21,16 +21,17 @@ import {
   type FilterNotes,
   type CreatorFilters as Filters,
 } from "@/lib/creator-filters";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
 /** How long the search waits after the last key before it updates the URL. */
 export const SEARCH_DELAY_MS = 250;
 
-const CONTROL =
-  "h-9 rounded-lg border border-input bg-card px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";
+const PILL = "flex items-center gap-1.5 rounded-lg bg-muted px-2.5 py-1.5 text-sm";
 
 /**
- * The creators page's toolbar (#131 Part D). Every control writes the URL
+ * The creators page's toolbar (#131 Part D), as v0's row of grey filter pills. Every control writes the URL
  * (`router.replace`), and the server lists the creators that match it, so a reload or a
  * shared link shows the same list.
  */
@@ -49,7 +50,6 @@ export function CreatorFilters({
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const searchId = useId();
 
   // The search box keeps what is typed; the URL follows 250 ms after typing stops. `sent` is
   // the search this box last wrote, `seen` the URL's last one: a URL search that is neither
@@ -93,136 +93,126 @@ export function CreatorFilters({
   }
 
   return (
-    <div className="flex flex-col gap-3" aria-busy={pending || undefined}>
+    <div className="flex flex-col gap-2" aria-busy={pending || undefined}>
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative w-full sm:w-64">
-          <label htmlFor={searchId} className="sr-only">
-            Search creators
-          </label>
+        <div className="relative min-w-60 flex-1">
           <Search
             aria-hidden
             className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
           />
-          <input
-            id={searchId}
+          <Input
             type="search"
             value={text}
             onChange={(event) => setText(event.target.value)}
             placeholder="Search a name"
-            className={cn(CONTROL, "w-full bg-transparent pr-3 pl-9 placeholder:text-muted-foreground")}
+            aria-label="Search creators"
+            className="pl-9"
           />
         </div>
 
-        <Select
+        <Filter
           label="Platform"
           value={filters.platform ?? ""}
           onChange={(v) => set({ platform: PLATFORMS.find((p) => p === v) ?? null })}
         >
-          <option value="">All platforms</option>
+          <Option value="">All</Option>
           {PLATFORMS.map((p) => (
-            <option key={p} value={p}>
+            <Option key={p} value={p}>
               {PLATFORM_NAME[p]}
-            </option>
+            </Option>
           ))}
-        </Select>
+        </Filter>
 
-        <Select
+        <Filter
           label="Agency"
           value={filters.agency === null ? "" : String(filters.agency)}
           disabled={agencies.length === 0 && filters.agency === null}
           onChange={(v) => set({ agency: v === "" ? null : Number(v) })}
         >
-          <option value="">All agencies</option>
+          <Option value="">All</Option>
           {filters.agency !== null && !agencies.some((a) => a.id === filters.agency) && (
-            <option value={String(filters.agency)}>Agency {filters.agency}</option>
+            <Option value={String(filters.agency)}>Agency {filters.agency}</Option>
           )}
           {agencies.map((a) => (
-            <option key={a.id} value={String(a.id)}>
+            <Option key={a.id} value={String(a.id)}>
               {a.name}
-            </option>
+            </Option>
           ))}
-        </Select>
+        </Filter>
 
-        <Select
+        <Filter
           label="List"
           value={filters.list ?? ""}
           onChange={(v) => set({ list: LISTS.find((l) => l === v) ?? null })}
         >
-          <option value="">Roster and watchlist</option>
+          <Option value="">All</Option>
           {LISTS.map((l) => (
-            <option key={l} value={l}>
+            <Option key={l} value={l}>
               {LIST_NAME[l]}
-            </option>
+            </Option>
           ))}
-        </Select>
+        </Filter>
 
-        <Select
+        <Filter
           label="Price tier"
           value={filters.tier ?? ""}
           onChange={(v) => set({ tier: PRICE_TIERS.find((t) => t === v) ?? null })}
         >
-          <option value="">All price tiers</option>
+          <Option value="">All</Option>
           {PRICE_TIERS.map((t) => (
-            <option key={t} value={t}>
+            <Option key={t} value={t}>
               {TIER_NAME[t]}
-            </option>
+            </Option>
           ))}
-        </Select>
+        </Filter>
 
-        <Select
+        <Filter
           label="Audience"
           value={filters.age ?? ""}
           onChange={(v) => set({ age: FILTER_AGE_BANDS.find((b) => b === v) ?? null })}
         >
-          <option value="">All audiences</option>
+          <Option value="">All</Option>
           {FILTER_AGE_BANDS.map((b) => (
-            <option key={b} value={b}>
+            <Option key={b} value={b}>
               Mostly {b}
-            </option>
+            </Option>
           ))}
-        </Select>
+        </Filter>
 
-        <label className="inline-flex h-9 items-center gap-2 rounded-lg border border-input bg-card px-3 text-sm">
+        <label className={cn(PILL, "cursor-pointer")}>
           <input
             type="checkbox"
             checked={filters.cooldown}
             onChange={(event) => set({ cooldown: event.target.checked })}
-            className="size-4 accent-primary"
+            className="size-3.5 accent-primary"
           />
-          Active cooldown
+          <span className="text-muted-foreground">Active cooldown</span>
         </label>
 
-        <Select
+        <Filter
           label="Sort"
           value={filters.sort ?? ""}
           onChange={(v) => set({ sort: SORTS.find((s) => s === v) ?? null })}
-          className="sm:ml-auto"
         >
-          <option value="">Roster first, by name</option>
+          <Option value="">Roster first</Option>
           {SORTS.map((s) => (
-            <option key={s} value={s}>
-              {SORT_NAME[s]}, highest first
-            </option>
+            <Option key={s} value={s}>
+              {SORT_NAME[s]}
+            </Option>
           ))}
-        </Select>
-      </div>
+        </Filter>
 
-      <div className="flex items-center gap-3 text-sm text-muted-foreground">
-        <p role="status" className="tabular-nums">
+        <span role="status" className="num text-sm text-muted-foreground">
           {shown} {shown === 1 ? "creator" : "creators"} of {total}
-        </p>
+        </span>
         {hasFilters(filters) && (
-          <button
-            type="button"
-            onClick={clear}
-            className="rounded-md font-medium text-foreground underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          >
+          <Button size="sm" variant="ghost" onClick={clear}>
             Clear filters
-          </button>
+          </Button>
         )}
       </div>
       {noteLines(notes).map((line) => (
-        <p key={line} className="text-sm text-muted-foreground">
+        <p key={line} className="text-xs text-muted-foreground">
           {line}
         </p>
       ))}
@@ -230,25 +220,24 @@ export function CreatorFilters({
   );
 }
 
-function Select({
+/** v0's grey "Label ▾" pill: the visible label names the select. */
+function Filter({
   label,
   value,
   onChange,
   disabled,
-  className,
   children,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   disabled?: boolean;
-  className?: string;
   children: ReactNode;
 }) {
   const id = useId();
   return (
-    <div className={className}>
-      <label htmlFor={id} className="sr-only">
+    <div className={cn(PILL, disabled && "opacity-50")}>
+      <label htmlFor={id} className="text-muted-foreground">
         {label}
       </label>
       <select
@@ -256,11 +245,19 @@ function Select({
         value={value}
         disabled={disabled}
         onChange={(event) => onChange(event.target.value)}
-        className={cn(CONTROL, value === "" && "text-muted-foreground", "disabled:opacity-50")}
+        className="bg-transparent outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed"
       >
         {children}
       </select>
     </div>
+  );
+}
+
+function Option({ value, children }: { value: string; children: ReactNode }) {
+  return (
+    <option value={value} className="bg-popover">
+      {children}
+    </option>
   );
 }
 

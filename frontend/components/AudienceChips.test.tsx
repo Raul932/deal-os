@@ -18,7 +18,7 @@ describe("AudienceChips", () => {
   it("shows an estimate's confidence and its chips", () => {
     render(<AudienceChips audience={estimate} />);
     expect(screen.getByText("Estimated · High confidence")).toBeInTheDocument();
-    expect(screen.getByText("18–24 · 48%")).toBeInTheDocument();
+    expect(screen.getByText("18–24 48%")).toBeInTheDocument();
     expect(screen.getByText("RO 82%")).toBeInTheDocument();
   });
 

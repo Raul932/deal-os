@@ -4,6 +4,7 @@ import { unwrap } from "@/lib/api";
 import { serverApi } from "@/lib/api.server";
 import { agencies, filterCreators, filterNotes, parseFilters, sortCreators } from "@/lib/creator-filters";
 import { loadErrorMessage, type CreatorSummary } from "@/lib/creators";
+import { SectionTitle } from "./bits";
 import { CreatorCard } from "./CreatorCard";
 import { CreatorFilters } from "./CreatorFilters";
 import { GRID } from "./CreatorSkeletons";
@@ -14,7 +15,7 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 /**
  * The selected organization's creators from `GET /api/creators`, roster first, narrowed and
- * ordered by the filters in the URL (#131 Part D). The Roster and Watchlist sections stay;
+ * ordered by the filters in the URL (#131 Part D). The Roster and Market creators sections stay;
  * a section with no match is hidden.
  */
 export async function CreatorList({ searchParams }: { searchParams: SearchParams }) {
@@ -31,7 +32,7 @@ export async function CreatorList({ searchParams }: { searchParams: SearchParams
     return (
       <SetupEmptyState
         title="No creators yet"
-        body="Add your roster and watchlist in Setup, then they show up here."
+        body="Add your roster and market creators in Setup, then they show up here."
       />
     );
   }
@@ -63,25 +64,35 @@ export async function CreatorList({ searchParams }: { searchParams: SearchParams
       ) : (
         <div className="flex flex-col gap-10">
           <Section title="Roster" creators={roster} />
-          <Section title="Watchlist" creators={watchlist} />
+          <Section
+            title="Market creators"
+            note="Outside creators we follow to see which brands are buying."
+            creators={watchlist}
+          />
         </div>
       )}
     </div>
   );
 }
 
-function Section({ title, creators }: { title: string; creators: CreatorSummary[] }) {
+function Section({
+  title,
+  note,
+  creators,
+}: {
+  title: string;
+  note?: string;
+  creators: CreatorSummary[];
+}) {
   if (creators.length === 0) return null;
   return (
-    <section className="flex flex-col gap-4">
-      <div className="flex items-baseline gap-2">
-        <h2 className="text-lg font-semibold">{title}</h2>
-        <span className="text-muted-foreground tabular-nums">{creators.length}</span>
-      </div>
+    <section className="flex flex-col gap-3">
+      <SectionTitle count={creators.length}>{title}</SectionTitle>
+      {note && <p className="-mt-1 text-sm text-muted-foreground">{note}</p>}
       <ul className={GRID}>
-        {creators.map((c) => (
+        {creators.map((c, i) => (
           <li key={c.id} className="grid">
-            <CreatorCard creator={c} />
+            <CreatorCard creator={c} index={i} />
           </li>
         ))}
       </ul>

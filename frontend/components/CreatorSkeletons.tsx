@@ -5,13 +5,17 @@ export function CreatorListSkeleton() {
   return (
     <div aria-busy="true" aria-label="Loading creators" className={GRID}>
       {Array.from({ length: 6 }, (_, i) => (
-        <div key={i} className="flex flex-col gap-4 rounded-xl border border-border bg-card p-5">
+        <div key={i} className="flex flex-col gap-4 rounded-xl border border-border bg-card p-4">
           <div className="flex items-center gap-3">
-            <div className={`${block} size-12 rounded-full`} />
-            <div className={`${block} h-4 w-32`} />
+            <div className={`${block} size-14 rounded-xl`} />
+            <div className="flex flex-col gap-1.5">
+              <div className={`${block} h-4 w-32`} />
+              <div className={`${block} h-3 w-24`} />
+            </div>
           </div>
           <div className={`${block} h-10 w-full`} />
-          <div className={`${block} h-7 w-28 rounded-full`} />
+          <div className={`${block} h-3 w-48`} />
+          <div className={`${block} h-5 w-28 rounded-full`} />
         </div>
       ))}
     </div>
@@ -39,4 +43,4 @@ export function CreatorProfileSkeleton() {
 }
 
 /** The cards' grid, shared by the list and its skeleton. */
-export const GRID = "grid grid-cols-[repeat(auto-fill,minmax(18rem,1fr))] gap-4";
+export const GRID = "grid gap-3 sm:grid-cols-2 xl:grid-cols-3";

@@ -45,6 +45,19 @@ describe("CreatorFilters", () => {
     expect(lastUrl()).toBe(url);
   });
 
+  it.each([
+    ["Platform", "All"],
+    ["Agency", "All"],
+    ["List", "All"],
+    ["Price tier", "All"],
+    ["Audience", "All"],
+    ["Sort", "Roster first"],
+  ])("the %s pill shows %s when it is not set", (label, text) => {
+    toolbar();
+    const select = screen.getByRole("combobox", { name: label }) as HTMLSelectElement;
+    expect(select.selectedOptions[0]).toHaveTextContent(text);
+  });
+
   it("keeps the other filters when one changes, and All removes its key", async () => {
     toolbar({ list: "roster", tier: "top" });
     await userEvent.selectOptions(screen.getByRole("combobox", { name: "Price tier" }), "");
