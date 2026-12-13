@@ -484,15 +484,15 @@ def add_sponsor(
 
 
 def list_sponsors(
-    conn: sqlite3.Connection, org_id: int, *, roster_only: bool = False
+    conn: sqlite3.Connection, org_id: int, *, roster_only: bool = False, with_roster: bool = True
 ) -> list[Sponsor]:
     """The org's catalog by brand name, with roster status and paid-post counts. Every brand
     by default (Script-to-Sponsors proposes market brands); `roster_only` keeps the roster
-    sponsors (#182)."""
+    sponsors (#182). `with_roster=False` skips the paid-post count, for the callers that only
+    need the catalog (roster fields are then None); `roster_only` needs it."""
     where = " WHERE s.org_id = ?" + (f" AND {ROSTER_SPONSOR}" if roster_only else "")
-    rows = conn.execute(
-        SPONSOR_SELECT + where + " ORDER BY s.brand COLLATE NOCASE, s.id", (org_id,)
-    )
+    select = SPONSOR_SELECT if with_roster or roster_only else "SELECT s.* FROM sponsor_catalog s"
+    rows = conn.execute(select + where + " ORDER BY s.brand COLLATE NOCASE, s.id", (org_id,))
     return [_sponsor(r) for r in rows]
 
 
