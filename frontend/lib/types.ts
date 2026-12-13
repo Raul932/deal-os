@@ -1085,7 +1085,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Sponsors */
+        /**
+         * List Sponsors
+         * @description The roster's sponsors: added by hand, or paid for by a roster creator (#182).
+         *     `include_market` adds the market brands, for the screens that look a brand up.
+         */
         get: operations["list_sponsors"];
         put?: never;
         /** Create Sponsor */
@@ -3788,10 +3792,20 @@ export interface components {
             id: number;
             /** Is Ecosystem Partner */
             is_ecosystem_partner: boolean;
+            /**
+             * Is Roster Sponsor
+             * @default false
+             */
+            is_roster_sponsor: boolean;
             /** Name Variants */
             name_variants: string[];
             /** Notes */
             notes?: string | null;
+            /**
+             * Roster Paid Posts
+             * @default 0
+             */
+            roster_paid_posts: number;
         };
         /** SponsorCreate */
         SponsorCreate: {
@@ -6165,7 +6179,9 @@ export interface operations {
     };
     list_sponsors: {
         parameters: {
-            query?: never;
+            query?: {
+                include_market?: boolean;
+            };
             header?: {
                 "x-org-id"?: number | null;
             };

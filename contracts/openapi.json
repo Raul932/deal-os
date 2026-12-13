@@ -7021,6 +7021,11 @@
             "title": "Is Ecosystem Partner",
             "type": "boolean"
           },
+          "is_roster_sponsor": {
+            "default": false,
+            "title": "Is Roster Sponsor",
+            "type": "boolean"
+          },
           "name_variants": {
             "items": {
               "type": "string"
@@ -7038,6 +7043,11 @@
               }
             ],
             "title": "Notes"
+          },
+          "roster_paid_posts": {
+            "default": 0,
+            "title": "Roster Paid Posts",
+            "type": "integer"
           }
         },
         "required": [
@@ -11654,8 +11664,19 @@
     },
     "/api/sponsors": {
       "get": {
+        "description": "The roster's sponsors: added by hand, or paid for by a roster creator (#182).\n`include_market` adds the market brands, for the screens that look a brand up.",
         "operationId": "list_sponsors",
         "parameters": [
+          {
+            "in": "query",
+            "name": "include_market",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Market",
+              "type": "boolean"
+            }
+          },
           {
             "in": "header",
             "name": "x-org-id",

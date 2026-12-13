@@ -365,3 +365,49 @@ def test_import_sponsors_bad_file_is_422(
     r = _upload(client, org_headers, content)
     assert r.status_code == 422
     assert r.json()["detail"] == detail
+
+
+# --- #182: the list shows roster sponsors -------------------------------------------------
+
+
+def _brands(client: TestClient, headers: dict[str, str], query: str = "") -> list[str]:
+    r = client.get(f"/api/sponsors{query}", headers=headers)
+    assert r.status_code == 200, r.text
+    return [s["brand"] for s in r.json()]
+
+
+def test_market_brand_hidden_until_a_roster_paid_post(  # #182 AC 2
+    client: TestClient, conn: sqlite3.Connection, org: Organization, org_headers: dict[str, str]
+) -> None:
+    add_sponsor(conn, org.id, SponsorCreate(brand="Braun", category="beauty"))  # seeded
+    assert _brands(client, org_headers) == []
+    assert _brands(client, org_headers, "?include_market=true") == ["Braun"]
+    creator = make_creator_with_posts(conn, org.id, [youtube_post("y1", "Vlog cu Braun #ad")])
+    detect_creator(conn, org.id, creator)
+    [row] = client.get("/api/sponsors", headers=org_headers).json()
+    assert (row["brand"], row["is_roster_sponsor"], row["roster_paid_posts"]) == (
+        "Braun",
+        True,
+        1,
+    )
+
+
+def test_posted_sponsor_is_listed_with_no_exposure(  # #182 AC 3
+    client: TestClient, org_headers: dict[str, str]
+) -> None:
+    body = {"brand": "FOREO", "category": "beauty"}
+    assert client.post("/api/sponsors", headers=org_headers, json=body).status_code == 201
+    [row] = client.get("/api/sponsors", headers=org_headers).json()
+    assert (row["brand"], row["is_roster_sponsor"], row["roster_paid_posts"]) == (
+        "FOREO",
+        True,
+        0,
+    )
+
+
+def test_csv_import_marks_rows_as_added_by_hand(
+    client: TestClient, org_headers: dict[str, str]
+) -> None:
+    r = _upload(client, org_headers, b"brand,category\nFOREO,beauty\n")
+    assert r.status_code == 200, r.text
+    assert _brands(client, org_headers) == ["FOREO"]
