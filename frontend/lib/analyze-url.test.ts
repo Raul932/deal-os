@@ -4,6 +4,11 @@ import eventsFixture from "../../contracts/mocks/events_analyze_url.json";
 import {
   analyzeErrorMessage,
   analyzeUrl,
+  canAddSponsor,
+  evidenceLabel,
+  VERDICT_LABEL,
+  type AdBrand,
+  type AdEvidence,
   brandRows,
   checkUrl,
   formatSecond,
@@ -270,5 +275,33 @@ describe("incompleteNotes", () => {
 
   it("is empty for the fixture's clean run", () => {
     expect(incompleteNotes(EVENTS)).toEqual([]);
+  });
+});
+
+describe("ad check helpers", () => {
+  const speech: AdEvidence = { source: "speech", quote: "folosiți codul X10", timestamp_sec: 252 };
+  const brandX: AdBrand = { brand: "Brand X", in_catalog: false, kind: "promotional", evidence: [speech] };
+
+  it("labels the three verdicts", () => {
+    expect(VERDICT_LABEL).toEqual({ ad: "Ad", likely_ad: "Likely ad", not_ad: "Not an ad" });
+  });
+
+  it("labels each evidence source", () => {
+    expect(evidenceLabel({ source: "paid_flag", quote: "Platform paid label" })).toBe("Paid label");
+    expect(evidenceLabel({ source: "title", quote: "q" })).toBe("Title");
+    expect(evidenceLabel({ source: "description", quote: "q" })).toBe("Description");
+    expect(evidenceLabel(speech)).toBe("Speech 4:12");
+    expect(evidenceLabel({ source: "screen", quote: "Lidl", tile_index: 4 })).toBe("Screen, tile 5");
+  });
+
+  it("offers to add a sponsor only for a brand outside the catalog on a roster post", () => {
+    expect(canAddSponsor({ ...ANALYSIS, on_roster: true }, brandX)).toBe(true);
+    expect(canAddSponsor({ ...ANALYSIS, on_roster: false }, brandX)).toBe(false);
+    expect(canAddSponsor({ ...ANALYSIS, on_roster: true }, { ...brandX, in_catalog: true })).toBe(false);
+  });
+
+  it("counts a failed ad check as an incomplete check", () => {
+    const step: RunEvent = { step: "detect_ad", status: "done", detail: "Ad check failed: no answer in 7 s" };
+    expect(incompleteNotes([step])).toEqual(["Ad check failed: no answer in 7 s"]);
   });
 });

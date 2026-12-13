@@ -15,6 +15,9 @@ export type TranscriptChunk = components["schemas"]["TranscriptChunk"];
 export type AudioMention = components["schemas"]["AudioMention"];
 export type VisualDetection = components["schemas"]["VisualDetection"];
 export type TextDetection = components["schemas"]["TextDetection"];
+export type AdVerdict = components["schemas"]["AdVerdict"];
+export type AdBrand = components["schemas"]["AdBrand"];
+export type AdEvidence = components["schemas"]["AdEvidence"];
 
 /** A transcript line in the excerpt; `mention` marks the line a brand is mentioned in. */
 export type ExcerptLine = TranscriptChunk & { mention: boolean };
@@ -182,7 +185,7 @@ export function analyzeErrorMessage(error: unknown): string {
   return loadErrorMessage(error);
 }
 
-const INCOMPLETE = /^(Audio check failed|No contact sheet|No visual check|Visual check failed)/;
+const INCOMPLETE = /^(Audio check failed|No contact sheet|No visual check|Visual check failed|Ad check failed)/;
 
 /**
  * The notes of checks that did not run or failed. The backend reports those as normal steps
@@ -191,4 +194,32 @@ const INCOMPLETE = /^(Audio check failed|No contact sheet|No visual check|Visual
  */
 export function incompleteNotes(steps: readonly RunEvent[]): string[] {
   return steps.filter((s) => INCOMPLETE.test(s.detail)).map((s) => s.detail);
+}
+
+/** The ad check's verdict (#183), as the drawer shows it. */
+export const VERDICT_LABEL: Record<AdVerdict["verdict"], string> = {
+  ad: "Ad",
+  likely_ad: "Likely ad",
+  not_ad: "Not an ad",
+};
+
+/** Where one piece of ad evidence was found. Tiles are shown 1–9, as on the contact sheet. */
+export function evidenceLabel(e: AdEvidence): string {
+  switch (e.source) {
+    case "paid_flag":
+      return "Paid label";
+    case "title":
+      return "Title";
+    case "description":
+      return "Description";
+    case "speech":
+      return `Speech ${formatSecond(e.timestamp_sec ?? 0)}`;
+    case "screen":
+      return e.tile_index != null ? `Screen, tile ${e.tile_index + 1}` : "Screen";
+  }
+}
+
+/** A brand outside the catalog, in a roster creator's post, can become a roster sponsor. */
+export function canAddSponsor(analysis: UrlAnalysis, brand: AdBrand): boolean {
+  return Boolean(analysis.on_roster) && !brand.in_catalog;
 }
