@@ -462,7 +462,7 @@ describe("OfferEditor: the client's answer and the Won lock (#131)", () => {
       "This deal is locked while it is Won. Set the status back to Sent or Draft to change it.",
     );
     for (const s of screen.getAllByRole("switch")) expect(s).toBeDisabled();
-    for (const slider of screen.getAllByRole("slider")) expect(slider).toBeDisabled();
+    expect(screen.queryAllByRole("slider")).toHaveLength(0); // a Won CPM is shown, not a slider
     for (const fee of screen.queryAllByRole("spinbutton")) expect(fee).toBeDisabled();
     for (const add of region(/Bench/).getAllByRole("button", { name: /^Add / })) expect(add).toBeDisabled();
     for (const step of screen.queryAllByRole("button", { name: /^One (more|less) / })) expect(step).toBeDisabled();

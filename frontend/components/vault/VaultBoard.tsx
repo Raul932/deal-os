@@ -226,7 +226,7 @@ export function VaultBoard({
             </p>
           )}
         </div>
-        <div className="lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto">
+        <div className="lg:sticky lg:top-4 lg:max-h-[calc(100dvh-7.5rem)] lg:overflow-y-auto">
           {selectedSlot ? (
             <VaultSlotPanel
               key={`slot-${selectedSlot.id}`}
