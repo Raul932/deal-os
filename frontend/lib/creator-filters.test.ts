@@ -4,6 +4,7 @@ import {
   agencies,
   creatorsHref,
   filterCreators,
+  filterNotes,
   filtersToQuery,
   hasFilters,
   NO_FILTERS,
@@ -182,5 +183,28 @@ describe("agencies", () => {
       { id: 7, name: "Global Records" },
     ]);
     expect(agencies([STEFANIA])).toEqual([]);
+  });
+});
+
+describe("filterNotes", () => {
+  const EST = { source: "estimated", age_band_shares: {}, country_shares: {}, language_mix: {} } as const;
+  const noTier = creator(5, "Nou", { price_tier: null, median_views_10: null });
+  const guessed = creator(6, "Ghicit", { top_age_band: "18-24", audience: EST });
+  const all = [...ALL, noTier, guessed];
+
+  it("is all zero while tier and audience are off", () => {
+    expect(filterNotes(all, NO_FILTERS)).toEqual({ noTier: 0, noAge: 0, estimated: 0 });
+  });
+
+  it("counts the creators a set tier drops for having none, among the other filters' matches", () => {
+    expect(filterNotes(all, { ...NO_FILTERS, tier: "mid" }).noTier).toBe(2);
+    expect(filterNotes(all, { ...NO_FILTERS, tier: "mid", list: "roster" }).noTier).toBe(1);
+  });
+
+  it("counts the creators a set age drops for having no band, and the estimated matches", () => {
+    const notes = filterNotes(all, { ...NO_FILTERS, age: "18-24" });
+    expect(notes.noAge).toBe(1);
+    expect(notes.estimated).toBe(1);
+    expect(filterNotes(all, { ...NO_FILTERS, tier: "mid" }).estimated).toBe(0);
   });
 });

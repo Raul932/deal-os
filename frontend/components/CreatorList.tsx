@@ -2,7 +2,7 @@ import Link from "next/link";
 import { io } from "next/cache";
 import { unwrap } from "@/lib/api";
 import { serverApi } from "@/lib/api.server";
-import { agencies, filterCreators, parseFilters, sortCreators } from "@/lib/creator-filters";
+import { agencies, filterCreators, filterNotes, parseFilters, sortCreators } from "@/lib/creator-filters";
 import { loadErrorMessage, type CreatorSummary } from "@/lib/creators";
 import { CreatorCard } from "./CreatorCard";
 import { CreatorFilters } from "./CreatorFilters";
@@ -47,6 +47,7 @@ export async function CreatorList({ searchParams }: { searchParams: SearchParams
         agencies={agencies(creators)}
         shown={shown.length}
         total={creators.length}
+        notes={filterNotes(creators, filters)}
       />
       {shown.length === 0 ? (
         <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border px-4 py-10 text-center">

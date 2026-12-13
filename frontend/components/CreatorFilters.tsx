@@ -10,6 +10,7 @@ import {
   hasFilters,
   LIST_NAME,
   LISTS,
+  NO_NOTES,
   PLATFORM_NAME,
   PLATFORMS,
   PRICE_TIERS,
@@ -17,6 +18,7 @@ import {
   SORTS,
   TIER_NAME,
   type Agency,
+  type FilterNotes,
   type CreatorFilters as Filters,
 } from "@/lib/creator-filters";
 import { cn } from "@/lib/utils";
@@ -37,11 +39,13 @@ export function CreatorFilters({
   agencies,
   shown,
   total,
+  notes = NO_NOTES,
 }: {
   filters: Filters;
   agencies: Agency[];
   shown: number;
   total: number;
+  notes?: FilterNotes;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -217,6 +221,11 @@ export function CreatorFilters({
           </button>
         )}
       </div>
+      {noteLines(notes).map((line) => (
+        <p key={line} className="text-sm text-muted-foreground">
+          {line}
+        </p>
+      ))}
     </div>
   );
 }
@@ -253,4 +262,17 @@ function Select({
       </select>
     </div>
   );
+}
+
+function plural(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** The lines under the count: what the tier and audience filters hide or only estimate. */
+function noteLines({ noTier, noAge, estimated }: FilterNotes): string[] {
+  const lines: string[] = [];
+  if (noTier > 0) lines.push(`${plural(noTier, "creator", "creators")} without a tier hidden (no views yet)`);
+  if (noAge > 0) lines.push(`${plural(noAge, "creator", "creators")} without an audience age hidden`);
+  if (estimated > 0) lines.push(`${estimated} of the listed ${estimated === 1 ? "rests" : "rest"} on an estimated audience`);
+  return lines;
 }
