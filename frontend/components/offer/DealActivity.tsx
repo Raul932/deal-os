@@ -12,9 +12,10 @@ const DOT: Record<Offer["events"][number]["kind"], string> = {
   archived: "bg-severity-soft",
   restored: "bg-severity-soft",
   terms: "bg-muted-foreground",
+  client: "bg-primary",
 };
 
-/** The deal's activity, newest first: the build, each save, each term and status change. */
+/** The deal's activity, newest first: the build, each save, each term and status change, the client's answer. */
 export function DealActivity({ events }: { events: Offer["events"] }) {
   const now = useNow();
   const newestFirst = [...events].reverse();
