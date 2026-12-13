@@ -439,6 +439,9 @@ class ParsedBrief(BaseModel):
     # the funnel stage the objectives aim at (#131); None when they do not say. Shown only:
     # it changes no score, price or order, and is not part of `offers.brief_key`.
     objective_stage: FunnelStage | None = None
+    # Set by a Radar build when the target is the category's planning default, not measured
+    # audience (#159): the default's name, e.g. "beauty". Shown, never asked of the model.
+    target_default: str | None = None
 
 
 class BriefRunRequest(BaseModel):
@@ -548,6 +551,9 @@ class OfferCreator(BaseModel):
     main_platform: Platform | None = None
     formats: list[FormatOption] = []
     deliverables: list[Deliverable] = []
+    # Why this creator (#159): up to 2 reasons from the score parts, on Tier 1 creators only;
+    # empty on excluded creators and on offers saved before #159
+    why: list[str] = Field(default_factory=list)
 
 
 class InternalAsset(BaseModel):
@@ -871,6 +877,9 @@ class SharedOffer(BaseModel):
     target_countries: list[str]
     timeline: str | None
     objectives: list[str]
+    # Set when the target is a category's planning default, not the brand's audience (#159): the
+    # client link never presents it as the brand's real audience.
+    target_default: str | None = None
     competitors: list[str]
     cooldown_days: int
     creators: list[SharedCreator]

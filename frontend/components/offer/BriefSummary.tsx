@@ -32,7 +32,14 @@ export function BriefSummary({ offer }: { offer: Offer }) {
         <Item label="Budget">
           {budget === null || budget === undefined ? NOT_STATED : formatEur(toCents(budget))}
         </Item>
-        <Item label="Audience">{audience}</Item>
+        <Item label="Audience">
+          {audience}
+          {brief.target_default && audience !== NOT_STATED ? (
+            <span className="block text-xs text-muted-foreground">
+              default for {brief.target_default}, not the brand&apos;s measured audience
+            </span>
+          ) : null}
+        </Item>
         <Item label="Timeline">{brief.timeline?.trim() || NOT_STATED}</Item>
         <Item label="Objectives">
           <Lines values={brief.objectives} />

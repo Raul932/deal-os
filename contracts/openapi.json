@@ -3937,6 +3937,13 @@
             ],
             "title": "Severity",
             "type": "string"
+          },
+          "why": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Why",
+            "type": "array"
           }
         },
         "required": [
@@ -4939,6 +4946,17 @@
             },
             "title": "Target Countries",
             "type": "array"
+          },
+          "target_default": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Default"
           },
           "timeline": {
             "anyOf": [
@@ -7040,6 +7058,17 @@
             },
             "title": "Target Countries",
             "type": "array"
+          },
+          "target_default": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Default"
           },
           "term_lines": {
             "default": [],

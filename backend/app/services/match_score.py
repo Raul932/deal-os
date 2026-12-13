@@ -12,7 +12,10 @@ the missing part, so it cannot outrank a creator rated above average through the
 (`match_creators`). Its card still shows the brand fit as unknown. When the judge failed for the
 whole run, nobody has the part and the others are scaled as above."""
 
-from app.models.schemas import ScoreParts
+from collections.abc import Sequence
+
+from app.models.schemas import Audience, ScoreParts
+from app.services.audience import TARGET_AGE_MIN_SHARE, TARGET_COUNTRY_MIN_SHARE
 
 BRAND_FIT_WEIGHT = 0.35
 AUDIENCE_FIT_WEIGHT = 0.30
@@ -34,3 +37,73 @@ def match_score(parts: ScoreParts) -> float:
     ]
     pairs = [(w, v) for w, v in used if v is not None]
     return round(sum(w * v for w, v in pairs) / sum(w for w, _ in pairs), 4)
+
+
+WHY_LIMIT = 2
+
+
+def _pct(value: float) -> str:
+    return f"{round(value * 100)}%"
+
+
+def _audience_reason(
+    fit: float,
+    audience: Audience | None,
+    target_bands: Sequence[str],
+    target_countries: Sequence[str],
+    target_default: str | None = None,
+) -> str:
+    """ "Audience fit 82%: 25-34, RO": the target bands and countries where the creator's
+    audience passes the target thresholds of `combined_target`."""
+    reached: list[str] = []
+    if audience is not None:
+        ages, countries = audience.age_band_shares, audience.country_shares
+        reached += [b for b in target_bands if ages.get(b, 0.0) >= TARGET_AGE_MIN_SHARE]
+        reached += [
+            c for c in target_countries if countries.get(c.upper(), 0.0) >= TARGET_COUNTRY_MIN_SHARE
+        ]
+    reason = f"Audience fit {_pct(fit)}" + (f": {', '.join(reached)}" if reached else "")
+    if target_default:
+        reason += f" (default for {target_default}, not the brand's measured audience)"
+    return reason
+
+
+def why_reasons(
+    parts: ScoreParts,
+    brand_fit: int | None,
+    audience: Audience | None,
+    target_bands: Sequence[str],
+    target_countries: Sequence[str],
+    *,
+    rank: int,
+    total: int,
+    target_default: str | None = None,
+) -> list[str]:
+    """Why a creator is in Tier 1 (#159): the known parts above 0, most weighted points
+    (weight × value) first, at most `WHY_LIMIT`. A creator with no such part gets their rank,
+    so every pick has at least one reason. The figures are match scores, never euros.
+    Brand fit (the largest part) counts only when the model rated this creator (`brand_fit`,
+    1-10; None: unknown, never shown as 0). Its reason is the figure alone: the model's sentence
+    is the card's `brand_fit_reason`, shown beside it. A target that is the category default
+    is labelled as one in the audience reason."""
+    scored: list[tuple[float, str]] = []
+    if brand_fit is not None and parts.brand_fit:
+        scored.append((BRAND_FIT_WEIGHT * parts.brand_fit, f"Brand fit {brand_fit}/10"))
+    if parts.audience_fit:
+        reason = _audience_reason(
+            parts.audience_fit, audience, target_bands, target_countries, target_default
+        )
+        scored.append((AUDIENCE_FIT_WEIGHT * parts.audience_fit, reason))
+    if parts.engagement_momentum:
+        momentum = parts.engagement_momentum
+        reason = f"Momentum {_pct(momentum)}: posting and engaging recently"
+        scored.append((MOMENTUM_WEIGHT * momentum, reason))
+    if parts.category_affinity:
+        affinity = parts.category_affinity
+        reason = f"Talks about the brief's topics: {_pct(affinity)} affinity"
+        scored.append((CATEGORY_AFFINITY_WEIGHT * affinity, reason))
+    if parts.tone_fit:
+        reason = f"Tone fits the brief: {_pct(parts.tone_fit)}"
+        scored.append((TONE_FIT_WEIGHT * parts.tone_fit, reason))
+    scored.sort(key=lambda x: -x[0])  # stable: ties keep the part order
+    return [r for _, r in scored[:WHY_LIMIT]] or [f"Ranked #{rank} of {total} candidates"]
