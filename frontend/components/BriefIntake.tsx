@@ -96,7 +96,7 @@ export function BriefIntake({ initialForm }: { initialForm?: BriefForm } = {}) {
     const controller = new AbortController();
     void Promise.allSettled([
       unwrap(api.GET("/api/categories", { signal: controller.signal })),
-      unwrap(api.GET("/api/sponsors", { signal: controller.signal })),
+      unwrap(api.GET("/api/sponsors", { params: { query: { include_market: true } }, signal: controller.signal })),
     ]).then(([names, sponsors]) => {
       if (controller.signal.aborted) return;
       if (names.status === "fulfilled") setCategories(names.value);
@@ -179,7 +179,7 @@ export function BriefIntake({ initialForm }: { initialForm?: BriefForm } = {}) {
           signal: controller.signal,
         }),
       ),
-      unwrap(api.GET("/api/sponsors", { signal: controller.signal })),
+      unwrap(api.GET("/api/sponsors", { params: { query: { include_market: true } }, signal: controller.signal })),
       unwrap(api.GET("/api/categories", { signal: controller.signal })),
     ]);
     // The page went away mid-parse: the cleanup already reset the state.

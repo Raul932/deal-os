@@ -17,6 +17,7 @@ import {
   defaultBelongsTo,
   importSummary,
   isActive,
+  paidPostsLine,
   type CreatorSummary,
   type Entity,
   type SetupStatus,
@@ -231,5 +232,13 @@ describe("checklistSteps", () => {
   it("lets a brief run once a creator is ready", () => {
     expect(canRunBrief(0)).toBe(false);
     expect(canRunBrief(1)).toBe(true);
+  });
+});
+
+describe("paidPostsLine", () => {
+  it("counts the roster's paid posts, or says the sponsor was added by hand", () => {
+    expect(paidPostsLine({ roster_paid_posts: 0 })).toBe("Added by hand");
+    expect(paidPostsLine({ roster_paid_posts: 1 })).toBe("1 paid post");
+    expect(paidPostsLine({ roster_paid_posts: 4 })).toBe("4 paid posts");
   });
 });
