@@ -141,6 +141,34 @@ class CompetitorExpansion(BaseModel):
     name_variants: list[str]
 
 
+SuggestionSource = Literal["chrome", "model"]
+
+
+class CatalogSuggestion(BaseModel):
+    """A sponsor catalog entry a rep can approve (#162): from the Chrome research file
+    (`competitors_suggested.json`) or from the model, for a Radar campaign brand that is not in
+    the catalog. `category` is `None` when the research gave none on the shared list: the rep
+    picks one on approval. `campaign_brand` is the current Radar campaign brand (often an
+    account handle) the suggestion names."""
+
+    id: int
+    brand: str
+    category: str | None
+    competitors: list[str]
+    name_variants: list[str]
+    reason: str | None
+    source: SuggestionSource
+    suggested_at: date | None
+    campaign_brand: str | None
+
+
+class SuggestionApproval(BaseModel):
+    """The rep's edits on approval: `None` keeps the suggestion's value."""
+
+    brand: str | None = None
+    category: str | None = None
+
+
 # An organization's default multiplier: 0.01 to the shared maximum (Setup's editor says so).
 RuleFactor = Annotated[float, Field(ge=0.01, le=MAX_BRAND_FACTOR, allow_inf_nan=False)]
 

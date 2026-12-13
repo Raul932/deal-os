@@ -5,6 +5,7 @@ competitor of a campaign brand becomes a ranked opportunity. The step functions 
 import asyncio
 import itertools
 import json
+import logging
 import math
 import re
 import sqlite3
@@ -43,11 +44,12 @@ from app.models.schemas import (
 from app.services.audience import combined_target, creator_audience
 from app.services.brand_contacts import best_contact
 from app.services.cache import CacheMissError, JsonValue, cached
+from app.services.catalog_suggestions import import_suggestions_file, suggest_for_brands
 from app.services.creator_pricing import BrandPricing, org_pricing, price_creator
 from app.services.creators import NO_TERMS, CreatorTerms, creator_terms, local_day
 from app.services.llm import LlmValidationError, ModelClient, call_llm
 from app.services.offers import find_radar_offer
-from app.services.orgs import find_sponsor, fold
+from app.services.orgs import catalog_by_id, find_sponsor, fold, match_sponsor
 from app.services.pricing import (
     counter_budget,
     estimated_post_views,
@@ -115,7 +117,9 @@ def load_paid_posts(
     conn: sqlite3.Connection, org_id: int, cfg: PricingConfig | None = None
 ) -> list[PaidPost]:
     """Every `paid_ad` post of the org's creators (roster and watchlist), one per post and
-    brand. Ledger rows without a content item are left out: a campaign is made of posts."""
+    brand. Ledger rows without a content item are left out: a campaign is made of posts. A
+    ledger brand the catalog knows (an account handle that is a name variant, #162) is named
+    by its catalog brand."""
     rows = conn.execute(
         "SELECT b.id, b.content_item_id, b.creator_id, b.brand, b.category, b.posted_at,"
         " ci.views, ci.platform, ci.is_story, c.is_roster, c.instagram_followers"
@@ -126,9 +130,15 @@ def load_paid_posts(
         " ORDER BY b.id",
         (org_id,),
     ).fetchall()
+    sponsors = catalog_by_id(conn, org_id)
+    names: dict[str, str] = {}
     grouped: dict[tuple[int, str], list[sqlite3.Row]] = {}
     for row in rows:
-        grouped.setdefault((row["content_item_id"], row["brand"]), []).append(row)
+        raw: str = row["brand"]
+        if raw not in names:
+            sponsor = match_sponsor(sponsors, raw)
+            names[raw] = sponsor.brand if sponsor else raw
+        grouped.setdefault((row["content_item_id"], names[raw]), []).append(row)
     posts: list[PaidPost] = []
     for (item, brand), group in grouped.items():
         first = group[0]
@@ -574,7 +584,16 @@ def score_opportunities(
     return sorted(found, key=lambda o: (-o.score, o.campaign_index, o.brand))
 
 
-STEPS = ("cluster_campaigns", "summarize_campaigns", "score_opportunities", "save_scan")
+log = logging.getLogger(__name__)
+
+
+STEPS = (
+    "cluster_campaigns",
+    "summarize_campaigns",
+    "score_opportunities",
+    "save_scan",
+    "suggest_sponsors",
+)
 
 
 class RadarState(TypedDict):
@@ -591,6 +610,8 @@ class RadarState(TypedDict):
     opportunities: list[OpportunityDraft]
     counts: ScanCounts
     save: bool
+    # read from the Chrome file, rows of it skipped, made by the model, failed, left for later
+    suggested: tuple[int, int, int, int, int]
 
 
 def _in_window(paid: Sequence[PaidPost], today: date, cfg: PricingConfig) -> list[PaidPost]:
@@ -659,14 +680,47 @@ def _save_detail(state: RadarState, update: Update) -> str:
     return f"{verb} {counts.campaigns} campaigns and {counts.opportunities} opportunities"
 
 
+def _suggest_node(state: RadarState) -> Update:
+    """Catalog suggestions (#162), only when the scan saves: the Chrome research file, then the
+    model for each campaign brand that is outside the catalog and that no suggestion covers. A
+    model error skips the brand and never fails the scan."""
+    if not state["save"]:
+        return {"suggested": (0, 0, 0, 0, 0)}
+    with closing(connect()) as conn:
+        warnings: list[str] = []
+        imported = import_suggestions_file(conn, state["org_id"], warnings)
+        for warning in warnings:
+            log.warning("catalog suggestions file (org %s): %s", state["org_id"], warning)
+        run = suggest_for_brands(
+            conn,
+            state["org_id"],
+            [d.brand for d in state["drafts"]],
+            state["llm"],
+            state["today"],
+        )
+    return {"suggested": (imported, len(warnings), run.made, run.failed, run.capped)}
+
+
+def _suggest_detail(state: RadarState, update: Update) -> str:
+    if not state["save"]:
+        return "skipped (dry run)"
+    imported, skipped, made, failed, capped = update["suggested"]
+    text = f"{imported} catalog suggestions read, {made} new from the model"
+    for count, label in ((skipped, "rows skipped"), (failed, "failed"), (capped, "left for later")):
+        text += f", {count} {label}" if count else ""
+    return text
+
+
 def build_radar_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
-    """cluster_campaigns → summarize_campaigns → score_opportunities → save_scan."""
+    """cluster_campaigns → summarize_campaigns → score_opportunities → save_scan →
+    suggest_sponsors."""
     graph = StateGraph(RadarState)
     nodes = [
         step("cluster_campaigns", _cluster_node, _cluster_detail),
         step("summarize_campaigns", _summarize_node, _summarize_detail),
         step("score_opportunities", _score_node, _score_detail),
         step("save_scan", _save_node, _save_detail),
+        step("suggest_sponsors", _suggest_node, _suggest_detail),
     ]
     for name, node in zip(STEPS, nodes, strict=True):
         graph.add_node(name, node)  # pyright: ignore[reportUnknownMemberType]
