@@ -2744,6 +2744,22 @@
           "price_eur": {
             "title": "Price Eur",
             "type": "number"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "awareness",
+                  "consideration",
+                  "conversion"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
           }
         },
         "required": [
@@ -2828,6 +2844,52 @@
           "screenshot_url"
         ],
         "title": "LeadEvidence",
+        "type": "object"
+      },
+      "LineRoles": {
+        "description": "The funnel role of every offer line (#131), from `config/funnel.yaml`: creators by id\n(their main platform), slots by id (their integration level), owned events and tracks by\ntheir `InternalAsset.id` (their kind). A line with no role is left out. Shown only.",
+        "properties": {
+          "assets": {
+            "additionalProperties": {
+              "enum": [
+                "awareness",
+                "consideration",
+                "conversion"
+              ],
+              "type": "string"
+            },
+            "default": {},
+            "title": "Assets",
+            "type": "object"
+          },
+          "creators": {
+            "additionalProperties": {
+              "enum": [
+                "awareness",
+                "consideration",
+                "conversion"
+              ],
+              "type": "string"
+            },
+            "default": {},
+            "title": "Creators",
+            "type": "object"
+          },
+          "slots": {
+            "additionalProperties": {
+              "enum": [
+                "awareness",
+                "consideration",
+                "conversion"
+              ],
+              "type": "string"
+            },
+            "default": {},
+            "title": "Slots",
+            "type": "object"
+          }
+        },
+        "title": "LineRoles",
         "type": "object"
       },
       "MessageCheck": {
@@ -3062,6 +3124,14 @@
                 "type": "null"
               }
             ]
+          },
+          "roles": {
+            "$ref": "#/components/schemas/LineRoles",
+            "default": {
+              "assets": {},
+              "creators": {},
+              "slots": {}
+            }
           },
           "selection_note": {
             "anyOf": [
@@ -4230,6 +4300,22 @@
               }
             ],
             "title": "Max Under18 Share"
+          },
+          "objective_stage": {
+            "anyOf": [
+              {
+                "enum": [
+                  "awareness",
+                  "consideration",
+                  "conversion"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Objective Stage"
           },
           "objectives": {
             "items": {
@@ -5957,6 +6043,22 @@
           "price_eur": {
             "title": "Price Eur",
             "type": "number"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "awareness",
+                  "consideration",
+                  "conversion"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
           }
         },
         "required": [
@@ -6070,6 +6172,22 @@
             },
             "title": "Internal Assets",
             "type": "array"
+          },
+          "objective_stage": {
+            "anyOf": [
+              {
+                "enum": [
+                  "awareness",
+                  "consideration",
+                  "conversion"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Objective Stage"
           },
           "objectives": {
             "items": {
@@ -6204,6 +6322,22 @@
             ],
             "title": "Production Type",
             "type": "string"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "awareness",
+                  "consideration",
+                  "conversion"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
           },
           "scene_heading": {
             "title": "Scene Heading",

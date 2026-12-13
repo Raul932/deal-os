@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
+from pydantic import BaseModel
 
 from app.graphs import inbound
 from app.graphs.inbound import match_creators, parse_brief
@@ -406,6 +407,62 @@ def test_demo_mode_replays_a_brief_parse_cached_before_creators_wanted(
     got = parse_brief(conn, org.id, text, client=model)
 
     assert (got.brand, got.budget_eur, got.creators_wanted) == ("Pepsi", 40000, None)
+    assert len(model.calls) == 1  # the warm-up only: the replay made no call
+
+
+_PEPSI = "Pepsi, 40000 EUR, 13-17 and 18-24 in RO"
+_OLD_BRIEF: dict[str, object] = {
+    "brand": "Pepsi",
+    "category": "soft_drinks",
+    "budget_eur": 40000,
+    "target_age_bands": ["13-17", "18-24"],
+    "target_countries": ["RO"],
+    "objectives": [],
+    "mandatory_messages": [],
+    "exclusions": [],
+    "timeline": None,
+}
+
+
+def test_the_older_requests_keep_the_fields_they_were_cached_with() -> None:
+    """#131 Part G added `objective_stage`: neither older schema may gain it, or its cache key
+    changes and every parse cached before misses."""
+    legacy = list(inbound.LegacyBrief.model_json_schema()["properties"])
+    assert legacy == list(_OLD_BRIEF)
+    v169 = list(inbound.V169Brief.model_json_schema()["properties"])
+    assert v169 == [*_OLD_BRIEF, "creators_wanted"]
+
+
+@pytest.mark.parametrize(
+    ("schema", "prompt_file", "extra"),
+    [
+        (inbound.V169Brief, "parse_brief_v169", {"creators_wanted": 5}),
+        (inbound.LegacyBrief, "parse_brief_legacy", {}),
+    ],
+)
+def test_demo_mode_replays_a_brief_parse_cached_before_the_stage(
+    conn: sqlite3.Connection,
+    org: Organization,
+    monkeypatch: pytest.MonkeyPatch,
+    schema: type[BaseModel],
+    prompt_file: str,
+    extra: dict[str, object],
+) -> None:
+    model = FakeClient({**_OLD_BRIEF, **extra})
+    call_llm(
+        "parse_brief",
+        _PEPSI,
+        schema,
+        client=model,
+        variables={"categories": "(none)"},
+        prompt_file=prompt_file,
+    )
+    monkeypatch.setenv("DEMO_MODE", "1")
+
+    got = parse_brief(conn, org.id, _PEPSI, client=model)
+
+    assert (got.brand, got.budget_eur, got.objective_stage) == ("Pepsi", 40000, None)
+    assert got.creators_wanted == extra.get("creators_wanted")
     assert len(model.calls) == 1  # the warm-up only: the replay made no call
 
 

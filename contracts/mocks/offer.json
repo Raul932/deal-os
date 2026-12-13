@@ -26,7 +26,8 @@
       "Creators with a paid soft-drink deal in the last 60 days"
     ],
     "timeline": "January–February 2027",
-    "creators_wanted": null
+    "creators_wanted": null,
+    "objective_stage": "awareness"
   },
   "competitors": [
     "Coca-Cola"
@@ -1366,5 +1367,20 @@
     "cpm_eur": 11.94,
     "high_cpm_ratio": 3.0
   },
-  "answer": null
+  "answer": null,
+  "roles": {
+    "creators": {
+      "2": "consideration",
+      "3": "awareness",
+      "4": "consideration",
+      "5": "awareness",
+      "10": "consideration"
+    },
+    "slots": {
+      "7": "consideration"
+    },
+    "assets": {
+      "owned-event-beach-festival": "awareness"
+    }
+  }
 }

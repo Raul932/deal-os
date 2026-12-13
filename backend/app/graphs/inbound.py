@@ -159,16 +159,28 @@ _LlmBrief: type[BaseModel] = create_model(  # pyright: ignore[reportCallIssue, r
     },
 )
 
+# The older requests, for a parse cached before them. Each is built from an explicit field list
+# (never from ParsedBrief's fields), so a field added later cannot change its schema and so the
+# cache key it was recorded under.
+_V169_FIELDS = frozenset(ParsedBrief.model_fields) - {"max_under18_share", "objective_stage"}
+
+
+def _older_brief(name: str, drop: set[str]) -> type[BaseModel]:
+    return create_model(  # pyright: ignore[reportCallIssue, reportUnknownVariableType]
+        name,
+        **{  # pyright: ignore[reportArgumentType]
+            field: (info.annotation, info)
+            for field, info in ParsedBrief.model_fields.items()
+            if field in _V169_FIELDS and field not in drop
+        },
+    )
+
+
+# The request of #169 to #172: `creators_wanted`, no stage (`parse_brief_v169.md`).
+V169Brief: type[BaseModel] = _older_brief("ParsedBrief", set())
 # The request before #131 added `creators_wanted`: its prompt (`parse_brief_legacy.md`) and
 # schema. A brief parse cached then still replays under DEMO_MODE (`parse_brief`).
-LegacyBrief: type[BaseModel] = create_model(  # pyright: ignore[reportCallIssue, reportUnknownVariableType]
-    "ParsedBrief",
-    **{  # pyright: ignore[reportArgumentType]
-        name: (info.annotation, info)
-        for name, info in ParsedBrief.model_fields.items()
-        if name not in ("max_under18_share", "creators_wanted")
-    },
-)
+LegacyBrief: type[BaseModel] = _older_brief("ParsedBrief", {"creators_wanted"})
 
 _UNDER18_LIMIT = re.compile(
     r"(?:under[\s-]?18|below 18|minors)[^.%\d]{0,60}?"
@@ -200,16 +212,27 @@ def parse_brief(
     try:
         answer = call_llm("parse_brief", text, _LlmBrief, client=client, variables=variables)
     except CacheMissError:
-        # DEMO_MODE: a parse cached before #131 asked for no creator count. Replay it, with
-        # `creators_wanted` left empty. Without it the miss stands (503).
-        answer = call_llm(
-            "parse_brief",
-            text,
-            LegacyBrief,
-            client=client,
-            variables=variables,
-            prompt_file="parse_brief_legacy",
-        )
+        # DEMO_MODE: a parse cached before #131's stage asked for none (#169 to #172), or before
+        # its creator count too. Replay it, with those fields left empty. Without one the miss
+        # stands (503).
+        try:
+            answer = call_llm(
+                "parse_brief",
+                text,
+                V169Brief,
+                client=client,
+                variables=variables,
+                prompt_file="parse_brief_v169",
+            )
+        except CacheMissError:
+            answer = call_llm(
+                "parse_brief",
+                text,
+                LegacyBrief,
+                client=client,
+                variables=variables,
+                prompt_file="parse_brief_legacy",
+            )
     brief = ParsedBrief.model_validate(
         {**answer.model_dump(), "max_under18_share": _under18_limit_in(text)}
     )

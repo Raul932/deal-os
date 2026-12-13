@@ -483,3 +483,43 @@ describe("OfferEditor: the client's answer and the Won lock (#131)", () => {
     expect(screen.getByRole("link", { name: "Contract draft" })).toHaveAttribute("href", "/contract/40");
   });
 });
+
+describe("OfferEditor: funnel roles (#131)", () => {
+  /** Chips on the page that are marked as serving the brief. */
+  const servingChips = () => document.querySelectorAll('[data-role][data-serves="true"]');
+
+  it("marks the lines that serve the brief's stage and the count matches, Tier 1 and Tier 2", async () => {
+    render(<OfferEditor offer={saved} />);
+    expect(total().getByText("1 of 3 lines serve awareness")).toBeInTheDocument();
+    expect(servingChips()).toHaveLength(1);
+    const inOffer = region(/In the offer/);
+    expect(inOffer.getByText("Awareness · serves the brief")).toBeInTheDocument();
+    expect(inOffer.getAllByText("Consideration")).toHaveLength(2);
+    // The Bench shows the role plain: a Bench creator is not a line of the offer.
+    const bench = region(/Bench/);
+    expect(bench.getByText("Awareness")).toBeInTheDocument();
+    expect(bench.getByText("Consideration")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("radio", { name: "Tier 2" }));
+    expect(total().getByText("2 of 5 lines serve awareness")).toBeInTheDocument();
+    expect(servingChips()).toHaveLength(2);
+    expect(region(/Vault slots/).getByText("Consideration")).toBeInTheDocument();
+    expect(region(/Owned events/).getByText("Awareness · serves the brief")).toBeInTheDocument();
+  });
+
+  it("recounts when a creator is switched off", async () => {
+    render(<OfferEditor offer={saved} />);
+    await userEvent.click(switchFor("Mara Stan (mock)"));
+    expect(total().getByText("0 of 2 lines serve awareness")).toBeInTheDocument();
+    expect(servingChips()).toHaveLength(0);
+  });
+
+  it("an offer with no stage shows the chips, Not set and no count line", () => {
+    const none = { ...saved, parsed_brief: { ...saved.parsed_brief, objective_stage: null } };
+    render(<OfferEditor offer={none} />);
+    expect(region(/In the offer/).getByText("Awareness")).toBeInTheDocument();
+    expect(servingChips()).toHaveLength(0);
+    expect(total().queryByText(/lines? serves?/)).toBeNull();
+    expect(screen.getByRole("region", { name: "The brief" })).toHaveTextContent("StageNot set");
+  });
+});

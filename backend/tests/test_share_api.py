@@ -7,11 +7,13 @@ from datetime import UTC, datetime
 from typing import Any
 
 import httpx2
+import pytest
 from fastapi.testclient import TestClient
 
 from app.api.mocks import mock
 from app.models.db import connect
 from app.models.schemas import (
+    CreatorCreate,
     CreatorEdit,
     DealTerms,
     InternalAsset,
@@ -22,8 +24,10 @@ from app.models.schemas import (
     Slot,
     SlotPreview,
 )
+from app.services import offers as offers_service
 from app.services.offers import EditError, save_offer, shared_offer, update_offer
-from tests.test_offers import packaged_offer, reach_offer, sample_offer
+from app.services.orgs import add_creator
+from tests.test_offers import packaged_offer, reach_offer, sample_offer, tiered_offer
 
 
 def _two_included() -> Offer:
@@ -558,3 +562,53 @@ def test_a_rep_save_racing_an_accept_cannot_edit_the_won_deal(
     assert len(outcome) == 1 and isinstance(outcome[0], EditError)
     row = conn.execute("SELECT edits_json, status FROM offers WHERE id = ?", (saved.id,)).fetchone()
     assert (row["edits_json"], row["status"]) == ("{}", "won")
+
+
+# --- Funnel roles (#131, Part G) -------------------------------------------------------------
+
+
+def _no_lost_slots(conn: sqlite3.Connection, org_id: int, offer: Offer) -> set[int]:
+    return set()
+
+
+def test_client_view_carries_the_roles_and_the_stage(
+    client: TestClient,
+    conn: sqlite3.Connection,
+    org: Organization,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """G3: the client link shows each line's role next to the brief's stage."""
+    monkeypatch.setattr(offers_service, "_unavailable_slots", _no_lost_slots)
+    offer = tiered_offer()
+    brief = offer.parsed_brief.model_copy(update={"objective_stage": "awareness"})
+    saved = save_offer(conn, org.id, offer.model_copy(update={"parsed_brief": brief}))
+    r = client.get(f"/api/share/{saved.share_token}")
+    assert r.status_code == 200, r.text
+    shared = r.json()
+    assert shared["objective_stage"] == "awareness"
+    assert [(c["name"], c["role"]) for c in shared["creators"]] == [
+        ("Alpha", "consideration"),
+        ("Bravo", "awareness"),
+    ]
+    assert [s["role"] for s in shared["slots"]] == ["consideration"]
+    assert [a["role"] for a in shared["internal_assets"]] == ["awareness"]
+
+
+def test_old_client_link_gets_roles_from_the_database(
+    client: TestClient, conn: sqlite3.Connection, org: Organization
+) -> None:
+    """An offer saved before Part B: the creator's role comes from its handles, and the stage
+    is not set."""
+    from tests.test_platforms import _posts  # pyright: ignore[reportPrivateUsage]
+
+    tok = add_creator(conn, org.id, CreatorCreate(name="Tok", tiktok_handle="@tok"))[0].id
+    _posts(conn, tok, "tiktok", [1, 2])
+    base = sample_offer()
+    alpha, bravo = base.tier1.creators
+    tier1 = base.tier1.model_copy(
+        update={"creators": [alpha.model_copy(update={"creator_id": tok}), bravo]}
+    )
+    saved = save_offer(conn, org.id, base.model_copy(update={"tier1": tier1}))
+    shared = client.get(f"/api/share/{saved.share_token}").json()
+    assert [(c["name"], c["role"]) for c in shared["creators"]] == [("Alpha", "awareness")]
+    assert shared["objective_stage"] is None

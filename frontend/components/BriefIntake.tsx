@@ -14,6 +14,7 @@ import {
   creatorsWanted,
   formFromParse,
   missingToRun,
+  objectiveStage,
   parseBody,
   pdfProblem,
   runRequest,
@@ -27,6 +28,7 @@ import {
   type Sponsor,
 } from "@/lib/brief-form";
 import { categoryLabel } from "@/lib/creator-pricing";
+import { FUNNEL_STAGES, STAGE_LABEL, STAGE_NOT_SET } from "@/lib/funnel";
 import { streamRun, upsertStep, type RunEvent } from "@/lib/sse";
 import { cn } from "@/lib/utils";
 import { ChipInput } from "./ChipInput";
@@ -349,6 +351,7 @@ function BriefFields({
   const categoryId = useId();
   const timelineId = useId();
   const wantedId = useId();
+  const stageId = useId();
   const { brief } = form;
   // Without the shared list, the brief's own category is the only option, so it still shows.
   const options = categories ?? (brief.category ? [brief.category] : []);
@@ -447,6 +450,25 @@ function BriefFields({
             onChange={(event) => onBrief({ creators_wanted: creatorsWanted(event.target.value) })}
             className={INPUT}
           />
+        </div>
+        <div className="flex flex-col gap-2">
+          <label htmlFor={stageId} className="text-sm font-medium">
+            Stage
+          </label>
+          <select
+            id={stageId}
+            value={brief.objective_stage ?? ""}
+            disabled={disabled}
+            onChange={(event) => onBrief({ objective_stage: objectiveStage(event.target.value) })}
+            className={cn(INPUT, "bg-card", !brief.objective_stage && "text-muted-foreground")}
+          >
+            {FUNNEL_STAGES.map((stage) => (
+              <option key={stage} value={stage}>
+                {STAGE_LABEL[stage]}
+              </option>
+            ))}
+            <option value="">{STAGE_NOT_SET}</option>
+          </select>
         </div>
       </div>
 

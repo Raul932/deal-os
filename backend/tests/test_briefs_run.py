@@ -159,6 +159,30 @@ def test_run_category_is_matched_ignoring_case(
     assert ids["Alpha"] not in [c.creator_id for c in offer.tier1.creators]
 
 
+def test_the_stage_changes_no_creator_score_price_or_order(
+    client: TestClient, conn: sqlite3.Connection, org: Organization
+) -> None:
+    """G4: the same brief run with each of the three stages gives equal Tier 1s; only the
+    saved brief carries the stage the form sent (G1)."""
+    seed_run(conn, org)
+    tiers: list[dict[str, Any]] = []
+    for stage in ("awareness", "consideration", "conversion"):
+        events = run_brief(client, org.id, objective_stage=stage)
+        assert events[-1]["status"] == "done", events[-1]
+        offer = _offer(client, org.id, events[-1]["result_id"])
+        assert offer.parsed_brief.objective_stage == stage
+        tiers.append(
+            {
+                "tier1": offer.tier1.model_dump(),
+                "excluded": [c.model_dump() for c in offer.excluded],
+                "roles": offer.roles.model_dump(),
+                "current_total": offer.current_total,
+            }
+        )
+    assert tiers[0]["tier1"]["creators"], "the run picked nobody"
+    assert tiers[0] == tiers[1] == tiers[2]
+
+
 def test_run_unknown_category_is_422(
     client: TestClient, conn: sqlite3.Connection, org: Organization
 ) -> None:

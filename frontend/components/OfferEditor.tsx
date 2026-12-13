@@ -12,6 +12,14 @@ import { loadErrorMessage } from "@/lib/creators";
 import { termLines } from "@/lib/deal-terms";
 import type { OfferStatus } from "@/lib/deals";
 import {
+  assetRole,
+  creatorRole,
+  servesStage,
+  servingCount,
+  slotRole,
+  type FunnelStage,
+} from "@/lib/funnel";
+import {
   benchEffectCents,
   creatorCpmCents,
   differsFromRun,
@@ -108,6 +116,10 @@ export function OfferEditor({ offer: loaded }: { offer: Offer }) {
     const cpm = creatorCpmCents(offer, state, id);
     return { cpmCents: cpm, highCpm: highCpm(offer, cpm, shown.cpmCents) };
   };
+  // Each line's funnel role against the brief's stage (#131): shown only, never used to pick.
+  const stage = offer.parsed_brief.objective_stage ?? null;
+  const roleOf = (role: FunnelStage | null) => ({ role, serves: servesStage(role, stage) });
+  const serving = servingCount(offer, state, tier);
 
   // A new offer from the server (router.refresh, or coming back to a page kept alive in
   // Activity) replaces the page, but never over unsaved edits or a request in flight.
@@ -294,6 +306,7 @@ export function OfferEditor({ offer: loaded }: { offer: Offer }) {
                       packageCents={packageCents(offer, state, id)}
                       terms={terms}
                       {...cpmOf(id)}
+                      {...roleOf(creatorRole(offer, id))}
                       edit={edit}
                       benchedAtRun={!c.included}
                       locked={locked}
@@ -324,7 +337,13 @@ export function OfferEditor({ offer: loaded }: { offer: Offer }) {
                     </h2>
                     <div className={GRID}>
                       {slots.map((s) => (
-                        <Tier2SlotCard key={s.id} slot={s} brand={offer.brand} state={offer.slot_states[s.id]} />
+                        <Tier2SlotCard
+                          key={s.id}
+                          slot={s}
+                          brand={offer.brand}
+                          state={offer.slot_states[s.id]}
+                          {...roleOf(slotRole(offer, s.id))}
+                        />
                       ))}
                     </div>
                   </section>
@@ -336,7 +355,7 @@ export function OfferEditor({ offer: loaded }: { offer: Offer }) {
                     </h2>
                     <div className={GRID}>
                       {events.map((e) => (
-                        <InternalAssetCard key={e.id} asset={e} />
+                        <InternalAssetCard key={e.id} asset={e} {...roleOf(assetRole(offer, e.id))} />
                       ))}
                     </div>
                   </section>
@@ -348,7 +367,7 @@ export function OfferEditor({ offer: loaded }: { offer: Offer }) {
                     </h2>
                     <div className={GRID}>
                       {tracks.map((t) => (
-                        <InternalAssetCard key={t.id} asset={t} />
+                        <InternalAssetCard key={t.id} asset={t} {...roleOf(assetRole(offer, t.id))} />
                       ))}
                     </div>
                   </section>
@@ -374,6 +393,7 @@ export function OfferEditor({ offer: loaded }: { offer: Offer }) {
                         priceCents={priceCents(offer, state, id)}
                         effectCents={benchEffectCents(offer, state, id)}
                         {...cpmOf(id)}
+                        role={creatorRole(offer, id)}
                         onAdd={() => dispatch({ type: "toggle", id })}
                         disabled={locked}
                       />
@@ -415,6 +435,7 @@ export function OfferEditor({ offer: loaded }: { offer: Offer }) {
             }}
             onClearEdits={() => dispatch({ type: "clearEdits" })}
             locked={locked}
+            funnel={serving && stage ? { ...serving, stage } : null}
             className="sticky bottom-0 z-10 shadow-lg lg:static lg:shadow-none"
           />
           <DealActivity events={offer.events} />

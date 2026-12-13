@@ -39,7 +39,7 @@ from app.services.cache import JsonValue
 from app.services.creators import active_cooldowns
 from app.services.detection import Brand, BrandTerm
 from app.services.ledger import detect_visual_creator
-from app.services.offers import get_offer, save_offer
+from app.services.offers import brief_key, get_offer, save_offer
 from app.services.orgs import add_creator, add_sponsor, create_org, suggest_sponsor
 from app.services.severity import AskingBrand
 from tests.test_ledger import COKE_TILE_4, FakeTools
@@ -725,6 +725,36 @@ def test_parse_without_a_number_leaves_it_empty(
     assert brief.creators_wanted is None
 
 
+def test_parse_reads_the_objective_stage(conn: sqlite3.Connection, org: Organization) -> None:
+    """G1: the model's stage lands on the parsed brief; the prompt asks for it."""
+    fake = FakeClient(
+        _brief(objectives=["asociere cu momente de petrecere"], objective_stage="awareness")
+    )
+    brief = parse_brief(conn, org.id, "Pepsi: asociere cu momente de petrecere", client=fake)
+    assert brief.objective_stage == "awareness"
+    assert "objective_stage" in fake.calls[0][0]
+
+
+def test_parse_without_a_stage_leaves_it_empty(conn: sqlite3.Connection, org: Organization) -> None:
+    brief = parse_brief(conn, org.id, "brief", client=FakeClient(_brief()))
+    assert brief.objective_stage is None
+
+
+def test_the_stage_is_not_part_of_the_brief_key() -> None:
+    offer = sample_offer()
+    keys = {
+        brief_key(
+            offer.model_copy(
+                update={
+                    "parsed_brief": offer.parsed_brief.model_copy(update={"objective_stage": stage})
+                }
+            )
+        )
+        for stage in (None, "awareness", "consideration", "conversion")
+    }
+    assert len(keys) == 1
+
+
 def test_old_offer_loads_without_bench_reason(conn: sqlite3.Connection, org: Organization) -> None:
     saved = save_offer(conn, org.id, sample_offer())
     tier1 = json.loads(saved.tier1.model_dump_json())
@@ -734,6 +764,7 @@ def test_old_offer_loads_without_bench_reason(conn: sqlite3.Connection, org: Org
         del creator["score_parts"]["brand_fit"]
     brief = json.loads(saved.parsed_brief.model_dump_json())
     del brief["creators_wanted"]
+    del brief["objective_stage"]
     conn.execute(
         "UPDATE offers SET tier1_json = ?, parsed_brief_json = ?, selection_note = NULL"
         " WHERE id = ?",
@@ -746,6 +777,7 @@ def test_old_offer_loads_without_bench_reason(conn: sqlite3.Connection, org: Org
     assert benched and all(c.bench_reason is None for c in benched)
     assert all(c.brand_fit is None for c in offer.tier1.creators)
     assert offer.selection_note is None and offer.parsed_brief.creators_wanted is None
+    assert offer.parsed_brief.objective_stage is None  # G5: "Not set"
 
 
 def test_selection_note_and_bench_reasons_are_saved(

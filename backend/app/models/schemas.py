@@ -40,6 +40,8 @@ FactorSource = Literal["creator", "org", "default"]
 AgeBand = Literal["13-17", "18-24", "25-34", "35+"]
 WatchStatus = Literal["candidate", "watching", "dismissed"]
 WatchSource = Literal["youtube_trending", "paid_post", "manual"]
+# The stage of the brand's funnel a brief aims at, and the one an offer line serves (#131).
+FunnelStage = Literal["awareness", "consideration", "conversion"]
 
 
 # --- Organizations and setup -------------------------------------------------------------
@@ -391,6 +393,9 @@ class ParsedBrief(BaseModel):
     max_under18_share: Annotated[float, Field(ge=0, le=1)] | None = None
     # how many creators the brief asks for (#131); None: the run picks the good fits
     creators_wanted: Annotated[int, Field(ge=1, le=50)] | None = None
+    # the funnel stage the objectives aim at (#131); None when they do not say. Shown only:
+    # it changes no score, price or order, and is not part of `offers.brief_key`.
+    objective_stage: FunnelStage | None = None
 
 
 class BriefRunRequest(BaseModel):
@@ -508,6 +513,9 @@ class InternalAsset(BaseModel):
     name: str
     description: str
     price_eur: float
+    # The funnel role (#131), set only in the client view (`SharedOffer.internal_assets`); on
+    # an offer the roles are in `Offer.roles`.
+    role: FunnelStage | None = None
 
 
 class OfferTier(BaseModel):
@@ -616,6 +624,16 @@ class OfferReach(BaseModel):
     high_cpm_ratio: float
 
 
+class LineRoles(BaseModel):
+    """The funnel role of every offer line (#131), from `config/funnel.yaml`: creators by id
+    (their main platform), slots by id (their integration level), owned events and tracks by
+    their `InternalAsset.id` (their kind). A line with no role is left out. Shown only."""
+
+    creators: dict[int, FunnelStage] = {}
+    slots: dict[int, FunnelStage] = {}
+    assets: dict[str, FunnelStage] = {}
+
+
 class CreatorEdit(BaseModel):
     """A saved override on one editable Tier 1 creator. The run's tiers are never rewritten."""
 
@@ -714,6 +732,8 @@ class Offer(BaseModel):
     # The client's answer on the link (#131); None until it answers. An accept is cleared when
     # the status leaves Won, a "changes" answer when the rep saves new edits or terms.
     answer: ClientAnswer | None = None
+    # The funnel role of every line (#131), from `offers.line_roles`; set when the offer is read.
+    roles: LineRoles = LineRoles()
 
 
 class SharedAudience(BaseModel):
@@ -754,6 +774,8 @@ class SharedCreator(BaseModel):
     price_eur: float
     # What the price buys, after the saved edits (#131); "1 × package" on an old offer.
     deliverables: list[SharedDeliverable] = []
+    # The funnel role of the creator's main platform (#131); None when it has none.
+    role: FunnelStage | None = None
 
 
 class SharedSlot(BaseModel):
@@ -766,6 +788,8 @@ class SharedSlot(BaseModel):
     integration_level: IntegrationLevel | None
     value_eur: float
     preview_url: str | None
+    # The funnel role of the integration level (#131); None without a level.
+    role: FunnelStage | None = None
 
 
 class SharedOffer(BaseModel):
@@ -799,6 +823,8 @@ class SharedOffer(BaseModel):
     answer: ClientAnswer | None = None
     can_answer: bool = False
     has_tier2: bool = False
+    # The brief's funnel stage (#131), so the sheet marks the lines that serve it.
+    objective_stage: FunnelStage | None = None
 
 
 # --- Contract draft (#131) ------------------------------------------------------------------
