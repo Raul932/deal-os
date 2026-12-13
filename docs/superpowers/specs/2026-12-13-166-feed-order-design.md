@@ -68,8 +68,8 @@ uses; the catalog is read once per `list_campaigns` call). It is true when the m
 catalog row has `is_ecosystem_partner`. Read time, not scan time, so a catalog change shows
 without a re-scan and there is no DB migration.
 
-`CampaignCard` shows a "Partner" pill next to the brand name, with the accessible text
-"Catalog partner". The competitor `partnerWarning` stays as it is.
+`CampaignCard` shows a "Catalog partner" pill next to the brand name (visible text, no
+ARIA label on a plain span). The competitor `partnerWarning` stays as it is.
 
 Rejected: set `campaign_brand_is_partner` on the `same_brand` opportunity. A campaign with
 no opportunity would lose the mark, and the stored rows would need a re-scan.
@@ -88,6 +88,9 @@ Real data: Garnier (2 of 3), L'Oreal (1 of 2), Tefal id 4 (1 of 2).
 ## Data and API changes
 
 - `backend/app/models/schemas.py`: `Campaign.brand_is_partner: bool = False`.
+- `backend/app/services/orgs.py`: `catalog_sponsors(conn, org_id)` (catalog in id order,
+  the order `match_sponsor` breaks clashes by); `find_sponsor` uses it.
+- `frontend/lib/radar.ts`: `splitByAge` and `rosterNote` (the header text for a mixed cluster).
 - `contracts/openapi.json`, `frontend/lib/types.ts`: regenerated with `pnpm types`.
 - `contracts/mocks/campaigns.json`: add `"brand_is_partner": false`.
 - No DB change. No new endpoint. The `/api/radar/campaigns` order changes.
@@ -100,8 +103,12 @@ Real data: Garnier (2 of 3), L'Oreal (1 of 2), Tefal id 4 (1 of 2).
   27 days old and stays in the main list.
 - "Brands we already work with" means `sponsor_catalog.is_ecosystem_partner`. No current
   campaign for org 1 has a partner brand today. Tests cover the mark.
-- The Liliana Buzduga "noise" is handled by the order: her 14 single-creator campaigns score under 0.004
-  and fall to the bottom. No extra filter (out of the issue's criteria).
+- The Liliana Buzduga "noise" is left to the order. No extra filter (out of the issue's
+  criteria). Note from the build: the counts above are the stored scores before #186's scan.
+  After `scripts.cluster_campaigns --save` with #158's weighted score, her campaigns score
+  0.43 to 0.69 and sit in the middle of the feed, not at the bottom. The first card is
+  Aqua Carpatica (0.78), then Garnier (0.78). A follow-up issue can weigh down
+  single-creator, small-brand campaigns if the rep wants them lower.
 
 ## Risks
 
