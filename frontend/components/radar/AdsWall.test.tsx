@@ -53,6 +53,9 @@ describe("AdsWall", () => {
     });
     expect(img).toHaveAttribute("src", mock[0].exposure.evidence_frame_url);
     expect(items[2]).toHaveTextContent("No screenshot");
+    expect(within(items[0]).getByRole("heading", { level: 2 })).toHaveTextContent(
+      "Lumina Cosmetics (mock)",
+    );
   });
 
   it("opens the item's campaign; an item without one is not a link", async () => {
@@ -68,6 +71,16 @@ describe("AdsWall", () => {
     );
     expect(screen.queryByRole("link", { name: /^lumina cosmetics/ })).not.toBeInTheDocument();
     expect(screen.getByText("Not in a campaign yet: run a scan.")).toBeInTheDocument();
+  });
+
+  it("every filter chip and card link has a 44 px target class", async () => {
+    await renderWall();
+    for (const nav of screen.getAllByRole("navigation")) {
+      for (const link of within(nav).getAllByRole("link")) {
+        expect(link.className).toMatch(/min-h-11/);
+        expect(link.className).toMatch(/min-w-11/);
+      }
+    }
   });
 
   it("filter chips keep the other filter and mark the active one", async () => {

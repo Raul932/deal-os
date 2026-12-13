@@ -21,7 +21,7 @@ import { PLATFORM_LABEL } from "@/lib/radar";
 import { cn } from "@/lib/utils";
 
 const CHIP =
-  "inline-flex min-h-11 items-center rounded-lg px-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+  "inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg px-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
 /**
  * Ads this week (#165): every outside creator's paid post and story of the last 7 days,
@@ -161,7 +161,7 @@ function AdCard({ item }: { item: AdWallItem }) {
         </div>
       )}
       <div className="flex flex-col gap-1 p-4">
-        <p className="font-semibold">{e.brand}</p>
+        <h2 className="text-base font-semibold">{e.brand}</h2>
         <p className="text-sm">{e.creator_name}</p>
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
           <span className="rounded-full border border-border px-2.5 py-0.5 font-medium text-foreground">
